@@ -335,6 +335,9 @@ public static class Capabilities
 {
     public const string IdentityOidc = "identity.oidc";
     public const string MailSmtp = "mail.smtp";
+
+    /// <summary>The OpenAI-compatible API of MatAi: a binding is a client with its key (<c>MATAI_URL</c>, <c>MATAI_KEY</c>, <c>MATAI_MODEL</c>).</summary>
+    public const string AiOpenAi = "ai.openai";
     public const string WebRoute = "web.route";
     public const string ShellEmbed = "shell.embed";
 }

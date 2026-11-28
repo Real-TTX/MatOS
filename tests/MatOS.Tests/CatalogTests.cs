@@ -154,7 +154,17 @@ public class CatalogTests
         // Its administrator is seeded from a generated password nobody is asked for (no first-run page), and it signs in through MatIdentity.
         Assert.Contains(matai.Variables, v => v.Key == "MATAI_ADMIN_PASSWORD" && v.Generate && v.Hidden);
         Assert.Contains(matai.Consumes, c => c.Capability == Capabilities.IdentityOidc);
-        Assert.Equal(2301, matai.Ui!.Port);
+        Assert.Equal(2310, matai.Ui!.Port);
+    }
+
+    [Fact]
+    public void No_two_entries_publish_the_same_host_port()
+    {
+        // MatAi and MatNote both had 2301: the second install would fail on a port that is taken.
+        var taken = CreateCatalog().GetAll().Where(a => a.Ui?.HostPort is not null).GroupBy(a => a.Ui!.HostPort).Where(g => g.Count() > 1)
+            .Select(g => $"{g.Key}: {string.Join(", ", g.Select(a => a.Id))}").ToList();
+
+        Assert.Empty(taken);
     }
 
     [Theory]

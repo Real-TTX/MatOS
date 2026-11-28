@@ -1,13 +1,14 @@
-# MatAi – the AI of the Mat family (an OpenAI-compatible gateway, a chat, public assistants).
+# MatAi – the AI of the Mat family (an OpenAI-compatible gateway, a chat, public assistants). It provides ai.openai (its /api says so): the broker binds every app
+# that consumes ai.openai to it, a binding is a client of MatAi's gateway with MATAI_URL, MATAI_KEY and MATAI_MODEL (MatAi docs/ARCHITECTURE.md "Bindings").
 x-matos:
   id: matai
   name: MatAi
   tagline: Chat with AI and build assistants
-  description: One place for the AI of your apps - an OpenAI-compatible gateway in front of OpenAI, Anthropic, Gemini, Mistral, Azure OpenAI and your own Ollama, with routes, fallbacks, limits and costs, a chat for the people of this MatOS and public assistants for websites.
+  description: One place for the AI of your apps - an OpenAI-compatible gateway in front of OpenAI, Anthropic, Gemini, Mistral, Azure OpenAI and your own Ollama, with routing policies, fallbacks, instructions, limits and costs, a chat for the people of this MatOS and public assistants for websites. Every app that wants AI gets its own key here by itself.
   category: Productivity
   role: app
   state: preview
-  stateNote: The image is not published yet.
+  stateNote: The image is new (2026-11-28); the end-to-end test through MatOS is next.
   icon: matai.svg
   homepage: https://github.com/Real-TTX/MatAi
   # Pictures for its page in the store: files below wwwroot/img/store (taken from the app's repository).
@@ -25,8 +26,9 @@ x-matos:
     - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*)
   ui:
     service: matai
-    port: 2301
-    hostPort: 2301
+    # 2310: 2301 was MatAi's first choice, but it is MatNote's.
+    port: 2310
+    hostPort: 2310
     # With MatIdentity the app is opened here: its sign-in goes straight on to MatIdentity and back into the app.
     signIn: /Account/Login
   variables:
@@ -43,7 +45,7 @@ x-matos:
       generate: true
       hidden: true
   notes:
-    - MatAi brings no model of its own. Add a provider under Profiles (an API key of OpenAI, Anthropic, Gemini, Mistral, or the address of your Ollama) before the chat answers.
+    - MatAi brings no model of its own. Add a provider under Profiles (an API key of OpenAI, Anthropic, Gemini, Mistral, or your Ollama) and give the virtual model default a route before the chat and the apps get answers.
     - The volume matai-data holds the database and the keys that encrypt the provider keys; back it up like a password safe.
   credentials:
     - label: Username (without MatIdentity)

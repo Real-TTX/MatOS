@@ -676,7 +676,8 @@ class for every capability and no code that knows an app (`Core/Integrations/Bin
   image with the bindings.
 - What stays engine code in MatOS is the **setup of the engines themselves**: MatDock as the runtime, Matcad's domain, DNS account and wildcard route, Matddns' records,
   MatSMTP's first-run setup and sender domain (`MailLink.ConfigureRelayAsync`), MatOS's own sign-in and the issuer of MatIdentity (`IdentityLink`). MatAi
-  (`ai.openai`) follows when its branch is merged.
+  needs nothing of its own: it provides `ai.openai` through its `/api` like any provider, and a binding is a client of its gateway (MatAi docs/ARCHITECTURE.md
+  "Bindings"; the branch `feature/matai` with `ai: {}` and `AiLink` is superseded). An app that wants AI names `consumes: - capability: ai.openai`.
 
 ## What is deliberately not here
 
