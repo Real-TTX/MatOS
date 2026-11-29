@@ -43,7 +43,7 @@ public class ProgressModel : PageModel
     public string? LoopbackUrl { get; private set; }
 
     /// <summary>
-    /// The run is still in phase 1 (only MatDock and MatSMTP; the way to the apps is not confirmed yet, <see cref="SetupPlan.Continued"/>): the page came from
+    /// The run is still in phase 1 (only MatDock, MatSMTP and MatAi; the way to the apps is not confirmed yet, <see cref="SetupPlan.Continued"/>): the page came from
     /// "Try again" on the choices. It leads back there, not to the home screen, and does not go on by itself.
     /// </summary>
     public bool PhaseOne { get; private set; }

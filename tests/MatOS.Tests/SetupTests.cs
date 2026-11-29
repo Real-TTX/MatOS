@@ -1,3 +1,4 @@
+using MatOS.Core.Catalog;
 using MatOS.Core.Configuration;
 using MatOS.Core.Docker;
 using MatOS.Core.Engines;
@@ -139,10 +140,16 @@ public class SetupTests
 
     // ------------------------------------------------------------------ the steps "Set up MatOS" queues
 
+    /// <summary>A catalog where every app has <paramref name="state"/> (<see cref="SetupPlan.FirstSteps"/> asks it for MatAi).</summary>
+    private static Func<string, CatalogApp?> CatalogWith(string state) => id => new CatalogApp { Id = id, Name = id, State = state };
+
+    /// <summary>A catalog where MatAi installs (beta): the first start brings it.</summary>
+    private static readonly Func<string, CatalogApp?> Beta = CatalogWith(AppStates.Beta);
+
     /// <summary>Both phases as <c>SetupService.BeginAsync</c> and <c>ContinueAsync</c> plan them: the first engines, then the rest without them.</summary>
     private static IReadOnlyList<PlannedStep> BothPhases(SetupChoices choices, bool handOver = false)
     {
-        var first = SetupPlan.FirstSteps(new HashSet<string>(), choices.Engines.ToHashSet());
+        var first = SetupPlan.FirstSteps(new HashSet<string>(), Beta, choices.Engines.ToHashSet());
         var already = first.Select(s => s.Key).ToHashSet();
         return first.Concat(SetupPlan.Steps(choices, new HashSet<string>(), handOver, already)).ToList();
     }
@@ -152,10 +159,10 @@ public class SetupTests
     {
         var steps = BothPhases(Choices(Reach.Free, "anna"));
         Assert.Equal(
-            ["engine:matdock", "engine:matsmtp", "engine:matcad", "engine:matidentity", "connect", "address", "reach", "selfcheck"],
+            ["engine:matdock", "engine:matsmtp", "app:matai", "engine:matcad", "engine:matidentity", "connect", "address", "reach", "selfcheck"],
             steps.Select(s => s.Key));
         Assert.Equal(
-            ["App manager (MatDock)", "Mail (MatSMTP)", "Web addresses and HTTPS (Matcad)", "One sign-in for all apps (MatIdentity)",
+            ["App manager (MatDock)", "Mail (MatSMTP)", "AI for your apps (MatAi)", "Web addresses and HTTPS (Matcad)", "One sign-in for all apps (MatIdentity)",
                 "Connect the engines to each other", "Your free address", SetupPlan.ReachLabel, SetupPlan.SelfCheckLabel(Reach.Free)],
             steps.Select(s => s.Label));
     }
@@ -418,11 +425,11 @@ public class SetupTests
         // phase 1 and WizardCompleted false: /Setup/Choose and the Setup widget stay on the choices, so the person can correct the answer.
         var config = new SystemConfig
         {
-            Setup = new SetupRun { Phase = 1, Steps = Planned(SetupPlan.FirstSteps(new HashSet<string>())) },
+            Setup = new SetupRun { Phase = 1, Steps = Planned(SetupPlan.FirstSteps(new HashSet<string>(), Beta)) },
         };
         Assert.False(SetupPlan.Continued(config.Setup));
         Assert.False(config.WizardCompleted);
-        Assert.Equal(["engine:matdock", "engine:matsmtp"], config.Setup.Steps.Select(s => s.Key));
+        Assert.Equal(["engine:matdock", "engine:matsmtp", "app:matai"], config.Setup.Steps.Select(s => s.Key));
 
         // Once the way is confirmed (phase 2), and for a run stored before the phases existed (its Phase defaults to 2), the progress screen takes over.
         Assert.True(SetupPlan.Continued(new SetupRun { Phase = 2 }));
@@ -450,7 +457,7 @@ public class SetupTests
         var steps = Planned(BothPhases(Choices(Reach.Free, "anna"), handOver: true));
         var keys = SetupPlan.Dependents(steps, "engine:matdock").Select(s => s.Key).ToList();
         Assert.Equal(
-            ["engine:matsmtp", "engine:matcad", "engine:matidentity", "connect", "signin", "address", "reach", "selfcheck"],
+            ["engine:matsmtp", "app:matai", "engine:matcad", "engine:matidentity", "connect", "signin", "address", "reach", "selfcheck"],
             keys);
 
         // The order of the plan, the line itself left out, and only what follows from it.
@@ -511,16 +518,92 @@ public class SetupTests
     }
 
     [Fact]
-    public void The_first_steps_are_MatDock_then_MatSMTP()
+    public void The_first_steps_are_MatDock_then_MatSMTP_then_MatAi()
     {
         var none = new HashSet<string>();
-        Assert.Equal(["engine:matdock", "engine:matsmtp"], SetupPlan.FirstSteps(none).Select(s => s.Key));
-        Assert.Equal(["App manager (MatDock)", "Mail (MatSMTP)"], SetupPlan.FirstSteps(none).Select(s => s.Label));
-        Assert.Equal(["engine:matsmtp"], SetupPlan.FirstSteps(new HashSet<string> { EngineIds.MatDock }).Select(s => s.Key));
-        Assert.Equal(["engine:matdock"], SetupPlan.FirstSteps(none, new HashSet<string> { EngineIds.MatDock }).Select(s => s.Key));
-        // MatDock is always one of them, chosen or not.
-        Assert.Equal(["engine:matdock"], SetupPlan.FirstSteps(none, new HashSet<string>()).Select(s => s.Key));
-        Assert.Empty(SetupPlan.FirstSteps(new HashSet<string> { EngineIds.MatDock, EngineIds.MatSmtp }));
+        Assert.Equal(["engine:matdock", "engine:matsmtp", "app:matai"], SetupPlan.FirstSteps(none, Beta).Select(s => s.Key));
+        Assert.Equal(["App manager (MatDock)", "Mail (MatSMTP)", "AI for your apps (MatAi)"], SetupPlan.FirstSteps(none, Beta).Select(s => s.Label));
+        Assert.Equal(["engine:matsmtp", "app:matai"], SetupPlan.FirstSteps(new HashSet<string> { EngineIds.MatDock }, Beta).Select(s => s.Key));
+        // The choice names engines: MatDock is always one of them, and MatAi is an app of the first start, chosen or not.
+        Assert.Equal(["engine:matdock", "app:matai"], SetupPlan.FirstSteps(none, Beta, new HashSet<string> { EngineIds.MatDock }).Select(s => s.Key));
+        Assert.Equal(["engine:matdock", "app:matai"], SetupPlan.FirstSteps(none, Beta, new HashSet<string>()).Select(s => s.Key));
+        Assert.Empty(SetupPlan.FirstSteps(new HashSet<string> { EngineIds.MatDock, EngineIds.MatSmtp, SetupPlan.MatAi }, Beta));
+    }
+
+    [Fact]
+    public void MatAi_as_a_preview_is_no_line_of_the_first_start()
+    {
+        // The release of 2026-11-29 queued "Install MatAi" while its entry was a preview: AppService refused it, and the first start ended with "Almost there".
+        var none = new HashSet<string>();
+        Assert.Equal(["engine:matdock", "engine:matsmtp"], SetupPlan.FirstSteps(none, CatalogWith(AppStates.Preview)).Select(s => s.Key));
+        Assert.Empty(SetupPlan.StartAppsOf(CatalogWith(AppStates.Preview)));
+
+        // Beta (and integrated, alpha) installs: the line is there. Neither a third-party entry nor one the catalog does not have comes by itself.
+        Assert.Equal(["engine:matdock", "engine:matsmtp", "app:matai"], SetupPlan.FirstSteps(none, CatalogWith(AppStates.Beta)).Select(s => s.Key));
+        Assert.Equal([SetupPlan.MatAi], SetupPlan.StartAppsOf(CatalogWith(AppStates.Integrated)));
+        Assert.Equal([SetupPlan.MatAi], SetupPlan.StartAppsOf(CatalogWith(AppStates.Alpha)));
+        Assert.Empty(SetupPlan.StartAppsOf(CatalogWith(AppStates.ThirdParty)));
+        Assert.Empty(SetupPlan.StartAppsOf(_ => null));
+        Assert.False(SetupPlan.CanStart(null));
+
+        // The shipped catalog decides: MatAi is a line exactly when its entry installs (it is a preview while its image is not published).
+        var catalog = CatalogTests.CreateCatalog();
+        var matai = catalog.Get(SetupPlan.MatAi);
+        Assert.NotNull(matai);
+        Assert.Equal(SetupPlan.CanStart(matai), SetupPlan.FirstSteps(none, catalog.Get).Any(s => s.Key == SetupPlan.AppKey(SetupPlan.MatAi)));
+    }
+
+    [Fact]
+    public void A_failed_line_of_MatAi_as_a_preview_is_left_out_of_the_progress()
+    {
+        // A run stored by the release of 2026-11-29: MatDock and MatSMTP done, MatAi refused as a preview. Try again would fail the same way: the screen leaves it out.
+        var run = Run(("engine:matdock", SetupPlan.EngineKind, 1), ("engine:matsmtp", SetupPlan.EngineKind, 2), ("app:matai", SetupPlan.AppKind, 3));
+        var jobs = new Dictionary<long, SetupJobState>
+        {
+            [1] = new(JobStatus.Succeeded, null, null),
+            [2] = new(JobStatus.Succeeded, null, null),
+            [3] = new(JobStatus.Failed, null, "MatAi is a preview: it cannot be installed yet."),
+        };
+        bool Failed(long id) => jobs.GetValueOrDefault(id)?.Status is null or JobStatus.Failed;
+
+        var shown = SetupPlan.Shown(run, CatalogWith(AppStates.Preview), Failed);
+        Assert.Equal(["engine:matdock", "engine:matsmtp"], shown.Steps.Select(s => s.Key));
+        Assert.Equal(3, run.Steps.Count);
+        var view = SetupProgress.Of(shown, id => jobs.GetValueOrDefault(id), DateTime.UtcNow);
+        Assert.True(view.Finished);
+        Assert.False(view.AnyFailed);
+        Assert.Equal("Your MatOS is ready", view.Headline);
+
+        // An entry that installs keeps its failed line (Try again can work); so does a preview whose line did not fail (it is the same run then).
+        Assert.Same(run, SetupPlan.Shown(run, CatalogWith(AppStates.Beta), Failed));
+        jobs[3] = new(JobStatus.Succeeded, null, null);
+        Assert.Same(run, SetupPlan.Shown(run, CatalogWith(AppStates.Preview), Failed));
+
+        // An engine is never left out, whatever the catalog says.
+        jobs[2] = new(JobStatus.Failed, null, "MatDock answered HTTP 500.");
+        Assert.Contains(SetupPlan.Shown(run, CatalogWith(AppStates.Preview), Failed).Steps, s => s.Key == "engine:matsmtp");
+    }
+
+    [Fact]
+    public void MatAi_is_an_app_of_the_first_start_not_an_engine()
+    {
+        // Installed like MatSMTP while the person answers the next screen, but removable: nothing of MatOS needs it.
+        var line = SetupPlan.FirstSteps(new HashSet<string>(), Beta).Single(s => s.CatalogId == SetupPlan.MatAi);
+        Assert.Equal(SetupPlan.AppKind, line.Kind);
+        Assert.Equal(SetupPlan.AppKey(SetupPlan.MatAi), line.Key);
+        Assert.False(EngineIds.IsEngine(SetupPlan.MatAi));
+        Assert.Equal(["engine:matdock"], SetupPlan.NeedsOf(line.Key, line.Kind));
+        Assert.NotEmpty(SetupPlan.EngineDoes(SetupPlan.MatAi));
+
+        // In the catalog, an app of the store (not core) that provides ai.openai: the connection of the engines gives it its sign-in and address.
+        var matai = CatalogTests.CreateCatalog().Get(SetupPlan.MatAi);
+        Assert.NotNull(matai);
+        Assert.False(matai.Core);
+
+        // The phase 2 lines do not install it again.
+        var steps = SetupPlan.Steps(Choices(Reach.Home), new HashSet<string> { EngineIds.MatDock, EngineIds.MatSmtp, SetupPlan.MatAi },
+            already: new HashSet<string> { "engine:matdock", "engine:matsmtp", "app:matai" });
+        Assert.DoesNotContain(steps, s => s.CatalogId == SetupPlan.MatAi);
     }
 
     [Fact]

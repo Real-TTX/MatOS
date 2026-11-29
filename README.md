@@ -477,7 +477,7 @@ before you install it, and a preview cannot be installed yet. Your own apps in `
 | [MatNotes](https://github.com/Real-TTX/MatNote) | Alpha | Installs and runs; no sign-in through MatIdentity and no platform contract yet. |
 | [MatPhone](https://github.com/Real-TTX/MatPhone) | Alpha | Installs and runs; no sign-in through MatIdentity and no platform contract yet. |
 | [MatTicket](https://github.com/Real-TTX/MatTicket) | Alpha | Installs and runs; no sign-in through MatIdentity (only Microsoft Entra) and no platform contract yet. |
-| [MatAi](https://github.com/Real-TTX/MatAi) | Preview | The image is not published yet. |
+| [MatAi](https://github.com/Real-TTX/MatAi) | Preview | The image is new (2026-11-28); the end-to-end test through MatOS is next. |
 | [MatBiz](https://github.com/Real-TTX/MatBiz) | Preview | Its image is not published yet; the sign-in through MatIdentity and the platform contract are in the code. |
 | [Home Assistant](https://www.home-assistant.io) | Third-party | Runs in a network of its own like every app, so devices it would find by itself on the home network (mDNS, Bluetooth, USB) are added by their address. |
 | [Immich](https://immich.app) | Third-party | Its single sign-on and mail are set in its own administration (or a config file that locks every setting), so MatOS does not connect them yet. |
@@ -544,6 +544,7 @@ GitHub Action, which also builds the multi-arch image (`amd64`, `arm64`).
 | Stack edited in MatDock survives an update | ✅ |
 | Single sign-on through MatIdentity (installed and wired by MatOS: the apps and MatOS itself) | ✅ |
 | Mail through MatSMTP (installed by the first start; a relay user and the `MATSMTP_*` variables for every app that sends mail) | ✅ (the apps still have to read the variables) |
+| AI through MatAi (installed by the first start as an app; a client and the `MATAI_*` variables for every app that consumes `ai.openai`) | ✅ in MatOS; no app consumes `ai.openai` yet |
 | Apps that describe themselves (platform contract): the tab Manage with their tiles, settings and buttons | ✅ |
 | The engines inside a window (`MAT_FRAME_ANCESTORS`, MatPlatform 1.5.0) | ✅ in MatOS; the engines on their `feature/frame-ancestors` branches, in their images with the next release |
 | Apps that connect themselves (bindings) and bring their own icons, widgets and menu entries (contract 2, MatPlatform 2.0) | ✅ MatOffice and MatDrive; the engines move onto the bindings next |

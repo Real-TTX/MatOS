@@ -73,7 +73,7 @@ reads status and logs from Docker, and keeps a user's change to a stack in MatDo
 ### All apps that should open inside MatOS
 
 MatOS shows one app at a time inside its own frame. These send `X-Frame-Options: SAMEORIGIN` or a CSP
-`frame-ancestors` and are therefore offered with *Open in a new tab* instead: **Matcad, Matddns, MatDock, Matmon, MatSplit**.
+`frame-ancestors` and are therefore offered with *Open in a new tab* instead: **Matcad, Matddns, MatDock, Matmon** (MatSplit reads `MAT_FRAME_ANCESTORS` since 0.8.0 and opens in the window).
 MatFile, MatPlay and the nginx test app embed fine. An option on each app such as
 `<APP>__AllowEmbeddingFrom=https://matos.example.com` (sets `frame-ancestors` to that origin only) would let them run in
 the frame without opening them to everyone. (Matcad's route option *Allow embedding* removes the header for the public route,
@@ -81,7 +81,7 @@ which is wider than needed; MatOS leaves it off.)
 
 ### Conventions that would make the catalog simpler
 
-- **`<APP>_ADMIN_PASSWORD`** on every app (MatFile, MatMail, MatTrakr, Matddns and now Matcad have it; MatPlay, MatSplit, MatCMS, MatBu
+- **`<APP>_ADMIN_PASSWORD`** on every app (MatFile, MatMail, MatTrakr, MatSplit, Matddns and now Matcad have it; MatPlay, MatCMS, MatBu
   start as `admin`/`admin`; MatPaper, MatDo and Matgate use a first-visit wizard).
 - **`/healthz`** returning `200` anonymously (MatPaper, MatPlay, MatCMS, MatDo, MatTrakr have none).
 - **An `x-matos` block in each project's own compose file**, so the catalog entry comes from the app's repo and cannot
@@ -119,15 +119,16 @@ MatIdentity unless `?local=1`). **Mail**: really sends mail through `MATSMTP_*` 
 | MatBoard, MatDrive, MatOffice, MatShape | beta | ✅ | ✅ | ✅ | ✅ | an end-to-end test through MatOS |
 | MatBu | beta | ✅ (`/Login`) | ✅ | ✅ | ✅ | the same |
 | MatDo, MatCloud, MatPaper | beta | ✅ | – | ✅ | ✅ | the same (MatPaper's database password is fixed in its config) |
+| MatSplit | beta | ✅ | – | ✅ | ✅ (MatPlatform 2.4.0) | the same; since 0.8.0 (on `:latest` since 2026-11-29): `MAT_FRAME_ANCESTORS`, a launcher, quick actions and three widgets for administrators, `/Admin/Connections`, health at `/api/health` |
 | MatPhoto, MatContactHub, MatDown, MatRegistry | beta (new) | ✅ | ✅ | ✅ | ✅ | the same; MatRegistry: `docker push` of big layers through Matcad is untested, remote pushes need HTTPS (a domain); MatContactHub publishes LDAP on 389/636 |
 | MatGame | beta (new) | ✅ | – | ✅ | ✅ | pictures (its repository has none) |
-| MatFile, MatPlay, MatSplit, MatTrakr, MatMail | beta | ✅ | – | route headers | ✅ (kit 1.4) | `MAT_FRAME_ANCESTORS` (kit 2.x); MatMail's note "not in the window" may be stale (it sends no CSP of its own) |
+| MatFile, MatPlay, MatTrakr, MatMail | beta | ✅ | – | route headers | ✅ (kit 1.4) | `MAT_FRAME_ANCESTORS` (kit 2.x); MatMail's note "not in the window" may be stale (it sends no CSP of its own) |
 | MatNotes, MatBill, MatTicket, MatPhone, MatCan | alpha (new) | – | – (own settings) | – (`frame-ancestors 'self'`) | – | the MatPlatform kit: the one sign-in, `MAT_API_KEY` and `/api`, `MAT_FRAME_ANCESTORS`, a seeded administrator (today the first visitor becomes it); MatPhone publishes SIP 5060 and RTP 6100-6199/udp |
 | MatCMS Cloud | beta | ✅ (`/login`) | ✅ | ✅ | ✅ (MatPlatform 2.4.0) | released with MatCMS `main` on 2026-11-27 (`matcms-cloud` 1.14.262); see "MatCMS Cloud" below |
 | MatCMS | beta | ✅ (`/login`, back-office admins only; members stay local) | ✅ | – | – | the end-to-end test through MatOS (sign-in and mail since Real-TTX/MatCMS#6, both optional in the image, `/login?local=1` always stays); no `/api`, so its entry says what it consumes: `cms.cloud` (a site joins a MatCMS Cloud installed beside it, `matcms` 1.13.405), `identity.oidc`, `mail.smtp` |
 | Matmon | alpha | – | – (own settings) | – | – | the kit; its entry no longer claims `mail.smtp` (the image never read `MATSMTP_*`, the binding only made a relay user) |
 | MatDesign | alpha | – | – | – | – | – |
-| MatAi | preview | ✅ | – | – (own CSP) | ✅ | a remote and a published image |
+| MatAi | preview | ✅ | – | – (own CSP) | ✅ (MatPlatform 2.4.0, provides `ai.openai`) | the end-to-end test through MatOS (pushed 2026-11-28, port 2310; its CI publishes `ghcr.io/real-ttx/matai`), then beta; the first app that consumes `ai.openai` |
 | MatBiz | preview (new) | ✅ (in the code) | – | – | ✅ | `:latest` is still the old Matbiz (repository `Matbiz-old`) and there is no `:nightly`: push `main` of the new MatBiz, then make the entry a beta |
 
 Not in the store: **MatHub** (its image is private), **MatGame2**, **Matarchive**, **Matlan**, **Matstat** (no image).
