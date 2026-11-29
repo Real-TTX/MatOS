@@ -754,8 +754,8 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   font: 700 22px var(--os-font); text-align: center;
 }
 .os-folder__empty { display: none; margin: 0; padding: 30px 12px; border-radius: 34px; background: var(--os-folder-bg); color: var(--os-fg-soft); text-align: center; font-size: 14px; }
-.os-folder__grid:not(:has(> [data-home-key])) { display: none; }
-.os-folder__grid:not(:has(> [data-home-key])) + .os-folder__empty { display: block; }
+[data-folder-key] .os-folder__grid:not(:has(> [data-home-key])) { display: none; }
+[data-folder-key] .os-folder__grid:not(:has(> [data-home-key])) + .os-folder__empty { display: block; }
 .os-folder__grid > .os-app { -webkit-user-select: none; user-select: none; }
 .os-folder__grid > .is-placeholder { opacity: .22; animation: none; }
 .os-editing .os-folder__grid > [data-home-key] { animation: os-wiggle .26s ease-in-out infinite alternate; touch-action: none; cursor: grab; }

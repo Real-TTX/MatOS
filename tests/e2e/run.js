@@ -448,8 +448,8 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     expectTrue(/MatOS \S+/.test(await page.locator('#os-user-menu .os-menu__foot').innerText()), 'the version (SHELL-06)');
     await page.keyboard.press('Escape');
     await page.click('.os-grid .os-app[data-window="/People"]', { button: 'right' });
-    expectTrue(await page.locator('.os-menu[role=menu]:not(#os-user-menu)').isVisible(), 'the menu of an app');
-    expectTrue((await page.locator('.os-menu[role=menu]:not(#os-user-menu)').innerText()).includes('Open in a new tab'), 'a new tab');
+    expectTrue(await page.locator('.os-menu[role=menu]:not([id])').isVisible(), 'the menu of an app');
+    expectTrue((await page.locator('.os-menu[role=menu]:not([id])').innerText()).includes('Open in a new tab'), 'a new tab');
     await page.keyboard.press('Escape');
   });
   await check('the person arranges the home screen (a right click everywhere, dragging, pages, sizes, off the screen) and the account keeps it', async () => {
@@ -460,7 +460,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: token }, data: { pages: [['s:jobs', 's:people']] } })).status(), 204, 'a layout is taken');
     await page.reload({ waitUntil: 'networkidle' });
     const keys = i => page.locator('.os-page').nth(i).locator(':scope > [data-home-key]').evaluateAll(els => els.map(e => e.getAttribute('data-home-key')));
-    const menu = () => page.locator('.os-menu[role=menu]:not(#os-user-menu)');
+    const menu = () => page.locator('.os-menu[role=menu]:not([id])');
     const entry = text => menu().locator('.os-menu__item', { hasText: text }).first();
     const saved = () => page.waitForResponse(r => r.url().endsWith('/api/home') && r.request().method() === 'PUT');
 
