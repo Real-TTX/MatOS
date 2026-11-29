@@ -144,13 +144,17 @@ public sealed class PlatformClient
 
     /// <summary>The values of the tiles, by key (empty when the app does not answer).</summary>
     public async Task<IReadOnlyDictionary<string, PlatformValue>> GetStateAsync(InstalledApp app, CancellationToken ct = default)
+        => await TryGetStateAsync(app, ct) ?? new Dictionary<string, PlatformValue>();
+
+    /// <summary>The values of the tiles, by key, or null when the app does not answer or fails (the home screen says so).</summary>
+    public async Task<IReadOnlyDictionary<string, PlatformValue>?> TryGetStateAsync(InstalledApp app, CancellationToken ct = default)
     {
         try
         {
             using var response = await SendAsync(app, HttpMethod.Get, "/api/state", null, withKey: true, ct);
             if (!response.IsSuccessStatusCode)
             {
-                return new Dictionary<string, PlatformValue>();
+                return null;
             }
 
             var body = await response.Content.ReadFromJsonAsync<StateBody>(Json, ct);
@@ -158,7 +162,7 @@ public sealed class PlatformClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
-            return new Dictionary<string, PlatformValue>();
+            return null;
         }
     }
 

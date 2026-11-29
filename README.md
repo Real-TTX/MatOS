@@ -35,6 +35,7 @@ you can edit it there, and MatOS keeps your change when it updates the app.
   that run, the last backup, the activity and Docker; the apps as icons (a badge when one is not running), a search (key `/`) and a
   **dock** with the store, the apps, the backups and the settings: **yours to arrange** (drag an app there or choose *Keep in Dock*, drag the icons into another order or away, reset it)
 - **Folders of your own**: drop an app on another to make one, name it, drag apps in and out, delete it again; your account keeps them with the pages and the dock
+- **Widgets like on a phone**: *Add a widget* opens a gallery of every widget (MatOS's and those of your apps, with a live preview and its sizes); add one with a click or drag it onto the page, remove it and it waits there; change its size with the handle while editing. A widget whose app is stopped keeps its place and says so
 - **Windows like a desktop**: the store, an app, the backups, the settings ... each open in a window of their own over the home screen, with a title, Back,
   Reload, *open in a new tab* and three lights: close, put away (the app stays open, its icon shows a dot) and fill the screen. Move a window by
   its bar, size it at its edges, drop it at the top or a side of the screen to fill the screen or a half. The dock is the taskbar, the windows

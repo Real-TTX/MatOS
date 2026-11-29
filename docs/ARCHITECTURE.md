@@ -732,8 +732,21 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     begins; the person's own order is never changed. The account keeps the person's pages, not the screens, so the same arrangement fits a phone and a large screen; a new size of the window lets them flow again.
   - **Pages** side by side, a sideways strip that snaps (`.os-pages`, `.os-page`): a swipe, the dots, the arrow keys. A reload (the home screen refreshes itself) comes back to
     the same page; it waits while the person edits or drags (`os-hold`). The search shows the apps of all pages in one grid.
-  - **Editing** ("Edit the home screen"): the things wiggle, each has a minus that takes it off the screen (Delete does it by keyboard), the bar instead of the search has
-    *Add a page*, *Show again* and *Done*; a tap beside the things ends it.
+  - **Editing** ("Edit the home screen"): the things wiggle, each has a minus that takes it off the screen (Delete does it by keyboard), a widget that offers more than one
+    size has a size handle at its lower right (dragged, it takes the nearest size: two columns or four, one row or two, among those it offers; a click or Enter takes the
+    next one; `sizeFor()` in `js/os.js`), the bar instead of the search has *Add a page*, *Add a widget*, *Show again* (apps and folders) and *Done*; a tap beside the
+    things ends it.
+  - **The widget gallery** (the owner's words of 2026-11-29: "the whole widget management isn't good yet"; like the widget gallery of a phone): *Add a widget* in the menu
+    of the screen, in the bar while editing and in the menu of MatOS opens a sheet with every widget there is (`Core/Users/HomeGallery.cs`, `IndexModel.Gallery`): MatOS's
+    first, then a group per app (its icon and name), each with a line on what it shows, a live preview (the widget itself, cloned from the page in the size chosen and
+    drawn smaller), its sizes and *Add*. One on the home screen says *Added*; one that is not (never placed, or removed: a removed widget waits here, its minus or
+    *Remove widget* in its menu put it back into the gallery, never away) is added by *Add* or a click on its preview at the end of the page that is seen, or dragged by its
+    preview onto the page, where it is let go (Escape puts it back). *Show again* lists only apps and folders. Kept like everything else (`hidden`, `sizes`); nothing new in
+    `HomeLayout`, so old layouts load as they are.
+  - **A widget that cannot show its values says so**: an app that runs but whose values do not come (`PlatformClient.TryGetStateAsync`, `AppManifests.NoValues` and
+    `NoRows`, `AppManifests.Answered`) shows the asleep state ("Not answering") instead of dashes, and a list that did not come is never "Nothing here yet".
+  - **Stacks** (several widgets in one place, swiped) are not built: a place holds one key (`HomeLayout.Pages`), and a sideways swipe inside a widget would fight the
+    swipe of the pages on a phone. The gallery and the sizes cover what the owner asked for; a stack would need a nested key in the layout and its own gesture.
   - **The dock the person keeps** (the owner's wish of 2026-11-29: "you can't customize the taskbar at all"; modelled on the dock of a Mac): an app is kept there by a drag
     from the screen (a gap opens where it will be; it stays on the screen too) or *Keep in Dock* in its menu (a tick; once more takes it out); the icons are dragged into
     another order; one dragged up and away from the dock, *Remove from Dock* in its menu, or its minus while editing takes it out; *Reset the Dock* (its menu, the menu of the
