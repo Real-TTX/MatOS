@@ -1,0 +1,45 @@
+@page
+@model MatOS.Services.Pages.Account.ResetModel
+@{
+    Layout = "_Bare";
+    ViewData["Title"] = "A new password";
+    ViewData["Brand"] = "Mattiverse Cloud";
+}
+
+<div class="mat-auth__card">
+    <div class="mat-auth__brand">
+        @Ui.Logo("lg")
+        <h1>@(Model.Done ? "Your new password is set" : "Choose a new password")</h1>
+    </div>
+
+    @if (Model.Done)
+    {
+        <div class="mat-alert mat-alert--success" role="status"><icon name="check-circle" /><div class="mat-alert__body">Every session of your account was signed out. Sign in with the new password.</div></div>
+        <div class="mat-btn-row mat-btn-row--plain">
+            <a class="mat-btn mat-btn--primary mat-btn--block" href="/account/signin"><icon name="login" /><span>Sign in</span></a>
+        </div>
+    }
+    else if (!Model.Valid)
+    {
+        <div class="mat-alert mat-alert--danger" role="alert"><icon name="x-circle" /><div class="mat-alert__body">This link cannot be used any more: it was used already, or it is older than an hour.</div></div>
+        <div class="mat-btn-row mat-btn-row--plain">
+            <a class="mat-btn mat-btn--secondary mat-btn--block" href="/account/forgot"><icon name="mail" /><span>Ask for a new link</span></a>
+        </div>
+    }
+    else
+    {
+        <form method="post" class="mat-form" novalidate>
+            <input type="hidden" asp-for="Token" />
+            <partial name="_ValidationSummary" />
+            <mat-field label="New password" asp-for="Input.Password" hint="At least 8 characters, not one of the passwords tried first, not your e-mail address.">
+                <input asp-for="Input.Password" type="password" class="mat-input" autocomplete="new-password" autofocus required minlength="8" maxlength="128" data-msg-required="Please choose a password." data-msg-range="Use 8 to 128 characters." />
+            </mat-field>
+            <mat-field label="Repeat the password" asp-for="Input.ConfirmPassword">
+                <input asp-for="Input.ConfirmPassword" type="password" class="mat-input" autocomplete="new-password" required data-msg-required="Please repeat the password." />
+            </mat-field>
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="submit" class="mat-btn mat-btn--primary mat-btn--block"><icon name="save" /><span>Save the password</span></button>
+            </div>
+        </form>
+    }
+</div>

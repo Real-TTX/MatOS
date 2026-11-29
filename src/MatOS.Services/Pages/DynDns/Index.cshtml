@@ -5,6 +5,9 @@
     var zone = Model.Options.Zone;
     var bits = Model.Options.ProofOfWorkBits;
     var days = Model.Options.ExpireUnusedAfterDays;
+    // With the accounts (docs/SERVICES.md "Mattiverse accounts") a new name comes from the portal of the Mattiverse Cloud, not from this page.
+    var required = Model.Options.Accounts.Required;
+    var cloud = Model.Options.PublicUrl.TrimEnd('/');
     ViewData["DynDns"] = true;
     if (Model.Registered is { } done)
     {
@@ -70,6 +73,22 @@ else
         <div class="mat-alert mat-alert--danger" role="alert"><icon name="x-circle" /><div class="mat-alert__body">@Model.Message</div></div>
     }
 
+    @if (required)
+    {
+        <section class="mat-card" aria-labelledby="pick-title">
+            <div class="mat-card__head"><icon name="globe" /><h2 class="mat-card__title" id="pick-title">Get a name with your Mattiverse account</h2></div>
+            <div class="mat-card__body mat-stack">
+                <p>New names come from the <strong>Mattiverse Cloud</strong>: create a free account (an e-mail address and a password), then
+                    <em>Addresses, New address, For a router or a script</em>. Your names stay in one place, and you can give each a new key there.</p>
+                <div class="mat-btn-row mat-btn-row--plain">
+                    <a class="mat-btn mat-btn--primary" href="@cloud/account/signup"><icon name="user" /><span>Create an account</span></a>
+                    <a class="mat-btn mat-btn--secondary" href="@cloud/account/signin"><icon name="login" /><span>Sign in</span></a>
+                </div>
+            </div>
+        </section>
+    }
+    else
+    {
     <section class="mat-card" aria-labelledby="pick-title">
         <div class="mat-card__head"><icon name="globe" /><h2 class="mat-card__title" id="pick-title">Pick a name</h2></div>
         <div class="mat-card__body">
@@ -99,12 +118,13 @@ else
             </form>
         </div>
     </section>
+    }
 
     <section class="mat-card" aria-labelledby="how-title">
         <div class="mat-card__head"><icon name="help-circle" /><h2 class="mat-card__title" id="how-title">How it works</h2></div>
         <div class="mat-card__body mat-prose">
             <ol>
-                <li>Pick a free name above. You get a <strong>key</strong>: it is shown once, so keep it like a password.</li>
+                <li>@(required ? "Get a free name in your Mattiverse account." : "Pick a free name above.") You get a <strong>key</strong>: it is shown once, so keep it like a password.</li>
                 <li>Put the name and the key into your router or your update program (the settings are shown right after).</li>
                 <li>Your router tells the service whenever your address changes; <code>yourname.@(zone)</code> and every name below it
                     (<code>nas.yourname.@(zone)</code>) then point to your home.</li>

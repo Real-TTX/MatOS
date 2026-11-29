@@ -1,0 +1,57 @@
+@page
+@model MatOS.Services.Pages.Account.SignUpModel
+@{
+    Layout = "_Bare";
+    ViewData["Title"] = "Create an account";
+    ViewData["Brand"] = "Mattiverse Cloud";
+}
+
+<div class="mat-auth__card">
+    <div class="mat-auth__brand">
+        @Ui.Logo("lg")
+        <h1>Create your Mattiverse account</h1>
+        <p class="mat-muted">For the free address, the tunnel and the overview of your MatOS. MatOS itself works without one.</p>
+    </div>
+
+    @if (Model.Sent)
+    {
+        <div class="mat-alert mat-alert--success" role="status"><icon name="mail" /><div class="mat-alert__body">
+            <strong>Check your mail.</strong> We sent a link to <strong>@Model.Input.Email</strong>. Open it within 24 hours to finish your account.
+            Nothing arrived? Look into the spam folder, or sign up again in a few minutes.
+        </div></div>
+        <div class="mat-btn-row mat-btn-row--plain">
+            <a class="mat-btn mat-btn--secondary mat-btn--block" href="/account/signin@(Model.ReturnQuery)"><icon name="login" /><span>Sign in after confirming</span></a>
+        </div>
+    }
+    else if (Model.Closed)
+    {
+        <div class="mat-alert mat-alert--warning" role="status"><icon name="alert" /><div class="mat-alert__body">
+            The sign-up is not open yet: the Mattiverse Cloud cannot send its mails right now. Please come back later.
+        </div></div>
+    }
+    else
+    {
+        <form method="post" class="mat-form" novalidate>
+            <input type="hidden" asp-for="ReturnUrl" />
+            <partial name="_ValidationSummary" />
+
+            <mat-field label="E-mail" asp-for="Input.Email" hint="Your user name. We send one link to confirm it.">
+                <input asp-for="Input.Email" type="email" class="mat-input" autocomplete="username" autofocus required data-msg-required="Please enter your e-mail address." />
+            </mat-field>
+
+            <mat-field label="Password" asp-for="Input.Password" hint="At least 8 characters, not one of the passwords tried first, not your e-mail address.">
+                <input asp-for="Input.Password" type="password" class="mat-input" autocomplete="new-password" required minlength="8" maxlength="128" data-msg-required="Please choose a password." data-msg-range="Use 8 to 128 characters." />
+            </mat-field>
+
+            <mat-field label="Repeat the password" asp-for="Input.ConfirmPassword">
+                <input asp-for="Input.ConfirmPassword" type="password" class="mat-input" autocomplete="new-password" required data-msg-required="Please repeat the password." />
+            </mat-field>
+
+            <p class="mat-muted">We keep your e-mail address, a hash of your password and what you set up here; never what visitors open. <a href="/account/signin@(Model.ReturnQuery)">Have an account? Sign in</a></p>
+
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="submit" class="mat-btn mat-btn--primary mat-btn--block"><icon name="user" /><span>Create the account</span></button>
+            </div>
+        </form>
+    }
+</div>

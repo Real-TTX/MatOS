@@ -2,10 +2,12 @@
 @{
     // A page without a menu (the sign-in): a centred card on the plain page background (rule SHELL-11), as MatOS.Web's _Bare.
     var title = ViewData["Title"] as string;
+    // The portal's pages before the sign-in name the Mattiverse Cloud; the admin area's the service.
+    var brand = ViewData["Brand"] as string ?? "MatOS Services";
 }
 <!DOCTYPE html>
 <html lang="en" data-app="@Ui.App.Id">
-<partial name="_Head" model="@(string.IsNullOrEmpty(title) ? "MatOS Services" : $"{title} · MatOS Services")" />
+<partial name="_Head" model="@(string.IsNullOrEmpty(title) ? brand : $"{title} · {brand}")" />
 <body>
     <a class="mat-skip" href="#main">Skip to the content</a>
     @Html.Raw(Toolkit.Sprite)

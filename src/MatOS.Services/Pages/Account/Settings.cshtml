@@ -1,0 +1,167 @@
+@page
+@model MatOS.Services.Pages.Account.SettingsModel
+@{
+    ViewData["Title"] = "Account";
+    ViewData["PageSub"] = "Your e-mail address, where you are signed in, your password, the second step, and deleting the account.";
+    ViewData["Crumbs"] = Crumbs.Of(("Account", null));
+    ViewData["Width"] = "narrow";
+    var tab = Model.Tab;
+}
+
+<tab-bar model="Model.Tabs" label="Account" />
+
+@if (tab == "password")
+{
+    <form method="post" asp-page-handler="Password" class="mat-form" novalidate>
+        <partial name="_ValidationSummary" />
+        <div class="mat-card" role="group" aria-label="Change password"><div class="mat-card__body mat-stack">
+            <mat-field label="Current password" asp-for="Current" required="true">
+                <input asp-for="Current" type="password" class="mat-input" autocomplete="current-password" required data-msg-required="Please enter your current password." />
+            </mat-field>
+            <mat-field label="New password" asp-for="NewPassword" required="true" hint="At least 8 characters, not one of the passwords tried first, not your e-mail address. Your other sessions are signed out.">
+                <input asp-for="NewPassword" type="password" class="mat-input" autocomplete="new-password" required minlength="8" maxlength="128" data-msg-required="Please enter a new password." data-msg-range="Use 8 to 128 characters." />
+            </mat-field>
+            <mat-field label="Repeat the new password" asp-for="Repeat" required="true">
+                <input asp-for="Repeat" type="password" class="mat-input" autocomplete="new-password" required data-msg-required="Please repeat the new password." />
+            </mat-field>
+        </div></div>
+        <div class="mat-btn-row">
+            <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
+            <a href="/account/settings" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        </div>
+    </form>
+}
+else if (tab == "security")
+{
+    <div class="mat-stack mat-stack--lg">
+        <section class="mat-stack mat-stack--sm" aria-labelledby="step-title">
+            <h2 class="mat-itemlist__header" id="step-title">Second step</h2>
+            <div class="mat-card"><div class="mat-card__body mat-stack">
+                @if (Model.Me.HasSecondStep)
+                {
+                    <p><span class="mat-pill mat-pill--ok">On</span> The sign-in asks for a code of your authenticator app after the password. @Model.RecoveryLeft recovery codes are left.</p>
+                }
+                else
+                {
+                    <p><span class="mat-pill mat-pill--plain">Off</span> With a second step, a stolen password alone does not open your account: the sign-in also asks for a code of an authenticator app on your phone.</p>
+                }
+            </div></div>
+            @if (Model.Me.HasSecondStep)
+            {
+                <form method="post" asp-page-handler="DisableStep" class="mat-form" novalidate>
+                    <partial name="_ValidationSummary" />
+                    <div class="mat-card"><div class="mat-card__body">
+                        <mat-field label="Your password" asp-for="Current" required="true" hint="To turn the second step off.">
+                            <input asp-for="Current" type="password" class="mat-input" autocomplete="current-password" required data-msg-required="Please enter your password." />
+                        </mat-field>
+                    </div></div>
+                    <div class="mat-btn-row">
+                        <button type="submit" class="mat-btn mat-btn--danger" data-confirm="Turn the second step off? Your password alone then opens the account." data-confirm-ok="Turn off"><icon name="x" /><span>Turn off</span></button>
+                    </div>
+                </form>
+            }
+            else
+            {
+                <div class="mat-btn-row mat-btn-row--plain">
+                    <a class="mat-btn mat-btn--primary" href="/account/secondstep"><icon name="shield" /><span>Turn on the second step</span></a>
+                </div>
+            }
+        </section>
+    </div>
+}
+else if (tab == "delete")
+{
+    <form method="post" asp-page-handler="Delete" class="mat-form" novalidate>
+        <partial name="_ValidationSummary" />
+        <div class="mat-alert mat-alert--warning" role="status"><icon name="alert" /><div class="mat-alert__body">
+            Deleting the account gives back every free address it holds (they stop working at once, and anybody may take the names after), unlinks every
+            MatOS and removes your data: your e-mail address, your password, your sessions. MatOS itself keeps working at home and with your own domain.
+        </div></div>
+        <div class="mat-card"><div class="mat-card__body mat-stack">
+            <mat-field label="Your password" asp-for="Current" required="true">
+                <input asp-for="Current" type="password" class="mat-input" autocomplete="current-password" required data-msg-required="Please enter your password." />
+            </mat-field>
+            <label class="mat-check">
+                <input type="checkbox" name="Sure" value="true" required data-msg-required="Please confirm that you want to delete the account." />
+                <span class="mat-check__text">Yes, delete my account and give back its addresses.</span>
+            </label>
+        </div></div>
+        <div class="mat-btn-row">
+            <button type="submit" class="mat-btn mat-btn--danger" data-confirm="Delete your Mattiverse account? This cannot be undone." data-confirm-ok="Delete"><icon name="trash" /><span>Delete the account</span></button>
+        </div>
+    </form>
+}
+else
+{
+    <div class="mat-stack mat-stack--lg">
+        <section class="mat-stack mat-stack--sm" aria-labelledby="who-title">
+            <h2 class="mat-itemlist__header" id="who-title">You</h2>
+            <div class="mat-card"><div class="mat-card__body">
+                <dl class="mat-kv">
+                    <dt>E-mail</dt><dd>@Model.Me.Email</dd>
+                    <dt>Since</dt><dd>@AdminFormat.Date(Model.Me.CreateDate)</dd>
+                    <dt>Last sign-in</dt><dd>@AdminFormat.Time(Model.Me.LastSignIn)</dd>
+                    <dt>Addresses</dt><dd>@Model.AddressCount of @Model.Limit</dd>
+                </dl>
+            </div></div>
+        </section>
+
+        <section class="mat-stack mat-stack--sm" aria-labelledby="email-title">
+            <h2 class="mat-itemlist__header" id="email-title">Another e-mail address</h2>
+            <form method="post" asp-page-handler="Email" class="mat-form" novalidate>
+                <partial name="_ValidationSummary" />
+                <div class="mat-card"><div class="mat-card__body mat-stack">
+                    <mat-field label="New e-mail address" asp-for="NewEmail" hint="We send a link there; the address changes when it is opened.">
+                        <input asp-for="NewEmail" type="email" class="mat-input" autocomplete="email" required data-msg-required="Please enter the new address." />
+                    </mat-field>
+                    <mat-field label="Your password" asp-for="Current">
+                        <input asp-for="Current" type="password" class="mat-input" autocomplete="current-password" required data-msg-required="Please enter your password." />
+                    </mat-field>
+                </div></div>
+                <div class="mat-btn-row">
+                    <button type="submit" class="mat-btn mat-btn--secondary"><icon name="mail" /><span>Send the link</span></button>
+                </div>
+            </form>
+        </section>
+
+        <section class="mat-stack mat-stack--sm" aria-labelledby="sessions-title">
+            <h2 class="mat-itemlist__header" id="sessions-title">Signed in</h2>
+            <div class="mat-table-wrap">
+                <table class="mat-table">
+                    <caption class="mat-sr-only">Your sessions</caption>
+                    <thead><tr><th scope="col">Browser</th><th scope="col">Last used</th><th scope="col" class="mat-hide-sm">From</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                    <tbody>
+                        @foreach (var s in Model.Sessions)
+                        {
+                            <tr>
+                                <td data-label="Browser">
+                                    @AdminFormat.Text(s.UserAgent)
+                                    @if (s.TokenHash == Model.CurrentHash)
+                                    {
+                                        <span class="mat-pill mat-pill--ok">This one</span>
+                                    }
+                                </td>
+                                <td data-label="Last used" class="mat-nowrap">@AdminFormat.Time(s.LastSeenAt)</td>
+                                <td data-label="From" class="mat-hide-sm mat-mono">@AdminFormat.Text(s.Network)</td>
+                                <td class="mat-table__cell-actions">
+                                    @if (s.TokenHash != Model.CurrentHash)
+                                    {
+                                        <form method="post" asp-page-handler="EndSession">
+                                            <input type="hidden" name="sessionId" value="@s.Id" />
+                                            <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Sign out this session" data-tip="Sign out"><icon name="logout" /></button>
+                                        </form>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <form method="post" asp-page-handler="SignOutOthers" data-confirm="Sign out every other session of your account?" data-confirm-ok="Sign out">
+                <div class="mat-btn-row mat-btn-row--plain">
+                    <button type="submit" class="mat-btn mat-btn--secondary"><icon name="logout" /><span>Sign out the other sessions</span></button>
+                </div>
+            </form>
+        </section>
+    </div>
+}

@@ -43,6 +43,15 @@
                     <dd class="mat-mono">@AdminFormat.Text(i.PublicIpv4)</dd>
                     <dt>IPv6</dt>
                     <dd class="mat-mono">@AdminFormat.Text(i.PublicIpv6)</dd>
+                    <dt>Account</dt>
+                    <dd>@if (Model.AccountEmail is { } holder)
+                        {
+                            <a href="/admin/Accounts/Details?id=@i.AccountId">@holder</a>
+                        }
+                        else
+                        {
+                            <span class="mat-muted">None: registered before the accounts, not claimed yet</span>
+                        }</dd>
                     <dt>Version</dt>
                     <dd>@AdminFormat.Text(i.Version)</dd>
                     <dt>Created</dt>

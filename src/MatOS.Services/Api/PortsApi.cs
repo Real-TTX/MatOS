@@ -36,7 +36,8 @@ public static class PortsApi
     /// Runs the check for the caller; <paramref name="instance"/> (signed in with its key) counts against its own limit and keeps the result.
     /// </summary>
     public static async Task<(PortsResult? Result, Refusal Refusal, int RetryAfter)> RunAsync(
-        HttpContext context, int? port, Instance? instance, ServicesDbContext db, PortCheck check, PortCheckLimits limits)
+        HttpContext context, int? port, Instance? instance, ServicesDbContext db, PortCheck check, PortCheckLimits limits,
+        Installation? installation = null)
     {
         var address = context.ClientIp();
         if (!Networks.IsPublic(address))
@@ -45,9 +46,9 @@ public static class PortsApi
             return (null, Refusal.NotPublic, 0);
         }
 
-        var (key, limit) = instance is null
-            ? ("a:" + Networks.LimitKey(address), PortCheckLimits.PerAddress)
-            : ("i:" + instance.Name, PortCheckLimits.PerInstance);
+        var (key, limit) = instance is not null ? ("i:" + instance.Name, PortCheckLimits.PerInstance)
+            : installation is not null ? ("n:" + installation.Id, PortCheckLimits.PerInstance)
+            : ("a:" + Networks.LimitKey(address), PortCheckLimits.PerAddress);
         var usage = context.RequestServices.GetRequiredService<Usage.UsageRecorder>();
         if (!limits.TryTake(key, limit, out var retryAfter))
         {
@@ -57,25 +58,50 @@ public static class PortsApi
 
         usage.PortChecked();
         var result = await check.CheckAsync(address, port, context.RequestAborted);
-        if (instance is not null)
+        if (instance is not null || installation is not null)
         {
-            instance.LastPortCheck = JsonSerializer.Serialize(result, Json);
+            var json = JsonSerializer.Serialize(result, Json);
+            if (instance is not null)
+            {
+                instance.LastPortCheck = json;
+            }
+
+            if (installation is not null)
+            {
+                installation.LastPortCheck = json;
+            }
+
             await db.SaveChangesAsync(context.RequestAborted);
         }
 
         return (result, Refusal.None, 0);
     }
 
-    private static async Task<IResult> CheckAsync(HttpContext context, ServicesDbContext db, PortCheck check, PortCheckLimits limits)
+    private static async Task<IResult> CheckAsync(HttpContext context, ServicesDbContext db, PortCheck check, PortCheckLimits limits, ServicesOptions options)
     {
         Instance? instance = null;
-        if (context.Request.Headers.Authorization.Count > 0)
+        Installation? installation = null;
+        if (Cloud.InstallationAuth.HasInstallationKey(context))
+        {
+            // A linked installation (docs/SERVICES.md "Linking a MatOS"): the check of an own domain, or before it has a name.
+            installation = (await Cloud.InstallationAuth.AuthenticateAsync(context, db))?.Installation;
+            if (installation is null)
+            {
+                return Results.Unauthorized();
+            }
+        }
+        else if (context.Request.Headers.Authorization.Count > 0)
         {
             instance = await InstanceAuth.AuthenticateAsync(context, db);
             if (instance is null)
             {
                 return Results.Unauthorized();
             }
+        }
+        else if (options.Accounts.Required)
+        {
+            // The check of MatOS is a service of the cloud: a linked installation or a name of its own. The page of DynDNS keeps one for everybody.
+            return Results.Json(new ApiError("account-required"), statusCode: StatusCodes.Status401Unauthorized);
         }
 
         int? port = null;
@@ -96,7 +122,7 @@ public static class PortsApi
             return Results.BadRequest(new ApiError("invalid-port"));
         }
 
-        var (result, refusal, retryAfter) = await RunAsync(context, port, instance, db, check, limits);
+        var (result, refusal, retryAfter) = await RunAsync(context, port, instance, db, check, limits, installation);
         switch (refusal)
         {
             case Refusal.NotPublic:

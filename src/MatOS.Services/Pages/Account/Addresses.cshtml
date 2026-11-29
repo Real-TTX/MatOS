@@ -1,0 +1,80 @@
+@page
+@model MatOS.Services.Pages.Account.AddressesModel
+@{
+    ViewData["Title"] = "Addresses";
+    ViewData["PageSub"] = $"Your free addresses below {Model.Options.Zone}: {Model.Names.Count} of {Model.Limit}.";
+    ViewData["Crumbs"] = Crumbs.Of(("Addresses", null));
+}
+
+@if (Model.Names.Count == 0)
+{
+    <div class="mat-empty">
+        <span class="mat-empty__icon"><icon name="globe" /></span>
+        <div class="mat-empty__title">No address yet</div>
+        <p>A MatOS gets one in its first start or in <em>Settings, Address</em>. Here you can also get one for a router or a script (DynDNS).</p>
+        <a class="mat-btn mat-btn--primary" href="/account/address"><icon name="plus" /><span>New address</span></a>
+    </div>
+}
+else
+{
+    <div class="mat-table-wrap">
+        <table class="mat-table">
+            <caption class="mat-sr-only">Your addresses</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Address</th>
+                    <th scope="col">For</th>
+                    <th scope="col">Assigned to</th>
+                    <th scope="col" class="mat-hide-sm">Mode</th>
+                    <th scope="col" class="mat-hide-sm">Status</th>
+                    <th scope="col"><span class="mat-sr-only">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var a in Model.Names)
+                {
+                    <tr>
+                        <td data-label="Address"><div class="mat-table__name"><a class="mat-mono" href="/account/address?name=@a.Name">@a.Name.@Model.Options.Zone</a></div></td>
+                        <td data-label="For">@PortalViews.Kind(a)</td>
+                        <td data-label="Assigned to">@Model.AssignedTo(a)</td>
+                        <td data-label="Mode" class="mat-hide-sm">@(a.Mode == InstanceMode.Direct ? "Direct" : "Tunnel")</td>
+                        <td data-label="Status" class="mat-hide-sm">
+                            @if (a.Blocked)
+                            {
+                                <span class="mat-pill mat-pill--error">Blocked</span>
+                            }
+                            else if (Model.Connected(a.Name))
+                            {
+                                <span class="mat-pill mat-pill--ok">Tunnel up</span>
+                            }
+                            else if (a.PublicIpv4 is not null || a.PublicIpv6 is not null)
+                            {
+                                <span class="mat-pill mat-pill--info">@(a.PublicIpv4 ?? a.PublicIpv6)</span>
+                            }
+                            else
+                            {
+                                <span class="mat-pill mat-pill--plain">Not in use</span>
+                            }
+                        </td>
+                        <td class="mat-table__cell-actions">
+                            <div class="mat-table__actions">
+                                <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/account/address?name=@a.Name" aria-label="Edit @a.Name" data-tip="Edit"><icon name="edit" /></a>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<div class="mat-actions">
+    @if (Model.Names.Count < Model.Limit)
+    {
+        <a class="mat-btn mat-btn--primary" href="/account/address"><icon name="plus" /><span>New address</span></a>
+    }
+    else
+    {
+        <p class="mat-muted">Your account holds as many addresses as it may (@Model.Limit). Give one back for a new one.</p>
+    }
+</div>

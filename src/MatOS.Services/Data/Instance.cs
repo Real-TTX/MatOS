@@ -60,6 +60,21 @@ public sealed class Instance
 
     public DateTime? BlockedAt { get; set; }
 
+    /// <summary>
+    /// The block came from the block of its account (<see cref="Account.Blocked"/>): unblocking the account unblocks it again, a block of the name of its
+    /// own stays.
+    /// </summary>
+    public bool BlockedByAccount { get; set; }
+
+    /// <summary>
+    /// The Mattiverse account that holds the name (docs/SERVICES.md "Several addresses per account"); null for a name registered before the accounts, which
+    /// keeps working until an account claims it.
+    /// </summary>
+    public long? AccountId { get; set; }
+
+    /// <summary>The installation of that account the name is assigned to; null while it is assigned to none (a spare, or a DynDNS name).</summary>
+    public long? InstallationId { get; set; }
+
     /// <summary>Its own domains on the tunnel (docs/SERVICES.md "Your own domain through the tunnel").</summary>
     public List<CustomDomain> Domains { get; set; } = [];
 

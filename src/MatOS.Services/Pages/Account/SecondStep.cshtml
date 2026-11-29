@@ -1,0 +1,57 @@
+@page
+@model MatOS.Services.Pages.Account.SecondStepModel
+@{
+    ViewData["Title"] = Model.Codes is null ? "Turn on the second step" : "Your recovery codes";
+    ViewData["PageSub"] = Model.Codes is null ? "An authenticator app on your phone gives a new code every 30 seconds." : "Keep them where you keep your passwords.";
+    ViewData["Crumbs"] = Crumbs.Of(("Account", "/account/settings?tab=security"), ("Second step", null));
+    ViewData["Width"] = "narrow";
+}
+
+@if (Model.Codes is { } codes)
+{
+    <div class="mat-alert mat-alert--success" role="status"><icon name="check-circle" /><div class="mat-alert__body">The second step is on.</div></div>
+    <section class="mat-card" aria-labelledby="codes-title">
+        <div class="mat-card__head"><icon name="key" /><h2 class="mat-card__title" id="codes-title">Recovery codes</h2></div>
+        <div class="mat-card__body mat-stack">
+            <p><strong>They are shown only this once.</strong> Each opens your account once in place of a code, when your phone is lost.</p>
+            <pre id="codes" class="mat-code msv-wrap">@string.Join("\n", codes)</pre>
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="button" class="mat-btn mat-btn--secondary" data-copy="#codes" hidden><icon name="copy" /><span>Copy the codes</span></button>
+                <a class="mat-btn mat-btn--primary" href="/account/settings?tab=security"><icon name="check" /><span>Done</span></a>
+            </div>
+        </div>
+    </section>
+}
+else
+{
+    <form method="post" class="mat-form" novalidate>
+        <input type="hidden" name="pending" value="@Model.Pending" />
+        <partial name="_ValidationSummary" />
+        <section class="mat-card" aria-labelledby="scan-title">
+            <div class="mat-card__head"><icon name="smartphone" /><h2 class="mat-card__title" id="scan-title">1. Add the account to your app</h2></div>
+            <div class="mat-card__body mat-stack">
+                <p>Scan the code with an authenticator app (any app for "TOTP" codes), or type the key into it.</p>
+                <svg class="msv-qr" viewBox="-4 -4 @(Model.QrSize + 8) @(Model.QrSize + 8)" role="img" aria-label="QR code of the key" shape-rendering="crispEdges">
+                    <rect class="msv-qr__ground" x="-4" y="-4" width="@(Model.QrSize + 8)" height="@(Model.QrSize + 8)" />
+                    <path class="msv-qr__dots" d="@Model.QrPath" />
+                </svg>
+                <pre id="secret" class="mat-code msv-wrap">@Model.SecretText</pre>
+                <div class="mat-btn-row mat-btn-row--plain">
+                    <button type="button" class="mat-btn mat-btn--secondary" data-copy="#secret" hidden><icon name="copy" /><span>Copy the key</span></button>
+                </div>
+            </div>
+        </section>
+        <section class="mat-card" aria-labelledby="code-title">
+            <div class="mat-card__head"><icon name="shield" /><h2 class="mat-card__title" id="code-title">2. Enter its code</h2></div>
+            <div class="mat-card__body">
+                <mat-field label="Code" for-id="code" hint="The six digits the app shows now.">
+                    <input id="code" name="code" class="mat-input" inputmode="numeric" autocomplete="one-time-code" required maxlength="10" data-msg-required="Please enter the code." />
+                </mat-field>
+            </div>
+        </section>
+        <div class="mat-btn-row">
+            <button type="submit" class="mat-btn mat-btn--primary"><icon name="check" /><span>Turn on</span></button>
+            <a href="/account/settings?tab=security" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        </div>
+    </form>
+}

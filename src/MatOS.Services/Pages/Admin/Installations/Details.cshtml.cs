@@ -69,6 +69,9 @@ public sealed class DetailsModel(
 
     public IReadOnlyList<TunnelSessionEntry> Sessions { get; private set; } = [];
 
+    /// <summary>The e-mail address of the Mattiverse account that holds the name; null for a name from before the accounts.</summary>
+    public string? AccountEmail { get; private set; }
+
     public async Task<IActionResult> OnGetAsync()
     {
         if (!await LoadAsync())
@@ -80,6 +83,9 @@ public sealed class DetailsModel(
         Domains = Instance.Domains.OrderBy(d => d.Domain, StringComparer.Ordinal).ToList();
         History = await admin.HistoryAsync(Instance.Name, ct);
         PortCheck = ReadPortCheck(Instance.LastPortCheck);
+        AccountEmail = Instance.AccountId is { } accountId
+            ? await db.Accounts.AsNoTracking().Where(a => a.Id == accountId).Select(a => a.Email).FirstOrDefaultAsync(ct)
+            : null;
 
         // Its statistics, from its registration on (an earlier holder of the name is not this installation: InstanceUsage).
         Period = StatsPeriod.Of(PeriodKey, Now);

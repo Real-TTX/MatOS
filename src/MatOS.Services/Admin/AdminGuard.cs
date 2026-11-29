@@ -17,7 +17,7 @@ namespace MatOS.Services.Admin;
 /// A guess is reserved before its password is checked (<see cref="Begin"/>): guesses sent at once all count, the checks cannot be raced. Kept in memory:
 /// a restart is not something an attacker can cause, and the tables cannot grow past what the limits let through.
 /// </summary>
-public sealed class AdminGuard(TimeProvider time, ILogger<AdminGuard>? logger = null)
+public class AdminGuard(TimeProvider time, ILogger<AdminGuard>? logger = null)
 {
     public const int MaxFailures = 5;
 
@@ -77,7 +77,7 @@ public sealed class AdminGuard(TimeProvider time, ILogger<AdminGuard>? logger = 
                 if (!_warned)
                 {
                     _warned = true;
-                    logger?.LogWarning("More than {Max} wrong passwords in a minute at the sign-in of /admin: refused from unknown networks for the rest of the minute", MaxFailuresPerMinute);
+                    logger?.LogWarning("More than {Max} wrong passwords in a minute at the sign-in of {Area}: refused from unknown networks for the rest of the minute", MaxFailuresPerMinute, Area);
                 }
 
                 return AdminAttempt.Refuse(null);
@@ -160,6 +160,9 @@ public sealed class AdminGuard(TimeProvider time, ILogger<AdminGuard>? logger = 
             }
         }
     }
+
+    /// <summary>Where the guard stands (the warning of the log names it).</summary>
+    protected virtual string Area => "/admin";
 
     private static string Network(IPAddress client) => Networks.LimitKey(client, Ipv6Prefix);
 
@@ -262,4 +265,13 @@ public sealed class AdminAttempt : IDisposable
             _guard!.End(_key, _network, succeeded);
         }
     }
+}
+
+/// <summary>
+/// The same guard for the sign-in of the Mattiverse accounts (<c>/account</c>) and their second step: its own counts, so a flood at one of the two sign-ins
+/// never locks the other (docs/SERVICES.md "Mattiverse accounts").
+/// </summary>
+public sealed class AccountGuard(TimeProvider time, ILogger<AdminGuard>? logger = null) : AdminGuard(time, logger)
+{
+    protected override string Area => "/account";
 }

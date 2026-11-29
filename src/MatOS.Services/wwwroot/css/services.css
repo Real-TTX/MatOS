@@ -68,3 +68,15 @@
 
 /* The honeypot of the registration: a field people never see (nor a screen reader: aria-hidden) and bots fill in. */
 .msv-honeypot { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+
+/* ---- The portal (Pages/Account): the QR code of the second step ----
+   A scanner wants dark squares on a light ground in either theme: light theme the text colour on the surface, dark theme the other way round. */
+.msv-qr { display: block; width: min(100%, 220px); height: auto; border-radius: var(--mat-radius-sm); }
+.msv-qr__ground { fill: var(--mat-surface); }
+.msv-qr__dots { fill: var(--mat-text); }
+:root[data-theme="dark"] .msv-qr__ground { fill: var(--mat-text); }
+:root[data-theme="dark"] .msv-qr__dots { fill: var(--mat-surface); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .msv-qr__ground { fill: var(--mat-text); }
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .msv-qr__dots { fill: var(--mat-surface); }
+}

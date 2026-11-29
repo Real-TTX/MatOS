@@ -12,6 +12,9 @@ public sealed class IndexModel(ServicesOptions options) : PublicPageModel
 {
     public ServicesOptions Options => options;
 
+    /// <summary>The page after an account was deleted (<c>?deleted=1</c>).</summary>
+    public bool Deleted => Request.Query["deleted"] == "1";
+
     public void OnGet()
     {
     }

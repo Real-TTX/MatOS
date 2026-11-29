@@ -1,0 +1,141 @@
+@page
+@model MatOS.Services.Pages.Account.AddressModel
+@{
+    var zone = Model.Options.Zone;
+    var existing = Model.Existing;
+    var title = Model.NewKey is not null ? $"{Model.NewKey.Address} is ready" : existing is null ? "New address" : $"{existing.Name}.{zone}";
+    ViewData["Title"] = title;
+    ViewData["PageSub"] = existing is null ? $"A free name below {zone}, for a MatOS or for a router." : PortalViews.Kind(existing);
+    ViewData["Crumbs"] = Crumbs.Of(("Addresses", "/account/addresses"), (title, null));
+    ViewData["Width"] = "narrow";
+}
+
+@if (Model.NewKey is { } key)
+{
+    <section class="mat-card" aria-labelledby="key-title">
+        <div class="mat-card__head"><icon name="key" /><h2 class="mat-card__title" id="key-title">The key</h2></div>
+        <div class="mat-card__body mat-stack">
+            <p><strong>It is shown only this once.</strong> Put it into your router or your program now; a new one can be made on this page later (the old one stops then).</p>
+            <pre id="key" class="mat-code msv-wrap">@Model.KeyText</pre>
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="button" class="mat-btn mat-btn--secondary" data-copy="#key" hidden><icon name="copy" /><span>Copy the key</span></button>
+            </div>
+        </div>
+    </section>
+
+    <section class="mat-card" aria-labelledby="setup-title">
+        <div class="mat-card__head"><icon name="settings" /><h2 class="mat-card__title" id="setup-title">Settings</h2></div>
+        <div class="mat-card__body mat-stack">
+            <partial name="/Pages/DynDns/_DynDnsSetup.cshtml" model="key" />
+        </div>
+    </section>
+
+    <div class="mat-btn-row mat-btn-row--plain">
+        <a class="mat-btn mat-btn--secondary" href="/account/addresses"><icon name="back" /><span>Back to the addresses</span></a>
+    </div>
+}
+else if (existing is null)
+{
+    <form method="post" class="mat-form" novalidate autocomplete="off">
+        <partial name="_ValidationSummary" />
+        <div class="mat-card"><div class="mat-card__body mat-stack">
+            <mat-field label="Name" for-id="name" required="true">
+                <div class="mat-input-group">
+                    <input type="text" class="mat-input" id="name" name="Name" value="@Model.Name" required minlength="3" maxlength="32" pattern="[A-Za-z0-9\-]+"
+                           spellcheck="false" autocapitalize="none" aria-describedby="name-status" data-name-check="/api/v1/names/"
+                           data-msg-required="Please type the name you want." data-msg-pattern="Letters, digits and hyphens only." data-msg-range="3 to 32 characters." />
+                    <span class="mat-input-addon">.@(zone)</span>
+                </div>
+                <span class="mat-hint" id="name-status" aria-live="polite">3 to 32 characters: letters, digits and hyphens.</span>
+            </mat-field>
+
+            <fieldset class="mat-field mat-fieldset">
+                <legend class="mat-legend">For</legend>
+                <div class="mat-choices">
+                    <label class="mat-choice">
+                        <input type="radio" name="Kind" value="matos" checked="@(Model.Kind != "dyndns")" />
+                        <span class="mat-choice__text"><strong>A MatOS</strong><small>Its apps at &lt;app&gt;.name.@zone, through the tunnel or directly.</small></span>
+                    </label>
+                    <label class="mat-choice">
+                        <input type="radio" name="Kind" value="dyndns" checked="@(Model.Kind == "dyndns")" />
+                        <span class="mat-choice__text"><strong>A router or a script</strong><small>DynDNS: a FritzBox, ddclient or a script keeps it on your IP address.</small></span>
+                    </label>
+                </div>
+            </fieldset>
+
+            <div class="mat-field" data-show-if="Kind" data-show-value="matos" hidden="@(Model.Kind == "dyndns")">
+                <label class="mat-label" for="InstallationId">Assign to</label>
+                <select id="InstallationId" name="InstallationId" class="mat-select">
+                    <option value="">No MatOS yet</option>
+                    @foreach (var i in Model.Installations)
+                    {
+                        <option value="@i.Id" selected="@(Model.InstallationId == i.Id)">@i.Label</option>
+                    }
+                </select>
+                <span class="mat-hint">The MatOS then uses it in <em>Settings, Address</em>.</span>
+            </div>
+        </div></div>
+
+        <div class="mat-btn-row">
+            <button type="submit" class="mat-btn mat-btn--primary"><icon name="check" /><span>Get the address</span></button>
+            <a href="/account/addresses" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        </div>
+    </form>
+}
+else
+{
+    <div class="mat-stack mat-stack--lg">
+        <div class="mat-card"><div class="mat-card__body">
+            <dl class="mat-kv">
+                <dt>Address</dt><dd class="mat-mono">@existing.Name.@zone</dd>
+                <dt>For</dt><dd>@PortalViews.Kind(existing)</dd>
+                <dt>Mode</dt><dd>@(existing.Mode == InstanceMode.Direct ? "Direct: the name points to an IP address" : "Tunnel: through the Mattiverse Cloud")</dd>
+                <dt>IPv4</dt><dd class="mat-mono">@AdminFormat.Text(existing.PublicIpv4)</dd>
+                <dt>IPv6</dt><dd class="mat-mono">@AdminFormat.Text(existing.PublicIpv6)</dd>
+                <dt>Tunnel</dt><dd>@(Model.Connected ? "Connected" : "Not connected")</dd>
+                <dt>Last seen</dt><dd>@AdminFormat.Time(existing.LastSeen)</dd>
+                @if (existing.Blocked)
+                {
+                    <dt>Blocked</dt><dd><span class="mat-pill mat-pill--error">Blocked</span> @existing.BlockedReason</dd>
+                }
+            </dl>
+        </div></div>
+
+        <form method="post" class="mat-form" novalidate>
+            <input type="hidden" name="name" value="@existing.Name" />
+            <partial name="_ValidationSummary" />
+            @if (!existing.DynDnsOnly)
+            {
+                <div class="mat-card"><div class="mat-card__body">
+                    <div class="mat-field">
+                        <label class="mat-label" for="InstallationId">Assigned to</label>
+                        <select id="InstallationId" name="InstallationId" class="mat-select">
+                            <option value="">No MatOS</option>
+                            @foreach (var i in Model.Installations)
+                            {
+                                <option value="@i.Id" selected="@(existing.InstallationId == i.Id)">@i.Label</option>
+                            }
+                        </select>
+                        <span class="mat-hint">Moving it ends it in the MatOS of before: that one stops reaching it, the new one uses it in <em>Settings, Address</em>.</span>
+                    </div>
+                </div></div>
+            }
+
+            <div class="mat-btn-row">
+                @if (!existing.DynDnsOnly)
+                {
+                    <button type="submit" asp-page-handler="Assign" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
+                }
+                else
+                {
+                    <button type="submit" asp-page-handler="Key" class="mat-btn mat-btn--primary" data-confirm="Make a new key for @existing.Name.@zone? The old key stops at once: your router needs the new one." data-confirm-ok="New key"><icon name="key" /><span>New key</span></button>
+                }
+                <a href="/account/addresses" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+                <span class="mat-btn-row__spacer"></span>
+                <button type="submit" asp-page-handler="Release" formnovalidate class="mat-btn mat-btn--danger mat-btn--end"
+                        data-confirm="Give @existing.Name.@zone back? It stops working at once, and anybody may take the name after." data-confirm-ok="Give back"><icon name="trash" /><span>Give back</span></button>
+            </div>
+        </form>
+    </div>
+}
+

@@ -1,0 +1,19 @@
+@page
+@model MatOS.Services.Pages.Account.SignOutModel
+@{
+    Layout = "_Bare";
+    ViewData["Title"] = "Sign out";
+    ViewData["Brand"] = "Mattiverse Cloud";
+}
+
+<div class="mat-auth__card">
+    <div class="mat-auth__brand">
+        @Ui.Logo("lg")
+        <h1>Sign out</h1>
+    </div>
+    <form method="post" class="mat-form" novalidate>
+        <div class="mat-btn-row mat-btn-row--plain">
+            <button type="submit" class="mat-btn mat-btn--primary mat-btn--block"><icon name="logout" /><span>Sign out</span></button>
+        </div>
+    </form>
+</div>
