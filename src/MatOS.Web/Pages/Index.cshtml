@@ -373,6 +373,18 @@
     async Task AppWidget(IndexModel.HomeItem item, AppWidgetView w, string size)
     {
         var css = $"os-widget {size} os-appwidget" + (w.Tone is "warn" or "error" ? " os-widget--warn" : string.Empty);
+        if (w.Asleep)
+        {
+            @* The app does not answer (stopped, or not in time): the widget keeps its place and size and says so, calmly; it leads to the app's page (to start it). *@
+            var tile = Model.Tiles.FirstOrDefault(t => t.App.Id == w.App.Id);
+            var state = tile is null || tile.Status.Css == "online" ? "Not answering" : tile.Status.Text;
+            <a class="os-widget @size os-appwidget os-widget--asleep" href="@(tile?.Details)" data-window="@(tile?.Details)" data-title="@w.App.Name" title="@w.App.Name · @state" data-widget data-asleep @Home(item)>
+                <partial name="_AppWidgetHead" model="w" />
+                <span class="os-widget__empty">@Ui.Icon("pause")<span>@state</span><small>Back when @w.App.Name runs</small></span>
+            </a>
+            return;
+        }
+
         if (w.Widget.Kind == "list")
         {
             <section class="@css" aria-label="@w.Widget.Label · @w.App.Name" data-widget @Home(item)>

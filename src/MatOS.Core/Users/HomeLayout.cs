@@ -58,6 +58,45 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
     /// <summary>A key of a folder of the person's: <c>f:</c> and a name of its own, never the folder of the system.</summary>
     public static bool IsFolderKey(string? key) => IsKey(key) && key!.StartsWith("f:", StringComparison.Ordinal) && key.Length > 2 && key != SystemFolder;
 
+    /// <summary>A key of a widget of an app (<c>w:&lt;slug&gt;/&lt;widget&gt;</c>), taken apart; false for any other key (<c>w:today</c>, an app, a folder).</summary>
+    public static bool TryAppWidget(string? key, out string slug, out string widget)
+    {
+        slug = widget = string.Empty;
+        if (!IsKey(key) || !key!.StartsWith("w:", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var slash = key.IndexOf('/', StringComparison.Ordinal);
+        if (slash <= 2 || slash == key.Length - 1 || key.IndexOf('/', slash + 1) >= 0)
+        {
+            return false;
+        }
+
+        slug = key[2..slash];
+        widget = key[(slash + 1)..];
+        return true;
+    }
+
+    /// <summary>
+    /// A name for a widget whose app said nothing yet (it keeps its place while the app is stopped): its id in words, <c>todayTasks</c> as "Today tasks",
+    /// <c>disk-usage</c> as "Disk usage".
+    /// </summary>
+    public static string WidgetName(string id)
+    {
+        var words = WordPattern().Matches(id).Select(m => m.Value.ToLowerInvariant()).ToList();
+        if (words.Count == 0)
+        {
+            return id;
+        }
+
+        var text = string.Join(' ', words);
+        return char.ToUpperInvariant(text[0]) + text[1..];
+    }
+
+    [GeneratedRegex(@"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")]
+    private static partial Regex WordPattern();
+
     /// <summary>The name of a folder as it is kept: trimmed, 1 to <see cref="MaxFolderName"/> characters, no control character; <c>null</c> when it is none.</summary>
     public static string? FolderName(string? name)
     {

@@ -251,6 +251,42 @@ public class HomeLayoutTests
     }
 
     [Theory]
+    [InlineData("w:matdo/todayTasks", true, "matdo", "todayTasks")]
+    [InlineData("w:matdrive/storage", true, "matdrive", "storage")]
+    [InlineData("w:today", false, "", "")]
+    [InlineData("a:matdo/tasks", false, "", "")]
+    [InlineData("w:/storage", false, "", "")]
+    [InlineData("w:matdo/", false, "", "")]
+    [InlineData("w:a/b/c", false, "", "")]
+    [InlineData(null, false, "", "")]
+    public void TryAppWidget_TakesTheKeyOfAWidgetOfAnAppApart(string? key, bool ok, string slug, string widget)
+    {
+        Assert.Equal(ok, HomeLayout.TryAppWidget(key, out var s, out var w));
+        Assert.Equal((slug, widget), (s, w));
+    }
+
+    [Theory]
+    [InlineData("todayTasks", "Today tasks")]
+    [InlineData("storage", "Storage")]
+    [InlineData("disk-usage", "Disk usage")]
+    [InlineData("activeUsers_7d", "Active users 7 d")]
+    [InlineData("CPU", "Cpu")]
+    [InlineData("--", "--")]
+    public void WidgetName_IsTheIdInWords(string id, string name) => Assert.Equal(name, HomeLayout.WidgetName(id));
+
+    [Fact]
+    public void AWidgetOfAStoppedApp_KeepsItsPlace_WhenTheHomeScreenHasIt()
+    {
+        // the page draws it asleep (IndexModel.AsleepWidget), so it is one of the things now and stays where the person put it
+        var layout = Layout("""{"pages":[["w:today","w:matdo/todayTasks","a:matdo"]],"sizes":{"w:matdo/todayTasks":"wide"}}""");
+
+        var arranged = layout.Arrange(["w:today", "w:matdo/todayTasks", "a:matdo"]);
+
+        Assert.Equal(["w:today", "w:matdo/todayTasks", "a:matdo"], Assert.Single(arranged.Pages));
+        Assert.Equal("wide", layout.SizeOf("w:matdo/todayTasks", HomeLayout.SizeNames, "small"));
+    }
+
+    [Theory]
     [InlineData("a:matdo", true, false)]
     [InlineData("a:matdrive/files", true, false)]
     [InlineData("s:settings", true, false)]

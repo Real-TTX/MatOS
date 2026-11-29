@@ -16,7 +16,10 @@ public sealed record LauncherTile(string Key, string LauncherId, string Label, s
 /// <summary>A row of a widget: a label and a value (<c>tiles</c>), or a title, a line and an address (<c>list</c>).</summary>
 public sealed record WidgetRow(string Title, string? Text, string Tone, string? Window = null, string? Tab = null);
 
-/// <summary>A widget an app put on the home screen (<c>contributes.widgets</c>), with its values as text.</summary>
+/// <summary>
+/// A widget an app put on the home screen (<c>contributes.widgets</c>), with its values as text. <paramref name="Asleep"/>: the app does not answer now (stopped, or not
+/// in time); the widget keeps its place and size from what the app said last, and says so instead of values.
+/// </summary>
 public sealed record AppWidgetView(
     InstalledApp App,
     PlatformWidget Widget,
@@ -27,7 +30,8 @@ public sealed record AppWidgetView(
     string? Value,
     string Tone,
     int? Percent,
-    IReadOnlyList<WidgetRow> Rows);
+    IReadOnlyList<WidgetRow> Rows,
+    bool Asleep = false);
 
 /// <summary>What the apps add to the home screen, for the person looking at it.</summary>
 public sealed record HomeAdditions(IReadOnlyDictionary<long, IReadOnlyList<LauncherTile>> Launchers, IReadOnlyList<AppWidgetView> Widgets, int? RefreshSeconds);
@@ -51,7 +55,8 @@ public sealed class HomeContributions
     }
 
     /// <param name="person">What MatIdentity says the person may use and their role in each app (null: nothing, the rules of <c>audience</c> as they always were).</param>
-    public async Task<HomeAdditions> BuildAsync(IEnumerable<InstalledApp> apps, bool isAdmin, HttpRequest request, CancellationToken ct, PersonApps? person = null)
+    /// <param name="notRunning">The apps Docker says do not run now: their launchers and widgets come from what they said last, asleep, and they are not asked (it would only wait).</param>
+    public async Task<HomeAdditions> BuildAsync(IEnumerable<InstalledApp> apps, bool isAdmin, HttpRequest request, CancellationToken ct, PersonApps? person = null, IReadOnlySet<long>? notRunning = null)
     {
         var launchers = new Dictionary<long, IReadOnlyList<LauncherTile>>();
         var widgets = new List<AppWidgetView>();
@@ -59,11 +64,13 @@ public sealed class HomeContributions
 
         // The definitions in parallel: an app that is slow or stopped must not hold the others up (each has a short timeout and is kept a while).
         var described = apps.Where(_manifests.Describes).ToList();
-        var definitions = await Task.WhenAll(described.Select(async a => (App: a, Definition: await _manifests.GetAsync(a, ct: ct))));
+        var definitions = await Task.WhenAll(described.Select(async a => (App: a, Definition: notRunning?.Contains(a.Id) == true ? null : await _manifests.GetAsync(a, ct: ct))));
 
-        foreach (var (app, definition) in definitions)
+        foreach (var (app, answered) in definitions)
         {
-            if (definition?.Contributes is not { } contributes)
+            // An app that does not answer now (stopped, or not in time) keeps its launchers and widgets from what it said last: in their places, asleep.
+            var asleep = answered is null;
+            if ((answered ?? _manifests.LastKnown(app)) is not { Contributes: { } contributes } definition)
             {
                 continue;
             }
@@ -83,7 +90,7 @@ public sealed class HomeContributions
                     .OfType<QuickItem>()
                     .ToList();
                 long? badge = null;
-                if (launcher.Badge is { } key && (await StateAsync()).TryGetValue(key, out var value) && value.Value.ValueKind == JsonValueKind.Number && value.Value.TryGetInt64(out var count) && count > 0)
+                if (!asleep && launcher.Badge is { } key && (await StateAsync()).TryGetValue(key, out var value) && value.Value.ValueKind == JsonValueKind.Number && value.Value.TryGetInt64(out var count) && count > 0)
                 {
                     badge = count;
                 }
@@ -99,11 +106,12 @@ public sealed class HomeContributions
 
             foreach (var widget in (contributes.Widgets ?? []).Where(w => ShellRules.Sees(w.Audience, w.Roles, isAdmin, launcher: false, role, firstRole)))
             {
-                var view = await WidgetAsync(app, definition, widget, root, StateAsync, ct);
+                var view = await WidgetAsync(app, definition, widget, root, StateAsync, asleep, ct);
                 if (view is not null)
                 {
                     widgets.Add(view);
-                    if (widget.Refresh is { } seconds)
+                    // asleep: it is looked at again every minute, so that it wakes up by itself when its app runs again
+                    if ((asleep ? 60 : widget.Refresh) is { } seconds)
                     {
                         refresh = Math.Min(refresh ?? int.MaxValue, Math.Max(30, seconds));
                     }
@@ -131,12 +139,20 @@ public sealed class HomeContributions
         PlatformWidget widget,
         string? root,
         Func<Task<IReadOnlyDictionary<string, PlatformValue>>> stateAsync,
+        bool asleep,
         CancellationToken ct)
     {
         var size = widget.Size switch { "medium" => "os-w2x2", "wide" => "os-w4x2", _ => "os-w2" };
         var icon = widget.Icon is { } named && _toolkit.IconNames.Contains(named) ? named : "apps";
         var window = widget.Url is { } url && ShellRules.IsPath(url) ? ShellRules.WindowOf(app, url) : null;
         var tab = window is not null && root is not null ? root + widget.Url : null;
+
+        // The app does not answer: the widget keeps its place and size, and says so (no values are asked, which would only wait for the timeout).
+        if (asleep)
+        {
+            var shows = widget.Kind == "list" || (widget.Items ?? []).Any(k => definition.State.Any(s => s.Key == k));
+            return shows ? new AppWidgetView(app, widget, size, icon, window, tab, null, "ok", null, [], Asleep: true) : null;
+        }
 
         if (widget.Kind == "list")
         {

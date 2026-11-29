@@ -51,6 +51,7 @@ public sealed class AppManifests
 {
     private static readonly TimeSpan DefinitionLife = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan MissingLife = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan LastKnownLife = TimeSpan.FromDays(30);
     private static readonly TimeSpan ValueLife = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(3);
 
@@ -98,8 +99,23 @@ public sealed class AppManifests
         }
 
         _cache.Set(key, definition, definition is null ? MissingLife : DefinitionLife);
+        if (definition is not null)
+        {
+            _cache.Set(LastKey(app), definition, LastKnownLife);
+        }
+
         return definition;
     }
+
+    /// <summary>
+    /// The last definition the app gave while this MatOS runs, also when it is stopped now or does not answer: the home screen keeps its launchers and widgets in
+    /// their places from it, without values (docs/ARCHITECTURE.md "The home screen"). Null when it never answered since MatOS started.
+    /// </summary>
+    public PlatformDefinition? LastKnown(InstalledApp app)
+        => SpeaksContract(app) && _cache.TryGet<PlatformDefinition>(LastKey(app), out var known) ? known : null;
+
+    // not under "<id>:", which ManifestCache.Forget drops after an install or an update: the next answer replaces it anyway
+    private static string LastKey(InstalledApp app) => $"last:{app.Id}";
 
     /// <summary>The values of the tiles of the app (empty when it does not answer in time).</summary>
     public async Task<IReadOnlyDictionary<string, PlatformValue>> StateAsync(InstalledApp app, CancellationToken ct = default)

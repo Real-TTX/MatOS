@@ -2127,6 +2127,53 @@ async function homeMenuDockFolders(page, signedIn) {
     expectEqual(await page.locator('.os-folderbtn[data-home-key^="f:"]:not([data-home-key="f:system"])').count(), 0, 'reset: no folder of the person');
   });
 
+  await check('a widget of a stopped app keeps its place and size and says so, also through a save; it wakes up when the app runs again', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await reset();
+    await page.reload({ waitUntil: 'networkidle' });
+    const key = await page.evaluate(() => { const w = document.querySelector('[data-home-key^="w:"][data-home-key*="/"]'); return w ? w.getAttribute('data-home-key') : null; });
+    if (!key) { console.log('      no app with a widget is installed: nothing to stop'); return; }
+    const slug = key.slice(2, key.indexOf('/'));
+    const details = await page.evaluate(s => { const a = document.querySelector(`[data-home-key^="a:${s}"][data-details]`); return a ? a.getAttribute('data-details') : null; }, slug);
+    expectTrue(!!details, 'the page of ' + slug);
+    expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: await token() }, data: { pages: [['w:today', key]], sizes: { [key]: 'wide' } } })).status(), 204, 'the widget second, wide');
+    const lifecycle = async (button, until) => {
+      await page.goto(BASE + details);
+      await page.locator(`form[action*="handler=${button}"] button`).click();
+      for (let i = 0; i < 60; i++) {
+        await page.goto(BASE + details);
+        if (await page.locator(`form[action*="handler=${until}"] button:not([disabled])`).count()) { return; }
+        await page.waitForTimeout(2000);
+      }
+      throw new Error(slug + ': ' + button + ' did not end');
+    };
+    await lifecycle('Stop', 'Start');
+    try {
+      await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+      const widget = page.locator(`.os-page [data-home-key="${key}"]`);
+      expectEqual(await widget.count(), 1, 'the widget is still on the screen');
+      expectEqual(await widget.getAttribute('data-asleep'), '', 'asleep');
+      expectEqual(await widget.getAttribute('data-size'), 'wide', 'in its size');
+      expectEqual(await page.locator('.os-page').first().locator(':scope > [data-home-key]').nth(1).getAttribute('data-home-key'), key, 'at its place');
+      expectTrue(/Stopped|Not running|Exited/i.test(await widget.innerText()), 'it says the app is stopped: ' + (await widget.innerText()).replace(/\s+/g, ' '));
+      // a change of the home screen meanwhile keeps it
+      await page.locator('[data-home-key="w:today"]').click({ button: 'right', position: { x: 30, y: 30 } });
+      const put = saved();
+      await entry('Wide').click();
+      expectTrue(((await put).request().postDataJSON().pages[0] || []).includes(key), 'a save keeps its place');
+    } finally {
+      await lifecycle('Start', 'Stop');
+    }
+    // the app answers again (it is asked anew after a minute at most): its values come back in the same place
+    let awake = false;
+    for (let i = 0; i < 30 && !awake; i++) {
+      await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+      awake = await page.locator(`.os-page [data-home-key="${key}"]:not([data-asleep])`).count() === 1;
+      if (!awake) { await page.waitForTimeout(5000); }
+    }
+    expectTrue(awake, 'awake again');
+    await reset();
+  });
   await check('the menu of MatOS, a folder and the dock in light, dark and on a phone', async () => {
     for (const [mode, options] of [['light', { viewport: { width: 1360, height: 900 }, colorScheme: 'light' }], ['dark', { viewport: { width: 1360, height: 900 }, colorScheme: 'dark' }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
       const { ctx, page: p } = await signedIn(options);
