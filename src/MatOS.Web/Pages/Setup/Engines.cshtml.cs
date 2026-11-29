@@ -39,8 +39,16 @@ public class EnginesModel : PageModel
     /// <summary>The engines this screen names, in the order they are installed (the address engines follow from the next screen), then the apps of the first start.</summary>
     public static readonly IReadOnlyList<string> Shown = [EngineIds.MatDock, EngineIds.MatIdentity, EngineIds.MatSmtp, .. SetupPlan.StartApps];
 
-    /// <summary>The rows of the screen: <see cref="Shown"/> without an app the catalog does not have (nothing would install it).</summary>
+    /// <summary>
+    /// The rows of the screen: <see cref="Shown"/> without an app the first start does not install (<see cref="SetupPlan.StartAppsOf"/>: the catalog does not
+    /// have it, or has it as a preview), the same rule as the lines of phase 1.
+    /// </summary>
     public IReadOnlyList<string> Rows { get; private set; } = [];
+
+    /// <summary>The sentence under the title: the AI of the apps only when MatAi is one of the rows.</summary>
+    public string Lead => Rows.Contains(SetupPlan.MatAi)
+        ? "MatOS runs on a few engines of its own and brings the AI of your apps. It installs them for you; you do not have to choose anything."
+        : "MatOS runs on a few engines of its own. It installs them for you; you do not have to choose anything.";
 
     /// <summary>The check of Docker in plain words: without Docker nothing can be installed, and Next waits.</summary>
     public DockerAdvice Docker { get; private set; } = new(false, string.Empty, string.Empty);
@@ -115,7 +123,8 @@ public class EnginesModel : PageModel
         var ct = HttpContext.RequestAborted;
         Docker = IndexModel.AdviceFor(await _docker.GetEngineInfoAsync(ct));
         Updates ??= MatOS.Core.Updates.UpdateMode.Normalize((await _config.GetAsync(ct)).Updates.Mode) ?? MatOS.Core.Updates.UpdateMode.Recommended;
-        Rows = Shown.Where(id => EngineIds.IsEngine(id) || _catalog.Get(id) is not null).ToList();
+        var apps = SetupPlan.StartAppsOf(_catalog.Get);
+        Rows = Shown.Where(id => EngineIds.IsEngine(id) || apps.Contains(id)).ToList();
         There = (await _apps.ListAsync(ct))
             .Where(a => Shown.Contains(a.CatalogId) && a.Lifecycle == AppLifecycle.Installed)
             .Select(a => a.CatalogId)
