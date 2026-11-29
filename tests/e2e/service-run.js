@@ -18,8 +18,8 @@ function freePort() {
 }
 
 // listen: the address Kestrel binds (0.0.0.0 so a MatOS in Docker reaches it through host.docker.internal); publicUrl: what the service names itself.
-async function startService({ listen = '127.0.0.1', extra = [] } = {}) {
-  const port = await freePort();
+async function startService({ listen = '127.0.0.1', port: fixed = 0, extra = [] } = {}) {
+  const port = fixed || await freePort();
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'matos-services-e2e-'));
   const base = `http://127.0.0.1:${port}`;
   const child = spawn('dotnet', [
