@@ -286,7 +286,7 @@ public sealed class MatOSTools
     }
 
     [McpServerTool(Name = "list_backups", Title = "List the backups", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("The backups of the apps (MatDock's and MatOS's own), the newest first. The id of one is what restore_backup takes.")]
+    [Description("The backups of the apps and of single volumes (MatDock's and MatOS's own), the newest first, with the plan that made them. The id of one is what restore_backup takes.")]
     public async Task<string> ListBackups(
         [Description("Only the backups of this app (its name from list_apps).")] string? app = null,
         [Description("How many (1 to 200, 50 when left out).")] int? limit = null)
@@ -295,7 +295,7 @@ public sealed class MatOSTools
         var backups = await Service<BackupHub>().ListAsync(Ct);
         var list = backups.Where(b => string.IsNullOrWhiteSpace(app) || b.AppSlug.Equals(app.Trim(), StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(b => b.CreatedUtc).Take(McpRules.Limit(limit, 50, 200))
-            .Select(b => new { id = b.Id, app = b.AppSlug, name = b.AppName, kind = b.Kind, status = b.Status, created = b.CreatedUtc, sizeBytes = b.SizeBytes, consistent = b.Consistent, target = b.TargetName, note = b.Note, error = b.Error });
+            .Select(b => new { id = b.Id, app = b.IsVolume ? null : b.AppSlug, name = b.Subject, volume = b.Volume, plan = b.PlanName, kind = b.Kind, status = b.Status, created = b.CreatedUtc, sizeBytes = b.SizeBytes, consistent = b.Consistent, target = b.TargetName, note = b.Note, error = b.Error });
         return Write(list);
     }
 

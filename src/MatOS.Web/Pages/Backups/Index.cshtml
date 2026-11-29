@@ -107,7 +107,7 @@ else if (Model.EngineOld)
                             <td data-label="Next run" class="mat-hide-sm mat-nowrap">
                                 @if (plan.NextRunUtc is { } next)
                                 {
-                                    @Format.DateTimeLocal(next)
+                                    @IndexModel.NextRunText(plan, next)
                                 }
                                 else
                                 {

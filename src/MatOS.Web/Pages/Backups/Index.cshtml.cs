@@ -76,6 +76,12 @@ public class IndexModel : PageModel
 
     public string AppNameOf(string slug) => AppNames.GetValueOrDefault(slug, slug);
 
+    /// <summary>The next run in the zone of the plan (the one its times are of), else in the time of this computer.</summary>
+    public static string NextRunText(BackupPlan plan, DateTime nextUtc)
+        => !plan.When.IsUtc && TimeZoneInfo.TryFindSystemTimeZoneById(plan.When.TimeZone!, out var zone)
+            ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(nextUtc, DateTimeKind.Utc), zone).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+            : Support.Format.DateTimeLocal(nextUtc);
+
     /// <summary>Where a plan keeps its backups, in words.</summary>
     public string WhereOf(BackupPlan plan) => plan.TargetId is { } id ? TargetNames.GetValueOrDefault(id, "a target that was removed") : "This machine";
 
