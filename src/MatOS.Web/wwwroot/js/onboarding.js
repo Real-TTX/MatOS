@@ -149,7 +149,7 @@
 
   // ------------------------------------------------------------------ the first engines while the way to the apps is chosen (phase 1)
 
-  // One line under the dots: how far MatDock and MatSMTP are, asked every 5 seconds until they are over. A failed one links to the progress screen and its
+  // One line under the dots: how far MatDock, MatSMTP and MatAi are, asked every 5 seconds until they are over. A failed one links to the progress screen and its
   // "Try again". When MatOS does not answer on localhost (Docker Desktop may stop answering it once MatOS joined its network), the line offers 127.0.0.1.
   var phase1 = $('[data-ob-phase1]');
   if (phase1) {

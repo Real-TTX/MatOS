@@ -127,7 +127,7 @@ MatIdentity unless `?local=1`). **Mail**: really sends mail through `MATSMTP_*` 
 | MatCMS | beta | ✅ (`/login`, back-office admins only; members stay local) | ✅ | – | – | the end-to-end test through MatOS (sign-in and mail since Real-TTX/MatCMS#6, both optional in the image, `/login?local=1` always stays); no `/api`, so its entry says what it consumes: `cms.cloud` (a site joins a MatCMS Cloud installed beside it, `matcms` 1.13.405), `identity.oidc`, `mail.smtp` |
 | Matmon | alpha | – | – (own settings) | – | – | the kit; its entry no longer claims `mail.smtp` (the image never read `MATSMTP_*`, the binding only made a relay user) |
 | MatDesign | alpha | – | – | – | – | – |
-| MatAi | preview | ✅ | – | – (own CSP) | ✅ | a remote and a published image |
+| MatAi | preview | ✅ | – | – (own CSP) | ✅ (MatPlatform 2.4.0, provides `ai.openai`) | the end-to-end test through MatOS (pushed 2026-11-28, port 2310; its CI publishes `ghcr.io/real-ttx/matai`), then beta; the first app that consumes `ai.openai` |
 | MatBiz | preview (new) | ✅ (in the code) | – | – | ✅ | `:latest` is still the old Matbiz (repository `Matbiz-old`) and there is no `:nightly`: push `main` of the new MatBiz, then make the entry a beta |
 
 Not in the store: **MatHub** (its image is private), **MatGame2**, **Matarchive**, **Matlan**, **Matstat** (no image).

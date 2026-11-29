@@ -14,7 +14,7 @@ namespace MatOS.Web.Pages.Setup;
 /// certificates that follow from it (for an own domain with a provider: one for all apps or one each). (c) The test (<c>POST /api/setup/test</c>,
 /// <see cref="SetupService.TestAsync"/>: the ports here, MatOS Services and the free name, which is reserved there, the domain and its records, the ports from
 /// outside) and "Set up the rest" (<see cref="SetupService.ContinueAsync"/>). The engines follow from the answers (<see cref="SetupPlan.EnginesFor"/>). The page
-/// belongs to phase 1: MatDock and MatSMTP install meanwhile. A problem keeps the person here with the message, until the way to the apps is confirmed
+/// belongs to phase 1: MatDock, MatSMTP and MatAi install meanwhile. A problem keeps the person here with the message, until the way to the apps is confirmed
 /// (<see cref="SetupPlan.Continued"/>); then the progress screen follows.
 /// </summary>
 public class ChooseModel : PageModel
