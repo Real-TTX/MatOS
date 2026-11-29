@@ -18,7 +18,8 @@ x-matos:
       caption: Who owes whom
     - src: matsplit/new-expense.webp
       caption: A new expense
-  # The platform contract (/api): MatOS fills MAT_API_KEY.
+  # The platform contract (/api, MatPlatform 2.4.0): MatOS fills MAT_API_KEY. Its launcher, quick actions and widgets come from there.
+  # MatSplit sends no mail (guests join through a link), so it consumes no mail.smtp.
   platform: true
   # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds each when its engine is installed.
   consumes:
@@ -40,6 +41,10 @@ x-matos:
       label: Time zone
       default: Europe/Berlin
       advanced: true
+  notes:
+    - Guests join a group through its invite link, without an account.
+    - Everything lies in the volume matsplit-data (/data) - the database, the receipts and the keys; back it up.
+    - The local sign-in stays at /Account/Login?local=1, also while MatIdentity is not reachable.
   credentials:
     - label: Username (without MatIdentity)
       value: admin
@@ -57,6 +62,7 @@ services:
       MATSPLIT_DATA_DIR: /data
       TZ: ${TIMEZONE:-Europe/Berlin}
       MAT_API_KEY: ${MAT_API_KEY}
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
       MATSPLIT_ADMIN_PASSWORD: ${MATSPLIT_ADMIN_PASSWORD}
       MATIDENTITY_AUTHORITY: ${MATIDENTITY_AUTHORITY:-}
       MATIDENTITY_INTERNAL_URL: ${MATIDENTITY_INTERNAL_URL:-}
@@ -65,7 +71,7 @@ services:
     volumes:
       - matsplit-data:/data
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
       interval: 30s
       timeout: 5s
       retries: 3

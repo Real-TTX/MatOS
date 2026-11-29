@@ -66,6 +66,8 @@ public class RouteFrameHeaderTests
             Assert.True(FrameHeaders.TakesOrigins(catalog.Get(engine)), engine);
         }
 
+        // MatSplit reads it since 0.8.0 (MatPlatform 2.4.0): MatOS writes no frame headers on its route.
+        Assert.True(FrameHeaders.TakesOrigins(catalog.Get("matsplit")));
         Assert.False(FrameHeaders.TakesOrigins(catalog.Get("matmail")));
         Assert.False(FrameHeaders.TakesOrigins(catalog.Get("portainer")));
         Assert.False(FrameHeaders.TakesOrigins(null));
