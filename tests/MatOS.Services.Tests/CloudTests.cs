@@ -559,7 +559,7 @@ public sealed partial class CloudTests
     {
         private readonly ConcurrentQueue<CloudMessage> _mails = new();
 
-        public bool CanSend => true;
+        public Task<bool> CanSendAsync(CancellationToken ct = default) => Task.FromResult(true);
 
         public Task SendAsync(CloudMessage message, CancellationToken ct)
         {

@@ -43,7 +43,7 @@ function expectEqual(actual, expected, what) {
 
 const adminPages = name => [
   '/admin', '/admin?period=7d', '/admin/Accounts', '/admin/Installations', `/admin/Installations?q=${name}`, `/admin/Installations/Details?name=${name}`,
-  '/admin/Tunnels', '/admin/Domains', '/admin/Statistics', '/admin/Statistics?period=12m', '/admin/Users', '/admin/Users/Edit', '/admin/Settings',
+  '/admin/Tunnels', '/admin/Domains', '/admin/Statistics', '/admin/Statistics?period=12m', '/admin/Users', '/admin/Users/Edit', '/admin/Mail', '/admin/Settings',
   '/admin/Account', '/admin/Account?tab=password',
 ];
 const portalPages = ['/account', '/account/addresses', '/account/address', '/account/settings', '/account/settings?tab=password',

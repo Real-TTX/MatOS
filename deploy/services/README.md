@@ -66,11 +66,6 @@ SERVER1_IPV4=203.0.113.10
 # SERVER1_IPV6=2001:db8::10
 MATOS_SERVICES_ADMIN_EMAIL=you@example.com
 MATOS_SERVICES_ADMIN_PASSWORD=a-long-random-password
-# The mails of the Mattiverse accounts (an SMTP submission account; without it the sign-up stays closed):
-MATOS_SERVICES_MAIL_HOST=smtp.example.com
-MATOS_SERVICES_MAIL_USER=cloud@mattiverse.de
-MATOS_SERVICES_MAIL_PASSWORD=the-password-of-that-mailbox
-# MATOS_SERVICES_MAIL_FROM=Mattiverse Cloud <cloud@mattiverse.de>
 EOF
 docker compose up -d
 curl -s http://127.0.0.1:8080/healthz    # ok
@@ -80,8 +75,10 @@ curl -s http://127.0.0.1:8080/healthz    # ok
 `main`, copy the file instead.)
 
 **The Mattiverse Cloud** (docs/SERVICES.md "Mattiverse accounts"): the portal is `https://services.mattiverse.de/account` and the address MatOS shows with its
-code `https://services.mattiverse.de/link`, both behind the same route to 8080 as the API (nothing to add at the proxy). The sign-up needs the mail settings
-above (STARTTLS on 587; the sender's domain needs SPF and DKIM at its provider for the mails to arrive); without them the page says it is not open yet. New
+code `https://services.mattiverse.de/link`, both behind the same route to 8080 as the API (nothing to add at the proxy). The sign-up needs the **System mail**:
+after the first start, sign in to `/admin`, open *System mail* and enter the owner's mail server (host, port, TLS mode, the submission account, the sender);
+saving checks the connection, *Send a test mail* proves the way. The values are typed there only, never into the compose file or `.env`. SPF, DKIM and DMARC
+of the sender domain are set at the mail server (docs/SERVICES.md "The System mail"). Until it is set the sign-up says so and the admin area warns. New
 names need an account from this version on (`MATOS_SERVICES_ACCOUNTS_REQUIRED=true`, the default): names registered before keep working, and a MatOS that signs
 in claims its own. Set it to `false` only to take new names without an account again for a while.
 

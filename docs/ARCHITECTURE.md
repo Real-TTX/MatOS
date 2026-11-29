@@ -678,12 +678,11 @@ accounts, and the service delivers only what cannot be abused as an open relay:
 
 - only **notifications to the instance's own verified address(es)** (an address is verified once by a link the service mails to it; the recipients of every mail
   must be among them), never to anyone else;
-- only for **instances registered for the free address**, signed in with the key they already have (`HostedAddress.Key`), so a blocked or returned name stops it;
+- only for **instances linked to a Mattiverse account** (or registered for the free address), signed in with their key, so a blocked or returned name stops it;
 - a **strict daily limit** per instance (a few dozen), and a size limit; above it the mail waits in MatSMTP's queue for the next day;
-- the sender is under `mattiverse.de` (`<name>@notify.mattiverse.de`, the instance's name as the display name, its own address as `Reply-To`), with **SPF and DKIM
-  in the zone the service already serves** (and DMARC), so the mail is not spam by design.
-- **Open question for the owner**: whether server1 may send itself (outbound port 25 open at the host, a reverse DNS name for its address, the reputation of a new
-  IP), or whether a paid transactional provider (Postmark, Amazon SES, Mailgun, ...) stands behind the service and the service only checks and passes on.
+- the service passes the mail on through its **System mail** (docs/SERVICES.md "The System mail": the owner's own mail server, set in the admin area of MatOS
+  Services; decided 2026-11-29: no paid provider, no port 25 from server1); the sender is the System mail's address (the instance's name as the display name, its own
+  address as `Reply-To`), with SPF, DKIM and DMARC of that domain set at the owner's mail server, so the mail is not spam by design.
 
 ## Database conventions
 

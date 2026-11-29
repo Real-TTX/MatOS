@@ -1,5 +1,3 @@
-using System.Net.Mail;
-using System.Text;
 using MatOS.Services.Configuration;
 
 namespace MatOS.Services.Cloud;
@@ -7,76 +5,44 @@ namespace MatOS.Services.Cloud;
 /// <summary>A mail of the service: plain text, one recipient.</summary>
 public sealed record CloudMessage(string To, string Subject, string Text);
 
-/// <summary>How a mail leaves the service (docs/SERVICES.md "The mails"); the tests put in one of their own.</summary>
+/// <summary>How a mail leaves the service (docs/SERVICES.md "The System mail"); the tests put in one of their own.</summary>
 public interface IMailSender
 {
-    /// <summary>Whether mails can go out at all (an SMTP host, or a pickup folder): without, the sign-up is closed.</summary>
-    bool CanSend { get; }
+    /// <summary>Whether mails can go out at all (the System mail, or a pickup folder): without, the sign-up is closed and the admin area warns.</summary>
+    Task<bool> CanSendAsync(CancellationToken ct = default);
 
     Task SendAsync(CloudMessage message, CancellationToken ct);
 }
 
 /// <summary>
-/// Sends through the SMTP submission account of <see cref="MailOptions"/> (System.Net.Mail, as MatOS's own mail: STARTTLS or none), or writes the mail as
-/// an <c>.eml</c> file to the pickup folder. A mail that cannot be sent is logged, never shown: the pages say the same whether an account exists or not.
+/// Sends through the System mail the administrator set (<see cref="SystemMail"/>); while none is set, writes the mail as an <c>.eml</c> file to the pickup
+/// folder of Development and the browser checks (<see cref="MailOptions.PickupDirectory"/>, in Development <c>{DataPath}/mail</c>). A failure is thrown with
+/// plain words and kept for the admin area (the queue logs it without the address).
 /// </summary>
-public sealed class SmtpMailSender(ServicesOptions options, IHostEnvironment environment, ILogger<SmtpMailSender> logger) : IMailSender
+public sealed class SystemMailSender(SystemMail mail, ServicesOptions options, IHostEnvironment environment) : IMailSender
 {
-    private readonly MailOptions _mail = options.Mail;
+    /// <summary>The pickup folder: the configured one, in Development <c>{DataPath}/mail</c>.</summary>
+    public string? PickupDirectory => !string.IsNullOrWhiteSpace(options.Mail.PickupDirectory) ? options.Mail.PickupDirectory
+        : environment.IsDevelopment() ? Path.Combine(options.DataPath, "mail") : null;
 
-    /// <summary>The pickup folder: the configured one, in Development <c>{DataPath}/mail</c> while no SMTP host is set.</summary>
-    public string? PickupDirectory => !string.IsNullOrWhiteSpace(_mail.PickupDirectory) ? _mail.PickupDirectory
-        : string.IsNullOrWhiteSpace(_mail.Host) && environment.IsDevelopment() ? Path.Combine(options.DataPath, "mail") : null;
-
-    public bool CanSend => !string.IsNullOrWhiteSpace(_mail.Host) || PickupDirectory is not null;
+    public async Task<bool> CanSendAsync(CancellationToken ct = default) => await mail.IsConfiguredAsync(ct) || PickupDirectory is not null;
 
     public async Task SendAsync(CloudMessage message, CancellationToken ct)
     {
-        using var mail = new MailMessage
+        if (await mail.IsConfiguredAsync(ct))
         {
-            From = _mail.FromAddress() ?? new MailAddress("cloud@mattiverse.de", "Mattiverse Cloud"),
-            Subject = message.Subject,
-            Body = message.Text,
-            BodyEncoding = Encoding.UTF8,
-            SubjectEncoding = Encoding.UTF8,
-            IsBodyHtml = false,
-        };
-        mail.To.Add(message.To);
-
-        using var client = new SmtpClient();
-        if (string.IsNullOrWhiteSpace(_mail.Host))
-        {
-            if (PickupDirectory is not { } folder)
-            {
-                logger.LogWarning("No mail could be sent ({Subject}): Services:Mail:Host is not set", message.Subject);
-                return;
-            }
-
-            Directory.CreateDirectory(folder);
-            client.DeliveryMethod = SmtpDeliveryMethod.SpecifiedPickupDirectory;
-            client.PickupDirectoryLocation = Path.GetFullPath(folder);
-        }
-        else
-        {
-            client.Host = _mail.Host.Trim();
-            client.Port = _mail.Port;
-            client.EnableSsl = _mail.Security == "starttls";
-            client.Timeout = 20_000;
-            if (!string.IsNullOrEmpty(_mail.Username))
-            {
-                client.Credentials = new System.Net.NetworkCredential(_mail.Username, _mail.Password);
-            }
+            await mail.SendAsync(message, ct);
+            return;
         }
 
-        try
+        if (PickupDirectory is not { } folder)
         {
-            await client.SendMailAsync(mail, ct);
+            throw new InvalidOperationException("No System mail is set up: the mail was not sent.");
         }
-        catch (Exception ex) when (ex is SmtpException or InvalidOperationException or IOException)
-        {
-            // Never the address in the log: only that a mail of this kind did not go.
-            logger.LogError(ex, "A mail could not be sent ({Subject})", message.Subject);
-        }
+
+        Directory.CreateDirectory(folder);
+        var mime = SystemMail.Mime(message, "cloud@mattiverse.de", "Mattiverse Cloud");
+        await mime.WriteToAsync(Path.Combine(folder, $"{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}.eml"), ct);
     }
 }
 

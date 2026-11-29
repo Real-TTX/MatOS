@@ -33,6 +33,8 @@ public sealed class ServicesDbContext(DbContextOptions<ServicesDbContext> option
 
     public DbSet<SignUp> SignUps => Set<SignUp>();
 
+    public DbSet<MailSetting> MailSettings => Set<MailSetting>();
+
     public DbSet<UsageHour> UsageHours => Set<UsageHour>();
 
     public DbSet<UsageDay> UsageDays => Set<UsageDay>();
@@ -137,6 +139,19 @@ public sealed class ServicesDbContext(DbContextOptions<ServicesDbContext> option
             e.Property(d => d.State).HasConversion<string>().HasMaxLength(16);
             e.HasIndex(d => d.ExpiresAt);
             e.HasQueryFilter(d => d.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<MailSetting>(e =>
+        {
+            e.ToTable("MailSetting");
+            e.Property(m => m.Host).HasMaxLength(253).IsRequired();
+            e.Property(m => m.Security).HasConversion<string>().HasMaxLength(16);
+            e.Property(m => m.Username).HasMaxLength(256);
+            e.Property(m => m.ProtectedPassword).HasMaxLength(2048);
+            e.Property(m => m.FromAddress).HasMaxLength(256).IsRequired();
+            e.Property(m => m.FromName).HasMaxLength(128).IsRequired();
+            e.Property(m => m.LastError).HasMaxLength(300);
+            e.HasQueryFilter(m => m.UpdateState != UpdateState.Deleted);
         });
 
         modelBuilder.Entity<SignUp>(e =>

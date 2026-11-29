@@ -17,7 +17,8 @@ public sealed class SignUpModel(CloudAccounts accounts, IMailSender sender) : Po
 
     public bool Sent { get; private set; }
 
-    public bool Closed => !sender.CanSend;
+    /// <summary>No System mail is set up: nobody could confirm an address, so the page says so instead of a form.</summary>
+    public bool Closed { get; private set; }
 
     /// <summary>The address of the portal to go on to after the sign-in (the link of a MatOS), kept through the pages.</summary>
     public string ReturnQuery => PortalReturn.Query(ReturnUrl);
@@ -38,12 +39,16 @@ public sealed class SignUpModel(CloudAccounts accounts, IMailSender sender) : Po
         public string ConfirmPassword { get; set; } = "";
     }
 
-    public void OnGet()
-    {
-    }
+    public async Task OnGetAsync() => Closed = !await sender.CanSendAsync(HttpContext.RequestAborted);
 
     public async Task<IActionResult> OnPostAsync()
     {
+        Closed = !await sender.CanSendAsync(HttpContext.RequestAborted);
+        if (Closed)
+        {
+            return Page();
+        }
+
         if (AccountRules.NormalizeEmail(Input.Email) is null)
         {
             ModelState.AddModelError("Input.Email", "Please enter a valid e-mail address.");

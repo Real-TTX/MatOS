@@ -112,7 +112,7 @@ public sealed class ServicesOptions
     /// <summary>The accounts of the Mattiverse Cloud (docs/SERVICES.md "Mattiverse accounts").</summary>
     public AccountOptions Accounts { get; set; } = new();
 
-    /// <summary>How the service sends its mails (the confirmation of an account, a new password).</summary>
+    /// <summary>Where mails go while no System mail is set up (Development and the browser checks); the System mail itself is set in the admin area.</summary>
     public MailOptions Mail { get; set; } = new();
 
     /// <summary>Host names compare lower case and without a trailing dot everywhere, so the zone is brought into that form once.</summary>
@@ -197,16 +197,6 @@ public sealed class ServicesOptions
         if (Accounts.AddressesPerAccount < 0 || Accounts.InstallationsPerAccount < 0 || Accounts.SignUpsPerIpPerDay < 0 || Accounts.UnconfirmedDays < 1)
         {
             problems.Add("Services:Accounts:AddressesPerAccount, InstallationsPerAccount and SignUpsPerIpPerDay must not be negative, UnconfirmedDays at least 1.");
-        }
-
-        if (!string.IsNullOrWhiteSpace(Mail.Host) && Mail.FromAddress() is null)
-        {
-            problems.Add("Services:Mail:From must be an e-mail address (\"Mattiverse Cloud <cloud@mattiverse.de>\" or cloud@mattiverse.de).");
-        }
-
-        if (Mail.Security is not ("starttls" or "none"))
-        {
-            problems.Add("Services:Mail:Security must be starttls or none.");
         }
 
         if (Usage.HourlyDays < 1 || Usage.DailyDays < Usage.HourlyDays || Usage.TunnelSessionDays < 1)
@@ -393,38 +383,12 @@ public sealed class AccountOptions
 }
 
 /// <summary>
-/// The mails of the service (docs/SERVICES.md "The mails"): an SMTP submission account (any provider, or a MatSMTP relay user), STARTTLS on 587 by default.
-/// Without a host the mails are written as <c>.eml</c> files to <see cref="PickupDirectory"/> (in Development <c>{DataPath}/mail</c>); outside Development
-/// without either the sign-up is closed, since nobody could confirm an address.
+/// The mails of the service (docs/SERVICES.md "The System mail"): they go through the System mail an administrator sets in the admin area (the owner's own
+/// mail server), never through values of the environment. Only for Development and the tests: while no System mail is set, mails can be written as
+/// <c>.eml</c> files to <see cref="PickupDirectory"/> (in Development <c>{DataPath}/mail</c> by default).
 /// </summary>
 public sealed class MailOptions
 {
-    public string? Host { get; set; }
-
-    public int Port { get; set; } = 587;
-
-    /// <summary><c>starttls</c> (the default) or <c>none</c> (a relay inside the same network). Implicit TLS (465) is not offered.</summary>
-    public string Security { get; set; } = "starttls";
-
-    public string? Username { get; set; }
-
-    public string? Password { get; set; }
-
-    /// <summary>The sender: <c>Mattiverse Cloud &lt;cloud@mattiverse.de&gt;</c>.</summary>
-    public string From { get; set; } = "Mattiverse Cloud <cloud@mattiverse.de>";
-
-    /// <summary>A folder the mails are written to instead of sent (Development and the browser checks read them there).</summary>
+    /// <summary>A folder the mails are written to while no System mail is set (Development and the browser checks read them there).</summary>
     public string? PickupDirectory { get; set; }
-
-    public System.Net.Mail.MailAddress? FromAddress()
-    {
-        try
-        {
-            return string.IsNullOrWhiteSpace(From) ? null : new System.Net.Mail.MailAddress(From.Trim());
-        }
-        catch (FormatException)
-        {
-            return null;
-        }
-    }
 }

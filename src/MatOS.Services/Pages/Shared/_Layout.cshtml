@@ -1,4 +1,5 @@
 @inject Toolkit Toolkit
+@inject MatOS.Services.Cloud.SystemMail SystemMail
 @{
     // The shell of the admin area, as MatOS.Web's _Layout: the menu, the account and the theme at its foot, the breadcrumb, the flash of a redirect.
     // A page fills in Title, PageSub (one line under the title), Crumbs (below "MatOS Services") and, where needed, Width ("narrow" or "wide").
@@ -14,6 +15,10 @@
     // The flash of a redirect after a POST (SHELL-12): "done" is a toast, something to read is an alert at the top of the content.
     var flash = TempData["StatusMessage"] as string;
     var flashIsError = TempData["IsError"] is true;
+
+    // No System mail: every page of the admin area says so (no mail goes out, the sign-up is closed), except the page that sets it up.
+    var mailMissing = !await SystemMail.IsConfiguredAsync(Context.RequestAborted)
+        && !string.Equals(Context.Request.Path.Value?.TrimEnd('/'), "/admin/mail", StringComparison.OrdinalIgnoreCase);
 }
 <!DOCTYPE html>
 <html lang="en" data-app="@Ui.App.Id" @(theme is "light" or "dark" ? Html.Raw($"data-theme=\"{theme}\"") : null)>
@@ -102,6 +107,11 @@
                 @if (!string.IsNullOrEmpty(flash) && flashIsError)
                 {
                     <div class="mat-alert mat-alert--danger" role="alert">@Ui.Icon("x-circle")<div class="mat-alert__body">@flash</div></div>
+                }
+
+                @if (mailMissing)
+                {
+                    <div class="mat-alert mat-alert--warning" role="status">@Ui.Icon("alert")<div class="mat-alert__body">No System mail is set up: the service sends no mail, and the sign-up of the Mattiverse Cloud is closed. <a href="/admin/mail">Set up the System mail</a></div></div>
                 }
 
                 <div class="mat-page__head">

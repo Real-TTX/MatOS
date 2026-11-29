@@ -19,12 +19,7 @@ services:
       # Used once, on a start without any account; after that the accounts are managed on the page Users. Neither = no admin area.
       Services__AdminEmail: "${MATOS_SERVICES_ADMIN_EMAIL:-}"
       Services__AdminPassword: "${MATOS_SERVICES_ADMIN_PASSWORD:-}"
-      # The mails of the Mattiverse accounts (the confirmation, a new password): an SMTP submission account. Without a host the sign-up is closed.
-      Services__Mail__Host: "${MATOS_SERVICES_MAIL_HOST:-}"
-      Services__Mail__Port: "${MATOS_SERVICES_MAIL_PORT:-587}"
-      Services__Mail__Username: "${MATOS_SERVICES_MAIL_USER:-}"
-      Services__Mail__Password: "${MATOS_SERVICES_MAIL_PASSWORD:-}"
-      Services__Mail__From: "${MATOS_SERVICES_MAIL_FROM:-Mattiverse Cloud <cloud@mattiverse.de>}"
+      # The mails (the confirmation of an account, a new password) go through the System mail, set in the admin area (/admin/mail), never here.
       # New names need a Mattiverse account (docs/SERVICES.md "Mattiverse accounts"); names from before keep working.
       Services__Accounts__Required: "${MATOS_SERVICES_ACCOUNTS_REQUIRED:-true}"
       # Option B only: where host names outside the zone go (the existing proxy), and the PROXY protocol header to it (README, Option B:

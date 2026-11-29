@@ -15,6 +15,7 @@ public static class AdminMenu
         new("Domains", "/admin/Domains", "globe"),
         new("Statistics", "/admin/Statistics", "bar-chart"),
         new("Users", "/admin/Users", "users"),
+        new("System mail", "/admin/Mail", "mail"),
         new("Settings", "/admin/Settings", "settings"),
     ];
 

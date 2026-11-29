@@ -65,7 +65,7 @@ public sealed class CloudAccounts(
     /// </summary>
     public async Task<SignUpStatus> SignUpAsync(string? email, string? password, IPAddress client, CancellationToken ct)
     {
-        if (!sender.CanSend)
+        if (!await sender.CanSendAsync(ct))
         {
             return SignUpStatus.Closed;
         }
@@ -448,9 +448,9 @@ public sealed class CloudAccounts(
             return "This is the address of your account already.";
         }
 
-        if (!sender.CanSend)
+        if (!await sender.CanSendAsync(ct))
         {
-            return "The Mattiverse Cloud cannot send mails right now. Please try again later.";
+            return "The Mattiverse Cloud cannot send mails: its mail is not set up yet. Please try again later.";
         }
 
         // A taken address gets no mail, and the page says the same: nobody learns which addresses have an account.

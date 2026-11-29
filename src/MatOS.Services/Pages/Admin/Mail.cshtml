@@ -1,0 +1,129 @@
+@page
+@model MatOS.Services.Pages.Admin.MailModel
+@{
+    ViewData["Title"] = "System mail";
+    ViewData["PageSub"] = "The mail server every mail of the service goes through: confirmations, new passwords, notices to account holders.";
+    ViewData["Crumbs"] = Crumbs.Of(("System mail", null));
+    ViewData["Width"] = "narrow";
+    var c = Model.Current;
+}
+
+<div class="mat-stack mat-stack--lg">
+    <section class="mat-stack mat-stack--sm" aria-labelledby="state-title">
+        <h2 class="mat-itemlist__header" id="state-title">Now</h2>
+        <div class="mat-card"><div class="mat-card__body">
+            <dl class="mat-kv">
+                <dt>State</dt>
+                <dd>
+                    @if (c is null)
+                    {
+                        <span class="mat-pill mat-pill--error">Not set up</span> <span class="mat-muted">no mail goes out, the sign-up is closed</span>
+                    }
+                    else if (c.LastError is not null)
+                    {
+                        <span class="mat-pill mat-pill--warn">Failing</span>
+                    }
+                    else
+                    {
+                        <span class="mat-pill mat-pill--ok">Works</span>
+                    }
+                </dd>
+                @if (c is not null)
+                {
+                    <dt>Server</dt><dd class="mat-mono">@c.Host:@c.Port</dd>
+                    <dt>Last check that worked</dt><dd>@AdminFormat.Time(c.CheckedAt)</dd>
+                    <dt>Last mail sent</dt><dd>@AdminFormat.Time(c.LastSentAt)</dd>
+                    @if (c.LastError is not null)
+                    {
+                        <dt>Last failure</dt><dd class="mat-text-danger">@c.LastError <span class="mat-muted">(@AdminFormat.Time(c.LastErrorAt))</span></dd>
+                    }
+                }
+            </dl>
+        </div></div>
+    </section>
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="server-title">
+        <h2 class="mat-itemlist__header" id="server-title">The mail server</h2>
+        <form method="post" class="mat-form" novalidate autocomplete="off">
+            <partial name="_ValidationSummary" />
+            <div class="mat-card"><div class="mat-card__body mat-stack">
+                <div class="mat-form__grid">
+                    <mat-field label="Host" asp-for="Input.Host" required="true" hint="Your own mail server, such as mail.example.com.">
+                        <input asp-for="Input.Host" class="mat-input" required spellcheck="false" autocapitalize="none" data-msg-required="Please enter the host name of the mail server." />
+                    </mat-field>
+                    <mat-field label="Port" asp-for="Input.Port" required="true" hint="587 for STARTTLS, 465 for implicit TLS.">
+                        <input asp-for="Input.Port" type="number" min="1" max="65535" class="mat-input" required data-msg-required="Please enter the port." />
+                    </mat-field>
+                </div>
+
+                <fieldset class="mat-field mat-fieldset">
+                    <legend class="mat-legend">TLS</legend>
+                    <div class="mat-choices">
+                        <label class="mat-choice">
+                            <input type="radio" name="Input.Security" value="@MailSecurity.StartTls" checked="@(Model.Input.Security == MailSecurity.StartTls)" />
+                            <span class="mat-choice__text"><strong>STARTTLS</strong><small>The usual submission (port 587): the connection is secured before the sign-in, or nothing is sent.</small></span>
+                        </label>
+                        <label class="mat-choice">
+                            <input type="radio" name="Input.Security" value="@MailSecurity.Tls" checked="@(Model.Input.Security == MailSecurity.Tls)" />
+                            <span class="mat-choice__text"><strong>Implicit TLS</strong><small>TLS from the first byte (port 465).</small></span>
+                        </label>
+                        <label class="mat-choice">
+                            <input type="radio" name="Input.Security" value="@MailSecurity.None" checked="@(Model.Input.Security == MailSecurity.None)" />
+                            <span class="mat-choice__text"><strong>None</strong><small>Unencrypted: only for a server in the same trusted network.</small></span>
+                        </label>
+                    </div>
+                </fieldset>
+
+                <div class="mat-form__grid">
+                    <mat-field label="User name" asp-for="Input.Username" hint="Empty when the server takes mails without a sign-in.">
+                        <input asp-for="Input.Username" class="mat-input" autocomplete="off" spellcheck="false" autocapitalize="none" />
+                    </mat-field>
+                    <mat-field label="Password" asp-for="Input.Password" hint="@(Model.PasswordSet ? "A password is set. Leave this empty to keep it." : "No password is set.")">
+                        <input asp-for="Input.Password" type="password" class="mat-input" autocomplete="new-password" value="" />
+                    </mat-field>
+                </div>
+                @if (Model.PasswordSet)
+                {
+                    <label class="mat-check">
+                        <input asp-for="Input.ForgetPassword" type="checkbox" />
+                        <span class="mat-check__text">Remove the password that is set</span>
+                    </label>
+                }
+
+                <div class="mat-form__grid">
+                    <mat-field label="Sender address" asp-for="Input.FromAddress" required="true" hint="An address of a domain whose SPF and DKIM your mail server covers.">
+                        <input asp-for="Input.FromAddress" type="email" class="mat-input" required spellcheck="false" autocapitalize="none" data-msg-required="Please enter the sender address." />
+                    </mat-field>
+                    <mat-field label="Sender name" asp-for="Input.FromName">
+                        <input asp-for="Input.FromName" class="mat-input" />
+                    </mat-field>
+                </div>
+            </div></div>
+            <div class="mat-btn-row">
+                <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Check and save</span></button>
+                @if (c is not null)
+                {
+                    <span class="mat-btn-row__spacer"></span>
+                    <button type="submit" asp-page-handler="Remove" formnovalidate class="mat-btn mat-btn--danger mat-btn--end" data-confirm="Remove the System mail? No mail goes out any more, and the sign-up closes." data-confirm-ok="Remove"><icon name="trash" /><span>Remove</span></button>
+                }
+            </div>
+        </form>
+    </section>
+
+    @if (c is not null)
+    {
+        <section class="mat-stack mat-stack--sm" aria-labelledby="test-title">
+            <h2 class="mat-itemlist__header" id="test-title">Send a test mail</h2>
+            <form method="post" asp-page-handler="Test" class="mat-form" novalidate>
+                <div class="mat-card"><div class="mat-card__body">
+                    <mat-field label="To" for-id="TestTo" hint="Any address of yours; the mail says what it is.">
+                        <input id="TestTo" name="TestTo" type="email" class="mat-input" required data-msg-required="Please enter an address." />
+                    </mat-field>
+                </div></div>
+                <div class="mat-btn-row">
+                    <button type="submit" class="mat-btn mat-btn--secondary"><icon name="mail" /><span>Send a test mail</span></button>
+                </div>
+            </form>
+        </section>
+    }
+</div>

@@ -42,15 +42,38 @@ the tunnel, the port check of MatOS and new DynDNS names come with a Mattiverse 
   installations, sessions and links go, and the row keeps no address and no password (`deleted-{id}`, soft deleted as every table of the service).
 - **The admin area** keeps its own accounts (`User`, `/admin`): an account of the cloud never opens it, and the two cookies never meet.
 
-### The mails
+### The System mail
 
-The service sends few mails (the confirmation, a new password, a new address, "your account was deleted"), plain text, from `Services__Mail__From`
-(`Mattiverse Cloud <cloud@mattiverse.de>`) through **an SMTP submission account** (`Services__Mail__Host`, `Port` 587, `Security` `starttls` or
-`none`, `Username`, `Password`): any provider's, the mail account of mattiverse.de, or a MatSMTP relay user on server1. They leave out of the request
-(`MailQueue`: the time of an answer tells nobody whether a mail went), and a mail that cannot be sent is logged without its address. Without a host they are
-written as `.eml` files to `Services__Mail__PickupDirectory` (in Development `{DataPath}/mail`, which the browser checks read); **outside Development without
-either the sign-up is closed** ("not open yet"), since nobody could confirm an address. The sender's domain needs SPF/DKIM at its provider; that is the
-provider's setup, not this service's. The relay for MatOS's own notifications ("The notification relay" below) is another matter and stays designed only.
+Every mail the service sends itself goes through **the System mail**: the owner's own mail server, set in the admin area (*System mail*, `/admin/mail`). No
+paid provider, and server1 never sends on port 25 itself: the service submits to the owner's server like a mail program, and that server signs and delivers.
+
+- **The setting** (table `MailSetting`, one row): the host, the port, the TLS mode (**STARTTLS**, usually 587: the connection is secured before the sign-in or
+  nothing is sent; **implicit TLS**, usually 465; **none**, only for a server in the same trusted network), the user name and the password of the submission
+  account (none for a server that takes mails without a sign-in), the sender address and the sender name. The **password is protected at rest** (Data
+  Protection, its keys in the volume) and **never shown again**: the page says only whether one is set; left empty on saving it stays, a checkbox removes it.
+  The values live only there: never in the environment, the compose file or the code.
+- **Saving checks first**: the service connects, secures the connection as chosen, signs in, and sends nothing; it saves only what worked, else the page says
+  why in plain words (the server cannot be reached, it did not answer within 15 seconds, the TLS handshake failed and whether the mode fits the port, the
+  server offers no STARTTLS, the user name or the password was refused, the sender was refused). The certificate of the server must be valid for its host name.
+- **A test mail** goes to an address the administrator types in; the page says what the server answered.
+- **Which mails go out** (plain text, UTF-8, from the sender address and name; `CloudMails`): the confirmation of a sign-up, a sign-up with an address that
+  has an account, a new password, a new e-mail address, "your account was deleted"; later the relay below. They leave out of the request (`MailQueue`: the time
+  of an answer tells nobody whether a mail went); a mail that cannot be sent is logged without its address, and **every failure is kept for the admin area**
+  (the last failure and when, the last mail sent, the last check that worked).
+- **Without a System mail nothing fails silently**: the sign-up says that the mail of the Mattiverse Cloud is not set up (no form), *Forgot your password?* says
+  that no link can be sent, a new e-mail address is refused with the same words, and every page of the admin area shows a warning that links to *System mail*.
+  Development and the browser checks write the mails as `.eml` files to `Services__Mail__PickupDirectory` instead (in Development `{DataPath}/mail`) while no
+  System mail is set.
+
+**What the owner sets on the mail server's side** for the sender domain (say the sender is `cloud@mattiverse.de`), so the mails are not spam:
+
+- **SPF**: the TXT record of the sender domain names the mail server that delivers (`v=spf1 mx -all` when the MX is that server, or
+  `v=spf1 a:mail.example.com -all`, or the `include:` its host documents). The service's own address does not belong in it: server1 only submits.
+- **DKIM**: the mail server signs mails of the sender domain; its public key is the TXT record `<selector>._domainkey.mattiverse.de` (the selector and the key come
+  from the mail server).
+- **DMARC**: `_dmarc.mattiverse.de TXT "v=DMARC1; p=quarantine; rua=mailto:<an address of the owner>"` once SPF and DKIM pass.
+- The submission account must be allowed to send as the sender address, and the mail server's own address should have a reverse DNS name that matches its
+  greeting (the usual setup of a mail server).
 
 ## Linking a MatOS
 
@@ -163,9 +186,7 @@ Configuration (environment, section `Services`):
 | `Services__Accounts__Required` | `true` | new names and the port check of the API need a Mattiverse account: the anonymous `POST /api/v1/instances` is `403 account-required`, the DynDNS page registers no name (it points to the portal), `POST /api/v1/ports/check` without a key `401 account-required`. Names from before keep working. `false` is the service of before (the tests of the edge and the tunnel use it) |
 | `Services__Accounts__AddressesPerAccount` / `InstallationsPerAccount` | `3` / `10` | names an account may hold (an administrator sets another limit per account) / MatOS it may link |
 | `Services__Accounts__SignUpsPerIpPerDay` / `UnconfirmedDays` | `5` / `7` | new accounts per address (IPv6 /48) in 24 hours / days after which an account never confirmed is removed |
-| `Services__Mail__Host` / `Port` / `Security` / `Username` / `Password` | – / `587` / `starttls` / – / – | the SMTP submission account of the mails ("The mails"); `Security` is `starttls` or `none` |
-| `Services__Mail__From` | `Mattiverse Cloud <cloud@mattiverse.de>` | the sender |
-| `Services__Mail__PickupDirectory` | – (Development: `{DataPath}/mail`) | without a host, the mails are written there as `.eml` files; outside Development without either the sign-up is closed |
+| `Services__Mail__PickupDirectory` | – (Development: `{DataPath}/mail`) | while no System mail is set, the mails are written there as `.eml` files (Development, the browser checks). The System mail itself is set in the admin area, never here ("The System mail") |
 
 Data: one volume (`/data`), tables `Instance` (a name; `AccountId` and `InstallationId` since the accounts), `Registration` and `CustomDomain`, the
 accounts `Account`, `AccountSession`, `AccountToken` (the links of the mails), `Installation` (a linked MatOS), `DeviceLink` and `SignUp`, and the tables of the
@@ -249,7 +270,7 @@ account; then it stops the service again (`node services.js <url>` checks one th
 ## The admin area
 
 `/admin`, only on the host of `Services__PublicUrl` (`services.mattiverse.de`; in `Development` also on the machine itself), never on the zone or
-below it, and `404` while no account exists, as if it did not exist. Its menu: Overview, Accounts, Installations, Tunnels, Domains, Statistics, Users,
+below it, and `404` while no account exists, as if it did not exist. Its menu: Overview, Accounts, Installations, Tunnels, Domains, Statistics, Users, System mail ("The System mail"),
 Settings (read-only: the zone, the public address, the edge, the limits, the trusted proxies, the PROXY protocol, the retention; nothing secret),
 the account and the sign-out at its foot.
 
@@ -510,19 +531,19 @@ certificate quota with strangers.
 
 **Not built and not deployed.** MatOS Services is deployed only on the owner's go; this relay is a design for later (docs/ARCHITECTURE.md "Notifications", "The
 fallback relay in MatOS Services"). MatOS sends its mail only through MatSMTP, and MatSMTP needs an account to deliver through. For a person without one, MatSMTP
-could choose **MatOS Services** as its upstream. The service would then deliver mail it can never be abused for:
+could choose **MatOS Services** as its upstream. The service would then pass the mail on through **the System mail** (the owner's own mail server, "The System
+mail" above; decided: no paid provider, no port 25 from server1) and deliver only mail it can never be abused for:
 
-- **Who may use it:** only an instance registered for the free address, signed in with the key it already has (`Authorization: Bearer <key>`, as the instance API).
-  A blocked or returned name ends it at once.
+- **Who may use it:** only an instance linked to a Mattiverse account (its key `mvi_`), or one registered for the free address with the key it already has; a
+  blocked account or name, or a returned one, ends it at once.
 - **To whom:** only the instance's own **verified addresses**. An instance asks to verify an address (`POST /api/v1/instance/mail/addresses {address}`); the service
   sends one mail with a link of a single use, the address counts once the link is opened, and at most a few addresses per instance. A mail whose recipients are not
   all verified is refused (`403 not-verified`); there is no BCC and no other recipient.
 - **How much:** a strict **daily limit** per instance (say 50 mails, 256 KB each), counted like the statistics; above it `429 limit` and MatSMTP keeps the mail queued
   until the next day. An admin can lower the limit or block the relay for an instance in */admin*.
-- **As whom:** the sender is under `mattiverse.de` (`<name>@notify.mattiverse.de`, the display name the instance's name, `Reply-To` the verified address), with **SPF,
-  DKIM and DMARC in the zone the service already serves** (`Dns/`): a TXT record for SPF, the DKIM key under `<selector>._domainkey.notify`, a DMARC policy. The
+- **As whom:** the sender is the System mail's sender address (or another address the owner's mail server may send as), the display name the instance's name,
+  `Reply-To` the verified address; SPF, DKIM and DMARC are those of the System mail's sender domain, set at the owner's mail server ("The System mail"). The
   instance cannot choose another sender.
 - **The API** (a sketch): `POST /api/v1/instance/mail` with the message (subject, text, optional HTML, the recipients), answered `202` with an id; MatSMTP treats the
-  service as one more upstream with its own queue and retries.
-- **Open question for the owner:** does server1 send itself (outbound port 25 open at the host, a reverse DNS name for its address, the reputation of a new IP), or is
-  a paid transactional provider (Postmark, Amazon SES, Mailgun, ...) behind it, so the service only checks the rules above and passes the mail on?
+  service as one more upstream with its own queue and retries; the service submits each accepted mail through the System mail (`SystemMail.SendAsync`).
+- **Decided** (2026-11-29): the upstream is the System mail, the owner's own mail server; no paid transactional provider, no port 25 from server1.

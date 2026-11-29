@@ -182,7 +182,9 @@ public static class ServicesHost
     {
         services.AddSingleton<AccountGuard>();
         services.AddSingleton<PortalArea>();
-        services.AddSingleton<IMailSender, SmtpMailSender>();
+        services.AddSingleton<MailTls>(_ => new MailTls());
+        services.AddSingleton<SystemMail>();
+        services.AddSingleton<IMailSender, SystemMailSender>();
         services.AddSingleton<MailQueue>();
         services.AddHostedService(sp => sp.GetRequiredService<MailQueue>());
         services.AddScoped<CloudAccounts>();
