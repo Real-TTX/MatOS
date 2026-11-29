@@ -81,6 +81,36 @@ public sealed class MatOSTools
         });
     }
 
+    [McpServerTool(Name = "list_notifications", Title = "List my notifications", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("The notifications of the person this token acts as, the newest first: what MatOS raised (a failed backup, an app that is down, an update) and what the apps told them. Each with its severity, whether it was read and whether it is over (resolved). Reading them here does not mark them read.")]
+    public async Task<string> ListNotifications(
+        [Description("Only the unread ones.")] bool unreadOnly = false,
+        [Description("How many, 1 to 100 (default 20).")] int? limit = null)
+    {
+        Refuse(McpRules.PersonProblem(Caller));
+        var hub = Service<MatOS.Core.Notifications.NotificationHub>();
+        var userId = Caller.GetUserId() ?? throw new McpException(McpRules.NoPerson);
+        var rows = await hub.ListAsync(userId, unreadOnly, McpRules.Limit(limit, 20, 100), Ct);
+        return Write(new
+        {
+            unread = await hub.UnreadCountAsync(userId, Ct),
+            notifications = rows.Select(n => new
+            {
+                id = n.Id,
+                kind = n.Kind,
+                severity = MatOS.Core.Notifications.NotificationRules.WordOf(n.Severity),
+                title = n.Title,
+                text = n.Text,
+                link = n.Link,
+                source = n.SourceName,
+                count = n.Count,
+                raisedAt = n.LastRaisedAt,
+                read = n.ReadAt is not null,
+                resolved = n.ResolvedAt is not null,
+            }),
+        });
+    }
+
     [McpServerTool(Name = "list_apps", Title = "List the installed apps", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("The installed apps (the engines included) with their state (running, stopped, installing, failed ...) and the address they open at. A user sees only the apps they may use.")]
     public async Task<string> ListApps()

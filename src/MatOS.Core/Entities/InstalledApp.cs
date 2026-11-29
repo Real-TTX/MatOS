@@ -75,4 +75,10 @@ public class InstalledApp : AuditableEntity
 
     /// <summary>The address of that node (its host in MatDock), kept with the app for its internal address; refreshed with every deploy. Null on this machine.</summary>
     public string? NodeAddress { get; set; }
+
+    /// <summary>
+    /// Since when the app consumes <c>notify</c> and MatOS gave it its endpoint and token (docs/ARCHITECTURE.md "Notifications"); null when it does not.
+    /// The token is derived from it (<c>NotifyTokens</c>): a new binding is a new token, and one of an app that no longer consumes it stops working.
+    /// </summary>
+    public DateTime? NotifySince { get; set; }
 }

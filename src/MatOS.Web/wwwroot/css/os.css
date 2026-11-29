@@ -24,6 +24,7 @@
   --os-accent: #6164ec;
   --os-warn: #b25c00;
   --os-danger: #e5383b;
+  --os-on-danger: #ffffff;
   --os-window-bg: #f5f4f1;
   --os-shadow: 0 12px 40px rgba(24, 18, 70, .22);
   --os-shadow-window: 0 0 0 1px rgba(0, 0, 0, .1), 0 2px 6px rgba(10, 8, 40, .1), 0 28px 80px rgba(10, 8, 40, .42);
@@ -128,6 +129,13 @@
 .os-status__btn:hover, .os-status__btn[aria-expanded="true"] { background: var(--os-hover); text-decoration: none; }
 .os-status__btn .mat-icon { font-size: 16px; }
 .os-status__busy .mat-icon { animation: os-spin 1.6s linear infinite; }
+/* the bell of the notification center: the number of the unread ones in a small red pill beside it */
+.os-bell { position: relative; }
+.os-bell__count {
+  min-width: 16px; height: 16px; padding: 0 4px; margin-left: -4px; border-radius: 8px;
+  background: var(--os-danger); color: var(--os-on-danger); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.os-bell__count[hidden] { display: none; }
 .os-status__clock { font-variant-numeric: tabular-nums; padding: 0 8px; white-space: nowrap; }
 .os-status__clock span + span { margin-left: 8px; }
 .os-avatar { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--os-accent); color: #fff; font-size: 11px; font-weight: 700; }

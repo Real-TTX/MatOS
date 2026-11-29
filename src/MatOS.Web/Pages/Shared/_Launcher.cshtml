@@ -1,5 +1,6 @@
 @inject MatOS.Core.Configuration.SystemConfigService ConfigSvc
 @inject MatOS.Core.Jobs.JobService JobSvc
+@inject MatOS.Core.Notifications.NotificationHub NotificationSvc
 @inject Toolkit Toolkit
 @using MatOS.Core.Users
 @{
@@ -12,6 +13,8 @@
     var title = ViewData["Title"] as string ?? name;
     var isAdmin = User.IsAdmin();
     var activeJobs = isAdmin ? await JobSvc.CountActiveAsync(Context.RequestAborted) : 0;
+    var unread = User.GetUserId() is { } me ? await NotificationSvc.UnreadCountAsync(me, Context.RequestAborted) : 0;
+    var bellLabel = unread == 0 ? "Notifications" : $"Notifications, {unread} unread";
     var displayName = User.GetDisplayName();
     var role = User.GetRole().ToString();
     var theme = User.GetTheme();
@@ -37,6 +40,8 @@
                 {
                     <a class="os-status__btn os-status__busy" href="/Jobs" data-window="/Jobs" data-title="Activity" title="@activeJobs @(activeJobs == 1 ? "task is" : "tasks are") running">@Ui.Icon("refresh")<span>@activeJobs</span></a>
                 }
+                @* The bell: the notification center in a window (Pages/Notifications); the number counts the unread ones (js/os.js keeps it current). *@
+                <a class="os-status__btn os-bell" href="/Notifications" data-window="/Notifications" data-title="Notifications" data-os-bell aria-label="@bellLabel" title="@bellLabel">@Ui.Icon("bell")<span class="os-bell__count" data-os-bell-count hidden="@(unread == 0)">@(unread > 99 ? "99+" : unread.ToString())</span></a>
                 <button type="button" class="os-status__btn os-theme" data-theme-toggle data-theme-save-url="/api/theme" data-theme-state="system" aria-label="Theme: System. Click for Light." title="Theme: System. Click for Light.">
                     <svg class="mat-icon" data-theme-icon="system" aria-hidden="true" focusable="false"><use href="#mat-i-monitor"></use></svg>
                     <svg class="mat-icon" data-theme-icon="light" aria-hidden="true" focusable="false"><use href="#mat-i-sun"></use></svg>
@@ -98,6 +103,7 @@
         </div>
         <a class="os-menu__item" role="menuitem" href="/Account/Profile" data-window="/Account/Profile" data-title="Account">@Ui.Icon("user")<span>Account</span></a>
         <a class="os-menu__item" role="menuitem" href="/Account/Profile?tab=home" data-window="/Account/Profile?tab=home" data-title="Wallpaper">@Ui.Icon("image")<span>Wallpaper</span></a>
+        <a class="os-menu__item" role="menuitem" href="/Account/Notifications" data-window="/Account/Notifications" data-title="Notifications">@Ui.Icon("bell")<span>Notifications</span></a>
         <a class="os-menu__item" role="menuitem" href="/Account/Profile?tab=password" data-window="/Account/Profile?tab=password" data-title="Password">@Ui.Icon("key")<span>Change password</span></a>
         <a class="os-menu__item" role="menuitem" href="/Account/Profile?tab=security" data-window="/Account/Profile?tab=security" data-title="Security">@Ui.Icon("shield")<span>Second step</span></a>
         <div class="os-menu__sep" role="separator"></div>

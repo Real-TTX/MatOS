@@ -16,6 +16,8 @@
 // with a data folder (`folders`) that is installed with it on the share and uninstalled again. MATOS_E2E_ONLY=volumes runs only that section.
 // MCP (docs/ARCHITECTURE.md "MCP"): a token made in the account, the endpoint called with it, then revoked. MATOS_E2E_MCP_APP=<catalog id> also installs that app
 // through install_app and removes it through uninstall_app. MATOS_E2E_ONLY=mcp runs only that section.
+// The notifications: a test raised through the API in the bell and the center (light, dark, phone), the rules, notify without a token, and with MatSMTP a
+// test mail MatSMTP accepts. MATOS_E2E_ONLY=notifications runs only that section.
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
 
@@ -51,7 +53,8 @@ function expectEqual(actual, expected, what) {
 
 const pages = [
   '/', '/Apps', '/Store', '/Store/Install?id=matfile', '/Backups', '/Backups?tab=schedules', '/Backups/Create', '/Backups/ScheduleEdit', '/Backups/Targets', '/Backups/TargetEdit', '/Volumes', '/Volumes/Edit', '/Jobs', '/Tasks',
-  '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Updates', '/Settings/System', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd',
+  '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Updates', '/Settings/System', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
+  '/Notifications',
   '/Start',
 ];
 
@@ -113,8 +116,11 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (process.env.MATOS_E2E_ONLY === 'volumes' || process.env.MATOS_E2E_ONLY === 'mcp') {
-    if (process.env.MATOS_E2E_ONLY === 'mcp') {
+  if (process.env.MATOS_E2E_ONLY === 'volumes' || process.env.MATOS_E2E_ONLY === 'mcp' || process.env.MATOS_E2E_ONLY === 'notifications') {
+    if (process.env.MATOS_E2E_ONLY === 'notifications') {
+      console.log('Notifications');
+      await notifications(signedIn, modes);
+    } else if (process.env.MATOS_E2E_ONLY === 'mcp') {
       console.log('MCP');
       await mcp(page);
     } else {
@@ -866,6 +872,9 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
       await ctx.close();
     });
   }
+
+  console.log('Notifications');
+  await notifications(signedIn, modes);
 
   await check('no script errors on any page', async () => { expectEqual(errors, [], 'errors'); });
 
@@ -1768,4 +1777,102 @@ async function mcp(page) {
     const refused = await call('tools/call', { name: 'whoami', arguments: {} });
     expectEqual(refused.status, 401, 'a revoked token gets 401');
   });
+}
+
+// The notifications (docs/ARCHITECTURE.md "Notifications"): a test raised through the API shows in the bell and in the center, light, dark and on a phone;
+// read and clear; the rules page; notify refuses a call without its token; with MatSMTP a test mail is accepted by MatSMTP. It clears what it made.
+async function notifications(signedIn, modes) {
+  const unreadOf = page => page.request.get(BASE + '/api/notifications?limit=50').then(r => r.json());
+  for (const [mode, options] of modes) {
+    const { ctx, page } = await signedIn(options);
+    await check(`notifications (${mode}): a test raised through the API is in the bell and in the center, read and cleared there`, async () => {
+      await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+      const token = await page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+      const before = await unreadOf(page);
+      const raised = await page.request.post(BASE + '/api/notifications/test', { headers: { RequestVerificationToken: token } });
+      expectEqual(raised.status(), 200, 'the test is raised');
+      expectTrue((await raised.json()).ok, 'it reached the person');
+      const after = await unreadOf(page);
+      expectEqual(after.unread, before.unread + 1, 'one more unread');
+      expectEqual(after.items[0].title, 'A test of your notifications', 'the newest is the test');
+      const id = after.items[0].id;
+
+      await page.reload({ waitUntil: 'networkidle' });
+      const count = page.locator('[data-os-bell] [data-os-bell-count]');
+      expectTrue(await count.isVisible(), 'the bell shows a number');
+      expectEqual(await count.innerText(), after.unread > 99 ? '99+' : String(after.unread), 'the bell counts the unread ones');
+      expectTrue(/unread/.test(await page.locator('[data-os-bell]').getAttribute('aria-label')), 'the bell says it in words');
+
+      // The bell opens the center in a window.
+      await page.click('[data-os-bell]');
+      const frame = page.frameLocator('.os-window.is-active iframe');
+      await frame.locator(`[data-notification="${id}"]`).waitFor({ timeout: 15000 });
+      expectEqual(await frame.locator(`[data-notification="${id}"].is-unread`).count(), 1, 'unread in the center');
+
+      // The page itself: one h1, no sideways scroll, no inline style.
+      await page.goto(BASE + '/Notifications', { waitUntil: 'networkidle' });
+      await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), mode === 'dark' ? 'dark' : 'light');
+      expectEqual(await page.locator('h1').count(), 1, 'one h1');
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expectTrue(wide <= 1, `the center scrolls sideways by ${wide}px`);
+      expectEqual(await page.locator('[style]').count(), 0, 'no inline style');
+      const row = page.locator(`[data-notification="${id}"]`);
+      expectTrue(await row.isVisible(), 'the test is in the list');
+      await Promise.all([page.waitForNavigation(), row.locator('button[aria-label^="Mark"]').click()]);
+      expectEqual(await page.locator(`[data-notification="${id}"].is-unread`).count(), 0, 'read after Mark as read');
+      await Promise.all([page.waitForNavigation(), page.locator(`[data-notification="${id}"] button[aria-label^="Clear"]`).click()]);
+      expectEqual(await page.locator(`[data-notification="${id}"]`).count(), 0, 'gone after Clear');
+      expectEqual((await unreadOf(page)).unread, before.unread, 'the unread count is back');
+    });
+    await ctx.close();
+  }
+
+  const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
+  await check('notifications: notify refuses a call without its token, and the list of a person needs a sign-in', async () => {
+    const anonymous = await page.context().browser().newContext();
+    const none = await anonymous.request.post(BASE + '/api/notify', { data: { title: 'x' } });
+    expectEqual(none.status(), 401, 'no token');
+    const wrong = await anonymous.request.post(BASE + '/api/notify', { headers: { Authorization: 'Bearer mon_1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }, data: { title: 'x' } });
+    expectEqual(wrong.status(), 401, 'a made-up token');
+    const list = await anonymous.request.get(BASE + '/api/notifications', { maxRedirects: 0 });
+    expectTrue(list.status() !== 200, 'the list is not open without a sign-in');
+    await anonymous.close();
+  });
+
+  await check('notifications: the rules are saved, push waits for https, the test of the rules lands in the center', async () => {
+    await page.goto(BASE + '/Account/Notifications', { waitUntil: 'networkidle' });
+    expectEqual(await page.locator('h1').count(), 1, 'one h1');
+    expectTrue(await page.locator('input[name="Input.MailKinds"]').count() >= 1, 'a tick per kind and channel');
+    await page.check('#Input_QuietOn');
+    await page.fill('#Input_QuietFrom', '23:00');
+    await page.fill('#Input_QuietTo', '06:30');
+    await Promise.all([page.waitForNavigation(), page.click('form[data-notification-rules] button[type=submit]')]);
+    expectTrue(await page.locator('.mat-toast').count() >= 1, 'a toast says they are saved');
+    expectEqual(await page.inputValue('#Input_QuietFrom'), '23:00', 'the quiet hours are kept');
+    await page.uncheck('#Input_QuietOn');
+    await Promise.all([page.waitForNavigation(), page.click('form[data-notification-rules] button[type=submit]')]);
+    if (!BASE.startsWith('https:')) {
+      expectTrue(/need MatOS on https/.test(await page.locator('main').innerText()), 'push says it needs https');
+    }
+    const before = (await unreadOf(page)).unread;
+    await Promise.all([page.waitForNavigation(), page.click('form[action*="handler=Test"]:not([action*="TestMail"]) button')]);
+    const after = await unreadOf(page);
+    expectEqual(after.unread, before + 1, 'the test is there');
+    for (const item of after.items.filter(i => i.title === 'A test of your notifications')) {
+      await page.goto(BASE + '/Notifications');
+      await Promise.all([page.waitForNavigation(), page.locator(`[data-notification="${item.id}"] button[aria-label^="Clear"]`).click()]);
+    }
+  });
+
+  await page.goto(BASE + '/Account/Notifications', { waitUntil: 'networkidle' });
+  if (await page.locator('form[action*="handler=TestMail"]').count() === 0) {
+    console.log('  skip  no MatSMTP: the test mail is not offered');
+  } else {
+    await check('notifications: with MatSMTP a test mail is accepted by MatSMTP', async () => {
+      await Promise.all([page.waitForNavigation({ timeout: 60000 }), page.click('form[action*="handler=TestMail"] button')]);
+      const said = (await page.locator('.mat-toast, .mat-alert').allInnerTexts()).join(' | ');
+      expectTrue(/MatSMTP accepted the mail to/.test(said), 'MatSMTP took it: ' + said);
+    });
+  }
+  await ctx.close();
 }

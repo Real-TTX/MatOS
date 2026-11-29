@@ -384,6 +384,8 @@
       }
       if (w === active()) { address(w, false); }
       persist();
+      // A page in a window may have read or cleared notifications (the center): the bell follows.
+      bell();
       if (!restoring && s.length > 1) { refreshIn(1500); }
     });
     w.frame.setAttribute('src', url);
@@ -1761,6 +1763,33 @@
   }
   tick();
   setInterval(tick, 10000);
+
+  // ------------------------------------------------------------------ the bell: the number of unread notifications
+
+  // GET /api/notifications says how many are unread; the bell shows it (99+ above), its label says it in words. Every 30 seconds while the tab is seen,
+  // after a page loaded in a window (the center reads and clears), and when the tab is seen again.
+  var bellTimer = null;
+  function bell() {
+    var link = $('[data-os-bell]');
+    var count = link ? $('[data-os-bell-count]', link) : null;
+    if (!count || document.hidden) { return; }
+    clearTimeout(bellTimer);
+    bellTimer = setTimeout(function () {
+      fetch('/api/notifications?limit=1', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.ok && !r.redirected ? r.json() : null; })
+        .then(function (answer) {
+          if (!answer || typeof answer.unread !== 'number') { return; }
+          var n = answer.unread;
+          count.textContent = n > 99 ? '99+' : String(n);
+          count.hidden = n === 0;
+          var label = n === 0 ? 'Notifications' : 'Notifications, ' + n + ' unread';
+          link.setAttribute('aria-label', label);
+          link.setAttribute('title', label);
+        }).catch(function () { /* the next look */ });
+    }, 300);
+  }
+  setInterval(bell, 30000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { bell(); } });
 
   // The windows of before a reload, then an address with a window in it (last: everything above is ready).
   restoreWindows();

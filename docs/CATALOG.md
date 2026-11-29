@@ -40,6 +40,7 @@ x-matos:
   consumes:                   # optional: what the app uses of other apps (MatDesign docs/PLATFORM.md "Capabilities"); the broker binds each when a provider is installed
     - capability: identity.oidc   # the sign-in through MatIdentity (params: callback /signin-oidc, signedOut /signout-callback-oidc, backchannel /signout-backchannel)
     - capability: mail.smtp       # its mail through MatSMTP (params: sender = the part before the @, default the slug)
+    - capability: notify          # its notifications through MatOS (MATOS_NOTIFY_URL, MATOS_NOTIFY_TOKEN); MatOS is the provider
   notes:
     - Shown as a hint on the install page.
   variables:
@@ -151,6 +152,9 @@ Every built-in entry names its state (a unit test checks); an entry in `/data/ca
   A capability another app provides works the same way: MatCMS (no `/api`) consumes `cms.cloud` in its entry, MatCMS Cloud (`platform: true`) provides it in its `/api`,
   and the broker binds every MatCMS to the cloud (`MAT_CMS_CLOUD_URL`, `_INTERNAL_URL`, `_KEY`, a key capability: docs/INTEGRATION.md "MatCMS Cloud"). The provider must be
   `platform: true` (the broker reads what it provides from its `/api` and binds with its `MAT_API_KEY`); the consumer need not.
+- `notify` hands the app's notifications to MatOS (MatDesign docs/PLATFORM.md "`notify`", docs/ARCHITECTURE.md "Notifications"). MatOS itself is the provider, so it
+  works without any other app: the app gets `MATOS_NOTIFY_URL` and `MATOS_NOTIFY_TOKEN` (pass them as `MATOS_NOTIFY_URL: ${MATOS_NOTIFY_URL:-}` in a service other than the
+  web service) and posts `{title, text, severity, link, key, audience, to}` with the token as bearer. No parameters. An image that says it in its `/api` needs no entry.
 - The old keys `identity: {}` (with `callback`, `signedOut`, `backchannel`) and `mail: {}` (with `sender`) are read as `identity.oidc` and `mail.smtp` with those parameters, so a
   catalog copy of an earlier MatOS (or of Mattiverse) keeps working. The variables an earlier MatOS filled for them are taken over as the app's bindings at its next deploy.
 - A service other than the web service that needs the variables (the one that sends the mail) names them in the compose file (`MATSMTP_HOST: ${MATSMTP_HOST:-}`): the values are in the

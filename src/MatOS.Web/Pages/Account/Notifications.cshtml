@@ -1,0 +1,181 @@
+@page
+@model MatOS.Web.Pages.Account.NotificationsModel
+@{
+    ViewData["Title"] = "Notifications";
+    ViewData["PageSub"] = "What reaches you, and how.";
+    ViewData["Crumbs"] = Crumbs.Of(("Account", "/Account/Profile"), ("Notifications", null));
+    var input = Model.Input;
+    var channels = new[] { ("Center", "In the list", input.CenterKinds), ("Mail", "By mail", input.MailKinds), ("Push", "As push", input.PushKinds) };
+}
+
+<div class="mv-winnav">
+    <div class="mv-winnav__head"><span class="mat-avatar" aria-hidden="true">@Ui.Initials(User.GetDisplayName())</span><span><strong>@User.GetDisplayName()</strong><small>@User.GetRole()</small></span></div>
+    <tab-bar model="Model.Tabs" label="Account" />
+</div>
+
+<form method="post" class="mat-form" novalidate data-notification-rules>
+    <partial name="_ValidationSummary" />
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="nt-what">
+        <h2 class="mat-itemlist__header" id="nt-what">What reaches you</h2>
+        <p class="mat-small mat-muted">The list of the bell shows what you get at all. Mail and push take what you tick from it, from the severity you choose.</p>
+        <div class="mat-table-wrap">
+            <table class="mat-table">
+                <caption class="mat-sr-only">Kinds of notification and their channels</caption>
+                <thead>
+                    <tr><th scope="col">Kind</th><th scope="col">In the list</th><th scope="col">By mail</th><th scope="col">As push</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var kind in Model.Kinds)
+                    {
+                        <tr>
+                            <td data-label="Kind"><div class="mat-table__name">@kind.Label</div><div class="mat-small mat-muted mat-hide-sm">@kind.Description</div></td>
+                            @foreach (var (name, label, kinds) in channels)
+                            {
+                                <td data-label="@label">
+                                    <label class="mat-check">
+                                        <input type="checkbox" name="Input.@(name)Kinds" value="@kind.Id" checked="@kinds.Contains(kind.Id)" />
+                                        <span class="mat-check__text"><span class="mat-sr-only">@kind.Label @label.ToLowerInvariant()</span></span>
+                                    </label>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="mat-form__grid mat-form__grid--3">
+            <mat-field label="In the list" asp-for="Input.CenterMin" hint="The rest does not reach you at all.">
+                <select asp-for="Input.CenterMin" class="mat-input">
+                    @foreach (var (value, text) in MatOS.Web.Pages.Account.NotificationsModel.Severities)
+                    {
+                        <option value="@value" selected="@(input.CenterMin == value)">@text</option>
+                    }
+                </select>
+            </mat-field>
+            <mat-field label="By mail" asp-for="Input.MailMin" hint="@(Model.MailInstalled ? "Through MatSMTP." : "Needs MatSMTP, which is not installed.")">
+                <select asp-for="Input.MailMin" class="mat-input">
+                    @foreach (var (value, text) in MatOS.Web.Pages.Account.NotificationsModel.Severities)
+                    {
+                        <option value="@value" selected="@(input.MailMin == value)">@text</option>
+                    }
+                </select>
+            </mat-field>
+            <mat-field label="As push" asp-for="Input.PushMin" hint="To the browsers below.">
+                <select asp-for="Input.PushMin" class="mat-input">
+                    @foreach (var (value, text) in MatOS.Web.Pages.Account.NotificationsModel.Severities)
+                    {
+                        <option value="@value" selected="@(input.PushMin == value)">@text</option>
+                    }
+                </select>
+            </mat-field>
+        </div>
+        <div class="mat-field">
+            <span class="mat-label">Channels</span>
+            <label class="mat-check">
+                <input asp-for="Input.MailOn" type="checkbox" />
+                <span class="mat-check__text">Send mail</span>
+            </label>
+            <label class="mat-check">
+                <input asp-for="Input.PushOn" type="checkbox" />
+                <span class="mat-check__text">Send push messages</span>
+            </label>
+            <span class="mat-error"></span>
+        </div>
+    </section>
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="nt-mail">
+        <h2 class="mat-itemlist__header" id="nt-mail">Mail</h2>
+        <mat-field label="Address" asp-for="Input.Email" hint="@(Model.DefaultAddress is { } d ? $"Empty: {d}." : "Empty: no mail, MatOS knows no address of yours.")">
+            <input asp-for="Input.Email" type="email" class="mat-input" autocomplete="email" maxlength="256" data-msg-email="Enter an e-mail address like anna@example.com." />
+        </mat-field>
+    </section>
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="nt-quiet">
+        <h2 class="mat-itemlist__header" id="nt-quiet">Quiet hours</h2>
+        <label class="mat-check">
+            <input asp-for="Input.QuietOn" type="checkbox" />
+            <span class="mat-check__text">No mail and no push in these hours (the list still shows everything)</span>
+        </label>
+        <div class="mat-form__grid mat-form__grid--3" data-show-if="#Input_QuietOn" data-show-value="true" hidden="@(!input.QuietOn)">
+            <mat-field label="From" asp-for="Input.QuietFrom">
+                <input asp-for="Input.QuietFrom" type="time" class="mat-input" />
+            </mat-field>
+            <mat-field label="Until" asp-for="Input.QuietTo" hint="By the clock of this machine.">
+                <input asp-for="Input.QuietTo" type="time" class="mat-input" />
+            </mat-field>
+            <div class="mat-field">
+                <span class="mat-label">Errors</span>
+                <label class="mat-check">
+                    <input asp-for="Input.ErrorsBreakThrough" type="checkbox" />
+                    <span class="mat-check__text">Come through anyway</span>
+                </label>
+                <span class="mat-error"></span>
+            </div>
+        </div>
+    </section>
+
+    <div class="mat-btn-row">
+        <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
+        <a class="mat-btn mat-btn--secondary" href="/Notifications" data-window="/Notifications" data-title="Notifications">Back</a>
+    </div>
+</form>
+
+<section class="mat-stack mat-stack--sm" aria-labelledby="nt-push">
+    <h2 class="mat-itemlist__header" id="nt-push">Push messages</h2>
+    @if (Model.PushOffered)
+    {
+        <p class="mat-small mat-muted">A browser shows the notifications of MatOS even when MatOS is closed. Allow it in each browser you want them in.</p>
+        <div class="mat-actions" data-push>
+            <button type="button" class="mat-btn mat-btn--primary" data-push-on hidden><icon name="bell" /><span>Turn on push in this browser</span></button>
+            <button type="button" class="mat-btn mat-btn--secondary" data-push-off hidden><icon name="x" /><span>Turn off push in this browser</span></button>
+            <span class="mat-small mat-muted" data-push-state role="status" aria-live="polite"></span>
+        </div>
+    }
+    else
+    {
+        <div class="mat-alert mat-alert--info">@Ui.Icon("info")<div class="mat-alert__body">Push messages need MatOS on https: open it at its own domain or at the free address, then turn them on here. The list and the mail work anyway.</div></div>
+    }
+    @if (Model.Browsers.Count > 0)
+    {
+        <ul class="mat-itemlist mat-itemlist--inset" aria-label="Browsers with push">
+            @foreach (var b in Model.Browsers)
+            {
+                <li class="mat-item">
+                    <div class="mat-item__main">
+                        <span class="mat-item__lead"><span class="mat-item__tile"><icon name="monitor" /></span></span>
+                        <span class="mat-item__body">
+                            <span class="mat-item__title">@(b.Device ?? "A browser")</span>
+                            <span class="mat-item__text">Since @b.CreateDate.ToLocalTime().ToString("yyyy-MM-dd")@(b.LastSentAt is { } sent ? $" · last message {sent.ToLocalTime():yyyy-MM-dd HH:mm}" : null)</span>
+                        </span>
+                    </div>
+                    <div class="mat-item__aside">
+                        <form method="post" asp-page-handler="RemoveBrowser">
+                            <input type="hidden" name="token" value="@b.Token" />
+                            <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Remove @(b.Device ?? "the browser")" data-tip="Remove"><icon name="trash" /></button>
+                        </form>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+<section class="mat-stack mat-stack--sm" aria-labelledby="nt-test">
+    <h2 class="mat-itemlist__header" id="nt-test">Try it</h2>
+    <div class="mat-actions">
+        <form method="post" asp-page-handler="Test">
+            <button type="submit" class="mat-btn mat-btn--secondary"><icon name="bell" /><span>Send a test notification</span></button>
+        </form>
+        @if (Model.MailInstalled)
+        {
+            <form method="post" asp-page-handler="TestMail">
+                <button type="submit" class="mat-btn mat-btn--secondary"><icon name="mail" /><span>Send a test mail</span></button>
+            </form>
+        }
+    </div>
+</section>
+
+@section Scripts {
+    <script src="~/js/notifications.js" asp-append-version="true"></script>
+}

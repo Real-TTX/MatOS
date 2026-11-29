@@ -281,6 +281,9 @@ What MatOS does (`MatSmtpClient`, `MatSmtpProvisioner`, `MailLink` for the setup
 - **Every install and update of an app that consumes `mail.smtp`:** a binding, `PUT /api/bindings/mail.smtp/<slug>` with `MAT_API_KEY` (the param `sender`) → the six
   `MATSMTP_*` variables (MatSMTP's container on the shared network, its port and TLS mode, the relay user, the password once, `<sender>@<defaultSenderDomain>`). MatOS keeps
   the password and asks with `renew` only when it has none. Not installed: the variables are emptied and the app sends its mail itself. `/api/v1/relay-users` stays for the rest.
+- **MatOS itself** (its notifications, docs/ARCHITECTURE.md "Notifications"): after MatSMTP's install, and before a mail when it has none, the same binding for the
+  consumer `matos` (`PUT /api/bindings/mail.smtp/matos`, param `sender: matos`) → `matos@<defaultSenderDomain>`; MatOS keeps the values in `system.json` and hands
+  its mail to MatSMTP's SMTP port on the shared network. No new endpoint of MatSMTP is needed.
 - **Uninstalling an app** removes its binding (the relay user). **MatSMTP comes or goes:** every app that consumes `mail.smtp` is bound again (or loses it) and redeployed.
   **Connect again** (Settings, Engines) and a new domain in the wizard set the domain of the senders again and bind the apps again.
 

@@ -138,6 +138,16 @@ public static class AutoUpdate
             var status = Summary(updated, failed, restarting, computer, restartComputer);
             ctx.Log(status);
             await config.UpdateAsync(c => c.Updates.LastStatus = status, CancellationToken.None);
+            if (updated > 0 || failed.Count > 0 || computer is not null)
+            {
+                // The night's report as a notification (docs/ARCHITECTURE.md "Notifications"): one per night, the administrators' rules choose the channels.
+                await services.GetRequiredService<Notifications.NotificationHub>().RaiseAsync(new Notifications.NotificationInput(
+                    Notifications.NotificationKinds.UpdateInstalled,
+                    failed.Count > 0 ? NotificationSeverity.Error : NotificationSeverity.Success,
+                    failed.Count > 0 ? "The automatic updates did not do everything" : "The automatic updates are done",
+                    status, "/Jobs", $"update.night:{DateTime.UtcNow:yyyy-MM-dd}"), CancellationToken.None);
+            }
+
             if (restartComputer)
             {
                 ctx.Log("--- Restarting this computer");

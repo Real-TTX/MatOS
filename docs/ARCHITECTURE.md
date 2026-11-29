@@ -531,9 +531,9 @@ path to Docker or the engines.
   `Authorization: Bearer` and answers a plain `401` with `WWW-Authenticate: Bearer` (not the page of the status code).
 - **The token acts as its person with the role they have at the time of the call**: a person who is deactivated, loses the role Admin, or must change
   their password first, loses it on the next call too.
-- **The same rules as the pages** (`Core/Mcp/McpRules.cs`, pure): an administrator may use every tool; a user may only call `whoami`, `list_apps` and
-  `get_app`, and sees only the apps MatIdentity lets them use (as the page Apps). An engine is never uninstalled (only a failed install of it).
-- **The tools** (`Mcp/MatOSTools.cs`) call the services the pages use. Reading: `whoami`, `list_apps`, `get_app`, `search_store`, `list_jobs`,
+- **The same rules as the pages** (`Core/Mcp/McpRules.cs`, pure): an administrator may use every tool; a user may only call `whoami`, `list_notifications`,
+  `list_apps` and `get_app`, and sees only the apps MatIdentity lets them use (as the page Apps) and only their own notifications. An engine is never uninstalled (only a failed install of it).
+- **The tools** (`Mcp/MatOSTools.cs`) call the services the pages use. Reading: `whoami`, `list_notifications`, `list_apps`, `get_app`, `search_store`, `list_jobs`,
   `get_job`, `list_backups`, `list_backup_schedules`, `get_tasks`, `list_volumes`, `list_engines`, `get_update_state`. Changing: `install_app`,
   `start_app`, `stop_app`, `restart_app`, `update_app`, `uninstall_app`, `backup_app`, `restore_backup`, `check_for_updates`. Long work is a job as
   everywhere (`AppJobs.*`): the tool answers at once with the job id and the client follows it with `get_job` (the log from an offset on).
@@ -541,6 +541,65 @@ path to Docker or the engines.
   answer what they would do and that the person must be asked first. Every tool says `readOnlyHint` or `destructiveHint`; `McpTests` checks the source.
 - A refusal is an error of the tool (`McpException`), with its reason in plain words; the server's instructions tell the client how to go about it
   (start with `whoami` and `list_apps`, follow jobs, ask before `confirm`).
+
+## Notifications
+
+MatOS is the **hub of the notifications** (built 2026-11-29, `Core/Notifications`): what MatOS has to tell, and what any Mat app wants to tell a person, comes to
+one place, is kept per person, and goes out by the channels each person chooses. Mail always goes through MatSMTP, push goes straight to the browser; neither needs
+MatOS Services.
+
+- **The hub** (`NotificationHub`): a raise names a kind, a severity (`info`, `success`, `warning`, `error`), a title, a text, a link (a path of MatOS or an http(s)
+  address; nothing else is kept) and a dedupe key, and whom it is for: the administrators (the default), everyone, or one person. It makes one row per person it reaches
+  (table `Notification`: read, resolved, cleared and the delivery are that person's). **Admin-only kinds go to administrators only**: every kind of MatOS's own is one,
+  and a user gets an app's notification only when the app says `everyone` or names them.
+- **Dedupe** (`NotificationRules.Decide`, pure): a raise with the same source and key goes into the open row (it counts once more and moves up, quietly). It is unread
+  again and goes out once more when it was read a day ago or it is worse now. A row the person cleared keeps the key quiet for a day unless it gets worse, so "the app is
+  still down" is no new notification every five minutes. When the source says it is over (`ResolveAsync`: the app runs again), the row shows as resolved and the next
+  raise is a new one. A raise without a key is never merged.
+- **The rules of a person** (`NotificationPreferences`, the JSON in `User.NotificationSettings`; *Account, Notifications*): for each channel (the list, mail, push)
+  the kinds it takes and from which severity on; what the list does not take does not reach the person at all. Quiet hours (by the clock of this machine) hold mail and
+  push, the list still gets everything, and errors may come through. The defaults: everything in the list, warnings and errors by mail and push. A test notification
+  and a test mail are buttons there; the test mail is handed to MatSMTP at once and the page says what MatSMTP answered.
+- **The channels.** The *list* is the notification center: the bell in the status bar of the home screen counts the unread ones (`_Launcher`, `os.css`, `os.js`
+  keeps the number current every 30 seconds and after each page in a window) and opens `/Notifications` in a window: read and unread, open (read, and to its link),
+  mark all read, clear one or all. *Mail* through MatSMTP ("MatSMTP, the mail relay"). *Push*: Web Push without a library (`WebPush.cs`): a VAPID key pair (P-256)
+  made once and kept protected (`ProtectedSecrets["vapid"]`), the message encrypted for each browser (RFC 8291 `aes128gcm`; the RFC's example is a unit test)
+  and signed (RFC 8292, ES256). A browser subscribes on *Account, Notifications* (`js/notifications.js`, the service worker `/sw.js` that only shows the message
+  and opens its link); table `PushSubscription`, one row per browser; a push service that answers 404/410 has forgotten it and the row goes, so does one that
+  failed five times. **Push is offered only when MatOS is opened on https** (its own domain or the free address): browsers subscribe nowhere else. Mail and push
+  are sent by `NotificationDelivery` (a hosted service reading `NotificationQueue`), never in the request of the raise; MatSMTP queues and retries itself.
+- **MatOS's own notifications** (`SystemSignals`, run by `NotificationWatcher` every five minutes; the keys are stable so a look merges): a backup that failed in the
+  last day (`backup:<id>`, MatDock's and MatOS's own through `BackupHub`), a newer MatOS (`update.matos:<digest>`, resolved once it is installed), updates of this
+  computer (`update.host`), MatOS updated itself (the helper's report), the night's automatic updates (raised by `AutoUpdate` at the end, success or error), an app or
+  engine down (`app.down:<slug>`: no containers or a broken one, two looks in a row, not while a job works on it; one a person stopped is not down; an engine is an
+  error), the apps reached only at home (`reach`), a certificate Matcad warns about (its platform state `certificateExpiry`/`certificateErrors` at warn or error), a node
+  MatDock cannot reach (`node.down:<id>`, two looks). Each resolves when it is over.
+- **The apps: capability `notify`** (MatDesign docs/PLATFORM.md "`notify`"). MatOS is the provider, like `shell.embed`: an app that consumes it (its catalog entry or its
+  `/api`) gets `MATOS_NOTIFY_URL` (MatOS on the shared network, `http://<container>:8030/api/notify`; for an app on another node the public address of MatOS, or
+  nothing) and `MATOS_NOTIFY_TOKEN`. The binding is the mark `InstalledApp.NotifySince`, set and cleared by the broker; the token is `mon_<app id>_<HMAC>` of the
+  app and that time under a key MatOS makes once (`ProtectedSecrets["notify"]`), so nothing of it is stored, a new binding is a new token, and the token of an app
+  that no longer consumes `notify` or is removed stops working. The app posts JSON `{title, text, severity, link, key, audience, to}` to the URL with
+  `Authorization: Bearer <token>` (`202` with the people it reached; `400` with the problem; `401` for any bad token; `429` above 30 a minute per app) and
+  `{key}` to `/api/notify/resolve` when it is over. The kind of an app's notification is `app`; its source is the app.
+- **MCP**: `list_notifications` (read-only, every person, their own).
+- Not built: notifications of the people's own apps beyond `notify` (an app has to consume it), a digest mail, per-app rules, push without https.
+  **MatAi** sends the reports of its automations through MatSMTP itself (Real-TTX/MatOS#4); later it can hand them to `notify` instead and the person's rules
+  decide (a follow-up in MatAi, not built here).
+
+### The fallback relay in MatOS Services (designed, not built)
+
+A person without a mail account of their own has nothing MatSMTP can deliver through. **Designed only; not built and not deployed** (the owner decides; MatOS
+Services is never deployed without the owner's go, docs/SERVICES.md "The notification relay"). The idea: MatSMTP gets an upstream *MatOS Services* besides its SMTP
+accounts, and the service delivers only what cannot be abused as an open relay:
+
+- only **notifications to the instance's own verified address(es)** (an address is verified once by a link the service mails to it; the recipients of every mail
+  must be among them), never to anyone else;
+- only for **instances registered for the free address**, signed in with the key they already have (`HostedAddress.Key`), so a blocked or returned name stops it;
+- a **strict daily limit** per instance (a few dozen), and a size limit; above it the mail waits in MatSMTP's queue for the next day;
+- the sender is under `mattiverse.de` (`<name>@notify.mattiverse.de`, the instance's name as the display name, its own address as `Reply-To`), with **SPF and DKIM
+  in the zone the service already serves** (and DMARC), so the mail is not spam by design.
+- **Open question for the owner**: whether server1 may send itself (outbound port 25 open at the host, a reverse DNS name for its address, the reputation of a new
+  IP), or whether a paid transactional provider (Postmark, Amazon SES, Mailgun, ...) stands behind the service and the service only checks and passes on.
 
 ## Database conventions
 
@@ -676,7 +735,8 @@ class for every capability and no code that knows an app (`Core/Integrations/Bin
   (at most two rounds); an install or update does the same. The tab *Connections* of an app's Manage page shows `GET /api/connections` of the
   app with what MatOS bound.
 - **The engines are providers like any app** (docs/APP-MODEL.md step 5): MatIdentity (`identity.oidc`), MatSMTP (`mail.smtp`) and Matcad (`web.route`) answer
-  `/api/bindings`; MatOS provides `shell.embed` itself (`MAT_FRAME_ANCESTORS` for every app of the contract, `FrameLink`). What an app consumes comes from its catalog entry
+  `/api/bindings`; MatOS provides `shell.embed` itself (`MAT_FRAME_ANCESTORS` for every app of the contract, `FrameLink`) and `notify` (`MATOS_NOTIFY_URL`,
+  `MATOS_NOTIFY_TOKEN`, `NotifyLink`; the binding is the mark `InstalledApp.NotifySince`, "Notifications" below). What an app consumes comes from its catalog entry
   (`consumes`, for images that do not say it; the old keys `identity: {}` and `mail: {}` are read into it) and its `/api`, plus the implicit `web.route`.
 - **Engines older than the bindings** keep working: the variables an earlier MatOS filled (`MATIDENTITY_*`, `MATSMTP_*`) are taken over as bindings at the app's next deploy
   (`BindingBroker.AdoptAsync`), and a binding whose provider is still installed but does not answer `/api/bindings` is kept. A new app gets such a binding only from an engine
@@ -789,7 +849,13 @@ API in [ENGINES.md](ENGINES.md)).
   the app sends its mail itself; the relay user is removed with the app. When MatSMTP is installed (or removed) the apps are bound (or lose it) and redeployed.
 - **The apps' side.** With the variables set an app sends all its mail through MatSMTP and shows its own SMTP settings as fixed (in its pages and with `fixed: true` in its
   `/api/configure`, which the Manage tab draws as disabled fields and never sends back). MatPlatform 1.3.0 (`MatSmtpSettings`) does this for the .NET apps.
-- **MatOS itself** sends no mail today, so it has nothing to connect.
+- **MatOS itself** consumes `mail.smtp` like every app, for its notifications (below, "Notifications"): after MatSMTP's install `MatSmtpProvisioner` asks for MatOS's
+  binding through the same `PUT /api/bindings/mail.smtp/matos` (`managedBy: matos`, the parameter `sender: matos`, so it sends as `matos@<domain>`), and
+  `Core/Notifications/MatOSMail.cs` keeps the values protected in `system.json` (`ProtectedSecrets["mail.smtp"]`; MatOS is no installed app, so there is no
+  `AppBinding` row). The mail is handed to MatSMTP on the shared network (`System.Net.Mail`, STARTTLS when MatSMTP names it; MatSMTP's implicit TLS inside Docker is not
+  spoken yet); a refused sign-in asks for a new password once. **MatSMTP is the only way MatOS sends mail**: there is no SMTP setting of its own, and without
+  MatSMTP there is no mail (the list and push still work). It writes to the person's address: their own in the rules, else, for an administrator, the address of the
+  screen "Notifications / mail" of the first start (`SystemConfig.AdminEmail`), else the user name when it is one.
 
 ## Renamed from Mattiverse
 

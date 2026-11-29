@@ -365,3 +365,24 @@ certificate quota with strangers.
   group first and waits for its first `good`: `PUT /api/v1/instance {mode: "direct"}` is refused (`409 no-public-ip`) until an address is stored.
   Then the tunnel stops.
 - *Settings → Address*: the address, the mode, whether the tunnel is connected, *Check direct access*, the switch, *Give the name back*.
+
+## The notification relay (designed, not built)
+
+**Not built and not deployed.** MatOS Services is deployed only on the owner's go; this relay is a design for later (docs/ARCHITECTURE.md "Notifications", "The
+fallback relay in MatOS Services"). MatOS sends its mail only through MatSMTP, and MatSMTP needs an account to deliver through. For a person without one, MatSMTP
+could choose **MatOS Services** as its upstream. The service would then deliver mail it can never be abused for:
+
+- **Who may use it:** only an instance registered for the free address, signed in with the key it already has (`Authorization: Bearer <key>`, as the instance API).
+  A blocked or returned name ends it at once.
+- **To whom:** only the instance's own **verified addresses**. An instance asks to verify an address (`POST /api/v1/instance/mail/addresses {address}`); the service
+  sends one mail with a link of a single use, the address counts once the link is opened, and at most a few addresses per instance. A mail whose recipients are not
+  all verified is refused (`403 not-verified`); there is no BCC and no other recipient.
+- **How much:** a strict **daily limit** per instance (say 50 mails, 256 KB each), counted like the statistics; above it `429 limit` and MatSMTP keeps the mail queued
+  until the next day. An admin can lower the limit or block the relay for an instance in */admin*.
+- **As whom:** the sender is under `mattiverse.de` (`<name>@notify.mattiverse.de`, the display name the instance's name, `Reply-To` the verified address), with **SPF,
+  DKIM and DMARC in the zone the service already serves** (`Dns/`): a TXT record for SPF, the DKIM key under `<selector>._domainkey.notify`, a DMARC policy. The
+  instance cannot choose another sender.
+- **The API** (a sketch): `POST /api/v1/instance/mail` with the message (subject, text, optional HTML, the recipients), answered `202` with an id; MatSMTP treats the
+  service as one more upstream with its own queue and retries.
+- **Open question for the owner:** does server1 send itself (outbound port 25 open at the host, a reverse DNS name for its address, the reputation of a new IP), or is
+  a paid transactional provider (Postmark, Amazon SES, Mailgun, ...) behind it, so the service only checks the rules above and passes the mail on?

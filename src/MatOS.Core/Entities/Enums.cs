@@ -82,3 +82,12 @@ public enum BackupFrequency
     Daily = 0,
     Weekly = 1
 }
+
+/// <summary>How much a notification matters (docs/ARCHITECTURE.md "Notifications"): the rules of a person pick the channels by it.</summary>
+public enum NotificationSeverity
+{
+    Info = 1,
+    Success = 2,
+    Warning = 3,
+    Error = 4
+}

@@ -128,6 +128,18 @@ public static class ServiceCollectionExtensions
         services.AddScoped<TunnelTarget>();
         services.AddSingleton<TunnelClient>();
 
+        // The notifications (docs/ARCHITECTURE.md "Notifications"): the hub, notify for the apps, MatOS's own mail through MatSMTP, Web Push, the look at MatOS's own signals.
+        services.AddScoped<Notifications.NotificationHub>();
+        services.AddSingleton<Notifications.NotificationQueue>();
+        services.AddSingleton<Notifications.NotifyRateLimit>();
+        services.AddScoped<Notifications.NotifyTokens>();
+        services.AddScoped<Notifications.NotifyLink>();
+        services.AddScoped<Notifications.MatOSMail>();
+        services.AddHttpClient(Notifications.WebPushSender.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+        services.AddScoped<Notifications.WebPushSender>();
+        services.AddSingleton<Notifications.SignalMemory>();
+        services.AddScoped<Notifications.SystemSignals>();
+
         return services;
     }
 
@@ -142,6 +154,9 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<ReachWatcher>();
         // The automatic updates in their window, the look for a newer MatOS, the report of a self-update after the restart.
         services.AddHostedService<Updates.AutoUpdateService>();
+        // The notifications: mail and push out of the request, and the look at MatOS's own signals every five minutes.
+        services.AddHostedService<Notifications.NotificationDelivery>();
+        services.AddHostedService<Notifications.NotificationWatcher>();
         return services;
     }
 }

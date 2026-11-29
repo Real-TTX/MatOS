@@ -195,6 +195,8 @@ app.MapOnboardingApi();
 app.MapSetupApi();
 // Whether the apps can be reached from the internet, and "Check again".
 app.MapReachApi();
+// The notifications: notify for the apps (their token), the bell and the test of the person, the browsers for Web Push.
+app.MapNotificationApi();
 // MatIdentity ends the sessions of a person who signed out there (server to server).
 app.MapBackchannelLogout();
 // The Model Context Protocol for AI clients, signed in by an access token of the account.
