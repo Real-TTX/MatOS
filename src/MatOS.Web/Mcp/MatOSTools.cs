@@ -299,25 +299,40 @@ public sealed class MatOSTools
         return Write(list);
     }
 
-    [McpServerTool(Name = "list_backup_schedules", Title = "List the backup schedules", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("The recurring backups: which app, how often, at what time, how many are kept, and how the last run went.")]
-    public async Task<string> ListBackupSchedules()
+    [McpServerTool(Name = "list_backup_plans", Title = "List the backup plans", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("The backup plans: what they back up (all apps, some apps, volumes), when (in words and as cron), where (this machine or a target), what they keep, the last run and the next.")]
+    public async Task<string> ListBackupPlans()
     {
         Refuse(McpRules.AdminProblem(Caller));
-        var schedules = await Service<BackupHub>().ListSchedulesAsync(Ct);
-        return Write(schedules.Select(s => new
+        var plans = await Service<BackupHub>().ListPlansAsync(Ct);
+        var targets = (await Service<BackupTargetService>().ListAsync(Ct)).ToDictionary(t => t.Id, t => t.Name);
+        return Write(plans.Select(p => new
         {
-            id = s.Id,
-            name = s.Name,
-            app = s.AppSlug,
-            frequency = s.Frequency,
-            time = TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(s.MinuteOfDay)).ToString("HH:mm"),
-            weekday = s.Frequency == BackupFrequency.Weekly ? s.Weekday.ToString() : null,
-            keep = s.Retention,
-            stopContainers = s.StopContainers,
-            enabled = s.Enabled,
-            lastStatus = s.LastStatus,
+            id = p.Id,
+            name = p.Name,
+            allApps = p.What.AllApps,
+            apps = p.What.Apps,
+            volumes = p.What.Volumes,
+            when = p.When.Describe(),
+            cron = p.When.ToCron(),
+            keep = p.Keep.Describe(),
+            where = p.TargetId is { } target ? targets.GetValueOrDefault(target, "a target that was removed") : "This machine",
+            stopApps = p.StopApps,
+            enabled = p.Enabled,
+            running = p.Running,
+            lastRun = p.LastRun is { } run ? new { at = run.AtUtc, ok = run.Ok, sizeBytes = run.Bytes, message = run.Message } : null,
+            nextRun = p.NextRunUtc,
         }));
+    }
+
+    [McpServerTool(Name = "run_backup_plan", Title = "Run a backup plan now", Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description("Runs a backup plan (its id from list_backup_plans) now, also a paused one. Answers with the job id; follow it with get_job.")]
+    public async Task<string> RunBackupPlan([Description("The id of the plan (list_backup_plans).")] string planId)
+    {
+        Refuse(McpRules.AdminProblem(Caller));
+        var plan = await Service<BackupHub>().GetPlanAsync(planId ?? string.Empty, Ct) ?? throw new McpException($"There is no backup plan {planId}.");
+        var jobId = await _jobs.EnqueueAsync(JobKind.Backup, $"Run the backup plan {plan.Name}", null, AppJobs.RunPlan(plan.Id), Ct);
+        return Write(new { jobId, plan = plan.Id, message = $"Running {plan.Name}. Follow the job with get_job." });
     }
 
     [McpServerTool(Name = "get_tasks", Title = "The Task Manager", ReadOnly = true, Idempotent = true, OpenWorld = false)]

@@ -63,10 +63,27 @@ public class TargetEditModel : PageModel
         public string? PrivateKey { get; set; }
 
         public bool ResetHostKey { get; set; }
+
+        /// <summary>FTP: explicit, implicit or none (<see cref="FtpEncryption"/>).</summary>
+        public string? Encryption { get; set; } = FtpEncryption.Explicit;
+
+        /// <summary>S3: the password the backups are encrypted with.</summary>
+        [DataType(DataType.Password)]
+        public string? RepositoryPassword { get; set; }
     }
+
+    /// <summary>Where to go after a save: the plan form that sent the person here (only a page of the plans).</summary>
+    [BindProperty(SupportsGet = true)]
+    public string? ReturnUrl { get; set; }
+
+    /// <summary>The engine has FTP targets (a newer one).</summary>
+    public bool HasFtp { get; private set; }
+
+    private string? SafeReturn => ReturnUrl is { } url && url.StartsWith("/Backups/Plan", StringComparison.Ordinal) && !url.Contains("//", StringComparison.Ordinal) ? url : null;
 
     public async Task<IActionResult> OnGetAsync(long? id)
     {
+        HasFtp = await _targets.HasFtpAsync(HttpContext.RequestAborted);
         if (id is > 0)
         {
             Stored = await _targets.GetAsync(id.Value, HttpContext.RequestAborted);
@@ -88,6 +105,7 @@ public class TargetEditModel : PageModel
                 Url = Stored.Url,
                 Username = Stored.Username,
                 Domain = Stored.Domain,
+                Encryption = Stored.Encryption ?? FtpEncryption.Explicit,
             };
         }
         else if (!await _targets.IsAvailableAsync(HttpContext.RequestAborted))
@@ -118,6 +136,11 @@ public class TargetEditModel : PageModel
         var (ok, message) = await _targets.TestAsync(id!.Value, HttpContext.RequestAborted);
         StatusMessage = ok ? "The target was saved and the test file was written." : $"The target was saved, but the test failed: {message}";
         IsError = !ok;
+        if (ok && SafeReturn is { } back)
+        {
+            return LocalRedirect(back + (back.Contains('?', StringComparison.Ordinal) ? "&" : "?") + "target=" + id);
+        }
+
         return ok ? RedirectToPage("/Backups/Targets") : RedirectToPage(new { id });
     }
 
@@ -148,6 +171,7 @@ public class TargetEditModel : PageModel
     /// <summary>The attributes first, then what the kind needs; an edit loads what is stored (the kind stays, a blank secret is kept).</summary>
     private async Task<bool> CheckAsync()
     {
+        HasFtp = await _targets.HasFtpAsync(HttpContext.RequestAborted);
         if (IsEdit)
         {
             Stored = await _targets.GetAsync(Input.Id!.Value, HttpContext.RequestAborted);
@@ -162,7 +186,12 @@ public class TargetEditModel : PageModel
 
         if (!Enum.IsDefined(Input.Kind) || Input.Kind == BackupTargetKind.Restic)
         {
-            ModelState.AddModelError("Input.Kind", "Choose SFTP, WebDAV or a network share.");
+            ModelState.AddModelError("Input.Kind", "Choose SFTP, FTP, WebDAV, a network share or S3.");
+        }
+
+        if (Input.Kind == BackupTargetKind.Ftp && !HasFtp && !IsEdit)
+        {
+            ModelState.AddModelError("Input.Kind", "FTP needs a newer backup engine: update the engines under Settings, Updates.");
         }
 
         if (ModelState.IsValid && BackupTargetService.Validate(ToInput(), Stored is { HasPassword: true } or { HasPrivateKey: true }, IsEdit) is { } problem)
@@ -189,5 +218,7 @@ public class TargetEditModel : PageModel
         Password = Input.Password,
         PrivateKey = Input.PrivateKey,
         ResetHostKey = Input.ResetHostKey,
+        Encryption = Input.Encryption,
+        RepositoryPassword = Input.RepositoryPassword,
     };
 }

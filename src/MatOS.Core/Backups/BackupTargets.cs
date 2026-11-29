@@ -15,13 +15,42 @@ public enum BackupTargetKind
     /// <summary>A folder on an SSH server over SFTP.</summary>
     Sftp,
 
-    /// <summary>A restic repository (S3, B2, …): set up outside MatOS, it can be chosen but is not edited here.</summary>
+    /// <summary>A restic repository (S3, B2, …) set up outside MatOS: it can be chosen but is not edited here.</summary>
     Restic,
+
+    /// <summary>A folder on an FTP server, encrypted (FTPS) or not.</summary>
+    Ftp,
+
+    /// <summary>A bucket of an S3-compatible storage (AWS, MinIO, Wasabi, a NAS): the engine keeps it as a restic repository, encrypted with its password.</summary>
+    S3,
+}
+
+/// <summary>How an FTP target talks to its server.</summary>
+public static class FtpEncryption
+{
+    /// <summary>FTPS: the connection is encrypted after it started (AUTH TLS), the usual way.</summary>
+    public const string Explicit = "explicit";
+
+    /// <summary>FTPS on its own port (990), encrypted from the start.</summary>
+    public const string Implicit = "implicit";
+
+    /// <summary>Plain FTP: the password and the backups travel unencrypted.</summary>
+    public const string None = "none";
+
+    public static string Normalize(string? value) => value is Implicit or None ? value : Explicit;
+
+    public static string Label(string? value) => Normalize(value) switch
+    {
+        Implicit => "FTPS (implicit, port 990)",
+        None => "Plain FTP (not encrypted)",
+        _ => "FTPS (explicit)",
+    };
 }
 
 /// <summary>
 /// A place backups are kept (docs/ARCHITECTURE.md "Backup targets"). The settings come without a password or key: only whether one is stored.
-/// <see cref="Ours"/>: MatOS made it (it may change and delete it); others can only be chosen.
+/// <see cref="Ours"/>: MatOS made it (it may change and delete it); others can only be chosen. <see cref="HostKey"/> is what the target pinned on its first
+/// connection: the key of an SFTP server, the certificate of an FTPS server. An S3 target names its endpoint in <see cref="Url"/> and its bucket in <see cref="Share"/>.
 /// </summary>
 public sealed record BackupTarget(
     long Id,
@@ -40,7 +69,8 @@ public sealed record BackupTarget(
     bool HasPrivateKey,
     string? HostKey,
     int BackupCount,
-    IReadOnlyList<string> Schedules)
+    IReadOnlyList<string> Schedules,
+    string? Encryption = null)
 {
     /// <summary>Where it points, in one line (no secret in it).</summary>
     public string Address => Kind switch
@@ -48,6 +78,8 @@ public sealed record BackupTarget(
         BackupTargetKind.Smb => $@"\\{Host}\{Share}{(string.IsNullOrEmpty(Folder) ? "" : "\\" + Folder.Replace('/', '\\').Trim('\\'))}",
         BackupTargetKind.WebDav => Url ?? string.Empty,
         BackupTargetKind.Sftp => $"sftp://{(string.IsNullOrEmpty(Username) ? "" : Username + "@")}{Host}{(Port is null or 22 ? "" : ":" + Port)}/{(Folder ?? string.Empty).TrimStart('/')}",
+        BackupTargetKind.Ftp => $"{(FtpEncryption.Normalize(Encryption) == FtpEncryption.None ? "ftp" : "ftps")}://{(string.IsNullOrEmpty(Username) ? "" : Username + "@")}{Host}{(Port is null ? "" : ":" + Port)}/{(Folder ?? string.Empty).TrimStart('/')}",
+        BackupTargetKind.S3 => $"{(Url ?? string.Empty).TrimEnd('/')}/{Share}{(string.IsNullOrEmpty(Folder) ? "" : "/" + Folder.Trim('/'))}",
         _ => Url ?? string.Empty,
     };
 
@@ -59,11 +91,16 @@ public sealed record BackupTarget(
         BackupTargetKind.Smb => "Network share (SMB)",
         BackupTargetKind.WebDav => "WebDAV",
         BackupTargetKind.Sftp => "SFTP",
+        BackupTargetKind.Ftp => "FTP / FTPS",
+        BackupTargetKind.S3 => "S3-compatible storage",
         _ => "restic repository",
     };
 }
 
-/// <summary>What the form of a target saves. A blank <see cref="Password"/> or <see cref="PrivateKey"/> keeps the stored one.</summary>
+/// <summary>
+/// What the form of a target saves. A blank <see cref="Password"/>, <see cref="PrivateKey"/> or <see cref="RepositoryPassword"/> keeps the stored one. S3: the
+/// endpoint is <see cref="Url"/>, the bucket <see cref="Share"/>, the access key <see cref="Username"/> and its secret <see cref="Password"/> (both or neither on a change).
+/// </summary>
 public sealed class BackupTargetInput
 {
     public long? Id { get; set; }
@@ -80,6 +117,12 @@ public sealed class BackupTargetInput
     public string? Password { get; set; }
     public string? PrivateKey { get; set; }
     public bool ResetHostKey { get; set; }
+
+    /// <summary>FTP: <see cref="FtpEncryption"/>.</summary>
+    public string? Encryption { get; set; }
+
+    /// <summary>S3: the password the backups are encrypted with (restic's); without it they cannot be read again.</summary>
+    public string? RepositoryPassword { get; set; }
 }
 
 /// <summary>
@@ -114,6 +157,9 @@ public sealed class BackupTargetService
             return false;
         }
     }
+
+    /// <summary>Whether the engine has FTP targets (the backup plans, apiVersion 10).</summary>
+    public Task<bool> HasFtpAsync(CancellationToken ct = default) => _client.HasPlansAsync(ct);
 
     /// <summary>Every target, the default first; empty when the engine cannot be asked.</summary>
     public async Task<List<BackupTarget>> ListAsync(CancellationToken ct = default)
@@ -205,7 +251,7 @@ public sealed class BackupTargetService
         }
     }
 
-    /// <summary>Tests a saved target (the first success of an SFTP target remembers the server's key).</summary>
+    /// <summary>Tests a saved target (the first success of an SFTP or FTPS target remembers the server's key or certificate).</summary>
     public async Task<(bool Ok, string Message)> TestAsync(long id, CancellationToken ct = default)
     {
         try
@@ -218,7 +264,7 @@ public sealed class BackupTargetService
         }
     }
 
-    /// <summary>Deletes one of MatOS's targets; refused (with the reason) while backups are kept there or a schedule uses it.</summary>
+    /// <summary>Deletes one of MatOS's targets; refused (with the reason) while backups are kept there or a plan uses it.</summary>
     public async Task<string?> DeleteAsync(long id, CancellationToken ct = default)
     {
         try
@@ -256,6 +302,7 @@ public sealed class BackupTargetService
             return "The name is longer than 200 characters.";
         }
 
+        static bool BadHost(string? host) => string.IsNullOrWhiteSpace(host) || host.Contains("://", StringComparison.Ordinal) || host.Any(char.IsWhiteSpace);
         switch (input.Kind)
         {
             case BackupTargetKind.Smb:
@@ -272,16 +319,46 @@ public sealed class BackupTargetService
                 return string.IsNullOrEmpty(uri.UserInfo) ? null : "Put the user name and password into their fields, not into the address.";
 
             case BackupTargetKind.Sftp:
-                if (string.IsNullOrWhiteSpace(input.Host) || input.Host.Contains("://", StringComparison.Ordinal) || input.Host.Any(char.IsWhiteSpace))
-                {
-                    return "Please enter the server's name or IP address (without sftp://).";
-                }
-
+                if (BadHost(input.Host)) { return "Please enter the server's name or IP address (without sftp://)."; }
                 if (input.Port is < 1 or > 65535) { return "The port is a number from 1 to 65535."; }
                 if (string.IsNullOrWhiteSpace(input.Username)) { return "Please enter the user name."; }
                 if (!isEdit && !hasStoredSecret && string.IsNullOrEmpty(input.Password) && string.IsNullOrWhiteSpace(input.PrivateKey))
                 {
                     return "Enter a password or a private key.";
+                }
+
+                return null;
+
+            case BackupTargetKind.Ftp:
+                if (BadHost(input.Host)) { return "Please enter the server's name or IP address (without ftp://)."; }
+                if (input.Port is < 1 or > 65535) { return "The port is a number from 1 to 65535."; }
+                if (!string.IsNullOrWhiteSpace(input.Username) && !isEdit && string.IsNullOrEmpty(input.Password))
+                {
+                    return "Enter the password of the user (or leave the user empty for an anonymous login).";
+                }
+
+                return null;
+
+            case BackupTargetKind.S3:
+                if (string.IsNullOrWhiteSpace(input.Url) || !Uri.TryCreate(input.Url.Trim(), UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("https" or "http")
+                    || !string.IsNullOrEmpty(endpoint.UserInfo) || endpoint.AbsolutePath.Trim('/').Length > 0)
+                {
+                    return "Please enter the address of the storage, like https://s3.eu-central-1.amazonaws.com (without the bucket).";
+                }
+
+                if (string.IsNullOrWhiteSpace(input.Share) || input.Share.Trim().Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_')))
+                {
+                    return "Please enter the name of the bucket (letters, digits, - and .).";
+                }
+
+                if (string.IsNullOrWhiteSpace(input.Username) != string.IsNullOrEmpty(input.Password) || (!isEdit && string.IsNullOrWhiteSpace(input.Username)))
+                {
+                    return isEdit ? "Enter both the access key and its secret, or neither to keep them." : "Enter the access key and its secret.";
+                }
+
+                if (!isEdit && (input.RepositoryPassword ?? string.Empty).Length < 8)
+                {
+                    return "Choose a password of at least 8 characters for the encryption of the backups, and keep it somewhere safe.";
                 }
 
                 return null;
@@ -328,9 +405,48 @@ public sealed class BackupTargetService
                 if (!string.IsNullOrWhiteSpace(input.PrivateKey)) { body["sftpPrivateKey"] = input.PrivateKey.Trim() + "\n"; }
                 body["resetSftpHostKey"] = input.ResetHostKey;
                 break;
+
+            case BackupTargetKind.Ftp:
+                body["ftpHost"] = Trim(input.Host);
+                body["ftpPort"] = input.Port;
+                body["ftpDirectory"] = Trim(input.Folder);
+                body["ftpUsername"] = Trim(input.Username);
+                body["ftpEncryption"] = FtpEncryption.Normalize(input.Encryption);
+                if (!string.IsNullOrEmpty(input.Password)) { body["ftpPassword"] = input.Password; }
+                body["resetFtpCertificate"] = input.ResetHostKey;
+                break;
+
+            case BackupTargetKind.S3:
+                body["resticRepository"] = S3Repository(input.Url, input.Share, input.Folder);
+                if (!string.IsNullOrWhiteSpace(input.Username) && !string.IsNullOrEmpty(input.Password))
+                {
+                    body["resticEnv"] = $"AWS_ACCESS_KEY_ID={input.Username.Trim()}\nAWS_SECRET_ACCESS_KEY={input.Password}";
+                }
+
+                if (!string.IsNullOrEmpty(input.RepositoryPassword)) { body["resticPassword"] = input.RepositoryPassword; }
+                break;
         }
 
         return body;
+    }
+
+    /// <summary>The restic repository of an S3 target: <c>s3:https://endpoint/bucket/folder</c>.</summary>
+    public static string S3Repository(string? endpoint, string? bucket, string? folder)
+        => $"s3:{(endpoint ?? string.Empty).Trim().TrimEnd('/')}/{(bucket ?? string.Empty).Trim()}{(string.IsNullOrWhiteSpace(folder) ? "" : "/" + folder.Trim().Trim('/'))}";
+
+    /// <summary>The endpoint, bucket and folder of a restic repository on S3 (<c>s3:https://host/bucket/folder</c> or <c>s3:host/bucket</c>), or null for another.</summary>
+    public static (string Endpoint, string Bucket, string? Folder)? ParseS3(string? repository)
+    {
+        if (repository is null || !repository.StartsWith("s3:", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var rest = repository[3..];
+        var scheme = rest.StartsWith("http://", StringComparison.Ordinal) ? "http://" : "https://";
+        rest = rest.StartsWith(scheme, StringComparison.Ordinal) ? rest[scheme.Length..] : rest;
+        var parts = rest.Split('/', 3);
+        return parts.Length < 2 || parts[1].Length == 0 ? null : (scheme + parts[0], parts[1], parts.Length > 2 && parts[2].Length > 0 ? parts[2] : null);
     }
 
     public static string TypeName(BackupTargetKind kind) => kind switch
@@ -338,10 +454,11 @@ public sealed class BackupTargetService
         BackupTargetKind.Smb => "smb",
         BackupTargetKind.WebDav => "webdav",
         BackupTargetKind.Sftp => "sftp",
+        BackupTargetKind.Ftp => "ftp",
         _ => "restic",
     };
 
-    /// <summary>A target as the engine lists it; null for a kind MatOS does not know.</summary>
+    /// <summary>A target as the engine lists it; null for a kind MatOS does not know. A restic repository on S3 that MatOS made is an S3 target.</summary>
     public static BackupTarget? Parse(JsonObject t)
     {
         BackupTargetKind? kind = t["type"]?.GetValue<string>() switch
@@ -349,6 +466,7 @@ public sealed class BackupTargetService
             "smb" => BackupTargetKind.Smb,
             "webdav" => BackupTargetKind.WebDav,
             "sftp" => BackupTargetKind.Sftp,
+            "ftp" => BackupTargetKind.Ftp,
             "restic" => BackupTargetKind.Restic,
             _ => null,
         };
@@ -357,20 +475,31 @@ public sealed class BackupTargetService
             return null;
         }
 
-        string? Text(string name) => t[name]?.GetValue<string>();
-        bool Flag(string name) => t[name]?.GetValue<bool>() ?? false;
+        string? Text(string name) => t[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        bool Flag(string name) => t[name] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+        var ours = Owner.IsOurs(Text("managedBy"));
+        var name = Text("name") ?? "";
+        if (kind == BackupTargetKind.Restic && ours && ParseS3(Text("resticRepository")) is { } s3)
+        {
+            return new BackupTarget(id, name, BackupTargetKind.S3, Flag("isDefault"), ours, null, null, s3.Bucket, s3.Folder, s3.Endpoint, null, null,
+                Flag("hasResticPassword"), false, null, Count(t), Schedules(t));
+        }
+
         return kind switch
         {
-            BackupTargetKind.Smb => new BackupTarget(id, Text("name") ?? "", kind.Value, Flag("isDefault"), Owner.IsOurs(Text("managedBy")),
+            BackupTargetKind.Smb => new BackupTarget(id, name, kind.Value, Flag("isDefault"), ours,
                 Text("smbHost"), null, Text("smbShare"), Text("smbDirectory"), null, Text("smbUsername"), Text("smbDomain"),
                 Flag("hasSmbPassword"), false, null, Count(t), Schedules(t)),
-            BackupTargetKind.WebDav => new BackupTarget(id, Text("name") ?? "", kind.Value, Flag("isDefault"), Owner.IsOurs(Text("managedBy")),
+            BackupTargetKind.WebDav => new BackupTarget(id, name, kind.Value, Flag("isDefault"), ours,
                 null, null, null, null, Text("webDavUrl"), Text("webDavUsername"), null,
                 Flag("hasWebDavPassword"), false, null, Count(t), Schedules(t)),
-            BackupTargetKind.Sftp => new BackupTarget(id, Text("name") ?? "", kind.Value, Flag("isDefault"), Owner.IsOurs(Text("managedBy")),
+            BackupTargetKind.Sftp => new BackupTarget(id, name, kind.Value, Flag("isDefault"), ours,
                 Text("sftpHost"), t["sftpPort"]?.GetValue<int>(), null, Text("sftpDirectory"), null, Text("sftpUsername"), null,
                 Flag("hasSftpPassword"), Flag("hasSftpPrivateKey"), Text("sftpHostKey"), Count(t), Schedules(t)),
-            _ => new BackupTarget(id, Text("name") ?? "", kind.Value, Flag("isDefault"), Owner.IsOurs(Text("managedBy")),
+            BackupTargetKind.Ftp => new BackupTarget(id, name, kind.Value, Flag("isDefault"), ours,
+                Text("ftpHost"), t["ftpPort"] is JsonValue p && p.TryGetValue<int>(out var port) ? port : null, null, Text("ftpDirectory"), null, Text("ftpUsername"), null,
+                Flag("hasFtpPassword"), false, Text("ftpCertificate"), Count(t), Schedules(t), FtpEncryption.Normalize(Text("ftpEncryption"))),
+            _ => new BackupTarget(id, name, kind.Value, Flag("isDefault"), ours,
                 null, null, null, null, Text("resticRepository"), null, null,
                 Flag("hasResticPassword"), false, null, Count(t), Schedules(t)),
         };

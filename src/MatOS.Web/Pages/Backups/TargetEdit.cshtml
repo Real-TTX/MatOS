@@ -21,6 +21,7 @@
 
 <form method="post" asp-page="/Backups/TargetEdit" class="mat-form" novalidate>
     <input type="hidden" asp-for="Input.Id" />
+    <input type="hidden" asp-for="ReturnUrl" />
     <partial name="_ValidationSummary" />
 
     <div class="mat-card">
@@ -44,8 +45,13 @@
                     <mat-field label="Kind" asp-for="Input.Kind" full="true">
                         <select asp-for="Input.Kind" class="mat-select">
                             <option value="Sftp">SFTP (an SSH server, a NAS, a Linux machine)</option>
+                            @if (Model.HasFtp)
+                            {
+                                <option value="Ftp">FTP / FTPS (a NAS, a web host, a router with a disk)</option>
+                            }
                             <option value="WebDav">WebDAV (Nextcloud, ownCloud, a NAS)</option>
                             <option value="Smb">Network share (SMB: a NAS, Windows)</option>
+                            <option value="S3">S3-compatible storage (AWS, MinIO, Wasabi, Backblaze)</option>
                         </select>
                     </mat-field>
                 }
@@ -94,6 +100,90 @@
             </div>
             }
 
+            @* FTP / FTPS *@
+            @if (!Model.IsEdit || kind == BackupTargetKind.Ftp)
+            {
+            <div class="mat-form__grid" data-show-if="#Input_Kind" data-show-value="Ftp" hidden="@(kind != BackupTargetKind.Ftp)">
+                <mat-field label="Server" asp-for="Input.Host" required="true" for-id="Input_FtpHost">
+                    <input asp-for="Input.Host" id="Input_FtpHost" class="mat-input" autocomplete="off" spellcheck="false" placeholder="nas.local or ftp.example.com" />
+                </mat-field>
+                <mat-field label="Port" asp-for="Input.Port" hint="21 when empty (990 for implicit FTPS)." for-id="Input_FtpPort">
+                    <input asp-for="Input.Port" id="Input_FtpPort" type="number" min="1" max="65535" class="mat-input" placeholder="21" data-msg-range="The port is a number from 1 to 65535." />
+                </mat-field>
+                <mat-field label="Encryption" asp-for="Input.Encryption" full="true" hint="FTPS encrypts the password and the backups. Plain FTP only inside a network you trust.">
+                    <select asp-for="Input.Encryption" class="mat-select">
+                        <option value="@FtpEncryption.Explicit">@FtpEncryption.Label(FtpEncryption.Explicit)</option>
+                        <option value="@FtpEncryption.Implicit">@FtpEncryption.Label(FtpEncryption.Implicit)</option>
+                        <option value="@FtpEncryption.None">@FtpEncryption.Label(FtpEncryption.None)</option>
+                    </select>
+                </mat-field>
+                <mat-field label="Folder" asp-for="Input.Folder" hint="Made when missing. Empty: the folder you land in after the login." full="true" for-id="Input_FtpFolder">
+                    <input asp-for="Input.Folder" id="Input_FtpFolder" class="mat-input mat-mono" autocomplete="off" spellcheck="false" placeholder="/backups/matos" />
+                </mat-field>
+                <mat-field label="User" asp-for="Input.Username" hint="Empty: an anonymous login." for-id="Input_FtpUsername">
+                    <input asp-for="Input.Username" id="Input_FtpUsername" class="mat-input" autocomplete="off" spellcheck="false" />
+                </mat-field>
+                <mat-field label="Password" asp-for="Input.Password" hint="@passwordHint" for-id="Input_FtpPassword">
+                    <input asp-for="Input.Password" id="Input_FtpPassword" type="password" class="mat-input" autocomplete="new-password" placeholder="@(Model.Stored is { HasPassword: true } ? "Stored" : "")" />
+                </mat-field>
+                @if (Model.Stored is { Kind: BackupTargetKind.Ftp } ftp && ftp.Encryption != FtpEncryption.None)
+                {
+                    <div class="mat-field mat-field--full">
+                        <span class="mat-label">Certificate of the server</span>
+                        <span class="mat-mono mat-text-break">@(ftp.HostKey ?? "Not known yet: it is remembered on the first connection.")</span>
+                        @if (ftp.HostKey is not null)
+                        {
+                            <label class="mat-check">
+                                <input asp-for="Input.ResetHostKey" type="checkbox" id="Input_FtpResetCertificate" />
+                                <span class="mat-check__text">Forget it (only when the server got a new certificate): the next connection remembers the new one</span>
+                            </label>
+                        }
+                        else
+                        {
+                            <span class="mat-hint">Later connections are refused when the server shows another certificate, as a forged server would.</span>
+                        }
+                    </div>
+                }
+            </div>
+            }
+
+            @* S3-compatible storage (kept by the engine as an encrypted restic repository) *@
+            @if (!Model.IsEdit || kind == BackupTargetKind.S3)
+            {
+            <div class="mat-form__grid" data-show-if="#Input_Kind" data-show-value="S3" hidden="@(kind != BackupTargetKind.S3)">
+                <mat-field label="Storage address" asp-for="Input.Url" required="true" hint="Without the bucket. AWS: https://s3.eu-central-1.amazonaws.com, MinIO: http://minio:9000" full="true" for-id="Input_S3Url">
+                    <input asp-for="Input.Url" id="Input_S3Url" type="url" class="mat-input mat-mono" autocomplete="off" spellcheck="false" placeholder="https://s3.eu-central-1.amazonaws.com" />
+                </mat-field>
+                <mat-field label="Bucket" asp-for="Input.Share" required="true" for-id="Input_S3Bucket">
+                    <input asp-for="Input.Share" id="Input_S3Bucket" class="mat-input mat-mono" autocomplete="off" spellcheck="false" placeholder="my-backups" />
+                </mat-field>
+                <mat-field label="Folder in the bucket" asp-for="Input.Folder" hint="Optional." for-id="Input_S3Folder">
+                    <input asp-for="Input.Folder" id="Input_S3Folder" class="mat-input mat-mono" autocomplete="off" spellcheck="false" placeholder="matos" />
+                </mat-field>
+                <mat-field label="Access key" asp-for="Input.Username" hint="@(Model.IsEdit ? "Stored. Enter the key and its secret only to change them." : null)" for-id="Input_S3Key">
+                    <input asp-for="Input.Username" id="Input_S3Key" class="mat-input mat-mono" autocomplete="off" spellcheck="false" placeholder="@(Model.IsEdit ? "Stored" : "")" />
+                </mat-field>
+                <mat-field label="Secret key" asp-for="Input.Password" for-id="Input_S3Secret">
+                    <input asp-for="Input.Password" id="Input_S3Secret" type="password" class="mat-input" autocomplete="new-password" placeholder="@(Model.IsEdit ? "Stored" : "")" />
+                </mat-field>
+                @if (Model.IsEdit)
+                {
+                    <div class="mat-field mat-field--full">
+                        <span class="mat-label">Encryption password</span>
+                        <span>Stored.</span>
+                        <span class="mat-hint">It cannot be changed: the backups there are encrypted with it.</span>
+                    </div>
+                }
+                else
+                {
+                    <mat-field label="Encryption password" asp-for="Input.RepositoryPassword" full="true" required="true"
+                               hint="The backups are encrypted with it. Keep it somewhere safe: without it they cannot be read, not even by MatOS.">
+                        <input asp-for="Input.RepositoryPassword" type="password" class="mat-input" autocomplete="new-password" minlength="8" data-msg-minlength="At least 8 characters." />
+                    </mat-field>
+                }
+            </div>
+            }
+
             @* WebDAV *@
             @if (!Model.IsEdit || kind == BackupTargetKind.WebDav)
             {
@@ -138,14 +228,14 @@
             <div class="mat-field mat-field--full">
                 <label class="mat-check">
                     <input asp-for="Input.IsDefault" type="checkbox" />
-                    <span class="mat-check__text">Default target: new backups and schedules go here unless another is chosen</span>
+                    <span class="mat-check__text">Default target: new backups and plans go here unless another is chosen</span>
                 </label>
             </div>
 
             @if (Model.Stored is { } used && (used.BackupCount > 0 || used.Schedules.Count > 0))
             {
                 <p class="mat-hint">
-                    Keeps @used.BackupCount backup@(used.BackupCount == 1 ? "" : "s")@if (used.Schedules.Count > 0) {<text>; used by the schedule@(used.Schedules.Count == 1 ? "" : "s") @string.Join(", ", used.Schedules)</text>}.
+                    Keeps @used.BackupCount backup@(used.BackupCount == 1 ? "" : "s")@if (used.Schedules.Count > 0) {<text>; used by the plan@(used.Schedules.Count == 1 ? "" : "s") @string.Join(", ", used.Schedules)</text>}.
                 </p>
             }
         </div>

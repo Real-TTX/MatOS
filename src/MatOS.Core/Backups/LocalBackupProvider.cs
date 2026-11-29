@@ -36,6 +36,10 @@ public sealed class LocalBackupProvider : IBackupProvider
     public Task RestoreAsync(string id, bool backupCurrentFirst, Action<string> log, CancellationToken ct = default)
         => _backups.RestoreAsync(long.Parse(id), backupCurrentFirst, log, ct);
 
+    /// <summary>MatOS's own backups are folders of files: a copy into a new volume is the engine's work.</summary>
+    public Task RestoreCopiesAsync(string id, IReadOnlyList<VolumeCopy> copies, Action<string> log, CancellationToken ct = default)
+        => throw new InvalidOperationException("This backup can only be put back where it was.");
+
     public Task DeleteAsync(string id, CancellationToken ct = default)
         => long.TryParse(id, out var key) ? _backups.DeleteAsync(key, ct) : Task.CompletedTask;
 
@@ -61,35 +65,54 @@ public sealed class LocalBackupProvider : IBackupProvider
         });
     }
 
-    // ------------------------------------------------------------------ schedules
+    // ------------------------------------------------------------------ plans (the schedules of MatOS's own runner)
 
-    public async Task<List<ScheduleItem>> ListSchedulesAsync(CancellationToken ct = default)
+    public async Task<List<BackupPlan>> ListPlansAsync(CancellationToken ct = default)
     {
         var slugs = await _db.InstalledApps.AsNoTracking().ToDictionaryAsync(a => a.Id, a => a.Slug, ct);
         return (await _db.BackupSchedules.AsNoTracking().OrderBy(s => s.Name).ToListAsync(ct))
-            .Select(s => ToItem(s, s.AppId is { } appId ? slugs.GetValueOrDefault(appId) : null))
+            .Select(s => ToPlan(s, s.AppId is { } appId ? slugs.GetValueOrDefault(appId) : null, DateTime.Now))
             .ToList();
     }
 
-    public async Task<ScheduleItem?> GetScheduleAsync(string id, CancellationToken ct = default)
+    public async Task<BackupPlan?> GetPlanAsync(string id, CancellationToken ct = default)
+        => (await ListPlansAsync(ct)).FirstOrDefault(p => p.Id == $"local:{id}");
+
+    public Task<string?> CannotRunAsync(PlanInput input, CancellationToken ct = default) => Task.FromResult(CannotRun(input));
+
+    /// <summary>MatOS's own runner backs up one app or all apps it runs itself, every day or week, to this machine, keeping the last N.</summary>
+    public static string? CannotRun(PlanInput input)
     {
-        var schedule = long.TryParse(id, out var key) ? await _db.BackupSchedules.AsNoTracking().FirstOrDefaultAsync(s => s.Id == key, ct) : null;
-        if (schedule is null)
+        if (input.What.Volumes.Count > 0 || (!input.What.AllApps && input.What.Apps.Count != 1))
         {
-            return null;
+            return "Without the backup engine a plan backs up one app or all apps, not volumes.";
         }
 
-        var slug = schedule.AppId is { } appId ? (await _db.InstalledApps.AsNoTracking().FirstOrDefaultAsync(a => a.Id == appId, ct))?.Slug : null;
-        return ToItem(schedule, slug);
+        if (input.When.Repeat is not (PlanRepeat.Daily or PlanRepeat.Weekly))
+        {
+            return "Without the backup engine a plan runs every day or every week.";
+        }
+
+        if (input.Keep.Tiered || input.Keep.Last <= 0)
+        {
+            return "Without the backup engine a plan keeps the last N backups.";
+        }
+
+        return input.TargetId is not null ? "Without the backup engine the backups stay on this machine." : null;
     }
 
-    public async Task SaveScheduleAsync(ScheduleInput input, CancellationToken ct = default)
+    public async Task SavePlanAsync(PlanInput input, CancellationToken ct = default)
     {
+        if (CannotRun(input) is { } reason)
+        {
+            throw new InvalidOperationException(reason);
+        }
+
         BackupSchedule schedule;
         if (long.TryParse(input.Id, out var key))
         {
             schedule = await _db.BackupSchedules.FirstOrDefaultAsync(s => s.Id == key, ct)
-                ?? throw new InvalidOperationException("The schedule does not exist (any more).");
+                ?? throw new InvalidOperationException("The plan does not exist (any more).");
         }
         else
         {
@@ -97,18 +120,19 @@ public sealed class LocalBackupProvider : IBackupProvider
             _db.BackupSchedules.Add(schedule);
         }
 
+        var slug = input.What.AllApps ? null : input.What.Apps[0];
         schedule.Name = input.Name.Trim();
-        schedule.AppId = input.AppSlug is null ? null : (await _db.InstalledApps.FirstOrDefaultAsync(a => a.Slug == input.AppSlug, ct))?.Id;
-        schedule.Frequency = input.Frequency;
-        schedule.MinuteOfDay = input.MinuteOfDay;
-        schedule.Weekday = input.Weekday;
-        schedule.Retention = input.Retention;
-        schedule.StopContainers = input.StopContainers;
+        schedule.AppId = slug is null ? null : (await _db.InstalledApps.FirstOrDefaultAsync(a => a.Slug == slug, ct))?.Id;
+        schedule.Frequency = input.When.Repeat == PlanRepeat.Weekly ? BackupFrequency.Weekly : BackupFrequency.Daily;
+        schedule.MinuteOfDay = LocalMinute(input.When);
+        schedule.Weekday = input.When.Weekday;
+        schedule.Retention = input.Keep.Last;
+        schedule.StopContainers = input.StopApps;
         schedule.Enabled = input.Enabled;
         await _db.SaveChangesAsync(ct);
     }
 
-    public async Task DeleteScheduleAsync(string id, CancellationToken ct = default)
+    public async Task DeletePlanAsync(string id, CancellationToken ct = default)
     {
         var schedule = long.TryParse(id, out var key) ? await _db.BackupSchedules.FirstOrDefaultAsync(s => s.Id == key, ct) : null;
         if (schedule is not null)
@@ -118,9 +142,87 @@ public sealed class LocalBackupProvider : IBackupProvider
         }
     }
 
+    /// <summary>Backs up every app of the plan now, one after the other, with its retention; the result goes onto the plan.</summary>
+    public async Task<bool> RunPlanAsync(string id, Action<string> log, CancellationToken ct = default)
+    {
+        var schedule = (long.TryParse(id, out var key) ? await _db.BackupSchedules.FirstOrDefaultAsync(s => s.Id == key, ct) : null)
+            ?? throw new InvalidOperationException("The plan does not exist (any more).");
+        var apps = await _db.InstalledApps
+            .Where(a => a.Lifecycle == AppLifecycle.Installed && a.Engine == "local" && (schedule.AppId == null || a.Id == schedule.AppId))
+            .ToListAsync(ct);
+        var failed = new List<string>();
+        foreach (var app in apps)
+        {
+            try
+            {
+                await _backups.RunBackupAsync(app, BackupKind.Scheduled, schedule.StopContainers, $"Plan '{schedule.Name}'", log, ct);
+                await _backups.ApplyRetentionAsync(app.Slug, schedule.Retention, log, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log($"{app.Name}: {ex.Message}");
+                failed.Add($"{app.Name} failed: {ex.Message}");
+            }
+        }
+
+        schedule.LastRunAt = DateTime.UtcNow;
+        schedule.LastStatus = apps.Count == 0 ? $"{DateTime.Now:g}: no app to back up."
+            : failed.Count == 0 ? $"{DateTime.Now:g}: {apps.Count} app(s) backed up."
+            : $"{DateTime.Now:g}: {string.Join("; ", failed)}";
+        await _db.SaveChangesAsync(CancellationToken.None);
+        if (failed.Count > 0)
+        {
+            throw new InvalidOperationException(string.Join("; ", failed));
+        }
+
+        return true;
+    }
+
+    public async Task SetPlanEnabledAsync(string id, bool enabled, CancellationToken ct = default)
+    {
+        var schedule = long.TryParse(id, out var key) ? await _db.BackupSchedules.FirstOrDefaultAsync(s => s.Id == key, ct) : null;
+        if (schedule is not null)
+        {
+            schedule.Enabled = enabled;
+            await _db.SaveChangesAsync(ct);
+        }
+    }
+
+    /// <summary>MatOS's runner keeps the time of day of the host; a plan of another zone is turned into it with today's offset.</summary>
+    public static int LocalMinute(PlanWhen when)
+    {
+        var zone = when.IsUtc ? TimeZoneInfo.Utc : TimeZoneInfo.TryFindSystemTimeZoneById(when.TimeZone!, out var found) ? found : TimeZoneInfo.Local;
+        if (zone.Id == TimeZoneInfo.Local.Id)
+        {
+            return when.MinuteOfDay;
+        }
+
+        var there = DateTime.SpecifyKind(DateTime.Today.AddMinutes(when.MinuteOfDay), DateTimeKind.Unspecified);
+        return (int)TimeZoneInfo.ConvertTime(there, zone, TimeZoneInfo.Local).TimeOfDay.TotalMinutes;
+    }
+
     private static BackupItem ToItem(Backup b) => new(
         $"local:{b.Id}", "local", b.AppSlug, b.AppName, b.CatalogId, b.Kind, b.Status, b.CreateDate, b.SizeBytes, b.VolumeCount, b.Consistent, b.Note, b.Error);
 
-    private static ScheduleItem ToItem(BackupSchedule s, string? slug) => new(
-        $"local:{s.Id}", "local", s.Name, slug, s.Frequency, s.MinuteOfDay, s.Weekday, s.Retention, s.StopContainers, s.Enabled, s.LastStatus);
+    /// <summary>A schedule of MatOS's own runner as a plan (an older MatOS made them the same way): the time of the host, the last N, this machine.</summary>
+    public static BackupPlan ToPlan(BackupSchedule s, string? slug, DateTime now)
+    {
+        var zone = TimeZoneInfo.Local.Id is "UTC" or "Etc/UTC" ? null : TimeZoneInfo.Local.Id;
+        var when = new PlanWhen(s.Frequency == BackupFrequency.Weekly ? PlanRepeat.Weekly : PlanRepeat.Daily, s.MinuteOfDay, s.Weekday, TimeZone: zone);
+        var failed = s.LastStatus?.Contains("failed", StringComparison.OrdinalIgnoreCase) == true;
+        return new BackupPlan(
+            $"local:{s.Id}",
+            "local",
+            s.Name,
+            new PlanWhat(s.AppId is null, slug is null ? [] : [slug], []),
+            when,
+            PlanKeep.LastOf(s.Retention),
+            null,
+            s.StopContainers,
+            s.Enabled,
+            true,
+            s.LastRunAt is { } at ? new PlanRun(DateTime.SpecifyKind(at, DateTimeKind.Utc), !failed, null, s.LastStatus) : null,
+            s.Enabled ? DateTime.SpecifyKind(BackupScheduleCalculator.NextOccurrence(s, now), DateTimeKind.Local).ToUniversalTime() : null,
+            false);
+    }
 }

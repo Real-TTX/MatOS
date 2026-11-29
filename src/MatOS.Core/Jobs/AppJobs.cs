@@ -407,6 +407,24 @@ public static class AppJobs
             }
         };
 
+    /// <summary>A backup plan run now (<em>Run now</em>, also of a paused plan): the engine runs it and the job waits for its end; a failed run fails the job.</summary>
+    public static Func<JobContext, Task> RunPlan(string planId)
+        => async ctx =>
+        {
+            if (!await ctx.Services.GetRequiredService<BackupHub>().RunPlanAsync(planId, ctx.Log, ctx.Cancellation))
+            {
+                ctx.Log("It was already running: this run is that one.");
+            }
+        };
+
+    /// <summary>Volumes of a backup restored as copies: new volumes beside the old ones (the app is not touched); they show up under Volumes.</summary>
+    public static Func<JobContext, Task> RestoreCopies(string backupId, IReadOnlyList<VolumeCopy> copies)
+        => async ctx =>
+        {
+            await ctx.Services.GetRequiredService<BackupHub>().RestoreCopiesAsync(backupId, copies, ctx.Log, ctx.Cancellation);
+            ctx.Log($"Done: {string.Join(", ", copies.Select(c => c.NewName))} under Volumes.");
+        };
+
     /// <summary>A run of a backup schedule of MatOS's own runner for one app: backup, retention, and the result on the schedule.</summary>
     public static Func<JobContext, Task> ScheduledBackup(long appId, long scheduleId)
         => async ctx =>

@@ -1705,7 +1705,7 @@ async function mcp(page) {
     expectEqual(init.json.result.serverInfo.name, 'matos', 'server name');
     const list = await call('tools/list', {});
     const tools = Object.fromEntries(list.json.result.tools.map(t => [t.name, t]));
-    for (const n of ['whoami', 'list_apps', 'get_app', 'search_store', 'list_jobs', 'get_job', 'list_backups', 'list_backup_schedules', 'get_tasks', 'list_volumes', 'list_engines', 'get_update_state',
+    for (const n of ['whoami', 'list_apps', 'get_app', 'search_store', 'list_jobs', 'get_job', 'list_backups', 'list_backup_plans', 'get_tasks', 'list_volumes', 'list_engines', 'get_update_state',
       'install_app', 'start_app', 'stop_app', 'restart_app', 'update_app', 'uninstall_app', 'backup_app', 'restore_backup', 'check_for_updates']) {
       expectTrue(tools[n], 'the tool ' + n);
     }

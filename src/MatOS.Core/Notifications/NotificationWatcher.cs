@@ -73,12 +73,32 @@ public sealed class SystemSignals
     private async Task BackupsAsync(SystemConfig config, CancellationToken ct)
     {
         var since = DateTime.UtcNow - BackupWindow;
-        foreach (var backup in (await _services.GetRequiredService<BackupHub>().ListAsync(ct)).Where(b => b.Status == BackupStatus.Failed && b.CreatedUtc >= since))
+        var backups = _services.GetRequiredService<BackupHub>();
+        foreach (var backup in (await backups.ListAsync(ct)).Where(b => b.Status == BackupStatus.Failed && b.CreatedUtc >= since))
         {
             await _hub.RaiseAsync(new NotificationInput(NotificationKinds.BackupFailed, NotificationSeverity.Error,
-                $"The backup of {backup.AppName} failed",
+                $"The backup of {backup.Subject} failed",
                 string.IsNullOrWhiteSpace(backup.Error) ? $"Started {backup.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}." : backup.Error,
                 "/Backups", "backup:" + backup.Id), ct);
+        }
+
+        // A plan whose last run failed (also one of volumes only, which leaves no failed backup behind); its next good run resolves it.
+        var open = await _hub.OpenKeysAsync(NotificationHub.Self, "plan:", ct);
+        foreach (var plan in await backups.ListPlansAsync(ct))
+        {
+            var key = "plan:" + plan.Id;
+            if (plan.LastRun is { Ok: false } run && run.AtUtc >= since)
+            {
+                await _hub.RaiseAsync(new NotificationInput(NotificationKinds.BackupFailed, NotificationSeverity.Error,
+                    $"The backup plan {plan.Name} failed",
+                    string.IsNullOrWhiteSpace(run.Message) ? $"Its run of {run.AtUtc.ToLocalTime():yyyy-MM-dd HH:mm} failed." : run.Message,
+                    "/Backups", key), ct);
+                open.Remove(key);
+            }
+            else if (plan.LastRun is { Ok: true } && open.Remove(key))
+            {
+                await _hub.ResolveAsync(NotificationHub.Self, key, ct);
+            }
         }
     }
 

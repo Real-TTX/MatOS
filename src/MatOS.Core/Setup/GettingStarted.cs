@@ -16,9 +16,10 @@ namespace MatOS.Core.Setup;
 /// <param name="MailDone">The mail account of MatSMTP answered the check (<see cref="GettingStartedState.MailCheckedAt"/>).</param>
 /// <param name="HasMatIdentity">MatIdentity is installed: the list offers the test of the sign-in.</param>
 /// <param name="SignInTested">A sign-in through MatIdentity came back as the person's own account (<see cref="GettingStartedState.SignInTestedAt"/>).</param>
-/// <param name="HasBackupSchedule">A backup schedule exists (in any engine).</param>
+/// <param name="HasBackupSchedule">A backup plan exists (in any engine).</param>
 /// <param name="TourSeen">The person went through the tour of the home screen, or skipped it.</param>
-public sealed record GettingStartedFacts(bool HasApp, bool HasPerson, bool MailDone, bool HasMatIdentity, bool SignInTested, bool HasBackupSchedule, bool TourSeen);
+/// <param name="BackupTarget">The name of the target a plan of one click would write to (the default one, else the first), or null when there is none.</param>
+public sealed record GettingStartedFacts(bool HasApp, bool HasPerson, bool MailDone, bool HasMatIdentity, bool SignInTested, bool HasBackupSchedule, bool TourSeen, string? BackupTarget = null);
 
 /// <summary>A row of the list "Getting started": what to do, why, where it is done, and whether it is done.</summary>
 /// <param name="Key">Stable: <c>app</c>, <c>person</c>, <c>mail</c>, <c>signin</c>, <c>backups</c>, <c>tour</c>.</param>
@@ -28,7 +29,8 @@ public sealed record GettingStartedFacts(bool HasApp, bool HasPerson, bool MailD
 /// </param>
 /// <param name="Action">The words of its button.</param>
 /// <param name="WindowTitle">The title of the window it opens in (with no <paramref name="Target"/>).</param>
-public sealed record ChecklistItem(string Key, string Title, string Note, string Url, bool Done, string? Target = null, string Action = "Open", string? WindowTitle = null);
+/// <param name="Handler">The row is done with one click: a POST to this handler of the page <c>/Start</c> (its button is <paramref name="Action"/>).</param>
+public sealed record ChecklistItem(string Key, string Title, string Note, string Url, bool Done, string? Target = null, string Action = "Open", string? WindowTitle = null, string? Handler = null);
 
 /// <summary>
 /// The list "Getting started" after the first start (docs/ARCHITECTURE.md "The first start", the page <c>/Start</c>): a few things to do next, each ticked off by
@@ -42,6 +44,23 @@ public static class GettingStarted
     public const string SignIn = "signin";
     public const string Backups = "backups";
     public const string Tour = "tour";
+
+    /// <summary>The handler of /Start that makes the plan of one click: all apps every night to the target.</summary>
+    public const string NightlyHandler = "Nightly";
+
+    /// <summary>
+    /// The plan of one click (Getting started, an empty overview of the backups): all apps, also those installed later, every night at 03:00 of <paramref name="zone"/>,
+    /// to the target, keeping daily copies for 7 days and weekly ones for 4 weeks, the apps stopped while they are copied.
+    /// </summary>
+    public static PlanInput NightlyPlan(long targetId, string? zone) => new()
+    {
+        Name = "All apps every night",
+        What = PlanWhat.Everything,
+        When = PlanWhen.Nightly(zone),
+        Keep = new PlanKeep(0, 7, 4),
+        TargetId = targetId,
+        StopApps = true,
+    };
 
     /// <summary>The page of the list.</summary>
     public const string Page = "/Start";
@@ -75,7 +94,10 @@ public static class GettingStarted
             items.Add(new(SignIn, "Test your sign-in", "Sign in once through MatIdentity, as you will from now on.", SetupFlow.AccountPage, f.SignInTested, "_blank", "Test it"));
         }
 
-        items.Add(new(Backups, "Choose backups", "Let MatOS back up your apps on a schedule.", "/Backups", f.HasBackupSchedule, Action: "Open Backups", WindowTitle: "Backups"));
+        items.Add(f.BackupTarget is { } target && !f.HasBackupSchedule
+            ? new(Backups, "Back up all apps every night", $"To {target} at 03:00, keeping daily copies for 7 days and weekly ones for 4 weeks.", "/Backups", false,
+                Action: "Back them up", WindowTitle: "Backups", Handler: NightlyHandler)
+            : new(Backups, "Choose backups", "Let MatOS back up your apps: what, when and where.", "/Backups", f.HasBackupSchedule, Action: "Open Backups", WindowTitle: "Backups"));
         items.Add(new(Tour, "Take the tour", "A short look at the home screen.", "/?tour=1", f.TourSeen, "_top", "Start the tour"));
         return items;
     }
@@ -119,11 +141,13 @@ public sealed class GettingStartedService
     private readonly MatOSDbContext _db;
     private readonly MatIdentityPeople _people;
     private readonly BackupHub _backups;
+    private readonly BackupTargetService _targets;
     private readonly UserService _users;
     private readonly IMemoryCache _cache;
 
-    public GettingStartedService(SystemConfigService config, MatOSDbContext db, MatIdentityPeople people, BackupHub backups, UserService users, IMemoryCache cache)
+    public GettingStartedService(SystemConfigService config, MatOSDbContext db, MatIdentityPeople people, BackupHub backups, BackupTargetService targets, UserService users, IMemoryCache cache)
     {
+        _targets = targets;
         _config = config;
         _db = db;
         _people = people;
@@ -133,7 +157,7 @@ public sealed class GettingStartedService
     }
 
     /// <summary>What the engines said: the number of people (null: not asked or no answer) and whether a backup schedule exists.</summary>
-    private sealed record EngineFacts(int? People, bool HasBackupSchedule);
+    private sealed record EngineFacts(int? People, bool HasBackupSchedule, string? BackupTarget);
 
     /// <summary>The facts for the person <paramref name="userId"/> (the tour is theirs).</summary>
     public async Task<GettingStartedFacts> FactsAsync(long? userId, CancellationToken ct = default)
@@ -161,7 +185,8 @@ public sealed class GettingStartedService
             hasIdentity,
             start.SignInTestedAt is not null,
             engines.HasBackupSchedule,
-            tourSeen);
+            tourSeen,
+            engines.BackupTarget);
     }
 
     /// <summary>The rows of the list for the person.</summary>
@@ -194,14 +219,27 @@ public sealed class GettingStartedService
         bool schedules;
         try
         {
-            schedules = (await _backups.ListSchedulesAsync(ct)).Count > 0;
+            schedules = (await _backups.ListPlansAsync(ct)).Count > 0;
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             schedules = false;
         }
 
-        var facts = new EngineFacts(people, schedules);
+        string? target = null;
+        if (!schedules)
+        {
+            try
+            {
+                target = (await _targets.ListAsync(ct)).FirstOrDefault()?.Name;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                target = null;
+            }
+        }
+
+        var facts = new EngineFacts(people, schedules, target);
         _cache.Set(CacheKey, facts, Keep);
         return facts;
     }

@@ -208,6 +208,60 @@ public sealed class MatDockClient : EngineClient
     public Task DeleteScheduleAsync(string name, CancellationToken ct = default)
         => SendAsync(HttpMethod.Delete, $"backup-schedules/{Uri.EscapeDataString(name)}", null, null, ct);
 
+    // ------------------------------------------------------------------ backup plans (apiVersion 10)
+
+    /// <summary>
+    /// The API version that has the backup plans: a schedule with a cron or by hand only, several stacks and volumes, tiers of retention, its last run and
+    /// <c>run</c>; the volume backups; FTP targets (docs/ENGINES.md "Backup plans").
+    /// </summary>
+    public const int PlansApiVersion = 10;
+
+    /// <summary>Whether this MatDock has the backup plans.</summary>
+    public async Task<bool> HasPlansAsync(CancellationToken ct = default)
+        => await GetStatusAsync(ct) is { ApiVersion: >= PlansApiVersion };
+
+    /// <summary>Starts a schedule now in the background, also a paused one or one by hand only. False when it runs already (HTTP 409).</summary>
+    public async Task<bool> RunScheduleAsync(string name, CancellationToken ct = default)
+    {
+        try
+        {
+            await SendAsync(HttpMethod.Post, $"backup-schedules/{Uri.EscapeDataString(name)}/run", new JsonObject(), null, ct);
+            return true;
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 409", StringComparison.Ordinal))
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The backups of single volumes of this machine or of a node.</summary>
+    public async Task<JsonArray> ListVolumeBackupsAsync(CancellationToken ct = default, long? node = null)
+        => await GetAsync(At("volume-backups", node), ct) as JsonArray ?? [];
+
+    /// <summary>
+    /// Restores the archive of one volume (a volume backup, or one volume of a bundle): into its own volume when <paramref name="volume"/> is null, else into a new
+    /// volume of that name with the mark of MatOS (a copy; MatDock refuses an existing name).
+    /// </summary>
+    public async Task<string> StartVolumeRestoreAsync(string volumeBackupId, string? volume, string? description, CancellationToken ct = default)
+    {
+        var body = new JsonObject { ["stopContainers"] = true };
+        if (volume is not null)
+        {
+            body["volume"] = volume;
+            body["managedBy"] = Owner.Name;
+            body["description"] = description;
+        }
+
+        var answer = await SendAsync(HttpMethod.Post, $"volume-backups/{Uri.EscapeDataString(volumeBackupId)}/restore", body, null, ct);
+        return answer?["operationId"]?.GetValue<string>() ?? throw new InvalidOperationException("MatDock did not start the restore.");
+    }
+
+    public Task DeleteVolumeBackupAsync(string volumeBackupId, CancellationToken ct = default)
+        => SendAsync(HttpMethod.Delete, $"volume-backups/{Uri.EscapeDataString(volumeBackupId)}", null, null, ct);
+
+    public Task DownloadVolumeBackupAsync(string volumeBackupId, Stream destination, CancellationToken ct = default)
+        => CopyToAsync($"volume-backups/{Uri.EscapeDataString(volumeBackupId)}/download", destination, ct);
+
     // ------------------------------------------------------------------ backup targets (apiVersion 5)
 
     /// <summary>The backup targets (SMB, WebDAV, SFTP, restic) without their secrets. Null when this MatDock has no targets API yet (HTTP 404).</summary>
@@ -308,7 +362,7 @@ public sealed class MatDockClient : EngineClient
 
             try
             {
-                await PutScheduleAsync(name, ScheduleBodyOf(schedule), ct);
+                await PutScheduleAsync(name, ScheduleBodyOf(schedule), ct, EnvironmentOf(schedule));
                 count++;
             }
             catch (InvalidOperationException ex)
@@ -321,16 +375,11 @@ public sealed class MatDockClient : EngineClient
     }
 
     /// <summary>The body of <c>PUT backup-schedules/{name}</c> that keeps a schedule as MatDock listed it (the mark is set by <see cref="PutScheduleAsync"/>).</summary>
-    public static JsonObject ScheduleBodyOf(JsonObject schedule)
-    {
-        var body = new JsonObject();
-        foreach (var field in (string[])["stack", "frequency", "time", "weekday", "retention", "stopContainers", "enabled", "targetId"])
-        {
-            body[field] = schedule[field]?.DeepClone();
-        }
+    public static JsonObject ScheduleBodyOf(JsonObject schedule) => Backups.PlanSchedules.BodyOf(schedule);
 
-        return body;
-    }
+    /// <summary>The environment a listed schedule runs in, so a PUT that keeps it leaves it there (null: MatDock did not say, this machine).</summary>
+    public static long? EnvironmentOf(JsonObject schedule)
+        => schedule["environmentId"] is JsonValue v && v.TryGetValue<long>(out var id) ? id : null;
 
     // ------------------------------------------------------------------ volumes and their files (apiVersion 9)
 

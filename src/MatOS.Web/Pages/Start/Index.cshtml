@@ -53,7 +53,14 @@
                     @if (!item.Done)
                     {
                         <span class="mat-item__aside">
-                            @if (item.Target is null)
+                            @if (item.Handler is { } handler)
+                            {
+                                <form method="post" asp-page-handler="@handler" novalidate>
+                                    <input type="hidden" name="zone" data-time-zone />
+                                    <button type="submit" class="mat-btn mat-btn--primary mat-btn--sm">@item.Action</button>
+                                </form>
+                            }
+                            else if (item.Target is null)
                             {
                                 <a class="mat-btn mat-btn--secondary mat-btn--sm" href="@item.Url" data-window="@item.Url" data-title="@(item.WindowTitle ?? item.Title)">@item.Action</a>
                             }

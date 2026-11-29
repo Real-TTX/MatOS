@@ -84,16 +84,20 @@ public sealed class BackupHub
     public Task<BackupDownload?> OpenDownloadAsync(string id, CancellationToken ct = default)
         => ForId(id).OpenDownloadAsync(SplitId(id).Raw, ct);
 
-    // ------------------------------------------------------------------ schedules
 
-    public async Task<List<ScheduleItem>> ListSchedulesAsync(CancellationToken ct = default)
+    public Task RestoreCopiesAsync(string id, IReadOnlyList<VolumeCopy> copies, Action<string> log, CancellationToken ct = default)
+        => ForId(id).RestoreCopiesAsync(SplitId(id).Raw, copies, log, ct);
+
+    // ------------------------------------------------------------------ plans
+
+    public async Task<List<BackupPlan>> ListPlansAsync(CancellationToken ct = default)
     {
-        var items = new List<ScheduleItem>();
+        var items = new List<BackupPlan>();
         foreach (var provider in await UsableAsync(ct))
         {
             try
             {
-                items.AddRange(await provider.ListSchedulesAsync(ct));
+                items.AddRange(await provider.ListPlansAsync(ct));
             }
             catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
             {
@@ -104,38 +108,72 @@ public sealed class BackupHub
         return items.OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    public Task<ScheduleItem?> GetScheduleAsync(string id, CancellationToken ct = default)
-        => ForId(id).GetScheduleAsync(SplitId(id).Raw, ct);
+    public Task<BackupPlan?> GetPlanAsync(string id, CancellationToken ct = default)
+        => ForId(id).GetPlanAsync(SplitId(id).Raw, ct);
 
     /// <summary>
-    /// Saves a schedule where it runs: an existing one stays in its provider; a new one for an app goes to the provider of that app's
-    /// engine; a new one for all apps goes to MatDock when MatDock can be used, else to MatOS's own.
+    /// Where a plan runs: an existing one stays in its provider; a new one goes to MatDock when MatDock can be used, unless it backs up only apps that MatOS
+    /// runs itself (MatDock, the engine of the others): those stay with MatOS's own runner, and so does everything while MatDock is not there.
     /// </summary>
-    public async Task SaveScheduleAsync(ScheduleInput input, string? appEngine, CancellationToken ct = default)
+    public async Task<IBackupProvider> ProviderForAsync(PlanInput input, IReadOnlyList<InstalledApp> apps, CancellationToken ct = default)
     {
-        IBackupProvider provider;
         if (!string.IsNullOrEmpty(input.Id))
         {
-            provider = ForId(input.Id);
-            input.Id = SplitId(input.Id).Raw;
-        }
-        else if (appEngine is not null)
-        {
-            provider = ForEngine(appEngine);
-        }
-        else
-        {
-            var matdock = _providers.FirstOrDefault(p => p.Engine == "matdock");
-            provider = matdock is not null && await matdock.IsAvailableAsync(ct) ? matdock : ForEngine("local");
+            return ForId(input.Id);
         }
 
-        await provider.SaveScheduleAsync(input, ct);
+        var matdock = _providers.FirstOrDefault(p => p.Engine == "matdock");
+        if (matdock is null || !await matdock.IsAvailableAsync(ct))
+        {
+            return ForEngine("local");
+        }
+
+        var ownOnly = !input.What.AllApps && input.What.Volumes.Count == 0 && input.What.Apps.Count > 0
+                      && input.What.Apps.All(slug => apps.FirstOrDefault(a => a.Slug == slug)?.Engine == "local");
+        return ownOnly ? ForEngine("local") : matdock;
     }
 
-    public Task DeleteScheduleAsync(string id, CancellationToken ct = default)
-        => ForId(id).DeleteScheduleAsync(SplitId(id).Raw, ct);
+    /// <summary>Null when the plan can be saved where it would run, else the reason (also when it mixes apps of MatOS's own runner with the others).</summary>
+    public async Task<string?> CannotSaveAsync(PlanInput input, IReadOnlyList<InstalledApp> apps, CancellationToken ct = default)
+    {
+        if (input.Problem() is { } problem)
+        {
+            return problem;
+        }
 
-    /// <summary>The schedules for all apps on every node with apps (MatDock runs a schedule in one environment); nothing without MatDock.</summary>
+        var provider = await ProviderForAsync(input, apps, ct);
+        var engines = input.What.Apps.Select(slug => apps.FirstOrDefault(a => a.Slug == slug)?.Engine).Where(e => e is not null).Distinct().ToList();
+        if (!input.What.AllApps && engines.Count > 1)
+        {
+            var own = string.Join(", ", input.What.Apps.Where(slug => apps.FirstOrDefault(a => a.Slug == slug)?.Engine == "local").Select(slug => apps.First(a => a.Slug == slug).Name));
+            return $"{own} is backed up by MatOS itself: give it a plan of its own.";
+        }
+
+        return await provider.CannotRunAsync(input, ct);
+    }
+
+    /// <summary>Saves a plan where it runs (<see cref="ProviderForAsync"/>).</summary>
+    public async Task SavePlanAsync(PlanInput input, IReadOnlyList<InstalledApp> apps, CancellationToken ct = default)
+    {
+        var provider = await ProviderForAsync(input, apps, ct);
+        if (!string.IsNullOrEmpty(input.Id))
+        {
+            input.Id = SplitId(input.Id).Raw;
+        }
+
+        await provider.SavePlanAsync(input, ct);
+    }
+
+    public Task DeletePlanAsync(string id, CancellationToken ct = default)
+        => ForId(id).DeletePlanAsync(SplitId(id).Raw, ct);
+
+    public Task<bool> RunPlanAsync(string id, Action<string> log, CancellationToken ct = default)
+        => ForId(id).RunPlanAsync(SplitId(id).Raw, log, ct);
+
+    public Task SetPlanEnabledAsync(string id, bool enabled, CancellationToken ct = default)
+        => ForId(id).SetPlanEnabledAsync(SplitId(id).Raw, enabled, ct);
+
+    /// <summary>The copies of the plans on every node with apps (MatDock runs a schedule in one environment); nothing without MatDock.</summary>
     public async Task SyncNodeSchedulesAsync(Action<string> log, CancellationToken ct = default)
     {
         if (_providers.OfType<MatDockBackupProvider>().FirstOrDefault() is { } matdock && await matdock.IsAvailableAsync(ct))

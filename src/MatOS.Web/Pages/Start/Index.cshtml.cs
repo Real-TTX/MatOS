@@ -49,6 +49,18 @@ public class IndexModel : PageModel
         }
     }
 
+    /// <summary>The row of the backups with one click: all apps every night to the target (<see cref="GettingStarted.NightlyPlan"/>).</summary>
+    public async Task<IActionResult> OnPostNightlyAsync(string? zone)
+    {
+        var problem = await MatOS.Web.Support.BackupPlans.MakeNightlyAsync(HttpContext.RequestServices, zone, HttpContext.RequestAborted);
+        StatusMessage = problem ?? "All apps are backed up every night now. Backups shows the plan and its runs.";
+        IsError = problem is not null;
+        return LocalRedirect(GettingStarted.Page);
+    }
+
+    [TempData] public string? StatusMessage { get; set; }
+    [TempData] public bool IsError { get; set; }
+
     /// <summary>Hide this list: the widget Setup does not offer it any more; the page stays, reached from the settings (General), with the way back.</summary>
     public async Task<IActionResult> OnPostHideAsync()
     {

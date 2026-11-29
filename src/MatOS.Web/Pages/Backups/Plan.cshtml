@@ -1,0 +1,218 @@
+@page
+@model MatOS.Web.Pages.Backups.PlanModel
+@using MatOS.Core.Backups
+@{
+    ViewData["Title"] = Model.IsEdit ? "Edit plan" : "New plan";
+    ViewData["PageSub"] = "What is backed up, when, and where the backups are kept.";
+    ViewData["Crumbs"] = Crumbs.Of(("Backups", "/Backups"), (Model.IsEdit ? Model.Input.Name ?? "Plan" : "New plan", null));
+    ViewData["Width"] = "narrow";
+    var input = Model.Input;
+    var back = "/Backups/Plan" + (Model.IsEdit ? "?id=" + Uri.EscapeDataString(input.Id!) : "");
+    (PlanRepeat Value, string Title, string Note)[] repeats =
+    [
+        (PlanRepeat.Daily, "Every day", "At the same time each day."),
+        (PlanRepeat.Weekly, "Every week", "On one day of the week."),
+        (PlanRepeat.Monthly, "Every month", "On one day of the month."),
+        (PlanRepeat.Manual, "By hand only", "Only when you press Run now."),
+        (PlanRepeat.Cron, "Advanced", "A cron expression of your own."),
+    ];
+}
+
+<form method="post" class="mat-form" novalidate data-plan-form>
+    <input type="hidden" asp-for="Input.Id" />
+    <input type="hidden" asp-for="Input.TimeZone" data-time-zone data-time-zone-label="plan-zone" />
+    <partial name="_ValidationSummary" />
+
+    @* ------------------------------------------------------------ 1 What *@
+    <div class="mat-card">
+        <div class="mat-card__head"><icon name="layers" /><span class="mat-card__title">1 · What</span></div>
+        <div class="mat-card__body mat-stack">
+            <fieldset class="mat-field mat-fieldset">
+                <legend class="mat-legend">Back up</legend>
+                <div class="mat-choices">
+                    <label class="mat-choice">
+                        <input type="radio" name="Input.What" value="all" checked="@(input.What != "chosen")" />
+                        <span class="mat-choice__text"><strong>All apps</strong><small>Every app, also the ones you install later.</small></span>
+                    </label>
+                    <label class="mat-choice">
+                        <input type="radio" name="Input.What" value="chosen" checked="@(input.What == "chosen")" />
+                        <span class="mat-choice__text"><strong>Chosen apps or volumes</strong><small>Only what you tick below.</small></span>
+                    </label>
+                </div>
+            </fieldset>
+
+            <div class="mat-stack" data-show-if="Input.What" data-show-value="chosen" hidden="@(input.What != "chosen")">
+                <fieldset class="mat-field mat-fieldset">
+                    <legend class="mat-legend">Apps</legend>
+                    @if (Model.Apps.Count == 0)
+                    {
+                        <p class="mat-muted">No app is installed yet.</p>
+                    }
+                    else
+                    {
+                        <div class="mat-checks">
+                            @foreach (var app in Model.Apps)
+                            {
+                                <label class="mat-check">
+                                    <input type="checkbox" name="Input.Apps" value="@app.Slug" checked="@input.Apps.Contains(app.Slug)" />
+                                    <span class="mat-check__text">@app.Name</span>
+                                </label>
+                            }
+                        </div>
+                    }
+                </fieldset>
+
+                @if (Model.Volumes.Count > 0)
+                {
+                    <fieldset class="mat-field mat-fieldset">
+                        <legend class="mat-legend">Volumes</legend>
+                        <div class="mat-checks">
+                            @foreach (var volume in Model.Volumes)
+                            {
+                                var elsewhere = volume.Kind is MatOS.Core.Volumes.VolumeKind.Smb or MatOS.Core.Volumes.VolumeKind.Nfs;
+                                <label class="mat-check">
+                                    <input type="checkbox" name="Input.Volumes" value="@volume.Name" checked="@input.Volumes.Contains(volume.Name)" disabled="@(elsewhere && !input.Volumes.Contains(volume.Name))" />
+                                    <span class="mat-check__text">
+                                        <span class="mat-mono">@volume.Name</span>
+                                        <span class="mat-muted"> · @(elsewhere ? "a network share: its data is kept elsewhere and left out" : volume.Owner is { } owner ? "of " + owner.Name : volume.Description ?? volume.KindLabel)</span>
+                                    </span>
+                                </label>
+                            }
+                        </div>
+                        <span class="mat-hint">A volume is copied as it is. Back up an app rather than its volumes: the app's backup holds them all and puts the app back whole.</span>
+                    </fieldset>
+                }
+            </div>
+
+            <p class="mat-hint">A backup of an app holds all its volumes (its data), its compose file and its settings, so it can be put back whole, even after the app was removed.</p>
+        </div>
+    </div>
+
+    @* ------------------------------------------------------------ 2 When *@
+    <div class="mat-card">
+        <div class="mat-card__head"><icon name="calendar" /><span class="mat-card__title">2 · When</span></div>
+        <div class="mat-card__body mat-stack">
+            <fieldset class="mat-field mat-fieldset">
+                <legend class="mat-legend">Run</legend>
+                <div class="mat-choices">
+                    @foreach (var (value, title, note) in repeats)
+                    {
+                        <label class="mat-choice">
+                            <input type="radio" name="Input.Repeat" value="@value" checked="@(input.Repeat == value)" />
+                            <span class="mat-choice__text"><strong>@title</strong><small>@note</small></span>
+                        </label>
+                    }
+                </div>
+            </fieldset>
+
+            <div class="mat-form__grid">
+                <div class="mat-field" data-show-if="Input.Repeat" data-show-value="Weekly" hidden="@(input.Repeat != PlanRepeat.Weekly)">
+                    <label class="mat-label" for="Input_Weekday">On</label>
+                    <select asp-for="Input.Weekday" class="mat-select">
+                        @foreach (var day in new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday })
+                        {
+                            <option value="@day">@day</option>
+                        }
+                    </select>
+                    <span class="mat-error"></span>
+                </div>
+                <div class="mat-field" data-show-if="Input.Repeat" data-show-value="Monthly" hidden="@(input.Repeat != PlanRepeat.Monthly)">
+                    <label class="mat-label" for="Input_DayOfMonth">On day</label>
+                    <input asp-for="Input.DayOfMonth" type="number" min="1" max="28" class="mat-input" data-msg-range="Choose a day from 1 to 28." />
+                    <span class="mat-hint">1 to 28: every month has those.</span>
+                    <span class="mat-error" asp-validation-for="Input.DayOfMonth"></span>
+                </div>
+                <div class="mat-field" data-show-if="Input.Repeat" data-show-value="Daily,Weekly,Monthly" hidden="@(input.Repeat is PlanRepeat.Manual or PlanRepeat.Cron)">
+                    <label class="mat-label" for="Input_Time">At</label>
+                    <input asp-for="Input.Time" type="time" class="mat-input" required data-msg-required="Please choose a time." />
+                    <span class="mat-error" asp-validation-for="Input.Time"></span>
+                </div>
+                <div class="mat-field mat-field--full" data-show-if="Input.Repeat" data-show-value="Cron" hidden="@(input.Repeat != PlanRepeat.Cron)">
+                    <label class="mat-label" for="Input_Cron">Cron expression</label>
+                    <input asp-for="Input.Cron" class="mat-input mat-mono" autocomplete="off" spellcheck="false" placeholder="0 */6 * * *" required data-msg-required="Please enter a cron expression." />
+                    <span class="mat-hint">Minute, hour, day of the month, month, day of the week. 0 */6 * * * is every six hours.</span>
+                    <span class="mat-error" asp-validation-for="Input.Cron"></span>
+                </div>
+            </div>
+            <p class="mat-hint" data-show-if="Input.Repeat" data-show-value="Daily,Weekly,Monthly,Cron" hidden="@(input.Repeat == PlanRepeat.Manual)">The times are of <strong id="plan-zone">@Model.ZoneLabel</strong>.</p>
+
+            <fieldset class="mat-field mat-fieldset">
+                <legend class="mat-legend">Keep</legend>
+                <div class="mat-choices">
+                    <label class="mat-choice">
+                        <input type="radio" name="Input.KeepMode" value="tiers" checked="@(input.KeepMode != "last")" />
+                        <span class="mat-choice__text"><strong>Daily, weekly and monthly copies</strong><small>The newest of each day, week and month, for as long as you say.</small></span>
+                    </label>
+                    <label class="mat-choice">
+                        <input type="radio" name="Input.KeepMode" value="last" checked="@(input.KeepMode == "last")" />
+                        <span class="mat-choice__text"><strong>The last ones</strong><small>A number of the newest backups.</small></span>
+                    </label>
+                </div>
+            </fieldset>
+            <div class="mat-form__grid" data-show-if="Input.KeepMode" data-show-value="tiers" hidden="@(input.KeepMode == "last")">
+                <mat-field label="Daily for (days)" asp-for="Input.KeepDaily">
+                    <input asp-for="Input.KeepDaily" type="number" min="0" max="1000" class="mat-input" data-msg-range="Between 0 and 1000." />
+                </mat-field>
+                <mat-field label="Weekly for (weeks)" asp-for="Input.KeepWeekly">
+                    <input asp-for="Input.KeepWeekly" type="number" min="0" max="1000" class="mat-input" data-msg-range="Between 0 and 1000." />
+                </mat-field>
+                <mat-field label="Monthly for (months)" asp-for="Input.KeepMonthly" hint="0: none of that kind.">
+                    <input asp-for="Input.KeepMonthly" type="number" min="0" max="1000" class="mat-input" data-msg-range="Between 0 and 1000." />
+                </mat-field>
+            </div>
+            <div class="mat-form__grid" data-show-if="Input.KeepMode" data-show-value="last" hidden="@(input.KeepMode != "last")">
+                <mat-field label="Keep the last" asp-for="Input.KeepLast" hint="Per app and per volume; older ones of this plan are deleted.">
+                    <input asp-for="Input.KeepLast" type="number" min="1" max="1000" class="mat-input" data-msg-range="Keep between 1 and 1000." />
+                </mat-field>
+            </div>
+        </div>
+    </div>
+
+    @* ------------------------------------------------------------ 3 Where *@
+    <div class="mat-card">
+        <div class="mat-card__head"><icon name="hard-drive" /><span class="mat-card__title">3 · Where</span></div>
+        <div class="mat-card__body mat-stack">
+            <mat-field label="Keep the backups at" asp-for="Input.Target" hint="Another machine keeps your data safe when this one breaks.">
+                <select asp-for="Input.Target" class="mat-select">
+                    <option value="0">This machine</option>
+                    @foreach (var target in Model.Targets)
+                    {
+                        <option value="@target.Id">@target.Name (@target.KindLabel)</option>
+                    }
+                </select>
+            </mat-field>
+            <p><a class="mat-btn mat-btn--secondary mat-btn--sm" href="/Backups/TargetEdit?returnUrl=@Uri.EscapeDataString(back)"><icon name="plus" /><span>Add a target</span></a> <span class="mat-muted">SMB, WebDAV, SFTP, FTP or S3: made once, used by every plan.</span></p>
+
+            <label class="mat-check">
+                <input asp-for="Input.StopApps" type="checkbox" />
+                <span class="mat-check__text">Stop each app while it is copied, and start it again right after: databases are copied consistently. The app is offline for that time.</span>
+            </label>
+        </div>
+    </div>
+
+    <div class="mat-card">
+        <div class="mat-card__body">
+            <div class="mat-form__grid">
+                <mat-field label="Name" asp-for="Input.Name" hint="Leave it empty for a name from what and when." full="true">
+                    <input asp-for="Input.Name" class="mat-input" maxlength="200" placeholder="All apps every night" />
+                </mat-field>
+                <div class="mat-field mat-field--full">
+                    <label class="mat-check">
+                        <input asp-for="Input.Enabled" type="checkbox" />
+                        <span class="mat-check__text">The plan runs on its schedule (off: paused, Run now still works)</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mat-btn-row">
+        <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
+        <a href="/Backups" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        @if (Model.IsEdit)
+        {
+            <span class="mat-btn-row__spacer"></span>
+            <button type="submit" asp-page-handler="Delete" formnovalidate class="mat-btn mat-btn--danger" data-confirm="Delete the plan “@input.Name”? Its backups are kept." data-confirm-ok="Delete" data-confirm-danger><icon name="trash" /><span>Delete</span></button>
+        }
+    </div>
+</form>
