@@ -195,6 +195,34 @@ public class IndexModel : PageModel
     /// <summary>What the person took off the home screen: drawn out of sight, so that it can come back without a reload.</summary>
     public IReadOnlyList<HomeItem> HiddenItems { get; private set; } = [];
 
+    /// <summary>The widget gallery (<see cref="HomeGallery"/>): MatOS's widgets, then those of each app.</summary>
+    public IReadOnlyList<GalleryGroup> Gallery { get; private set; } = [];
+
+    /// <summary>The apps that head a group of the gallery (their icon and name).</summary>
+    public IReadOnlyDictionary<long, InstalledApp> GalleryApps { get; private set; } = new Dictionary<long, InstalledApp>();
+
+    /// <summary>What a widget of MatOS shows, in a few words (the gallery).</summary>
+    public static string SystemWidgetText(HomeKind kind) => kind switch
+    {
+        HomeKind.Today => "The time, the date and a greeting",
+        HomeKind.Apps => "How many of your apps run",
+        HomeKind.Backups => "When your apps were backed up last",
+        HomeKind.Activity => "What MatOS is doing now",
+        HomeKind.Engines => "The engines and their state",
+        HomeKind.Docker => "The programs running on this machine",
+        HomeKind.Setup => "How far the setup is",
+        _ => "A way to get started",
+    };
+
+    /// <summary>What a widget of an app shows, in a few words (the gallery).</summary>
+    public static string WidgetText(AppWidgetView w) => w.Widget.Kind switch
+    {
+        "list" => $"A list from {w.App.Name}",
+        "meter" => $"A value of {w.App.Name} with a bar",
+        "tiles" => $"A few numbers of {w.App.Name}",
+        _ => $"A number of {w.App.Name}",
+    };
+
     /// <summary>
     /// The person never arranged their home screen, so it is drawn as it comes (<c>data-os-default</c>): js/os.js keeps this order and lets later things fill
     /// what is left of a full screen before the next page begins. An arrangement of their own is drawn just as they left it.
@@ -393,6 +421,12 @@ public class IndexModel : PageModel
 
         Pages = arranged.Pages.Select(p => (IReadOnlyList<HomeItem>)p.Select(Sized).ToList()).ToList();
         HiddenItems = arranged.Hidden.Select(Sized).ToList();
+
+        // The widget gallery: every widget there is, on the screen or not (what the person removed waits there), grouped by where it comes from.
+        Gallery = HomeGallery.Groups(byKey.Values.Where(i => i.Sizes is { Count: > 0 }).Select(i => i.Data is AppWidgetView w
+            ? new GalleryWidget(i.Key, w.Widget.Label, WidgetText(w), w.App.Name, i.Sizes!, i.DefaultSize ?? "small", w.App.Id)
+            : new GalleryWidget(i.Key, i.Name, SystemWidgetText(i.Kind), HomeGallery.System, i.Sizes!, i.DefaultSize ?? "small")));
+        GalleryApps = Tiles.Select(t => t.App).Where(a => Gallery.Any(g => g.AppId == a.Id)).ToDictionary(a => a.Id);
 
         // The dock: the parts of MatOS it has as it comes, then every app and part of MatOS of the screen; the person's own order, or the dock as it comes.
         var dockable = new Dictionary<string, DockItem>(StringComparer.Ordinal);

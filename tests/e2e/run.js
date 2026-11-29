@@ -19,7 +19,8 @@
 // The notifications: a test raised through the API in the bell and the center (light, dark, phone), the rules, notify without a token, and with MatSMTP a
 // test mail MatSMTP accepts. MATOS_E2E_ONLY=notifications runs only that section.
 // The home screen: the menu of MatOS behind the logo, the dock the person keeps (by its menu and by dragging), the folders of the person (an app dropped on
-// another, in and out, renamed, deleted). MATOS_E2E_ONLY=home runs only that section.
+// another, in and out, renamed, deleted), a stopped app's widget at its place, the widget gallery (add, remove, restore by a click or a drag), the size handle and a
+// widget moved to another page. MATOS_E2E_ONLY=home runs only that section.
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
 
@@ -494,7 +495,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await put;
     await page.locator('[data-home-key="w:docker"]').click({ button: 'right', position: { x: 20, y: 20 } });
     put = saved();
-    await entry('Remove from the home screen').click();
+    await entry('Remove widget').click();
     await put;
 
     await page.reload({ waitUntil: 'networkidle' });
@@ -1893,7 +1894,8 @@ async function notifications(signedIn, modes) {
 async function homeMenuDockFolders(page, signedIn) {
   const token = () => page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
   const reset = async () => expectEqual((await page.request.delete(BASE + '/api/home', { headers: { RequestVerificationToken: await token() } })).status(), 204, 'the home screen as it comes');
-  const saved = () => page.waitForResponse(r => r.url().endsWith('/api/home') && r.request().method() === 'PUT');
+  // (a check that fails before it awaits one must not leave a rejection behind)
+  const saved = () => { const p = page.waitForResponse(r => r.url().endsWith('/api/home') && r.request().method() === 'PUT'); p.catch(() => {}); return p; };
   const menu = () => page.locator('.os-menu[role=menu]:not([id])');
   const entry = text => menu().locator('.os-menu__item', { hasText: text }).first();
   const dockKeys = () => page.locator('[data-os-dock] > [data-dock-key]').evaluateAll(els => els.map(e => e.getAttribute('data-dock-key')));
@@ -2174,6 +2176,112 @@ async function homeMenuDockFolders(page, signedIn) {
     expectTrue(awake, 'awake again');
     await reset();
   });
+  await check('the widget gallery: from the menu of the screen, the bar while editing and the menu of MatOS; MatOS first, then each app; previews and sizes', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    await reset();
+    await page.reload({ waitUntil: 'networkidle' });
+    const gallery = page.locator('#os-gallery');
+    await page.mouse.click(1300, 800, { button: 'right' });
+    await entry('Add a widget').click();
+    expectTrue(await gallery.isVisible(), 'the menu of the screen opens it');
+    expectEqual(await gallery.locator('.os-gallery__group-title').first().innerText(), 'MatOS', 'MatOS first');
+    const items = await gallery.locator('.os-gallery__item:not([hidden])').count();
+    expectEqual(items, await page.locator('.os-page [data-widget]').count(), 'every widget of the screen is in it');
+    expectEqual(await gallery.locator('.os-gallery__item.is-on').count(), items, 'all of them on the home screen as it comes');
+    expectEqual(await gallery.locator('.os-gallery__item:not([hidden]) [data-gallery-preview] > .os-widget').count(), items, 'each with a preview');
+    const apps = await page.evaluate(() => [...new Set([...document.querySelectorAll('.os-page [data-home-key^="w:"][data-home-key*="/"]')].map(w => w.getAttribute('data-home-key').split('/')[0]))].length);
+    expectEqual(await gallery.locator('.os-gallery__group').count(), 1 + apps, 'a group for each app with widgets');
+    await page.keyboard.press('Escape');
+    expectTrue(!(await gallery.isVisible()), 'Escape closes it');
+    await page.click('.os-status__brand');
+    await page.click('#os-brand-menu [data-os-do="widgets"]');
+    expectTrue(await gallery.isVisible(), 'the menu of MatOS opens it');
+    await gallery.locator('[data-os-gallery-close]').click();
+    await page.mouse.click(1300, 800, { button: 'right' });
+    await entry('Edit the home screen').click();
+    await page.click('.os-editbar [data-os-gallery-open]');
+    expectTrue(await gallery.isVisible(), 'the bar while editing opens it');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-os-done]').click();
+  });
+
+  await check('a widget removed waits in the gallery and comes back in the size chosen, by Add or by a drag onto the page', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await reset();
+    await page.reload({ waitUntil: 'networkidle' });
+    const gallery = page.locator('#os-gallery');
+    // by its minus while editing
+    await page.mouse.click(1300, 800, { button: 'right' });
+    await entry('Edit the home screen').click();
+    let put = saved();
+    await page.locator('.os-page [data-home-key="w:backups"] > .os-remove').click({ force: true }); // it wiggles
+    expectTrue((await put).request().postDataJSON().hidden.includes('w:backups'), 'removed');
+    await page.locator('[data-os-done]').click();
+    await page.mouse.click(1300, 800, { button: 'right' });
+    expectTrue(!(await menu().innerText()).includes('Backups'), 'Show again lists no widget (they wait in the gallery)');
+    await entry('Add a widget').click();
+    const backups = gallery.locator('[data-gallery-key="w:backups"]');
+    expectTrue(!(await backups.getAttribute('class')).includes('is-on'), 'Backups waits in the gallery');
+    await backups.locator('[data-gallery-size="medium"]').click();
+    expectEqual(await backups.locator('[data-gallery-preview]').getAttribute('data-size'), 'medium', 'the preview in the size chosen');
+    put = saved();
+    await backups.locator('[data-gallery-add]').click();
+    const body = (await put).request().postDataJSON();
+    expectTrue(!body.hidden.includes('w:backups') && body.sizes['w:backups'] === 'medium', 'added, medium');
+    expectTrue(!(await gallery.isVisible()), 'the gallery closed');
+    expectEqual(await page.getAttribute('.os-page [data-home-key="w:backups"]', 'data-size'), 'medium', 'on the page, medium');
+
+    // by its menu, then back by a drag of its preview onto the page
+    await page.locator('.os-page [data-home-key="w:activity"]').click({ button: 'right', position: { x: 20, y: 20 } });
+    put = saved();
+    await entry('Remove widget').click();
+    await put;
+    await page.click('.os-status__brand');
+    await page.click('#os-brand-menu [data-os-do="widgets"]');
+    put = saved();
+    await dragTo(() => center('[data-gallery-key="w:activity"] [data-gallery-preview]'), () => center('.os-page [data-home-key="w:apps"]', 'left'));
+    expectTrue(!(await gallery.isVisible()), 'a drag out of the gallery closes it');
+    await page.mouse.up();
+    expectTrue(!(await put).request().postDataJSON().hidden.includes('w:activity'), 'dragged onto the page');
+    await page.reload({ waitUntil: 'networkidle' });
+    expectEqual(await page.locator('.os-page [data-home-key="w:activity"], .os-page [data-home-key="w:backups"]').count(), 2, 'both kept after a reload');
+    await reset();
+  });
+
+  await check('a widget in place: its size by the handle (a drag, a click) and by its menu; moved to another page over a dot', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: await token() }, data: { pages: [['w:today', 'w:apps', 's:jobs'], ['s:people']] } })).status(), 204, 'two pages');
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.mouse.click(1300, 800, { button: 'right' });
+    await entry('Edit the home screen').click();
+    const apps = page.locator('.os-page [data-home-key="w:apps"]');
+    expectEqual(await apps.locator('> .os-resize').count(), 1, 'a size handle while editing');
+    let put = saved();
+    await dragTo(() => center('.os-page [data-home-key="w:apps"] > .os-resize'), async () => { const b = await apps.boundingBox(); return { x: b.x + b.width + 40, y: b.y + b.height * 2 + 30 }; });
+    await page.mouse.up();
+    expectEqual((await put).request().postDataJSON().sizes['w:apps'], 'medium', 'dragged larger: medium');
+    put = saved();
+    await apps.locator('> .os-resize').click({ force: true }); // it wiggles
+    await put;
+    expectEqual(await apps.getAttribute('data-size'), 'small', 'a click: the next size');
+    await page.locator('[data-os-done]').click();
+    await apps.click({ button: 'right', position: { x: 20, y: 20 } });
+    put = saved();
+    await entry('Medium').click();
+    await put;
+    expectEqual(await apps.getAttribute('data-size'), 'medium', 'its menu: medium');
+
+    // dragged over the dot of the second page of the person (the last screen: the first page may continue on a screen of its own), it moves there
+    put = saved();
+    await dragTo(() => center('.os-page [data-home-key="w:apps"]', 'left'), () => center('.os-dots .os-dot:last-child'));
+    await page.waitForTimeout(700);
+    await page.mouse.up();
+    const after = (await put).request().postDataJSON();
+    expectTrue(after.pages.length === 2 && after.pages[1].includes('w:apps'), 'on the second page: ' + JSON.stringify(after.pages));
+    await reset();
+  });
+
   await check('the menu of MatOS, a folder and the dock in light, dark and on a phone', async () => {
     for (const [mode, options] of [['light', { viewport: { width: 1360, height: 900 }, colorScheme: 'light' }], ['dark', { viewport: { width: 1360, height: 900 }, colorScheme: 'dark' }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
       const { ctx, page: p } = await signedIn(options);
@@ -2202,6 +2310,12 @@ async function homeMenuDockFolders(page, signedIn) {
       await p.click('.os-status__brand');
       await p.click('#os-brand-menu [data-os-do="close-all"]');
       await p.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+      // the widget gallery fits the screen
+      await p.click('.os-status__brand');
+      await p.click('#os-brand-menu [data-os-do="widgets"]');
+      expectTrue(await p.locator('#os-gallery').isVisible() && await inside(p.locator('#os-gallery .os-gallery__panel')), mode + ': the widget gallery on the screen');
+      expectTrue(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 0, mode + ': the gallery, nothing sideways');
+      await p.keyboard.press('Escape');
       await p.request.delete(BASE + '/api/home', { headers: { RequestVerificationToken: t } });
       await ctx.close();
     }

@@ -111,7 +111,7 @@ public sealed class HomeContributions
                 {
                     widgets.Add(view);
                     // asleep: it is looked at again every minute, so that it wakes up by itself when its app runs again
-                    if ((asleep ? 60 : widget.Refresh) is { } seconds)
+                    if ((view.Asleep ? 60 : widget.Refresh) is { } seconds)
                     {
                         refresh = Math.Min(refresh ?? int.MaxValue, Math.Max(30, seconds));
                     }
@@ -156,7 +156,14 @@ public sealed class HomeContributions
 
         if (widget.Kind == "list")
         {
-            var rows = (await _manifests.WidgetAsync(app, widget.Id, ct))
+            var answer = await _manifests.WidgetAsync(app, widget.Id, ct);
+            if (!AppManifests.Answered(answer))
+            {
+                // the list did not come: "Not answering", never the "Nothing here yet" of an empty list
+                return new AppWidgetView(app, widget, size, icon, window, tab, null, "ok", null, [], Asleep: true);
+            }
+
+            var rows = answer
                 .Take(widget.Size == "small" ? 2 : 8)
                 .Select(i => new WidgetRow(i.Title, i.Subtitle ?? (i.Time is { } time ? Format.Ago(time.UtcDateTime) : null), i.Level ?? "ok",
                     i.Url is { } at && ShellRules.IsPath(at) ? ShellRules.WindowOf(app, at) : null, i.Url is { } at2 && ShellRules.IsPath(at2) && root is not null ? root + at2 : null))
@@ -171,6 +178,11 @@ public sealed class HomeContributions
         }
 
         var state = await stateAsync();
+        if (!AppManifests.Answered(state))
+        {
+            // the app runs but its values did not come: the widget says so instead of showing dashes
+            return new AppWidgetView(app, widget, size, icon, window, tab, null, "ok", null, [], Asleep: true);
+        }
         if (widget.Kind == "tiles")
         {
             var rows = items.Take(4).Select(i => new WidgetRow(i.Label, PlatformFormat.Text(i, state.GetValueOrDefault(i.Key), state), PlatformFormat.Tone(i, state.GetValueOrDefault(i.Key)))).ToList();

@@ -131,11 +131,11 @@ public sealed class AppManifests
         IReadOnlyDictionary<string, PlatformValue> values;
         try
         {
-            values = await _platform.GetStateAsync(app, timeout.Token);
+            values = await _platform.TryGetStateAsync(app, timeout.Token) ?? NoValues;
         }
         catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException && !ct.IsCancellationRequested)
         {
-            values = new Dictionary<string, PlatformValue>();
+            values = NoValues;
         }
 
         _cache.Set(key, values, ValueLife);
@@ -156,16 +156,25 @@ public sealed class AppManifests
         IReadOnlyList<PlatformWidgetItem> items;
         try
         {
-            items = await _platform.GetWidgetAsync(app, id, timeout.Token) ?? [];
+            items = await _platform.GetWidgetAsync(app, id, timeout.Token) ?? NoRows;
         }
         catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException && !ct.IsCancellationRequested)
         {
-            items = [];
+            items = NoRows;
         }
 
         _cache.Set(key, items, ValueLife);
         return items;
     }
+
+    /// <summary>What <see cref="StateAsync"/> gives when the app did not answer (an empty set of its own, told apart from an app that has no values): <see cref="Answered"/>.</summary>
+    public static readonly IReadOnlyDictionary<string, PlatformValue> NoValues = new Dictionary<string, PlatformValue>();
+
+    /// <summary>What <see cref="WidgetAsync"/> gives when the app did not answer (told apart from an empty list).</summary>
+    public static readonly IReadOnlyList<PlatformWidgetItem> NoRows = new List<PlatformWidgetItem>().AsReadOnly();
+
+    /// <summary>False for the answer of an app that did not answer in time or failed (the home screen says so instead of showing nothing).</summary>
+    public static bool Answered(object? values) => !ReferenceEquals(values, NoValues) && !ReferenceEquals(values, NoRows);
 
     public void Forget(InstalledApp app) => _cache.Forget(app.Id);
 }

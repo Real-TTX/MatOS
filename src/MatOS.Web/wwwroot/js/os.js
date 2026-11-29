@@ -21,7 +21,9 @@
    - the pages turn with a swipe, the dots below them, or the arrow keys;
    - the dock keeps the apps the person drags there (or "Keep in Dock"), in their order; dragged away above it, an icon leaves it;
    - an app dropped on the middle of another makes a folder of the two (named at once, renamed by a click on its name), dropped on a folder it goes in,
-     and dragged out of the open folder it is on the page again.
+     and dragged out of the open folder it is on the page again;
+   - "Add a widget" opens the widget gallery: every widget with a live preview and its sizes, added by a click or a drag; a removed widget waits there, and
+     while editing a widget has a size handle.
    The home screen refreshes itself without a reload (refresh(): the things are fetched and put in place), so the windows stay.
    The search narrows the apps of all pages (the key / puts the focus there, Enter opens the first one). The clocks tick here. */
 (function () {
@@ -719,7 +721,7 @@
   }
   function refresh(later) {
     // (a save still to be sent would be undone by what the server has now)
-    var busy = function () { return editing || !!drag || !!appMenu || !!saveTimer || $$('.os-folder').some(function (f) { return !f.hidden; }); };
+    var busy = function () { return editing || !!drag || !!appMenu || !!saveTimer || $$('.os-folder').some(function (f) { return !f.hidden; }) || (!!gallery && !gallery.hidden); };
     if (!pagesEl) { later(true); return; }
     if (busy() || document.hidden) { later(false); return; }
     inflight.then(function () { return fetch(location.pathname + location.search, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } }); })
@@ -741,6 +743,9 @@
         if (fresh.hasAttribute('data-autorefresh')) { pagesEl.setAttribute('data-autorefresh', fresh.getAttribute('data-autorefresh')); } else { pagesEl.removeAttribute('data-autorefresh'); }
         var freshHidden = doc.querySelector('[data-os-hidden]');
         if (hiddenBox && freshHidden) { hiddenBox.innerHTML = freshHidden.innerHTML; }
+        var freshGallery = doc.querySelector('[data-os-gallery-list]');
+        var galleryList = gallery ? $('[data-os-gallery-list]', gallery) : null;
+        if (galleryList && freshGallery) { galleryList.innerHTML = freshGallery.innerHTML; }
         var freshFolders = doc.querySelector('[data-os-folders]');
         if (foldersBox && freshFolders) { foldersBox.innerHTML = freshFolders.innerHTML; }
         $$('.os-folder').forEach(function (f) {
@@ -1129,9 +1134,8 @@
   function setSize(el, size) {
     mine();
     var at = snapshot();
-    Object.keys(sizeClass).forEach(function (s) { el.classList.remove(sizeClass[s]); });
-    el.classList.add(sizeClass[size] || 'os-w2');
-    el.setAttribute('data-size', size);
+    applySize(el, size);
+    labelResize(el);
     flow();
     glide(at);
     save();
@@ -1141,7 +1145,7 @@
     if (!hiddenBox) { return; }
     mine();
     var at = snapshot();
-    $$(':scope > .os-remove', el).forEach(function (b) { b.remove(); });
+    $$(':scope > .os-remove, :scope > .os-resize', el).forEach(function (b) { b.remove(); });
     var panel = el.closest('[data-folder-key]');
     hiddenBox.appendChild(el);
     if (panel) { paintFolder(panel); }
@@ -1156,7 +1160,7 @@
     mine();
     var at = snapshot();
     page.appendChild(el);
-    if (editing) { addRemove(el); }
+    if (editing) { editHandles(el); }
     flow();
     glide(at);
     if (!reduced && el.animate) { el.animate([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2, .9, .25, 1)' }); }
@@ -1440,6 +1444,193 @@
   }
   function endRenames() { $$('.os-folder__name').forEach(function (input) { if (input.finish) { input.finish(true); } }); }
 
+  // ------------------------------------------------------------------ the widget gallery (Add a widget), like the one of a phone
+
+  // Every widget there is, grouped (MatOS, then each app: IndexModel.Gallery). A widget is a thing of a page or waits off the screen (hiddenBox): removing one
+  // puts it back here. A preview is the widget itself, cloned from the page in the size chosen; Add (or a click on the preview) puts it at the end of the page
+  // that is seen, a drag of the preview onto the page puts it where it is let go.
+  var gallery = $('[data-os-gallery]');
+  var galleryFrom = null;
+  var galleryDrag = null;
+  function isWidget(el) { return !!el && el.hasAttribute('data-widget'); }
+  function widgetOf(key) {
+    var roots = pages().concat(hiddenBox ? [hiddenBox] : []);
+    for (var i = 0; i < roots.length; i++) {
+      var hit = things(roots[i]).filter(function (el) { return keyOf(el) === key; })[0];
+      if (hit) { return hit; }
+    }
+    return null;
+  }
+  function sizesOf(el) { return (el.getAttribute('data-sizes') || '').split(' ').filter(Boolean); }
+  function applySize(el, size) {
+    Object.keys(sizeClass).forEach(function (s) { el.classList.remove(sizeClass[s]); });
+    el.classList.add(sizeClass[size] || 'os-w2');
+    el.setAttribute('data-size', size);
+  }
+  function paintGalleryItem(item) {
+    var el = widgetOf(item.getAttribute('data-gallery-key'));
+    var sizes = (item.getAttribute('data-sizes') || '').split(' ').filter(Boolean);
+    var size = item.getAttribute('data-choice') || (el && el.getAttribute('data-size')) || item.getAttribute('data-size-default') || sizes[0] || 'small';
+    if (sizes.length && sizes.indexOf(size) === -1) { size = sizes[0]; }
+    item.setAttribute('data-choice', size);
+    var on = !!el && !(hiddenBox && hiddenBox.contains(el));
+    item.classList.toggle('is-on', on);
+    item.hidden = !el;
+    $$('[data-gallery-size]', item).forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-gallery-size') === size ? 'true' : 'false'); });
+    var box = $('[data-gallery-preview]', item);
+    box.innerHTML = '';
+    box.setAttribute('data-size', size);
+    if (!el) { return; }
+    var copy = el.cloneNode(true);
+    $$('.os-remove, .os-resize, [id]', copy).forEach(function (n) { if (n.id) { n.removeAttribute('id'); } else { n.remove(); } });
+    ['data-home-key', 'data-window', 'href', 'id', 'data-widget'].forEach(function (a) { copy.removeAttribute(a); });
+    copy.classList.remove('is-placeholder');
+    applySize(copy, size);
+    copy.removeAttribute('data-sizes');
+    box.appendChild(copy);
+    copy.inert = true;
+    box.parentNode.setAttribute('data-addable', on ? 'false' : 'true');
+  }
+  function openGallery() {
+    if (!gallery || !pagesEl) { return; }
+    galleryFrom = document.activeElement;
+    closeMenus();
+    closeFolders();
+    $$('[data-gallery-key]', gallery).forEach(function (item) { item.removeAttribute('data-choice'); paintGalleryItem(item); });
+    gallery.hidden = false;
+    var first = $('.os-gallery__item:not(.is-on):not([hidden]) [data-gallery-add]', gallery) || $('[data-os-gallery-close]', gallery);
+    if (first) { first.focus(); }
+  }
+  function closeGallery() {
+    if (!gallery || gallery.hidden) { return; }
+    gallery.hidden = true;
+    if (galleryFrom && body.contains(galleryFrom)) { try { galleryFrom.focus({ preventScroll: true }); } catch (e) { /* no focus */ } }
+  }
+  // A widget from the gallery to the end of the page that is seen, in the size chosen.
+  function addWidget(item) {
+    var el = widgetOf(item.getAttribute('data-gallery-key'));
+    if (!el || !hiddenBox || !hiddenBox.contains(el)) { return; }
+    applySize(el, item.getAttribute('data-choice') || el.getAttribute('data-size') || 'small');
+    closeGallery();
+    restore(el);
+    goToPage(pages().indexOf(el.parentNode), true);
+    try { el.focus({ preventScroll: true }); } catch (e) { /* not focusable */ }
+  }
+  if (gallery) {
+    gallery.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t.closest('[data-os-gallery-close]') || !t.closest('.os-gallery__panel')) { closeGallery(); return; }
+      var item = t.closest('[data-gallery-key]');
+      if (!item) { return; }
+      var size = t.closest('[data-gallery-size]');
+      if (size) { item.setAttribute('data-choice', size.getAttribute('data-gallery-size')); paintGalleryItem(item); return; }
+      if (item.classList.contains('is-on')) { return; }
+      if (t.closest('[data-gallery-add]') || t.closest('[data-gallery-preview]')) { if (suppressClick) { suppressClick = false; return; } addWidget(item); }
+    });
+    // A preview dragged out of the gallery: the gallery closes and the widget is on the page, under the pointer, as any thing that is dragged.
+    gallery.addEventListener('pointerdown', function (e) {
+      var preview = e.target.closest('[data-gallery-preview]');
+      var item = preview && preview.closest('[data-gallery-key]');
+      if (!item || item.classList.contains('is-on') || (e.pointerType === 'mouse' && e.button !== 0)) { return; }
+      galleryDrag = { item: item, id: e.pointerId, x0: e.clientX, y0: e.clientY };
+    });
+  }
+  document.addEventListener('pointermove', function (e) {
+    if (!galleryDrag || e.pointerId !== galleryDrag.id || drag) { return; }
+    if (Math.abs(e.clientX - galleryDrag.x0) + Math.abs(e.clientY - galleryDrag.y0) < 8) { return; }
+    var item = galleryDrag.item;
+    galleryDrag = null;
+    var el = widgetOf(item.getAttribute('data-gallery-key'));
+    var page = pages()[currentPage()] || pages()[0];
+    if (!el || !page) { return; }
+    e.preventDefault();
+    applySize(el, item.getAttribute('data-choice') || 'small');
+    closeGallery();
+    mine();
+    page.appendChild(el);
+    if (editing) { editHandles(el); }
+    flow();
+    drag = { el: el, id: e.pointerId, x0: e.clientX, y0: e.clientY, started: false, where: 'page' };
+    startDrag(e);
+    var r = el.getBoundingClientRect();
+    drag.dx = Math.min(r.width / 2, 120);
+    drag.dy = 24;
+    // let go nowhere (Escape): back into the gallery
+    drag.origin = { parent: hiddenBox, next: null };
+    moveDrag(e.clientX, e.clientY);
+  }, { passive: false });
+  document.addEventListener('pointerup', function (e) { if (galleryDrag && e.pointerId === galleryDrag.id) { galleryDrag = null; } });
+
+  // ------------------------------------------------------------------ the size of a widget in place (its handle while editing)
+
+  // A corner handle on every widget that offers more than one size: dragged, the widget takes the size nearest to where the pointer is (two columns or four,
+  // one row or two); a click or Enter takes the next size. The menu of the widget has its sizes too.
+  var sizing = null;
+  function addResize(el) {
+    var sizes = sizesOf(el);
+    if (sizes.length < 2 || $(':scope > .os-resize', el)) { return; }
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'os-resize';
+    b.title = 'Drag or click to change the size';
+    el.appendChild(b);
+    labelResize(el);
+  }
+  function labelResize(el) {
+    var b = $(':scope > .os-resize', el);
+    if (b) { b.setAttribute('aria-label', 'Size of ' + nameOf(el) + ': ' + (el.getAttribute('data-size') || 'small') + '. Change it'); }
+  }
+  function editHandles(el) {
+    addRemove(el);
+    if (isWidget(el)) { addResize(el); }
+  }
+  function nextSize(el) {
+    var sizes = sizesOf(el);
+    var i = sizes.indexOf(el.getAttribute('data-size'));
+    setSize(el, sizes[(i + 1) % sizes.length]);
+    labelResize(el);
+  }
+  // The size nearest to a box of w by h on the grid of the page, among those the widget offers.
+  function sizeFor(el, w, h) {
+    var page = el.parentNode;
+    var cs = getComputedStyle(page);
+    var cols = cs.gridTemplateColumns.split(' ').length;
+    var gapX = parseFloat(cs.columnGap) || 0;
+    var col = (page.getBoundingClientRect().width - gapX * (cols - 1)) / cols + gapX;
+    var row = (parseFloat(cs.gridAutoRows) || 118) + (parseFloat(cs.rowGap) || 0);
+    var want = w > col * 3 ? 'wide' : h > row * 1.5 ? 'medium' : 'small';
+    var order = { small: ['small', 'medium', 'wide'], medium: ['medium', 'small', 'wide'], wide: ['wide', 'medium', 'small'] }[want];
+    var sizes = sizesOf(el);
+    return order.filter(function (s) { return sizes.indexOf(s) !== -1; })[0] || sizes[0];
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var grip = e.target.closest ? e.target.closest('.os-resize') : null;
+    if (!grip || (e.pointerType === 'mouse' && e.button !== 0)) { return; }
+    var el = grip.parentNode;
+    if (!el.parentNode || !el.parentNode.classList || !el.parentNode.classList.contains('os-page')) { return; }
+    e.preventDefault();
+    var r = el.getBoundingClientRect();
+    sizing = { el: el, id: e.pointerId, x0: e.clientX, y0: e.clientY, left: r.left, top: r.top, moved: false };
+    body.classList.add('os-sizing');
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!sizing || e.pointerId !== sizing.id) { return; }
+    if (!sizing.moved && Math.abs(e.clientX - sizing.x0) + Math.abs(e.clientY - sizing.y0) < 5) { return; }
+    sizing.moved = true;
+    e.preventDefault();
+    var size = sizeFor(sizing.el, e.clientX - sizing.left, e.clientY - sizing.top);
+    if (size && size !== sizing.el.getAttribute('data-size')) { setSize(sizing.el, size); labelResize(sizing.el); }
+  }, { passive: false });
+  function endResize(e) {
+    if (!sizing || e.pointerId !== sizing.id) { return; }
+    // the click that ends a drag of the handle (often beside the widget) neither ends editing nor takes another size
+    if (sizing.moved) { suppressClick = true; }
+    sizing = null;
+    body.classList.remove('os-sizing');
+  }
+  document.addEventListener('pointerup', endResize);
+  document.addEventListener('pointercancel', endResize);
+
   // ------------------------------------------------------------------ editing the home screen (wiggle, minus, Show again, Done)
 
   // The minus of a thing while editing: off the home screen, or (an icon of the dock) out of the dock.
@@ -1455,7 +1646,8 @@
   }
   function updateEditbar() {
     var show = editbar && $('[data-os-showhidden]', editbar);
-    if (show) { show.hidden = !hiddenBox || things(hiddenBox).length === 0; }
+    // a widget waits in the gallery (Add a widget), the rest here
+    if (show) { show.hidden = !hiddenBox || things(hiddenBox).filter(function (el) { return !isWidget(el); }).length === 0; }
   }
   function hold() { body.classList.toggle('os-hold', editing || !!(drag && drag.started)); }
   function setEditing(on) {
@@ -1465,14 +1657,14 @@
     if (editbar) { editbar.hidden = !on; }
     closeMenus();
     if (on) {
-      pages().forEach(function (page) { things(page).forEach(function (el) { addRemove(el); }); });
+      pages().forEach(function (page) { things(page).forEach(function (el) { editHandles(el); }); });
       $$(folderThing).forEach(function (el) { addRemove(el); });
       $$(dockThing).forEach(function (el) { addRemove(el, true); });
       updateEditbar();
       var done = editbar && $('[data-os-done]', editbar);
       if (done) { done.focus(); }
     } else {
-      $$('.os-remove').forEach(function (b) { b.remove(); });
+      $$('.os-remove, .os-resize').forEach(function (b) { b.remove(); });
       pruneEmptyPages();
       save();
     }
@@ -1487,6 +1679,7 @@
       if (b.hasAttribute('data-os-done')) { setEditing(false); }
       if (b.hasAttribute('data-os-addpage')) { createPage(); goToPage(pages().length - 1, true); }
       if (b.hasAttribute('data-os-showhidden')) { var r = b.getBoundingClientRect(); openHiddenMenu(r.left, r.bottom + 6); }
+      if (b.hasAttribute('data-os-gallery-open')) { openGallery(); }
     });
   }
 
@@ -1511,7 +1704,7 @@
     ghost.removeAttribute('data-dock-key');
     ghost.removeAttribute('data-tip');
     ghost.setAttribute('aria-hidden', 'true');
-    $$('.os-remove, [id]', ghost).forEach(function (n) { if (n.classList.contains('os-remove')) { n.remove(); } else { n.removeAttribute('id'); } });
+    $$('.os-remove, .os-resize, [id]', ghost).forEach(function (n) { if (n.classList.contains('os-remove') || n.classList.contains('os-resize')) { n.remove(); } else { n.removeAttribute('id'); } });
     ghost.style.width = r.width + 'px';
     ghost.style.height = r.height + 'px';
     ghost.style.left = r.left + 'px';
@@ -1743,7 +1936,7 @@
     if (drag || mv || (e.pointerType === 'mouse' && e.button !== 0)) { return; }
     var t = e.target;
     var el = t.closest ? t.closest(thing) || t.closest(folderThing) || t.closest(dockThing) : null;
-    if (!el || !pagesEl || t.closest('.os-remove') || t.closest('.os-folder__name')) { return; }
+    if (!el || !pagesEl || t.closest('.os-remove') || t.closest('.os-resize') || t.closest('.os-folder__name')) { return; }
     var where = el.matches(dockThing) ? 'dock' : el.matches(folderThing) ? 'folder' : 'page';
     if (where === 'page' && pagesEl.classList.contains('is-searching')) { return; }
     // A finger drags only while editing; else it swipes the pages and scrolls.
@@ -1786,6 +1979,9 @@
       if (minus.parentNode.matches(dockThing)) { removeFromDock(minus.parentNode); } else { hide(minus.closest('[data-home-key]')); }
       return;
     }
+    // The size handle of a widget: a click (or Enter) takes the next size; the click that ends a drag of it does nothing more.
+    var grip = t.closest ? t.closest('.os-resize') : null;
+    if (grip) { e.preventDefault(); e.stopPropagation(); nextSize(grip.parentNode); return; }
     // While editing a tap opens nothing, but a folder (to arrange what is in it).
     var tile = t.closest ? t.closest('.os-folderbtn') : null;
     if (tile && tile.matches(thing)) { e.preventDefault(); e.stopPropagation(); openFolder(tile); return; }
@@ -1854,7 +2050,7 @@
     if (act) {
       closeMenus();
       var what = act.getAttribute('data-os-do');
-      if (what === 'desktop') { showDesktop(); } else if (what === 'close-all') { closeAll(); } else if (what === 'edit') { setEditing(!editing); }
+      if (what === 'desktop') { showDesktop(); } else if (what === 'close-all') { closeAll(); } else if (what === 'edit') { setEditing(!editing); } else if (what === 'widgets') { openGallery(); }
       return;
     }
     var about = e.target.closest ? e.target.closest('[data-os-about]') : null;
@@ -2049,12 +2245,12 @@
     folderEntries(menu, el);
     sep(menu);
     keepEntry(menu, el);
-    menu.appendChild(item('eye-off', 'Remove from the home screen', { run: function () { hide(el); } }));
+    menu.appendChild(item('eye-off', isWidget(el) ? 'Remove widget' : 'Remove from the home screen', { run: function () { hide(el); } }));
     editEntry(menu);
   }
 
   function hiddenEntries(menu) {
-    var hidden = hiddenBox ? things(hiddenBox) : [];
+    var hidden = hiddenBox ? things(hiddenBox).filter(function (el) { return !isWidget(el); }) : [];
     if (!hidden.length) { return; }
     sep(menu);
     heading(menu, 'Show again');
@@ -2073,6 +2269,7 @@
     menu.setAttribute('aria-label', 'Home screen');
     menu.appendChild(item(editing ? 'check' : 'edit', editing ? 'Done' : 'Edit the home screen', { run: function () { setEditing(!editing); } }));
     if (pagesEl) { menu.appendChild(item('plus', 'Add a page', { run: function () { setEditing(true); createPage(); goToPage(pages().length - 1, true); } })); }
+    if (gallery && pagesEl) { menu.appendChild(item('grid', 'Add a widget', { run: openGallery })); }
     hiddenEntries(menu);
     sep(menu);
     menu.appendChild(item('image', 'Change the wallpaper', { run: function () { open('/Account/Profile?tab=home', { title: 'Wallpaper' }); } }));
@@ -2205,7 +2402,7 @@
     // Shift with the right click: the browser's own menu; a field keeps it (to paste); the window's page has its own.
     if (e.shiftKey) { return; }
     var t = e.target;
-    if (!t.closest || t.closest('input, textarea, select, [contenteditable="true"], .os-window__frame, dialog')) { return; }
+    if (!t.closest || t.closest('input, textarea, select, [contenteditable="true"], .os-window__frame, .os-gallery, dialog')) { return; }
     e.preventDefault();
     if (t.closest('.os-menu') || drag) { return; }
     var x = e.clientX, y = e.clientY;
@@ -2220,7 +2417,7 @@
   document.addEventListener('pointerdown', function (e) {
     if (e.pointerType === 'mouse') { return; }
     var t = e.target;
-    if (!t.closest || t.closest('input, textarea, select, .os-menu, .os-window__frame, .os-editbar, dialog')) { return; }
+    if (!t.closest || t.closest('input, textarea, select, .os-menu, .os-window__frame, .os-editbar, .os-gallery, dialog')) { return; }
     if (editing && t.closest(thing + ', ' + folderThing + ', ' + dockThing)) { return; }
     if (!t.closest('.os-desktop, .os-bottom, .os-window__bar, .os-folder, .os-status')) { return; }
     var x = e.clientX, y = e.clientY;
@@ -2262,6 +2459,7 @@
     }
     if (e.key === 'Escape') {
       if (drag) { endDrag(true); return; }
+      if (gallery && !gallery.hidden) { closeGallery(); return; }
       var hadMenu = !!appMenu || $$('.os-menu').some(function (m) { return !m.hidden; });
       closeMenus();
       if (!hadMenu && editing) { setEditing(false); }

@@ -498,12 +498,67 @@
     }
 </div>
 
+@* The widget gallery (js/os.js openGallery): every widget there is, MatOS's first, then those of each app. A widget on the home screen says so; one that is not
+   (never placed, or removed: it waits here) is added by a click on Add, in the size chosen, or dragged onto a page. The previews are the widgets themselves, drawn
+   by js/os.js from the things of the page (live values). Opened by "Add a widget" (the menu of the screen, the bar while editing, the menu of MatOS). *@
+<div class="os-gallery" id="os-gallery" role="dialog" aria-modal="true" aria-labelledby="os-gallery-title" data-os-gallery hidden>
+    <div class="os-gallery__panel">
+        <div class="os-gallery__head">
+            <h2 class="os-gallery__title" id="os-gallery-title">Widgets</h2>
+            <button type="button" class="os-gallery__close" data-os-gallery-close aria-label="Close" title="Close">@Ui.Icon("x")</button>
+        </div>
+        <p class="os-gallery__hint">Add a widget, or drag it onto the page. A widget you remove waits here.</p>
+        <div class="os-gallery__groups" data-os-gallery-list>
+            @foreach (var group in Model.Gallery)
+            {
+                <section class="os-gallery__group" aria-label="@group.Name">
+                    <h3 class="os-gallery__group-title">
+                        @if (group.AppId is { } appId && Model.GalleryApps.TryGetValue(appId, out var app))
+                        {
+                            <app-icon name="@app.Name" icon="@Model.IconOf(app)" size="sm" />
+                        }
+                        else
+                        {
+                            <img src="/img/logo.svg" alt="" width="20" height="20" />
+                        }
+                        <span>@group.Name</span>
+                    </h3>
+                    <div class="os-gallery__list">
+                        @foreach (var w in group.Widgets)
+                        {
+                            <div class="os-gallery__item" data-gallery-key="@w.Key" data-sizes="@string.Join(' ', w.Sizes)" data-size-default="@w.DefaultSize">
+                                <div class="os-gallery__preview" data-gallery-preview aria-hidden="true" title="Drag onto the page"></div>
+                                <div class="os-gallery__about">
+                                    <strong class="os-gallery__name">@w.Name</strong>
+                                    <small class="os-gallery__text">@w.Text</small>
+                                </div>
+                                @if (w.Sizes.Count > 1)
+                                {
+                                    <div class="os-gallery__sizes" role="radiogroup" aria-label="Size of @w.Name">
+                                        @foreach (var s in w.Sizes)
+                                        {
+                                            <button type="button" class="os-gallery__size" role="radio" aria-checked="false" data-gallery-size="@s">@(s switch { "medium" => "Medium", "wide" => "Wide", _ => "Small" })</button>
+                                        }
+                                    </div>
+                                }
+                                <button type="button" class="os-gallery__add" data-gallery-add>@Ui.Icon("plus")<span>Add</span></button>
+                                <span class="os-gallery__on">@Ui.Icon("check")<span>Added</span></span>
+                            </div>
+                        }
+                    </div>
+                </section>
+            }
+        </div>
+    </div>
+</div>
+
 <div class="os-bottom">
     <div class="os-dots" data-os-dots role="tablist" aria-label="Pages of the home screen" hidden></div>
     @* Editing the home screen (a right click, a long press: "Edit the home screen"): the things wiggle, can be dragged by touch too and taken off the screen.
        The bar takes the place of the search meanwhile. *@
     <div class="os-editbar" data-os-editbar hidden>
         <button type="button" class="os-editbar__btn" data-os-addpage>@Ui.Icon("plus")<span>Add a page</span></button>
+        <button type="button" class="os-editbar__btn" data-os-gallery-open aria-haspopup="dialog">@Ui.Icon("plus")<span>Add a widget</span></button>
         <button type="button" class="os-editbar__btn" data-os-showhidden aria-haspopup="menu">@Ui.Icon("eye")<span>Show again</span></button>
         <button type="button" class="os-editbar__btn os-editbar__btn--done" data-os-done>@Ui.Icon("check")<span>Done</span></button>
     </div>
