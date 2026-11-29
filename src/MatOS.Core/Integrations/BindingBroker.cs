@@ -5,6 +5,7 @@ using MatOS.Core.Catalog;
 using MatOS.Core.Configuration;
 using MatOS.Core.Data;
 using MatOS.Core.Entities;
+using MatOS.Core.Notifications;
 using MatOS.Core.Security;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,7 +16,7 @@ namespace MatOS.Core.Integrations;
 /// <c>/api</c>, and the implicit <c>web.route</c>), asks a provider for the binding of every consumer of the same capability
 /// (<c>PUT /api/bindings/{capability}/{consumer}</c>) and hands the answer to the consumer as environment variables (<see cref="VariablesAsync"/>, written into its
 /// compose file and <c>.env</c>). The same for every capability, the engines' too: there is no code here that knows an app. It only writes bindings marked
-/// <c>managedBy: matos</c> and only removes those. MatOS provides <c>shell.embed</c> itself (<see cref="FrameLink"/>).
+/// <c>managedBy: matos</c> and only removes those. MatOS provides <c>shell.embed</c> (<see cref="FrameLink"/>) and <c>notify</c> (<see cref="NotifyLink"/>) itself.
 /// </summary>
 public sealed class BindingBroker
 {
@@ -33,6 +34,7 @@ public sealed class BindingBroker
     private readonly SystemConfigService _config;
     private readonly FrameLink _frames;
     private readonly RouteFrameHeaders _frameHeaders;
+    private readonly NotifyLink _notify;
 
     public BindingBroker(
         MatOSDbContext db,
@@ -43,8 +45,10 @@ public sealed class BindingBroker
         CatalogService catalog,
         SystemConfigService config,
         FrameLink frames,
-        RouteFrameHeaders frameHeaders)
+        RouteFrameHeaders frameHeaders,
+        NotifyLink notify)
     {
+        _notify = notify;
         _db = db;
         _platform = platform;
         _manifests = manifests;
@@ -89,6 +93,12 @@ public sealed class BindingBroker
         var wanted = Wanted(app, self, config);
         foreach (var capability in wanted)
         {
+            // MatOS gives notify itself: no app is asked (below).
+            if (capability.Capability == Capabilities.Notify)
+            {
+                continue;
+            }
+
             var existing = await BindingOfAsync(app.Id, capability.Capability, ct);
             InstalledApp? provider = null;
             foreach (var candidate in apps.Where(a => a.Id != app.Id).OrderByDescending(a => a.Id == existing?.ProviderAppId))
@@ -131,6 +141,17 @@ public sealed class BindingBroker
             {
                 changed.Add(app.Id);
             }
+        }
+
+        // notify: MatOS is the provider. The mark goes only when the app's own word is known (like a stale binding).
+        var wantsNotify = wanted.Any(c => c.Capability == Capabilities.Notify);
+        if ((wantsNotify || complete) && await _db.InstalledApps.FirstOrDefaultAsync(a => a.Id == app.Id, ct) is { } tracked
+            && NotifyLink.Mark(tracked, wantsNotify, DateTime.UtcNow))
+        {
+            await _db.SaveChangesAsync(ct);
+            app.NotifySince = tracked.NotifySince;
+            changed.Add(app.Id);
+            log(wantsNotify ? $"{app.Name} hands its notifications to MatOS (notify)." : $"{app.Name} no longer uses notify.");
         }
 
         // What it provides: every consumer that has no provider yet (one that has keeps it).
@@ -222,6 +243,11 @@ public sealed class BindingBroker
             }
         }
 
+        foreach (var (name, value) in await _notify.VariablesAsync(app, ct))
+        {
+            variables[name] = value;
+        }
+
         return variables;
     }
 
@@ -231,13 +257,23 @@ public sealed class BindingBroker
 
     /// <summary>The bindings an app has as a consumer, with the name of the provider (for its page).</summary>
     public async Task<IReadOnlyList<(string Capability, string Provider)>> ListAsync(InstalledApp app, CancellationToken ct)
-        => (await _db.AppBindings.AsNoTracking().Include(b => b.ProviderApp).Where(b => b.ConsumerAppId == app.Id).OrderBy(b => b.Capability).ToListAsync(ct))
-            .Select(b => (b.Capability, b.ProviderApp?.Name ?? "?"))
+    {
+        var list = (await _db.AppBindings.AsNoTracking().Include(b => b.ProviderApp).Where(b => b.ConsumerAppId == app.Id).ToListAsync(ct))
+            .Select(b => (b.Capability, Provider: b.ProviderApp?.Name ?? "?"))
             .ToList();
+        if (app.NotifySince is not null)
+        {
+            list.Add((Capabilities.Notify, "MatOS"));
+        }
+
+        return list.OrderBy(b => b.Capability, StringComparer.Ordinal).ToList();
+    }
 
     /// <summary>True when MatOS bound the capability for the app.</summary>
     public Task<bool> HasBindingAsync(InstalledApp app, string capability, CancellationToken ct)
-        => _db.AppBindings.AnyAsync(b => b.ConsumerAppId == app.Id && b.Capability == capability, ct);
+        => capability == Capabilities.Notify
+            ? Task.FromResult(app.NotifySince is not null)
+            : _db.AppBindings.AnyAsync(b => b.ConsumerAppId == app.Id && b.Capability == capability, ct);
 
     // ------------------------------------------------------------------ what an app consumes
 

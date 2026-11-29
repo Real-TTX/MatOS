@@ -1,0 +1,92 @@
+@page
+@model MatOS.Web.Pages.Notifications.IndexModel
+@{
+    ViewData["Title"] = "Notifications";
+    ViewData["PageSub"] = Model.Unread == 0 ? "Nothing new." : $"{Model.Unread} unread.";
+    ViewData["Crumbs"] = Crumbs.Of(("Notifications", null));
+    var list = Model.List;
+    var now = DateTime.UtcNow;
+}
+
+<div class="mat-list" data-notifications data-unread="@Model.Unread">
+    <partial name="_Toolbar" model="list.Toolbar" />
+
+    @if (list.Items.Count == 0)
+    {
+        <div class="mat-empty">
+            <span class="mat-empty__icon"><icon name="bell" /></span>
+            @if (list.Toolbar.Total == 0)
+            {
+                <div class="mat-empty__title">No notifications</div>
+                <p>MatOS tells you here when a backup fails, an app is down or an update is there, and your apps tell you what they have for you.</p>
+                <a class="mat-btn mat-btn--secondary" href="/Account/Notifications"><icon name="sliders" /><span>What reaches you</span></a>
+            }
+            else
+            {
+                <div class="mat-empty__title">Nothing matches</div>
+                <p>No notification matches. Change the search or the filter.</p>
+                <a class="mat-btn mat-btn--secondary" href="/Notifications">Reset the tools</a>
+            }
+        </div>
+    }
+    else
+    {
+        <ul class="mat-itemlist mat-itemlist--inset" aria-label="Notifications">
+            @foreach (var n in list.Items)
+            {
+                var (icon, tone, word) = MatOS.Web.Pages.Notifications.IndexModel.Look(n.Severity);
+                var unread = n.ReadAt is null;
+                var external = n.Link is { } l && !l.StartsWith('/');
+                <li class="mat-item mat-item--top mat-item--wrap @(unread ? "is-unread" : null)" data-notification="@n.Id">
+                    @if (unread)
+                    {
+                        <span class="mat-item__dot" aria-hidden="true"></span>
+                    }
+                    <a class="mat-item__main" href="/Notifications?handler=Open&amp;id=@n.Id" @(external ? Html.Raw("target=\"_blank\" rel=\"noopener\"") : null)>
+                        <span class="mat-item__lead"><span class="mat-item__tile mat-item__tile--@tone" role="img" aria-label="@word"><icon name="@icon" /></span></span>
+                        <span class="mat-item__body">
+                            <span class="mat-item__title">@n.Title<span class="mat-sr-only">@(unread ? ", unread" : null)</span></span>
+                            @if (!string.IsNullOrWhiteSpace(n.Text))
+                            {
+                                <span class="mat-item__text mat-item__text--clamp">@n.Text</span>
+                            }
+                            <span class="mat-item__text">@n.SourceName@(n.Count > 1 ? $" · {n.Count} times" : null)@(n.ResolvedAt is not null ? " · Resolved" : null)</span>
+                        </span>
+                        <span class="mat-item__end"><span class="mat-item__note">@MatOS.Web.Pages.Notifications.IndexModel.When(n.LastRaisedAt, now)</span></span>
+                    </a>
+                    <div class="mat-item__aside">
+                        @if (unread)
+                        {
+                            <form method="post" asp-page-handler="Read">
+                                <input type="hidden" name="id" value="@n.Id" />
+                                <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Mark @n.Title as read" data-tip="Mark as read"><icon name="check" /></button>
+                            </form>
+                        }
+                        <form method="post" asp-page-handler="Clear">
+                            <input type="hidden" name="id" value="@n.Id" />
+                            <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Clear @n.Title" data-tip="Clear"><icon name="x" /></button>
+                        </form>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+
+    <partial name="_Pager" model="list.Pager" />
+
+    <div class="mat-actions">
+        @if (Model.Unread > 0)
+        {
+            <form method="post" asp-page-handler="Read">
+                <button type="submit" class="mat-btn mat-btn--primary"><icon name="check" /><span>Mark all as read</span></button>
+            </form>
+        }
+        @if (list.Toolbar.Total > 0)
+        {
+            <form method="post" asp-page-handler="Clear" data-confirm="Clear all notifications? What is not over yet comes back when it happens again." data-confirm-ok="Clear all" data-confirm-danger>
+                <button type="submit" class="mat-btn mat-btn--secondary"><icon name="broom" /><span>Clear all</span></button>
+            </form>
+        }
+        <a class="mat-btn mat-btn--ghost" href="/Account/Notifications"><icon name="sliders" /><span>What reaches you</span></a>
+    </div>
+</div>

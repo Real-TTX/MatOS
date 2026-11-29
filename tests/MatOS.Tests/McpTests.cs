@@ -263,9 +263,9 @@ public partial class McpTests
     }
 
     [Fact]
-    public void Every_tool_but_the_three_of_a_user_needs_an_administrator_and_every_change_is_a_job_or_a_check()
+    public void Every_tool_but_the_four_of_a_user_needs_an_administrator_and_every_change_is_a_job_or_a_check()
     {
-        string[] forUsers = ["whoami", "list_apps", "get_app"];
+        string[] forUsers = ["whoami", "list_notifications", "list_apps", "get_app"];
         foreach (var (name, attribute, body) in Tools())
         {
             if (forUsers.Contains(name))

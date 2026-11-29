@@ -28,6 +28,8 @@ public class MatOSDbContext : DbContext
     public DbSet<ShareLink> ShareLinks => Set<ShareLink>();
     public DbSet<AppBinding> AppBindings => Set<AppBinding>();
     public DbSet<AccessToken> AccessTokens => Set<AccessToken>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -157,6 +159,40 @@ public class MatOSDbContext : DbContext
             e.HasIndex(x => x.Token).IsUnique();
             e.HasIndex(x => x.SecretHash).IsUnique();
             e.HasIndex(x => x.UserId);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<Notification>(e =>
+        {
+            e.ToTable("Notification");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Severity).HasConversion<int>();
+            e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Text).HasMaxLength(2000);
+            e.Property(x => x.Link).HasMaxLength(500);
+            e.Property(x => x.Source).HasMaxLength(64).IsRequired();
+            e.Property(x => x.SourceName).HasMaxLength(100).IsRequired();
+            e.Property(x => x.DedupeKey).HasMaxLength(200).IsRequired();
+            e.HasIndex(x => new { x.UserId, x.LastRaisedAt });
+            e.HasIndex(x => new { x.UserId, x.Source, x.DedupeKey });
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<PushSubscription>(e =>
+        {
+            e.ToTable("PushSubscription");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Token).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Endpoint).HasMaxLength(1000).IsRequired();
+            e.Property(x => x.P256dh).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Auth).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Device).HasMaxLength(200);
+            e.HasIndex(x => x.Token).IsUnique();
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.Endpoint);
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);
         });

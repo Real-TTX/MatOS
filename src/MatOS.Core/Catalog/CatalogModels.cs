@@ -340,6 +340,9 @@ public static class Capabilities
     public const string AiOpenAi = "ai.openai";
     public const string WebRoute = "web.route";
     public const string ShellEmbed = "shell.embed";
+
+    /// <summary>The notifications of MatOS: an app hands a notification to MatOS, which brings it to the people (MATOS_NOTIFY_URL, MATOS_NOTIFY_TOKEN). MatOS is the provider.</summary>
+    public const string Notify = "notify";
 }
 
 /// <summary>Where an app receives the sign-in from MatIdentity (paths of its own address; the defaults are those of ASP.NET Core).</summary>
@@ -385,6 +388,10 @@ public static class ManagedVariables
     public const string MailPassword = "MATSMTP_PASSWORD";
     public const string MailFrom = "MATSMTP_FROM";
     public const string MailTls = "MATSMTP_TLS";
+
+    /// <summary>The notifications through MatOS (<c>notify</c>): where an app posts them and its token.</summary>
+    public const string NotifyUrl = "MATOS_NOTIFY_URL";
+    public const string NotifyToken = "MATOS_NOTIFY_TOKEN";
 
     /// <summary>The six mail variables, in the order of the documentation.</summary>
     public static readonly IReadOnlyList<string> Mail = [MailHost, MailPort, MailUsername, MailPassword, MailFrom, MailTls];

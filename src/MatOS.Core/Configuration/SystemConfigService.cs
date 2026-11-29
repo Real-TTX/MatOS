@@ -25,6 +25,75 @@ public sealed class SystemConfigService
     public Task UpdateAsync(Action<SystemConfig> change, CancellationToken ct = default)
         => _store.UpdateAsync(SystemConfig.FileName, change, ct);
 
+    /// <summary>A secret of <see cref="SystemConfig.ProtectedSecrets"/> in plain text; null when none is stored or it cannot be read (the key ring was lost).</summary>
+    public async Task<string?> GetSecretAsync(string key, CancellationToken ct = default)
+    {
+        var config = await GetAsync(ct);
+        if (!config.ProtectedSecrets.TryGetValue(key, out var value) || string.IsNullOrEmpty(value))
+        {
+            return null;
+        }
+
+        try
+        {
+            return _protector.Unprotect(value);
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Stores a secret protected (null removes it).</summary>
+    public Task SetSecretAsync(string key, string? value, CancellationToken ct = default)
+        => UpdateAsync(c =>
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                c.ProtectedSecrets.Remove(key);
+            }
+            else
+            {
+                c.ProtectedSecrets[key] = _protector.Protect(value);
+            }
+        }, ct);
+
+    /// <summary>
+    /// A secret that is made once and kept (the key of the notify tokens, the VAPID key): the stored one, else <paramref name="make"/>'s, stored now. Two callers at
+    /// the same time keep the first one written.
+    /// </summary>
+    public async Task<string> GetOrCreateSecretAsync(string key, Func<string> make, CancellationToken ct = default)
+    {
+        if (await GetSecretAsync(key, ct) is { } known)
+        {
+            return known;
+        }
+
+        var made = make();
+        await UpdateAsync(c =>
+        {
+            var readable = false;
+            if (c.ProtectedSecrets.TryGetValue(key, out var stored) && !string.IsNullOrEmpty(stored))
+            {
+                try
+                {
+                    _protector.Unprotect(stored);
+                    readable = true;
+                }
+                catch (Exception ex) when (ex is CryptographicException or FormatException)
+                {
+                    readable = false;
+                }
+            }
+
+            if (!readable)
+            {
+                c.ProtectedSecrets[key] = _protector.Protect(made);
+            }
+        }, ct);
+        return await GetSecretAsync(key, ct) ?? made;
+    }
+
     /// <summary>The credentials of the DNS account, keyed by <see cref="DnsField.Key"/>; empty when none are stored.</summary>
     public async Task<Dictionary<string, string>> GetDnsCredentialsAsync(CancellationToken ct = default)
     {

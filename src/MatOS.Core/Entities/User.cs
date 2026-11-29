@@ -34,5 +34,8 @@ public class User : AuditableEntity
     /// <summary>When the person went through (or skipped) the short tour of the home screen; null = it is shown on their next visit of the home screen.</summary>
     public DateTime? HomeTourSeenAt { get; set; }
 
+    /// <summary>The rules of the notifications of the person (the JSON of <c>MatOS.Core.Notifications.NotificationPreferences</c>: channels, kinds, quiet hours); null = the defaults.</summary>
+    public string? NotificationSettings { get; set; }
+
     public ICollection<UserSession> Sessions { get; set; } = new List<UserSession>();
 }

@@ -131,11 +131,13 @@ public sealed class MatSmtpProvisioner : IAppProvisioner
 {
     private readonly MatSmtpClient _smtp;
     private readonly MailLink _mail;
+    private readonly Notifications.MatOSMail _self;
 
-    public MatSmtpProvisioner(MatSmtpClient smtp, MailLink mail)
+    public MatSmtpProvisioner(MatSmtpClient smtp, MailLink mail, Notifications.MatOSMail self)
     {
         _smtp = smtp;
         _mail = mail;
+        _self = self;
     }
 
     public string Key => "matsmtp";
@@ -149,6 +151,9 @@ public sealed class MatSmtpProvisioner : IAppProvisioner
         }
 
         await _mail.ConfigureRelayAsync(log, ct);
+
+        // MatOS consumes mail.smtp too (its notifications): its own relay user, sender matos@<domain>.
+        await _self.ConnectAsync(log, renew: false, ct);
         log("MatSMTP is ready: the apps that send mail are connected now. Add the account MatSMTP delivers through in its own UI.");
     }
 }
