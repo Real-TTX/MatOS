@@ -27,6 +27,7 @@ COPY ["src/MatOS.Web/Support/Ui.cs", "src/MatOS.Web/Support/Toolkit.cs", "src/Ma
 COPY ["src/MatOS.Web/Pages/Shared/_Toolbar.cshtml", "src/MatOS.Web/Pages/Shared/_Pager.cshtml", "src/MatOS.Web/Pages/Shared/_ValidationSummary.cshtml", "src/MatOS.Web/Pages/Shared/_StatusPill.cshtml", "src/MatOS.Web/Pages/Shared/"]
 COPY ["src/MatOS.Core/AppVersion.cs", "src/MatOS.Core/"]
 COPY ["src/MatOS.Core/Security/IPasswordHasher.cs", "src/MatOS.Core/Security/Pbkdf2PasswordHasher.cs", "src/MatOS.Core/Security/"]
+COPY ["src/MatOS.Core/Setup/AccountRules.cs", "src/MatOS.Core/Setup/"]
 # Fall back to today's date when BuildDate is not supplied, so the version never ends in "-".
 RUN BUILD_DATE="${BuildDate:-$(date -u +%Y%m%d)}" && \
     dotnet publish "src/MatOS.Services/MatOS.Services.csproj" \
