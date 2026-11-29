@@ -300,7 +300,73 @@
                     <span class="os-app__label">System</span>
                 </button>
                 break;
+
+            case Kind.UserFolder:
+                {
+                    @* A folder the person made: the small icons of its apps are drawn by js/os.js from its panel (paintFolder), which it opens like the folder System. *@
+                    var folder = (IndexModel.FolderView)item.Data!;
+                    <button type="button" class="os-app os-folderbtn" data-os-folder="@folder.Id" aria-haspopup="dialog" aria-expanded="false" data-name="@folder.SearchName" title="@folder.Name" @Home(item)>
+                        <span class="os-app__icon os-folderbtn__icon" aria-hidden="true"></span>
+                        <span class="os-app__label" data-folder-label>@folder.Name</span>
+                    </button>
+                    break;
+                }
         }
+    }
+
+    // An app in the dock: a part of MatOS, an installed app or one of its launchers; it opens like its icon on the screen and has the same menu (data-*).
+    async Task DockApp(IndexModel.DockItem d)
+    {
+        if (d.Data is SystemApp app)
+        {
+            <a class="os-dock__app" href="@app.Href" data-window="@app.Href" data-title="@app.Name" data-dock-key="@d.Key" data-tip="@app.Name" aria-label="@(app.Count is null ? app.Name : $"{app.Name}, {app.CountLabel}")">
+                <span class="os-ico @app.Look" aria-hidden="true">@Ui.Icon(app.Icon)</span>
+                @if (app.Count is { } count)
+                {
+                    <span class="os-count">@count<span class="mat-sr-only"> @app.CountLabel</span></span>
+                }
+            </a>
+            return;
+        }
+
+        var (tile, l) = d.Data switch
+        {
+            ValueTuple<IndexModel.Tile, LauncherTile> pair => (pair.Item1, (LauncherTile?)pair.Item2),
+            IndexModel.Tile t => (t, null),
+            _ => (null!, null),
+        };
+        if (tile is null)
+        {
+            return;
+        }
+
+        var name = l?.Label ?? tile.App.Name;
+        var window = l?.Window ?? tile.Window;
+        var tab = l is null ? tile.Tab : l.Tab;
+        var badge = BadgeIcon(tile.Status.Css);
+        var quick = l is null || l.Quick.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(l.Quick.Select(q => new { label = q.Label, icon = q.Icon, window = q.Window, tab = q.Tab }));
+        <a class="os-dock__app" href="@(tab ?? window)" @(tab is not null ? Html.Raw("target=\"_blank\" rel=\"noopener\"") : null)
+           data-window="@window" data-tab="@tab" data-details="@tile.Details" data-manage="@(isAdmin ? $"/Apps/Manage?id={tile.App.Id}" : null)"
+           data-title="@name" data-app-key="@(l?.Key ?? $"app-{tile.App.Id}")" data-quick="@quick" data-sub="@(l is null ? tile.Status.Text : $"{tile.App.Name} · {tile.Status.Text}")"
+           data-dock-key="@d.Key" data-tip="@name" aria-label="@name, @tile.Status.Text">
+            @if (l?.IconUrl is not null)
+            {
+                var fallback = Model.IconOf(tile.App) is { Length: > 0 } own ? (own.StartsWith("http", StringComparison.OrdinalIgnoreCase) || own.StartsWith('/') ? own : Url.Content("~/img/apps/" + own)) : null;
+                <span class="mv-appicon" aria-hidden="true"><img src="@l.IconUrl" alt="" loading="lazy" data-fallback="@fallback" /></span>
+            }
+            else
+            {
+                <app-icon name="@name" icon="@Model.IconOf(tile.App)" />
+            }
+            @if (badge is not null)
+            {
+                <span class="os-badge os-badge--@tile.Status.Css">@Ui.Icon(badge)</span>
+            }
+            else if (l?.Badge is { } n)
+            {
+                <span class="os-count">@(n > 99 ? "99+" : n.ToString(System.Globalization.CultureInfo.InvariantCulture))</span>
+            }
+        </a>
     }
 
     // The widgets of the apps (contributes.widgets): drawn from their values, the same for every app.
@@ -400,6 +466,26 @@
     </div>
 }
 
+@* The folders the person made (js/os.js: an app dragged onto another makes one; rename, drag in and out, delete). Their tiles are things of the pages, these
+   their panels; the apps in a panel are drawn like the things of a page (data-home-key), so they keep their menu and can be dragged. *@
+<div data-os-folders>
+    @foreach (var folder in Model.Folders)
+    {
+        <div class="os-folder" id="@folder.Id" role="dialog" aria-labelledby="@(folder.Id)-title" data-folder-key="@folder.Key" hidden>
+            <div class="os-folder__panel">
+                <h2 class="os-folder__title" id="@(folder.Id)-title"><span data-folder-title>@folder.Name</span></h2>
+                <div class="os-folder__grid" data-folder-grid>
+                    @foreach (var item in folder.Items)
+                    {
+                        await Item(item);
+                    }
+                </div>
+                <p class="os-folder__empty">This folder is empty. Drag apps onto it, or delete it in its menu.</p>
+            </div>
+        </div>
+    }
+</div>
+
 <div class="os-bottom">
     <div class="os-dots" data-os-dots role="tablist" aria-label="Pages of the home screen" hidden></div>
     @* Editing the home screen (a right click, a long press: "Edit the home screen"): the things wiggle, can be dragged by touch too and taken off the screen.
@@ -414,18 +500,24 @@
         <input type="search" id="home-find" placeholder="Search your apps" data-os-search aria-label="Search apps" autocomplete="off" />
         <kbd aria-hidden="true">/</kbd>
     </label>
-    <nav class="os-dock" aria-label="Dock">
-        @foreach (var app in Model.Dock)
-        {
-            <a class="os-dock__app" href="@app.Href" data-window="@app.Href" data-title="@app.Name" aria-label="@(app.Count is null ? app.Name : $"{app.Name}, {app.CountLabel}")" data-tip="@app.Name">
-                <span class="os-ico @app.Look" aria-hidden="true">@Ui.Icon(app.Icon)</span>
-                @if (app.Count is { } count)
-                {
-                    <span class="os-count">@count<span class="mat-sr-only"> @app.CountLabel</span></span>
-                }
-            </a>
-        }
+    @* The dock: the person keeps apps there (a drag from the screen, "Keep in Dock"), drags them in another order or out of it, and can reset it
+       (data-dock-default: the dock as it comes). js/os.js adds an icon for every window whose app is not kept here. *@
+    <nav class="os-dock" aria-label="Dock" data-dock-default="@string.Join(' ', Model.DockAsItComes.Select(a => a.Key))" @(Model.DockCustom ? Html.Raw("data-dock-custom") : null)>
+        <div class="os-dock__kept" data-os-dock>
+            @foreach (var d in Model.Dock)
+            {
+                await DockApp(d);
+            }
+        </div>
+        <span class="os-dock__hint" aria-hidden="true">Drag apps here</span>
     </nav>
+    @* What else can be kept in the dock, out of sight: "Keep in Dock" takes it from here at once. *@
+    <div class="os-hidden" data-os-dockable hidden>
+        @foreach (var d in Model.DockSpare)
+        {
+            await DockApp(d);
+        }
+    </div>
 </div>
 
 @if (Model.ShowTour)

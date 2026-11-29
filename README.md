@@ -31,9 +31,10 @@ you can edit it there, and MatOS keeps your change when it updates the app.
 ## At a glance
 
 **MatOS**
-- A **home screen**: a status bar with the time, running tasks, the theme and you; widgets of glass for today, the engines, the apps
+- A **home screen**: a status bar with the time, running tasks, the theme and you, and behind the logo the **menu of MatOS** like on a Mac (about it, the settings and their parts, the updates, the store, the windows, sign out); widgets of glass for today, the engines, the apps
   that run, the last backup, the activity and Docker; the apps as icons (a badge when one is not running), a search (key `/`) and a
-  **dock** with the store, the apps, the backups and the settings
+  **dock** with the store, the apps, the backups and the settings: **yours to arrange** (drag an app there or choose *Keep in Dock*, drag the icons into another order or away, reset it)
+- **Folders of your own**: drop an app on another to make one, name it, drag apps in and out, delete it again; your account keeps them with the pages and the dock
 - **Windows like a desktop**: the store, an app, the backups, the settings ... each open in a window of their own over the home screen, with a title, Back,
   Reload, *open in a new tab* and three lights: close, put away (the app stays open, its icon shows a dot) and fill the screen. Move a window by
   its bar, size it at its edges, drop it at the top or a side of the screen to fill the screen or a half. The dock is the taskbar, the windows

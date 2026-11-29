@@ -116,8 +116,15 @@
   border-bottom: 1px solid var(--os-line);
   font-size: 13px; font-weight: 600;
 }
-.os-status__brand { display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; font-weight: 700; }
+/* the logo and the name open the menu of MatOS, like the apple on a Mac; a small dot on the logo while an update waits */
+.os-status__brand {
+  position: relative; display: flex; align-items: center; gap: 8px; height: 26px; margin-left: -6px; padding: 0 8px;
+  border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; font: inherit; font-weight: 700; text-decoration: none;
+  transition: background-color .12s;
+}
+.os-status__brand:hover, .os-status__brand[aria-expanded="true"] { background: var(--os-hover); }
 .os-status__brand img { width: 18px; height: 18px; display: block; }
+.os-status__mark { position: absolute; top: 3px; left: 21px; width: 7px; height: 7px; border-radius: 50%; background: var(--os-danger); box-shadow: 0 0 0 1.5px var(--os-bar-solid); }
 .os-status__app { min-width: 0; margin-left: 6px; padding-left: 12px; border-left: 1px solid var(--os-line); color: var(--os-fg-soft); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .os-status__app:empty { display: none; }
 .os-status__end { margin-left: auto; flex: none; display: flex; align-items: center; gap: 2px; }
@@ -675,4 +682,95 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .os-editing .os-page > [data-home-key] { animation: none; outline: 2px dashed var(--os-glass-line); outline-offset: 4px; border-radius: 18px; }
   .os-dot::before, .os-editbar { transition: none; animation: none; }
+}
+
+/* ---- The menu of MatOS (the logo): under the logo, its head the planet, a badge where something waits, Settings with a submenu beside it ---- */
+.os-menu--brand { top: calc(var(--os-status-h) + 6px); left: 8px; transform-origin: top left; }
+.os-menu__logo { width: 34px; height: 34px; flex: none; }
+.os-menu__text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-menu__badge {
+  flex: none; margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
+  background: var(--os-danger); color: var(--os-on-danger); font-size: 11.5px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.os-menu__badge--soft { background: var(--os-hover); color: var(--os-fg-soft); }
+.os-menu__item > .os-menu__badge:last-child { overflow: visible; }
+.os-menu__more { flex: none; margin-left: auto; display: grid; }
+.os-menu__more .mat-icon { font-size: 14px; }
+.os-menu__item[aria-expanded="true"] { background: var(--os-tint); }
+.os-menu--sub { min-width: 210px; transform-origin: top left; }
+
+/* About MatOS: a small window of glass in the middle of the screen, like the one of a Mac */
+.os-about {
+  width: min(380px, calc(100vw - 32px)); padding: 28px 26px 22px; border: 1px solid var(--os-glass-line); border-radius: 22px;
+  background: var(--os-glass-strong); color: var(--os-fg); text-align: center; font-family: var(--os-font);
+  -webkit-backdrop-filter: var(--os-blur); backdrop-filter: var(--os-blur);
+  box-shadow: var(--os-shadow-window);
+}
+.os-about[open] { animation: os-pop .18s var(--os-ease) both; }
+.os-about::backdrop { background: var(--os-scrim); }
+.os-about__logo { display: block; width: 72px; height: 72px; margin: 0 auto 10px; }
+.os-about__title { margin: 0; font: 700 22px var(--os-font); letter-spacing: -.01em; }
+.os-about__version { margin: 4px 0 16px; color: var(--os-fg-soft); font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.os-about__facts { display: grid; gap: 6px; margin: 0 0 18px; padding: 12px 14px; border-radius: 14px; background: var(--os-hover); text-align: left; font-size: 13px; }
+.os-about__facts > div { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
+.os-about__facts dt { flex: none; color: var(--os-fg-soft); }
+.os-about__facts dd { margin: 0; min-width: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.os-about__actions { display: flex; justify-content: center; gap: 8px; }
+.os-about__actions form { margin: 0; }
+.os-about__btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 16px; border: 0; border-radius: 10px;
+  background: var(--os-hover); color: var(--os-fg); font: 600 13px var(--os-font); text-decoration: none; cursor: pointer;
+}
+.os-about__btn:hover { background: var(--os-tint); text-decoration: none; }
+.os-about__btn .mat-icon { font-size: 15px; }
+.os-about__btn--main, .os-about__btn--main:hover { background: var(--os-accent); color: #fff; }
+
+/* ---- The dock the person keeps: the icons kept there, a gap where a dragged app would go, a dock with nothing kept says where to drag ---- */
+.os-dock__kept { display: flex; align-items: center; gap: 12px; }
+.os-dock__hint { display: none; padding: 0 14px; color: var(--os-fg-soft); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.os-dock.is-empty:not(:has(.os-dock__win)) .os-dock__hint { display: flex; align-items: center; height: 56px; }
+.os-dock.is-empty .os-dock__sep { display: none; }
+.os-dock__slot { flex: none; width: 56px; height: 56px; border-radius: 22.5%; background: var(--os-veil); box-shadow: inset 0 0 0 2px var(--os-snap-line); }
+.os-dock.is-target { box-shadow: var(--os-shadow), 0 0 0 3px var(--os-snap); }
+.os-dock__kept > .is-placeholder { opacity: .22; animation: none; }
+.os-dragging .os-dock__app:hover { transform: none; }
+.os-ghost.os-dock__app::after { display: none; }
+/* an icon dragged up and away from the dock: let go, and it leaves the dock */
+.os-ghost.is-leaving-dock { opacity: .55; scale: .9; }
+.os-dock__app > .os-remove { top: -7px; left: -7px; }
+.os-editing .os-dock__kept > .os-dock__app { animation: os-wiggle .26s ease-in-out infinite alternate; touch-action: none; cursor: grab; }
+.os-editing .os-dock__kept > .os-dock__app:nth-child(2n) { animation-duration: .3s; animation-delay: -.13s; }
+.os-editing .os-dock__app:hover { transform: none; }
+
+/* ---- The folders of the person: the small icons of their apps on the tile, the name a field while it is renamed, the place an app is dropped ---- */
+.os-folderbtn__icon .os-ico { width: 100%; height: auto; aspect-ratio: 1; border-radius: 4px; box-shadow: 0 1px 2px rgba(0, 0, 0, .14); }
+.os-folderbtn__icon .os-ico .mat-icon { font-size: 8px; filter: none; }
+.os-folder__title [data-folder-title] { cursor: text; border-radius: 8px; padding: 0 6px; }
+.os-folder__title [data-folder-title]:hover { background: var(--os-hover); }
+.os-folder__title:focus { outline: none; }
+.os-folder__name {
+  width: min(100%, 320px); height: 40px; padding: 0 12px; border: 0; border-radius: 12px; outline: none;
+  background: var(--os-glass-strong); color: var(--os-fg); box-shadow: 0 0 0 3px var(--os-snap);
+  font: 700 22px var(--os-font); text-align: center;
+}
+.os-folder__empty { display: none; margin: 0; padding: 30px 12px; border-radius: 34px; background: var(--os-folder-bg); color: var(--os-fg-soft); text-align: center; font-size: 14px; }
+.os-folder__grid:not(:has(> [data-home-key])) { display: none; }
+.os-folder__grid:not(:has(> [data-home-key])) + .os-folder__empty { display: block; }
+.os-folder__grid > .os-app { -webkit-user-select: none; user-select: none; }
+.os-folder__grid > .is-placeholder { opacity: .22; animation: none; }
+.os-editing .os-folder__grid > [data-home-key] { animation: os-wiggle .26s ease-in-out infinite alternate; touch-action: none; cursor: grab; }
+.os-editing .os-folder__grid > [data-home-key]:nth-child(2n) { animation-duration: .3s; animation-delay: -.13s; }
+/* an app held over another (letting go makes a folder) or over a folder (it goes in) */
+.os-page > .is-drop-target .os-app__icon { transform: scale(1.12); box-shadow: var(--os-shadow-icon-lift), 0 0 0 4px var(--os-snap-line); }
+.os-folderbtn.is-drop-target .os-app__icon { background: var(--os-glass-strong); }
+
+@media (max-width: 700px) {
+  .os-dock__kept { display: contents; }
+  .os-dock__hint { justify-self: center; grid-column: 1 / -1; }
+  .os-dock__slot { width: 60px; height: 60px; }
+  .os-folder__name { font-size: 19px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .os-about[open] { animation: none; }
+  .os-editing .os-dock__kept > .os-dock__app, .os-editing .os-folder__grid > [data-home-key] { animation: none; }
 }

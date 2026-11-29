@@ -20,6 +20,9 @@
     var theme = User.GetTheme();
     var wallpaper = User.GetWallpaper();
     var darkWall = Wallpapers.All.FirstOrDefault(w => w.Id == wallpaper)?.Dark == true;
+    // What waits in Settings, Updates (an administrator's): a mark on the logo and on Updates in its menu.
+    var updateNotice = isAdmin ? config.Updates.Notice : null;
+    var lastCheck = config.Updates.Check;
 
     var flash = TempData["StatusMessage"] as string;
     var flashIsError = TempData["IsError"] is true;
@@ -33,7 +36,10 @@
 
     @* The status bar stays above everything, also above the windows (like the menu bar of a Mac); beside the logo it names the window in front. *@
     <header class="os-status">
-            <a class="os-status__brand" href="/" aria-label="@name, home screen"><img src="/img/logo.svg" alt="" width="18" height="18" /><span>@name</span></a>
+            @* The logo and the name open the menu of MatOS, like the menu of the apple on a Mac (the menu os-brand-menu below; the logo stays the planet). *@
+            <button type="button" class="os-status__brand" data-os-menu="os-brand-menu" aria-haspopup="menu" aria-expanded="false" aria-label="@name menu@(updateNotice is null ? string.Empty : ", an update is waiting")" title="@name">
+                <img src="/img/logo.svg" alt="" width="18" height="18" /><span>@name</span>@if (updateNotice is not null) {<span class="os-status__mark" aria-hidden="true"></span>}
+            </button>
             <span class="os-status__app" data-os-active aria-live="polite"></span>
             <div class="os-status__end">
                 @if (activeJobs > 0)
@@ -95,6 +101,79 @@
             <span class="os-window__grip os-window__grip--nw" data-win-resize="nw" aria-hidden="true"></span>
         </section>
     </template>
+
+    @* The menu of MatOS (the logo): about it, the settings (a submenu), the updates, the store, the activity, the windows and the home screen, sign out. What only
+       makes sense now (Show the desktop, Close all windows) js/os.js shows when the menu opens (data-os-when). Every page opens in a window (data-window). *@
+    <div class="os-menu os-menu--brand" id="os-brand-menu" role="menu" aria-label="@name" hidden>
+        <div class="os-menu__head">
+            <img class="os-menu__logo" src="/img/logo.svg" alt="" width="34" height="34" />
+            <div><strong>@name</strong><small>Version @AppVersion.Current</small></div>
+        </div>
+        <button type="button" class="os-menu__item" role="menuitem" data-os-about="os-about">@Ui.Icon("info")<span>About @Ui.App.Name</span></button>
+        <div class="os-menu__sep" role="separator"></div>
+        @if (isAdmin)
+        {
+            <button type="button" class="os-menu__item" role="menuitem" data-os-sub="os-settings-menu" aria-haspopup="menu" aria-expanded="false">@Ui.Icon("settings")<span class="os-menu__text">Settings</span><span class="os-menu__more">@Ui.Icon("chevron-right")</span></button>
+            <a class="os-menu__item" role="menuitem" href="/Settings/Updates" data-window="/Settings/Updates" data-title="Updates">@Ui.Icon("download")<span class="os-menu__text">Updates</span>@if (updateNotice is not null) {<span class="os-menu__badge" title="@updateNotice">1<span class="mat-sr-only"> waiting: @updateNotice</span></span>}</a>
+            <a class="os-menu__item" role="menuitem" href="/Store" data-window="/Store" data-title="Store">@Ui.Icon("store")<span>Store</span></a>
+            <div class="os-menu__sep" role="separator"></div>
+            <a class="os-menu__item" role="menuitem" href="/Jobs" data-window="/Jobs" data-title="Activity">@Ui.Icon("activity")<span class="os-menu__text">Activity</span>@if (activeJobs > 0) {<span class="os-menu__badge os-menu__badge--soft">@activeJobs<span class="mat-sr-only"> @(activeJobs == 1 ? "task running" : "tasks running")</span></span>}</a>
+            <a class="os-menu__item" role="menuitem" href="/Tasks" data-window="/Tasks" data-title="Task Manager">@Ui.Icon("bar-chart")<span>Task Manager</span></a>
+            <a class="os-menu__item" role="menuitem" href="/Backups" data-window="/Backups" data-title="Backups">@Ui.Icon("save")<span>Backups</span></a>
+        }
+        else
+        {
+            <a class="os-menu__item" role="menuitem" href="/Account/Profile" data-window="/Account/Profile" data-title="Account">@Ui.Icon("user")<span>Account</span></a>
+            <a class="os-menu__item" role="menuitem" href="/Apps" data-window="/Apps" data-title="Apps">@Ui.Icon("apps")<span>Apps</span></a>
+        }
+        <div class="os-menu__sep" role="separator"></div>
+        <button type="button" class="os-menu__item" role="menuitem" data-os-do="desktop" data-os-when="front" hidden>@Ui.Icon("home")<span>Show the desktop</span></button>
+        <button type="button" class="os-menu__item" role="menuitem" data-os-do="close-all" data-os-when="windows" hidden>@Ui.Icon("x")<span>Close all windows</span></button>
+        <button type="button" class="os-menu__item" role="menuitem" data-os-do="edit" data-os-when="home">@Ui.Icon("edit")<span>Edit the home screen</span></button>
+        <div class="os-menu__sep" role="separator"></div>
+        <form method="post" action="/Account/Logout">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="os-menu__item" role="menuitem">@Ui.Icon("logout")<span>Sign out @displayName</span></button>
+        </form>
+    </div>
+    @if (isAdmin)
+    {
+        @* The parts of the settings, a submenu of the menu of MatOS (opened beside Settings: the pointer, a click, the right arrow; the left arrow or Escape goes back). *@
+        <div class="os-menu os-menu--sub" id="os-settings-menu" role="menu" aria-label="Settings" data-os-parent="os-brand-menu" hidden>
+            <a class="os-menu__item" role="menuitem" href="/Settings" data-window="/Settings" data-title="Settings">@Ui.Icon("sliders")<span>General</span></a>
+            <a class="os-menu__item" role="menuitem" href="/Settings/Address" data-window="/Settings/Address" data-title="Address">@Ui.Icon("globe")<span>Address</span></a>
+            <a class="os-menu__item" role="menuitem" href="/Settings/Engines" data-window="/Settings/Engines" data-title="Engines">@Ui.Icon("layers")<span>Engines</span></a>
+            <a class="os-menu__item" role="menuitem" href="/Settings/Nodes" data-window="/Settings/Nodes" data-title="Nodes">@Ui.Icon("server")<span>Nodes</span></a>
+            <a class="os-menu__item" role="menuitem" href="/Settings/Updates" data-window="/Settings/Updates" data-title="Updates">@Ui.Icon("download")<span>Updates</span></a>
+            <a class="os-menu__item" role="menuitem" href="/Settings/System" data-window="/Settings/System" data-title="System">@Ui.Icon("server")<span>System</span></a>
+            <div class="os-menu__sep" role="separator"></div>
+            <a class="os-menu__item" role="menuitem" href="/People" data-window="/People" data-title="People">@Ui.Icon("users")<span>People</span></a>
+            <a class="os-menu__item" role="menuitem" href="/Volumes" data-window="/Volumes" data-title="Volumes">@Ui.Icon("hard-drive")<span>Volumes</span></a>
+            <a class="os-menu__item" role="menuitem" href="/Wizard" data-window="/Wizard" data-title="Setup wizard">@Ui.Icon("sparkles")<span>Setup wizard</span></a>
+        </div>
+    }
+
+    @* About MatOS: the planet, the name, the version, and for an administrator where the updates stand. *@
+    <dialog class="os-about" id="os-about" aria-labelledby="os-about-title">
+        <img class="os-about__logo" src="/img/logo.svg" alt="" width="72" height="72" />
+        <h2 class="os-about__title" id="os-about-title">@Ui.App.Name</h2>
+        <p class="os-about__version">Version @AppVersion.Current</p>
+        <dl class="os-about__facts">
+            <div><dt>Name</dt><dd>@name</dd></div>
+            @if (isAdmin)
+            {
+                <div><dt>Updates</dt><dd>@(updateNotice is not null ? $"Waiting: {updateNotice}" : lastCheck is { } seen ? $"Up to date, checked {seen.CheckedAt.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)}" : "Not checked yet")</dd></div>
+            }
+            <div><dt>Signed in</dt><dd>@displayName · @role</dd></div>
+        </dl>
+        <div class="os-about__actions">
+            @if (isAdmin)
+            {
+                <a class="os-about__btn" href="/Settings/Updates" data-window="/Settings/Updates" data-title="Updates">@Ui.Icon("download")<span>Updates</span></a>
+            }
+            <form method="dialog"><button type="submit" class="os-about__btn os-about__btn--main">OK</button></form>
+        </div>
+    </dialog>
 
     <div class="os-menu os-menu--user" id="os-user-menu" role="menu" aria-label="@displayName" hidden>
         <div class="os-menu__head">

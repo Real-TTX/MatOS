@@ -123,7 +123,34 @@ public class IndexModel : PageModel
     /// <summary>The engines: in the folder System and in their widget (an administrator's), instead of between the apps.</summary>
     public IReadOnlyList<EngineTile> Engines { get; private set; } = [];
 
-    public IReadOnlyList<SystemApp> Dock { get; private set; } = [];
+    /// <summary>The parts of MatOS the dock has as it comes (<see cref="Launcher.Dock"/>): the person may change the dock (<see cref="HomeLayout.Dock"/>).</summary>
+    public IReadOnlyList<SystemApp> DockAsItComes { get; private set; } = [];
+
+    /// <summary>Something that can be in the dock: a part of MatOS, an app, a launcher of an app. <paramref name="Data"/> is a <see cref="SystemApp"/>, a <see cref="Tile"/> or a launcher with its tile.</summary>
+    public sealed record DockItem(string Key, string Name, object Data);
+
+    /// <summary>The dock as the person keeps it (or as it comes), in order.</summary>
+    public IReadOnlyList<DockItem> Dock { get; private set; } = [];
+
+    /// <summary>What else can be in the dock: drawn out of sight, so that "Keep in Dock" and a drag put it there without a reload.</summary>
+    public IReadOnlyList<DockItem> DockSpare { get; private set; } = [];
+
+    /// <summary>The person changed the dock (<c>data-dock-custom</c>): "Reset the Dock" is offered.</summary>
+    public bool DockCustom { get; private set; }
+
+    /// <summary>A folder the person made: its key, the id of its panel, its name and the apps in it (drawn as the things of a page).</summary>
+    public sealed record FolderView(string Key, string Id, string Name, IReadOnlyList<HomeItem> Items)
+    {
+        /// <summary>What the search finds it by: its name and the names of its apps.</summary>
+        public string SearchName => string.Join(' ', Items.Select(i => i.Name).Prepend(Name)).ToLowerInvariant();
+    }
+
+    /// <summary>The folders the person made, on a page or off the screen.</summary>
+    public IReadOnlyList<FolderView> Folders { get; private set; } = [];
+
+    /// <summary>The id of the panel of a folder of the person (<c>os-folder-&lt;id&gt;</c>): its key without <c>f:</c>, letters and digits only.</summary>
+    public static string FolderId(string key) => "os-folder-u-" + new string(key[2..].Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray());
+
     public IReadOnlyList<SystemApp> SystemApps { get; private set; } = [];
 
     /// <summary>What the apps add to the home screen (MatDesign docs/PLATFORM.md "Contributions"): their icons instead of the one of the app, their widgets.</summary>
@@ -148,6 +175,7 @@ public class IndexModel : PageModel
         Launcher,
         SystemApp,
         Folder,
+        UserFolder,
     }
 
     /// <summary>
@@ -243,7 +271,7 @@ public class IndexModel : PageModel
                 .ToList();
         }
 
-        Dock = Launcher.Dock(isAdmin, isAdmin ? Config.Updates.Notice : null);
+        DockAsItComes = Launcher.Dock(isAdmin, isAdmin ? Config.Updates.Notice : null);
         SystemApps = Launcher.OnScreen(isAdmin, ActiveJobs);
     }
 
@@ -298,7 +326,7 @@ public class IndexModel : PageModel
             }
         }
 
-        items.AddRange(SystemApps.Select(app => new HomeItem("s:" + app.Href.Trim('/').Replace('/', '-').ToLowerInvariant(), HomeKind.SystemApp, app.Name, app)));
+        items.AddRange(SystemApps.Select(app => new HomeItem(app.Key, HomeKind.SystemApp, app.Name, app)));
 
         foreach (var w in Additions.Widgets)
         {
@@ -342,8 +370,33 @@ public class IndexModel : PageModel
 
         AsItComes = layout.Pages.Count == 0;
         var arranged = layout.OrDefault(asItComes).Arrange(keys);
+
+        // The person's folders: a thing of a page like an app, with the apps in it (HomeLayout.Arrange keeps them out of the pages).
+        Folders = arranged.Folders.Select(f => new FolderView(f.Key, FolderId(f.Key), f.Name, f.Items.Select(Sized).ToList())).ToList();
+        foreach (var folder in Folders)
+        {
+            byKey[folder.Key] = new HomeItem(folder.Key, HomeKind.UserFolder, folder.Name, folder);
+        }
+
         Pages = arranged.Pages.Select(p => (IReadOnlyList<HomeItem>)p.Select(Sized).ToList()).ToList();
         HiddenItems = arranged.Hidden.Select(Sized).ToList();
+
+        // The dock: the parts of MatOS it has as it comes, then every app and part of MatOS of the screen; the person's own order, or the dock as it comes.
+        var dockable = new Dictionary<string, DockItem>(StringComparer.Ordinal);
+        foreach (var app in DockAsItComes)
+        {
+            dockable.TryAdd(app.Key, new DockItem(app.Key, app.Name, app));
+        }
+
+        foreach (var item in items.Where(i => i.Kind is HomeKind.SystemApp or HomeKind.AppTile or HomeKind.Launcher && HomeLayout.IsAppKey(i.Key)))
+        {
+            dockable.TryAdd(item.Key, new DockItem(item.Key, item.Name, item.Data!));
+        }
+
+        DockCustom = layout.Dock is not null;
+        var inDock = layout.DockOr(DockAsItComes.Select(a => a.Key).ToList(), dockable.Keys);
+        Dock = inDock.Select(k => dockable[k]).ToList();
+        DockSpare = dockable.Values.Where(d => !inDock.Contains(d.Key)).ToList();
     }
 
     /// <summary>The newest backup in any engine (MatDock keeps its own); a MatDock that does not answer in time leaves the widget at what MatOS knows itself.</summary>

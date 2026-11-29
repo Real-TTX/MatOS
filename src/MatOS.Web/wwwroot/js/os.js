@@ -6,19 +6,22 @@
    - red closes it, yellow puts it away (the app stays as it is), green fills the screen; a double click on the bar fills the screen too;
    - dragged to the top of the screen it fills it, dragged to the left or right edge it takes that half; dragged away it has its own size again;
    - the dock is the taskbar: a dot under an app that has a window, an icon for every window that has none there; a click brings the window to the
-     front, a click on the one in front puts it away. The logo in the status bar shows the desktop;
+     front, a click on the one in front puts it away. The logo in the status bar opens the menu of MatOS (about it, the settings, the updates, Show the desktop, sign out);
    - every app remembers where its window was and how large (this browser), and a reload of the home screen brings the windows back (this tab).
    The address keeps the page of the window in front (#/Store). On a phone a window fills the screen and the bar at its bottom goes home.
 
    An installed app opens in a window too; its menu (a right click, a long press) opens it in a new tab instead, and can make that the default for
    this app (kept in this browser).
 
-   The person arranges the home screen, and the account keeps it (PUT /api/home: pages, what is off the screen, the sizes of the widgets):
+   The person arranges the home screen, and the account keeps it (PUT /api/home: pages, what is off the screen, the sizes of the widgets, the dock, the folders):
    - a right click (a long press on a touch screen) gives everything its menu: an app, a widget, the dock, a window's bar, the empty screen;
      Shift with the right click is the browser's own menu, and a field keeps the browser's menu (to paste);
    - a thing is dragged with the mouse to another place; at the edge of the screen, or over a dot, the page turns (past the last one a new page begins);
    - "Edit the home screen" makes the things wiggle: a finger drags them too, a minus takes one off the screen, "Show again" brings it back;
-   - the pages turn with a swipe, the dots below them, or the arrow keys.
+   - the pages turn with a swipe, the dots below them, or the arrow keys;
+   - the dock keeps the apps the person drags there (or "Keep in Dock"), in their order; dragged away above it, an icon leaves it;
+   - an app dropped on the middle of another makes a folder of the two (named at once, renamed by a click on its name), dropped on a folder it goes in,
+     and dragged out of the open folder it is on the page again.
    The home screen refreshes itself without a reload (refresh(): the things are fetched and put in place), so the windows stay.
    The search narrows the apps of all pages (the key / puts the focus there, Enter opens the first one). The clocks tick here. */
 (function () {
@@ -35,6 +38,8 @@
   var html = document.documentElement;
   var body = document.body;
   var dock = $('.os-dock');
+  var dockKept = $('[data-os-dock]');
+  var dockSpare = $('[data-os-dockable]');
   var statusBar = $('.os-status');
   var activeName = $('[data-os-active]');
   var snapEl = $('[data-os-snap]');
@@ -104,8 +109,9 @@
     wins.forEach(function (w) { if (!w.min && !w.leaving && (!top || w.z > top.z)) { top = w; } });
     return top;
   }
+  // The apps the person keeps in the dock (an icon for a window comes after them).
   function pinned(app) {
-    return dock ? $$('.os-dock__app[data-window]', dock).filter(function (a) { return a.getAttribute('data-window') === app; })[0] || null : null;
+    return dockKept ? $$('.os-dock__app[data-window]', dockKept).filter(function (a) { return a.getAttribute('data-window') === app; })[0] || null : null;
   }
   function sourceOf(app) {
     return pinned(app) || $$('.os-app[data-window]').filter(function (a) { return a.getAttribute('data-window') === app; })[0] || null;
@@ -271,12 +277,23 @@
     if (w.entry) { w.entry.remove(); w.entry = null; }
     if (dockSep) { dockSep.hidden = !dockOpen.firstElementChild; }
   }
+  // The dock changed (an app kept there or taken out of it, a refresh): the first window of an app kept there has no icon of its own, every other one has.
+  function reconcileEntries() {
+    var first = {};
+    wins.forEach(function (w) {
+      if (w.leaving) { return; }
+      var want = !(!first[w.app] && pinned(w.app));
+      first[w.app] = true;
+      if (want && !w.entry) { addEntry(w); setTitle(w, w.title); setIcon(w, w.source && body.contains(w.source) ? w.source : sourceOf(w.app)); }
+      if (!want && w.entry) { removeEntry(w); }
+    });
+  }
 
   function markRunning(top) {
     var open = {};
     wins.forEach(function (w) { if (!w.leaving) { open[w.app] = true; } });
     $$('[data-window]').forEach(function (el) {
-      if (!el.classList.contains('os-app') && !el.classList.contains('os-dock__app')) { return; }
+      if ((!el.classList.contains('os-app') && !el.classList.contains('os-dock__app')) || (dockSpare && dockSpare.contains(el))) { return; }
       var app = el.getAttribute('data-window');
       el.classList.toggle('is-running', !!open[app]);
       el.classList.toggle('is-front', !!top && top.app === app);
@@ -701,10 +718,11 @@
     }, ms);
   }
   function refresh(later) {
-    var busy = function () { return editing || !!drag || !!appMenu || $$('.os-folder').some(function (f) { return !f.hidden; }); };
+    // (a save still to be sent would be undone by what the server has now)
+    var busy = function () { return editing || !!drag || !!appMenu || !!saveTimer || $$('.os-folder').some(function (f) { return !f.hidden; }); };
     if (!pagesEl) { later(true); return; }
     if (busy() || document.hidden) { later(false); return; }
-    fetch(location.pathname + location.search, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
+    inflight.then(function () { return fetch(location.pathname + location.search, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } }); })
       .then(function (r) {
         // Signed out meanwhile (the answer is the sign-in page): the tab goes there.
         if (r.redirected) { location.reload(); return null; }
@@ -723,10 +741,24 @@
         if (fresh.hasAttribute('data-autorefresh')) { pagesEl.setAttribute('data-autorefresh', fresh.getAttribute('data-autorefresh')); } else { pagesEl.removeAttribute('data-autorefresh'); }
         var freshHidden = doc.querySelector('[data-os-hidden]');
         if (hiddenBox && freshHidden) { hiddenBox.innerHTML = freshHidden.innerHTML; }
+        var freshFolders = doc.querySelector('[data-os-folders]');
+        if (foldersBox && freshFolders) { foldersBox.innerHTML = freshFolders.innerHTML; }
         $$('.os-folder').forEach(function (f) {
-          var same = f.id ? doc.getElementById(f.id) : null;
+          var same = f.id && !f.hasAttribute('data-folder-key') ? doc.getElementById(f.id) : null;
           if (same) { f.innerHTML = same.innerHTML; }
         });
+        // the dock: what the person keeps there with the state of each app now, and what else could be kept
+        var freshDock = doc.querySelector('.os-dock');
+        var freshKept = doc.querySelector('[data-os-dock]');
+        var freshSpare = doc.querySelector('[data-os-dockable]');
+        if (dock && freshDock && dockKept && freshKept && dockSpare && freshSpare) {
+          dockKept.innerHTML = freshKept.innerHTML;
+          dockSpare.innerHTML = freshSpare.innerHTML;
+          if (freshDock.hasAttribute('data-dock-custom')) { dock.setAttribute('data-dock-custom', ''); } else { dock.removeAttribute('data-dock-custom'); }
+          markDock();
+          reconcileEntries();
+        }
+        paintFolders();
         var busyOld = $('.os-status__busy');
         var busyNow = doc.querySelector('.os-status__busy');
         if (busyOld) { busyOld.remove(); }
@@ -952,8 +984,8 @@
         if (dot) { goToPage(parseInt(dot.getAttribute('data-page-index'), 10), true); }
       });
     }
-    // Native dragging of a link or a picture would take the place of moving a thing.
-    pagesEl.addEventListener('dragstart', function (e) { e.preventDefault(); });
+    // Native dragging of a link or a picture would take the place of moving a thing (on a page, in a folder, in the dock).
+    document.addEventListener('dragstart', function (e) { if (e.target.closest && e.target.closest('.os-pages, .os-folder, .os-dock')) { e.preventDefault(); } });
     keepOrder();
     flow();
     // Another size of the window holds more or less: the pages flow again, and the thing that was first on the screen stays in sight.
@@ -989,14 +1021,20 @@
       if (size && size !== el.getAttribute('data-size-default')) { sizes[keyOf(el)] = size; }
     });
     return {
-      // the person's pages: what continued on the next screen belongs to the page before it
-      pages: pages().reduce(function (all, p) {
+      // the person's pages: what continued on the next screen belongs to the page before it; none while the home screen is as it comes (only the dock
+      // or the editing changed), so that it stays so
+      pages: asItComes() ? [] : pages().reduce(function (all, p) {
         var keys = things(p).map(keyOf);
         if (p.hasAttribute('data-continues') && all.length) { all[all.length - 1] = all[all.length - 1].concat(keys); } else { all.push(keys); }
         return all;
       }, []).filter(function (keys) { return keys.length > 0; }),
       hidden: hiddenBox ? things(hiddenBox).map(keyOf) : [],
       sizes: sizes,
+      // the dock as the person keeps it, or null: as it comes
+      dock: dock && dock.hasAttribute('data-dock-custom') ? dockKeys() : null,
+      folders: folderPanels().map(function (panel) {
+        return { key: panel.getAttribute('data-folder-key'), name: folderName(panel), items: things(gridOf(panel)).map(keyOf) };
+      }),
     };
   }
   function token() {
@@ -1025,7 +1063,7 @@
 
   function resetLayout() {
     var ask = window.MatUi && window.MatUi.confirm
-      ? window.MatUi.confirm('The pages, the places of the apps and widgets, their sizes and what you took off the screen are forgotten, and the home screen is as it comes.', { title: 'Reset the home screen?', ok: 'Reset', danger: true })
+      ? window.MatUi.confirm('The pages, the places of the apps and widgets, their sizes, your folders, the dock and what you took off the screen are forgotten, and the home screen is as it comes.', { title: 'Reset the home screen?', ok: 'Reset', danger: true })
       : Promise.resolve(window.confirm('Reset the home screen?'));
     ask.then(function (yes) {
       if (!yes) { return; }
@@ -1044,8 +1082,9 @@
   // ------------------------------------------------------------------ moving things: animated, to a place, to a page, off the screen
 
   // FLIP: where everything was, then let each glide from there to its new place.
-  function snapshot() {
+  function snapshot(list) {
     var at = [];
+    if (list) { list.forEach(function (el) { at.push({ el: el, r: el.getBoundingClientRect() }); }); return at; }
     pages().forEach(function (page) { things(page).forEach(function (el) { at.push({ el: el, r: el.getBoundingClientRect() }); }); });
     return at;
   }
@@ -1103,7 +1142,9 @@
     mine();
     var at = snapshot();
     $$(':scope > .os-remove', el).forEach(function (b) { b.remove(); });
+    var panel = el.closest('[data-folder-key]');
     hiddenBox.appendChild(el);
+    if (panel) { paintFolder(panel); }
     flow();
     glide(at);
     updateEditbar();
@@ -1124,15 +1165,291 @@
     save();
   }
 
+  // ------------------------------------------------------------------ the dock: the apps the person keeps there (and the windows, above)
+
+  // The apps it can have are all drawn: those kept in the dock (data-os-dock), the others out of sight (data-os-dockable), so that keeping one, taking one
+  // out and Reset the Dock need no reload. The account keeps the keys in order (layout().dock), or nothing while it is as it comes (data-dock-default).
+  var dockThing = '.os-dock__kept > [data-dock-key]';
+  var dockSlot = null;
+  function dockKeys() { return dockKept ? $$(':scope > [data-dock-key]', dockKept).map(function (el) { return el.getAttribute('data-dock-key'); }) : []; }
+  function dockEntry(key, root) {
+    var list = root ? [root] : [dockKept, dockSpare];
+    for (var i = 0; i < list.length; i++) {
+      var hit = list[i] ? $$(':scope > [data-dock-key]', list[i]).filter(function (el) { return el.getAttribute('data-dock-key') === key; })[0] : null;
+      if (hit) { return hit; }
+    }
+    return null;
+  }
+  function inDock(key) { return !!dockEntry(key, dockKept); }
+  // A thing of the screen that can be kept in the dock (an app, a launcher, a part of MatOS): its key, else null.
+  function dockableKey(el) { var key = el && keyOf(el); return key && dockEntry(key) ? key : null; }
+  function markDock() {
+    if (!dock) { return; }
+    dock.classList.toggle('is-empty', dockKeys().length === 0 && !(dockSlot && dockSlot.parentNode));
+  }
+  function dockSnapshot() { return dockKept ? $$(':scope > *', dockKept).map(function (el) { return { el: el, r: el.getBoundingClientRect() }; }) : []; }
+  function dockChanged(custom) {
+    if (custom !== false) { dock.setAttribute('data-dock-custom', ''); }
+    markDock();
+    reconcileEntries();
+    markRunning(active());
+    save();
+  }
+  function popIn(el) {
+    if (!reduced && el.animate) { el.animate([{ transform: 'scale(.3)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2, .9, .25, 1)' }); }
+  }
+  // Keep an app in the dock: at the end, or before what is given (the place a drag chose).
+  function keepInDock(key, before) {
+    var el = dockEntry(key);
+    if (!el || !dockKept) { return; }
+    var at = dockSnapshot();
+    var was = el.parentNode === dockKept;
+    dockKept.insertBefore(el, before && before.parentNode === dockKept ? before : null);
+    if (editing) { addRemove(el, true); }
+    glide(at);
+    if (!was) { popIn(el); }
+    dockChanged();
+  }
+  function removeFromDock(el) {
+    if (!el || !dockSpare) { return; }
+    var at = dockSnapshot();
+    $$(':scope > .os-remove', el).forEach(function (b) { b.remove(); });
+    el.classList.remove('is-placeholder');
+    dockSpare.appendChild(el);
+    glide(at);
+    dockChanged();
+  }
+  function resetDock() {
+    if (!dockKept || !dockSpare) { return; }
+    var at = dockSnapshot();
+    $$(':scope > [data-dock-key]', dockKept).forEach(function (el) { $$(':scope > .os-remove', el).forEach(function (b) { b.remove(); }); dockSpare.appendChild(el); });
+    (dock.getAttribute('data-dock-default') || '').split(' ').filter(Boolean).forEach(function (key) {
+      var el = dockEntry(key, dockSpare);
+      if (el) { dockKept.appendChild(el); if (editing) { addRemove(el, true); } }
+    });
+    dock.removeAttribute('data-dock-custom');
+    glide(at);
+    dockChanged(false);
+  }
+  // Where in the dock a pointer at x would put an app: before the first icon whose middle is right of it (the one dragged and the slot do not count).
+  function dockBefore(x, except) {
+    var list = $$(':scope > [data-dock-key]', dockKept).filter(function (n) { return n !== except; });
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i].getBoundingClientRect();
+      if (x < r.left + r.width / 2) { return list[i]; }
+    }
+    return null;
+  }
+  // An app of the screen dragged over the dock: a gap opens where it would be kept.
+  function showDockSlot(x) {
+    if (!dockSlot) {
+      dockSlot = document.createElement('span');
+      dockSlot.className = 'os-dock__slot';
+      dockSlot.setAttribute('aria-hidden', 'true');
+    }
+    var before = dockBefore(x, dockSlot);
+    if (dockSlot.parentNode === dockKept && dockSlot.nextElementSibling === before) { return; }
+    var at = dockSnapshot();
+    dockKept.insertBefore(dockSlot, before);
+    dock.classList.add('is-target');
+    markDock();
+    glide(at);
+  }
+  function hideDockSlot() {
+    if (!dockSlot || !dockSlot.parentNode) { return; }
+    var at = dockSnapshot();
+    dockSlot.remove();
+    dock.classList.remove('is-target');
+    markDock();
+    glide(at);
+  }
+  // An icon of the dock dragged along it takes its place; far enough above it, letting go takes it out of the dock.
+  function dockHover(x, y) {
+    var box = dock.getBoundingClientRect();
+    drag.away = y < box.top - 40;
+    drag.ghost.classList.toggle('is-leaving-dock', drag.away);
+    if (drag.away) { return; }
+    var before = dockBefore(x, drag.el);
+    if (drag.el.nextElementSibling === before) { return; }
+    var at = dockSnapshot();
+    dockKept.insertBefore(drag.el, before);
+    glide(at);
+  }
+
+  // ------------------------------------------------------------------ the person's folders (an app dragged onto another makes one, like a phone)
+
+  // A folder is a thing of a page (its tile, data-os-folder) and a panel (data-folder-key, in data-os-folders) whose grid holds the apps in it as things
+  // (data-home-key), so they keep their menu and can be dragged in it and out of it. The tile shows the small icons of the first nine (paintFolder).
+  var foldersBox = $('[data-os-folders]');
+  var folderThing = '.os-folder__grid > [data-home-key]';
+  function isAppKey(key) { return /^[as]:/.test(key || ''); }
+  function folderPanels() { return foldersBox ? $$(':scope > [data-folder-key]', foldersBox) : []; }
+  function gridOf(panel) { return $('[data-folder-grid]', panel); }
+  function folderName(panel) { var t = $('[data-folder-title]', panel); return t ? t.textContent.trim() : 'Folder'; }
+  function panelOf(btn) { var p = btn ? document.getElementById(btn.getAttribute('data-os-folder') || '') : null; return p && p.hasAttribute('data-folder-key') ? p : null; }
+  function tileOf(panel) { return $('[data-os-folder="' + panel.id + '"]'); }
+  function isUserFolder(el) { return !!el && el.classList.contains('os-folderbtn') && !!panelOf(el); }
+  // The name of a folder as the account keeps it (HomeLayout.FolderName): trimmed, 1 to 40 characters, no control character.
+  function cleanName(text) {
+    var name = (text || '').replace(/\s+/g, ' ').trim();
+    return name && name.length <= 40 && !/[\u0000-\u001F\u007F]/.test(name) ? name : null;
+  }
+
+  function paintFolder(panel) {
+    var tile = tileOf(panel);
+    if (!tile) { return; }
+    var box = $('.os-folderbtn__icon', tile);
+    var items = things(gridOf(panel));
+    box.innerHTML = '';
+    items.slice(0, 9).forEach(function (el) {
+      var pic = $('.os-app__icon > .mv-appicon, .os-app__icon > .os-ico', el);
+      if (pic) { box.appendChild(pic.cloneNode(true)); }
+    });
+    var name = folderName(panel);
+    var label = $('[data-folder-label]', tile);
+    if (label) { label.textContent = name; }
+    tile.setAttribute('data-home-name', name);
+    tile.setAttribute('title', name);
+    tile.setAttribute('data-name', [name].concat(items.map(nameOf)).join(' ').toLowerCase());
+    tile.setAttribute('aria-label', name + ', folder, ' + items.length + (items.length === 1 ? ' app' : ' apps'));
+  }
+  function paintFolders() { folderPanels().forEach(paintFolder); }
+
+  function newKey() {
+    var key;
+    do { key = 'f:' + Math.random().toString(36).slice(2, 8); } while (key.length < 5 || $('[data-home-key="' + key + '"], [data-folder-key="' + key + '"]'));
+    return key;
+  }
+  // A new folder: its tile before the given thing, its panel with the apps in it (the first is the one it was dropped on), open to be named.
+  function makeFolder(anchor, apps) {
+    if (!foldersBox) { return null; }
+    mine();
+    var key = newKey();
+    var id = 'os-folder-u-' + key.slice(2);
+    var tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = 'os-app os-folderbtn';
+    tile.setAttribute('data-os-folder', id);
+    tile.setAttribute('aria-haspopup', 'dialog');
+    tile.setAttribute('aria-expanded', 'false');
+    tile.setAttribute('data-home-key', key);
+    tile.innerHTML = '<span class="os-app__icon os-folderbtn__icon" aria-hidden="true"></span><span class="os-app__label" data-folder-label></span>';
+    var panel = document.createElement('div');
+    panel.className = 'os-folder';
+    panel.id = id;
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-labelledby', id + '-title');
+    panel.setAttribute('data-folder-key', key);
+    panel.hidden = true;
+    panel.innerHTML = '<div class="os-folder__panel"><h2 class="os-folder__title"><span data-folder-title></span></h2><div class="os-folder__grid" data-folder-grid></div>' +
+      '<p class="os-folder__empty">This folder is empty. Drag apps onto it, or delete it in its menu.</p></div>';
+    $('.os-folder__title', panel).id = id + '-title';
+    $('[data-folder-title]', panel).textContent = 'Folder';
+    foldersBox.appendChild(panel);
+    var at = snapshot();
+    anchor.parentNode.insertBefore(tile, anchor);
+    apps.forEach(function (el) { gridOf(panel).appendChild(el); if (editing) { addRemove(el); } });
+    if (editing) { addRemove(tile); }
+    paintFolder(panel);
+    flow();
+    glide(at);
+    popIn(tile);
+    save();
+    return tile;
+  }
+  // An app into a folder (at its end): dropped on its tile, or from the menu.
+  function intoFolder(el, panel) {
+    mine();
+    var at = snapshot();
+    gridOf(panel).appendChild(el);
+    if (editing) { addRemove(el); }
+    paintFolder(panel);
+    flow();
+    glide(at);
+    markEmpty();
+    save();
+  }
+  // An app out of its folder: on the page of the folder, right after it (or at the end of the page that is seen).
+  function outOfFolder(el) {
+    var panel = el.closest('[data-folder-key]');
+    var tile = panel ? tileOf(panel) : null;
+    var page = tile && tile.closest('.os-page') ? tile.parentNode : pages()[currentPage()] || pages()[0];
+    moveTo(el, page, tile && tile.parentNode === page ? tile.nextSibling : null);
+    if (panel) { paintFolder(panel); }
+    save();
+  }
+  // Delete a folder: the apps in it go on the page where it was, in their order.
+  function deleteFolder(tile) {
+    var panel = panelOf(tile);
+    if (!panel) { return; }
+    mine();
+    var at = snapshot();
+    var page = tile.closest('.os-page') || pages()[currentPage()] || pages()[0];
+    var next = tile.parentNode === page ? tile.nextSibling : null;
+    things(gridOf(panel)).forEach(function (el) { page.insertBefore(el, next); });
+    tile.remove();
+    panel.remove();
+    flow();
+    glide(at);
+    markEmpty();
+    updateEditbar();
+    save();
+  }
+
+  function openFolder(btn, rename) {
+    var folder = document.getElementById(btn.getAttribute('data-os-folder'));
+    if (!folder) { return; }
+    closeMenus();
+    closeFolders();
+    folder.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    if (rename && folder.hasAttribute('data-folder-key')) { startRename(folder); return; }
+    var first = $('.os-app', folder);
+    if (first) { first.focus(); } else { var head = $('.os-folder__title', folder); if (head) { head.setAttribute('tabindex', '-1'); head.focus(); } }
+  }
+  // Renaming: the title of an open folder becomes a field (a click on it, Rename in the menu of its tile); Enter or leaving it keeps the name, Escape not.
+  function startRename(panel) {
+    var title = $('[data-folder-title]', panel);
+    if (!title || $('.os-folder__name', panel)) { return; }
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'os-folder__name';
+    input.maxLength = 40;
+    input.value = title.textContent;
+    input.setAttribute('aria-label', 'Name of the folder');
+    input.setAttribute('autocomplete', 'off');
+    title.hidden = true;
+    title.parentNode.appendChild(input);
+    var done = false;
+    var finish = function (keep) {
+      if (done) { return; }
+      done = true;
+      var name = keep ? cleanName(input.value) : null;
+      if (name && name !== title.textContent) { title.textContent = name; paintFolder(panel); save(); }
+      input.remove();
+      title.hidden = false;
+    };
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); var first = $('.os-app', panel); if (first) { first.focus(); } }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+    });
+    input.addEventListener('blur', function () { finish(true); });
+    input.finish = finish;
+    input.focus();
+    input.select();
+  }
+  function endRenames() { $$('.os-folder__name').forEach(function (input) { if (input.finish) { input.finish(true); } }); }
+
   // ------------------------------------------------------------------ editing the home screen (wiggle, minus, Show again, Done)
 
-  function addRemove(el) {
+  // The minus of a thing while editing: off the home screen, or (an icon of the dock) out of the dock.
+  function addRemove(el, ofDock) {
     if ($(':scope > .os-remove', el)) { return; }
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'os-remove';
-    b.setAttribute('aria-label', 'Remove ' + nameOf(el) + ' from the home screen');
-    b.title = 'Remove from the home screen';
+    b.setAttribute('aria-label', 'Remove ' + nameOf(el) + (ofDock ? ' from the Dock' : ' from the home screen'));
+    b.title = ofDock ? 'Remove from the Dock' : 'Remove from the home screen';
     b.innerHTML = icon('minus');
     el.appendChild(b);
   }
@@ -1148,7 +1465,9 @@
     if (editbar) { editbar.hidden = !on; }
     closeMenus();
     if (on) {
-      pages().forEach(function (page) { things(page).forEach(addRemove); });
+      pages().forEach(function (page) { things(page).forEach(function (el) { addRemove(el); }); });
+      $$(folderThing).forEach(function (el) { addRemove(el); });
+      $$(dockThing).forEach(function (el) { addRemove(el, true); });
       updateEditbar();
       var done = editbar && $('[data-os-done]', editbar);
       if (done) { done.focus(); }
@@ -1173,6 +1492,9 @@
 
   // ------------------------------------------------------------------ dragging a thing (the mouse at once; a finger while editing)
 
+  // Three places a drag can start: a page (thing), an open folder (folderThing) and the dock (dockThing). An app of a page or a folder dropped on the
+  // dock is kept there (and stays where it was); dropped on another app it makes a folder with it, on a folder it goes in. An app dragged out of its
+  // open folder leaves it for the page. An icon of the dock is moved along it, or dragged away above it to take it out.
   function startDrag(e) {
     var el = drag.el;
     var r = el.getBoundingClientRect();
@@ -1180,9 +1502,14 @@
     drag.dx = e.clientX - r.left;
     drag.dy = e.clientY - r.top;
     drag.origin = { parent: el.parentNode, next: el.nextSibling };
+    drag.panel = el.closest('[data-folder-key]');
+    drag.dockBefore = drag.where === 'dock' ? dockKeys().join(' ') : null;
+    drag.wasDefault = asItComes();
     var ghost = el.cloneNode(true);
     ghost.classList.add('os-ghost');
     ghost.removeAttribute('data-home-key');
+    ghost.removeAttribute('data-dock-key');
+    ghost.removeAttribute('data-tip');
     ghost.setAttribute('aria-hidden', 'true');
     $$('.os-remove, [id]', ghost).forEach(function (n) { if (n.classList.contains('os-remove')) { n.remove(); } else { n.removeAttribute('id'); } });
     ghost.style.width = r.width + 'px';
@@ -1226,10 +1553,77 @@
     };
   }
 
+  // Over the middle of the icon of another app (or of a folder of the person): letting go there makes a folder with it (puts it into the folder), so the
+  // things make no room for it meanwhile. Only an app goes into a folder, never a widget or a folder.
+  function ontoTarget(target, x, y) {
+    if (!target || target === drag.el || !isAppKey(keyOf(drag.el))) { return null; }
+    if (!isUserFolder(target) && !(target.classList.contains('os-app') && isAppKey(keyOf(target)))) { return null; }
+    var icon = $('.os-app__icon', target);
+    if (!icon) { return null; }
+    var r = icon.getBoundingClientRect();
+    var m = r.width * 0.14;
+    return x > r.left + m && x < r.right - m && y > r.top + m && y < r.bottom - m ? target : null;
+  }
+  function setOnto(target) {
+    if (drag.onto === target) { return; }
+    if (drag.onto) { drag.onto.classList.remove('is-drop-target'); }
+    drag.onto = target;
+    if (target) { target.classList.add('is-drop-target'); drag.last = null; }
+  }
+
+  // Inside the open folder the apps make room as on a page.
+  function folderHover(x, y, under) {
+    var grid = drag.el.parentNode;
+    var target = under.closest(folderThing);
+    if (!target || target === drag.el) {
+      var list = things(grid);
+      var last = list[list.length - 1];
+      if (!target && last && last !== drag.el) {
+        var lr = last.getBoundingClientRect();
+        if (y > lr.bottom || (y >= lr.top && x > lr.right)) { var at0 = snapshot(list); grid.appendChild(drag.el); glide(at0); drag.last = null; }
+      }
+      return;
+    }
+    var tr = target.getBoundingClientRect();
+    var after = x > tr.left + tr.width / 2;
+    if (drag.last && drag.last.target === target && drag.last.after === after) { return; }
+    drag.last = { target: target, after: after };
+    var at = snapshot(things(grid));
+    grid.insertBefore(drag.el, after ? target.nextSibling : target);
+    glide(at);
+  }
+  // Out of the open folder: it closes, and the app is a thing of the page that is seen from now on.
+  function leaveFolder() {
+    var panel = drag.panel;
+    var page = pages()[currentPage()] || pages()[0];
+    drag.where = 'page';
+    drag.last = null;
+    closeFolders();
+    moveTo(drag.el, page, null);
+    if (panel) { paintFolder(panel); }
+    goToPage(pages().indexOf(drag.el.parentNode), false);
+  }
+
   function moveDrag(x, y) {
     drag.ghost.style.left = (x - drag.dx) + 'px';
     drag.ghost.style.top = (y - drag.dy) + 'px';
     var under = document.elementFromPoint(x, y);
+    if (drag.where === 'dock') { dockHover(x, y); return; }
+
+    // An app of the screen over the dock: the place it would be kept.
+    if (under && under.closest && under.closest('.os-dock') && dockableKey(drag.el)) {
+      setOnto(null);
+      clearTurn();
+      showDockSlot(x);
+      return;
+    }
+    hideDockSlot();
+
+    if (drag.where === 'folder') {
+      if (under && under.closest && drag.panel && under.closest('.os-folder__panel') === $('.os-folder__panel', drag.panel)) { folderHover(x, y, under); return; }
+      if (drag.panel && !drag.panel.hidden) { leaveFolder(); }
+    }
+
     var dot = under && under.closest ? under.closest('.os-dot') : null;
     if (dot) {
       dot.classList.add('is-target');
@@ -1244,9 +1638,11 @@
     if (x < left) { turnTo(now - 1, 'left' + now); } else if (x > right) { turnTo(now + 1, 'right' + now); } else { clearTurn(); }
 
     var page = under && under.closest ? under.closest('.os-page') : null;
-    if (!page || !pagesEl.contains(page)) { return; }
+    if (!page || !pagesEl.contains(page)) { setOnto(null); return; }
     var target = under.closest(thing);
-    if (target === drag.el) { return; }
+    if (target === drag.el) { setOnto(null); return; }
+    setOnto(ontoTarget(target, x, y));
+    if (drag.onto) { return; }
     if (!target) {
       // The empty part of a page: the thing goes to its end, when the pointer is past the last one.
       var list = things(page);
@@ -1270,6 +1666,18 @@
     moveTo(drag.el, page, after ? target.nextSibling : target);
   }
 
+  // Back to where the drag began (Escape, or an app that was only kept in the dock).
+  function putBack(d) {
+    if (!d.origin.parent.isConnected) { return; }
+    // the things made room on the way: a home screen that was as it comes still is
+    if (d.wasDefault && pagesEl) { pagesEl.setAttribute('data-os-default', ''); }
+    var at = snapshot();
+    d.origin.parent.insertBefore(d.el, d.origin.next && d.origin.next.parentNode === d.origin.parent ? d.origin.next : null);
+    if (d.panel) { paintFolder(d.panel); }
+    flow();
+    glide(at);
+  }
+
   function endDrag(cancel) {
     var d = drag;
     drag = null;
@@ -1277,17 +1685,45 @@
     if (d.turn) { clearTimeout(d.turn.timer); }
     $$('.os-dot.is-target').forEach(function (n) { n.classList.remove('is-target'); });
     if (!d.started) { hold(); return; }
-    if (cancel && d.origin.parent.isConnected) { d.origin.parent.insertBefore(d.el, d.origin.next && d.origin.next.parentNode === d.origin.parent ? d.origin.next : null); }
-    var r = d.el.getBoundingClientRect();
+    if (d.onto) { d.onto.classList.remove('is-drop-target'); }
+    if (d.ghost) { d.ghost.classList.remove('is-leaving-dock'); }
+    var slot = dockSlot && dockSlot.parentNode ? dockSlot : null;
+    // where the copy that followed the pointer lands (nothing: it fades where it is)
+    var landing = d.el;
+    var changed = !cancel;
+    if (cancel) {
+      if (slot) { hideDockSlot(); }
+      if (d.where === 'dock') { dockKept.insertBefore(d.el, d.origin.next && d.origin.next.parentNode === dockKept ? d.origin.next : null); } else { putBack(d); }
+      changed = false;
+    } else if (d.where === 'dock') {
+      if (d.away) { removeFromDock(d.el); landing = null; } else if (dockKeys().join(' ') !== d.dockBefore) { dockChanged(); }
+      changed = false;
+    } else if (slot) {
+      // kept in the dock at the gap; on the screen it stays where it was
+      var key = dockableKey(d.el);
+      var before = slot.nextElementSibling;
+      slot.remove();
+      dock.classList.remove('is-target');
+      putBack(d);
+      keepInDock(key, before);
+      landing = dockEntry(key, dockKept);
+      changed = false;
+    } else if (d.onto) {
+      if (isUserFolder(d.onto)) { intoFolder(d.el, panelOf(d.onto)); landing = d.onto; } else { landing = makeFolder(d.onto, [d.onto, d.el]); }
+      changed = false;
+    }
     var ghost = d.ghost;
     var finish = function () {
       ghost.remove();
       d.el.classList.remove('is-placeholder');
     };
-    if (!reduced && ghost.animate) {
-      ghost.animate([{ left: ghost.style.left, top: ghost.style.top }, { left: r.left + 'px', top: r.top + 'px' }], { duration: 170, easing: 'cubic-bezier(.2, .9, .25, 1)' }).onfinish = finish;
-    } else {
+    var to = landing && landing.getClientRects().length ? landing.getBoundingClientRect() : null;
+    if (reduced || !ghost.animate) {
       finish();
+    } else if (to) {
+      ghost.animate([{ left: ghost.style.left, top: ghost.style.top }, { left: to.left + 'px', top: to.top + 'px' }], { duration: 170, easing: 'cubic-bezier(.2, .9, .25, 1)' }).onfinish = finish;
+    } else {
+      ghost.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.4)' }], { duration: 200, easing: 'ease-in' }).onfinish = finish;
     }
     body.classList.remove('os-dragging');
     // The click that ends a drag opens nothing.
@@ -1295,16 +1731,24 @@
     markEmpty();
     if (!editing) { pruneEmptyPages(); } else { renderDots(); }
     hold();
-    if (!cancel) { save(); }
+    if (changed) {
+      if (d.panel) { paintFolder(d.panel); }
+      save();
+    }
+    // A new folder opens with its name to be given.
+    if (d.onto && landing && !isUserFolder(d.onto) && isUserFolder(landing)) { openFolder(landing, true); }
   }
 
   document.addEventListener('pointerdown', function (e) {
     if (drag || mv || (e.pointerType === 'mouse' && e.button !== 0)) { return; }
-    var el = e.target.closest ? e.target.closest(thing) : null;
-    if (!el || !pagesEl || pagesEl.classList.contains('is-searching') || e.target.closest('.os-remove')) { return; }
+    var t = e.target;
+    var el = t.closest ? t.closest(thing) || t.closest(folderThing) || t.closest(dockThing) : null;
+    if (!el || !pagesEl || t.closest('.os-remove') || t.closest('.os-folder__name')) { return; }
+    var where = el.matches(dockThing) ? 'dock' : el.matches(folderThing) ? 'folder' : 'page';
+    if (where === 'page' && pagesEl.classList.contains('is-searching')) { return; }
     // A finger drags only while editing; else it swipes the pages and scrolls.
     if (e.pointerType !== 'mouse' && !editing) { return; }
-    drag = { el: el, id: e.pointerId, x0: e.clientX, y0: e.clientY, started: false };
+    drag = { el: el, id: e.pointerId, x0: e.clientX, y0: e.clientY, started: false, where: where };
   });
   document.addEventListener('pointermove', function (e) {
     if (!drag || e.pointerId !== drag.id) { return; }
@@ -1336,8 +1780,16 @@
     if (!editing) { return; }
     var t = e.target;
     var minus = t.closest ? t.closest('.os-remove') : null;
-    if (minus) { e.preventDefault(); e.stopPropagation(); hide(minus.closest('[data-home-key]')); return; }
-    if (t.closest && t.closest(thing)) { e.preventDefault(); e.stopPropagation(); return; }
+    if (minus) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (minus.parentNode.matches(dockThing)) { removeFromDock(minus.parentNode); } else { hide(minus.closest('[data-home-key]')); }
+      return;
+    }
+    // While editing a tap opens nothing, but a folder (to arrange what is in it).
+    var tile = t.closest ? t.closest('.os-folderbtn') : null;
+    if (tile && tile.matches(thing)) { e.preventDefault(); e.stopPropagation(); openFolder(tile); return; }
+    if (t.closest && t.closest(thing + ', ' + folderThing + ', ' + dockThing)) { e.preventDefault(); e.stopPropagation(); return; }
     if (t.closest && t.closest('.os-editbar, .os-menu, .os-dots, .os-status, .os-bottom, .os-window, .os-folder, .mat-dialog, dialog')) { return; }
     if (t.closest && t.closest('.os-desktop')) { setEditing(false); }
   }, true);
@@ -1351,21 +1803,37 @@
     // The dock is the taskbar too: a click on the app whose window is in front puts that window away.
     var has = el.classList.contains('os-dock__app') ? windowOf(url) : null;
     if (has && has === active()) { minimize(has); return; }
-    // From the person's menu the window grows out of the person's button.
-    open(url, { source: el.closest('.os-menu') ? $('[data-os-menu]') : el, title: el.getAttribute('data-title') });
+    // About MatOS leads to the updates: the dialog closes as the window opens.
+    var dialog = el.closest('dialog');
+    if (dialog && dialog.open) { dialog.close(); }
+    // From a menu of the status bar the window grows out of its button.
+    var menu = el.closest('.os-menu');
+    open(url, { source: menu ? toggleOf(menu) || el : el, title: el.getAttribute('data-title') });
   });
-
-  // The logo in the status bar shows the desktop: every window is put away.
-  var brand = $('.os-status__brand');
-  if (brand) { brand.addEventListener('click', function (e) { if (active()) { e.preventDefault(); showDesktop(); } }); }
 
   // ------------------------------------------------------------------ menus: the person's, and the one of everything else (a right click, a long press)
 
   var appMenu = null;
   function closeMenus() {
     $$('.os-menu').forEach(function (m) { if (m !== appMenu) { m.hidden = true; } });
-    $$('[data-os-menu]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+    $$('[data-os-menu], [data-os-sub]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
     if (appMenu) { appMenu.remove(); appMenu = null; }
+  }
+  // The button of a menu of the status bar (for a submenu, the one of the menu it belongs to): a window opened from it grows out of there.
+  function toggleOf(menu) {
+    if (!menu || !menu.id) { return null; }
+    var parent = menu.getAttribute('data-os-parent');
+    return parent ? toggleOf(document.getElementById(parent)) : $('[data-os-menu="' + menu.id + '"]');
+  }
+  // What a menu of the status bar offers only now (the menu of MatOS): Show the desktop while a window is in front, Close all while windows are open,
+  // editing on the home screen (Done while editing).
+  function prepareMenu(menu) {
+    $$('[data-os-when]', menu).forEach(function (el) {
+      var when = el.getAttribute('data-os-when');
+      el.hidden = when === 'front' ? !active() : when === 'windows' ? !wins.some(function (w) { return !w.leaving; }) : when === 'home' ? !pagesEl : false;
+    });
+    var edit = $('[data-os-do="edit"]', menu);
+    if (edit) { edit.lastChild.textContent = editing ? 'Done' : 'Edit the home screen'; }
   }
   document.addEventListener('click', function (e) {
     var toggle = e.target.closest ? e.target.closest('[data-os-menu]') : null;
@@ -1373,12 +1841,59 @@
       var menu = document.getElementById(toggle.getAttribute('data-os-menu'));
       var show = menu.hidden;
       closeMenus();
+      if (show) { prepareMenu(menu); }
       menu.hidden = !show;
       toggle.setAttribute('aria-expanded', show ? 'true' : 'false');
       if (show) { var first = $('.os-menu__item', menu); if (first) { first.focus(); } }
       return;
     }
+    var sub = e.target.closest ? e.target.closest('[data-os-sub]') : null;
+    // (the pointer resting on it opened it already: a click keeps it open and goes into it)
+    if (sub) { openSub(sub, true); return; }
+    var act = e.target.closest ? e.target.closest('[data-os-do]') : null;
+    if (act) {
+      closeMenus();
+      var what = act.getAttribute('data-os-do');
+      if (what === 'desktop') { showDesktop(); } else if (what === 'close-all') { closeAll(); } else if (what === 'edit') { setEditing(!editing); }
+      return;
+    }
+    var about = e.target.closest ? e.target.closest('[data-os-about]') : null;
+    if (about) {
+      closeMenus();
+      var dialog = document.getElementById(about.getAttribute('data-os-about'));
+      if (dialog && typeof dialog.showModal === 'function' && !dialog.open) { dialog.showModal(); }
+      return;
+    }
     if (!(e.target.closest && e.target.closest('.os-menu'))) { closeMenus(); }
+  });
+
+  // A submenu (Settings in the menu of MatOS): beside its entry, opened by the pointer resting on it, a click or the right arrow.
+  function subOf(btn) { return document.getElementById(btn.getAttribute('data-os-sub')); }
+  function subOpen(btn) { var m = subOf(btn); return !!m && !m.hidden; }
+  function openSub(btn, focus) {
+    var m = subOf(btn);
+    if (!m) { return; }
+    m.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    var r = btn.getBoundingClientRect();
+    var w = m.offsetWidth, h = m.offsetHeight;
+    var left = r.right + 6 + w > window.innerWidth - 8 ? r.left - w - 6 : r.right + 6;
+    m.style.left = Math.max(8, left) + 'px';
+    m.style.top = Math.max(8, Math.min(r.top - 6, window.innerHeight - h - 8)) + 'px';
+    if (focus) { var first = $('.os-menu__item', m); if (first) { first.focus(); } }
+  }
+  function closeSub(btn, focus) {
+    var m = subOf(btn);
+    if (m) { m.hidden = true; }
+    btn.setAttribute('aria-expanded', 'false');
+    if (focus) { btn.focus(); }
+  }
+  document.addEventListener('pointerover', function (e) {
+    if (e.pointerType !== 'mouse' || !e.target.closest) { return; }
+    var entry = e.target.closest('.os-menu__item');
+    var menu = entry && entry.closest('.os-menu');
+    if (!menu || menu.getAttribute('data-os-parent')) { return; }
+    $$('[data-os-sub]', menu).forEach(function (b) { if (b === entry) { if (!subOpen(b)) { openSub(b, false); } } else if (subOpen(b)) { closeSub(b); } });
   });
 
   function icon(name) {
@@ -1528,7 +2043,9 @@
         menu.appendChild(item(null, labels[s] || s, { radio: true, check: el.getAttribute('data-size') === s, run: function () { setSize(el, s); } }));
       });
     }
+    folderEntries(menu, el);
     sep(menu);
+    keepEntry(menu, el);
     menu.appendChild(item('eye-off', 'Remove from the home screen', { run: function () { hide(el); } }));
     editEntry(menu);
   }
@@ -1556,7 +2073,7 @@
     hiddenEntries(menu);
     sep(menu);
     menu.appendChild(item('image', 'Change the wallpaper', { run: function () { open('/Account/Profile?tab=home', { title: 'Wallpaper' }); } }));
-    if ($('.os-dock__app[data-window="/Settings"]')) {
+    if (pagesEl && pagesEl.hasAttribute('data-os-admin')) {
       menu.appendChild(item('store', 'Install an app', { run: function () { open('/Store', { title: 'Store' }); } }));
       menu.appendChild(item('settings', 'Settings', { run: function () { open('/Settings', { title: 'Settings' }); } }));
     }
@@ -1599,21 +2116,85 @@
     var ofWindow = bar ? byEl(bar.closest('.os-window')) : entry ? byId(entry.getAttribute('data-win-id')) : null;
     if (ofWindow) { openWindowMenu(ofWindow, x, y); return; }
     var el = target.closest(thing) || target.closest(appSelector) || target.closest('.os-folderbtn');
-    if (!el) { openScreenMenu(x, y); return; }
+    if (!el) { if (target.closest('.os-dock')) { openDockMenu(x, y); } else { openScreenMenu(x, y); } return; }
     var isApp = el.matches(appSelector);
-    var pic = el.querySelector('.os-app__icon > .mv-appicon, .os-app__icon > .os-ico, :scope > .os-ico');
+    var pic = el.querySelector('.os-app__icon > .mv-appicon, .os-app__icon > .os-ico, :scope > .os-ico, :scope > .mv-appicon');
     var name = isApp ? (el.getAttribute('data-title') || '') : nameOf(el);
-    var sub = isApp ? (el.getAttribute('title') ? el.getAttribute('title').split(' · ').slice(1).join(' · ') : 'MatOS') : el.classList.contains('os-folderbtn') ? 'Folder' : 'Widget';
+    var sub = isApp ? (el.getAttribute('data-sub') || (el.getAttribute('title') ? el.getAttribute('title').split(' · ').slice(1).join(' · ') : 'MatOS')) : el.classList.contains('os-folderbtn') ? 'Folder' : 'Widget';
     var menu = newMenu(name, pic, sub);
     if (isApp) {
       appEntries(menu, el);
     } else if (el.classList.contains('os-folderbtn')) {
-      menu.appendChild(item('folder-open', 'Open', { run: function () { el.click(); } }));
+      menu.appendChild(item('folder-open', 'Open', { run: function () { openFolder(el); } }));
+      if (isUserFolder(el)) {
+        menu.appendChild(item('edit', 'Rename', { run: function () { openFolder(el, true); } }));
+        menu.appendChild(item('trash', things(gridOf(panelOf(el))).length ? 'Delete the folder (its apps stay)' : 'Delete the folder', { danger: true, run: function () { deleteFolder(el); } }));
+      }
     } else {
       var link = target.closest('[data-window]');
       if (link && el.contains(link)) { linkEntries(menu, link, el); }
     }
-    if (el.matches(thing)) { thingEntries(menu, el); } else if (!el.closest('.os-folder')) { editEntry(menu); }
+    if (el.matches(thing)) {
+      thingEntries(menu, el);
+    } else if (el.matches(folderThing)) {
+      folderItemEntries(menu, el);
+    } else if (el.matches(dockThing)) {
+      dockEntries(menu, el);
+    } else if (!el.closest('.os-folder')) {
+      editEntry(menu);
+    }
+    showMenu(menu, x, y);
+  }
+
+  // Keep in Dock: a tick, as on a Mac; once more takes it out.
+  function keepEntry(menu, el) {
+    var key = dockableKey(el);
+    if (!key) { return; }
+    var kept = inDock(key);
+    menu.appendChild(item(null, 'Keep in Dock', { check: kept, run: function () { if (kept) { removeFromDock(dockEntry(key, dockKept)); } else { keepInDock(key); } } }));
+  }
+  // An app of a page into a folder: one of the person, or a new one where the app is.
+  function folderEntries(menu, el) {
+    if (!isAppKey(keyOf(el)) || !foldersBox) { return; }
+    sep(menu);
+    heading(menu, 'Folder');
+    folderPanels().slice(0, 8).forEach(function (panel) {
+      menu.appendChild(item('folder', 'Into ' + folderName(panel), { run: function () { intoFolder(el, panel); } }));
+    });
+    menu.appendChild(item('plus', 'Into a new folder', { run: function () { var tile = makeFolder(el, [el]); if (tile) { openFolder(tile, true); } } }));
+  }
+  // An app in a folder of the person: its place in the folder, out of it, the dock, off the screen.
+  function folderItemEntries(menu, el) {
+    var list = things(el.parentNode);
+    var at = list.indexOf(el);
+    sep(menu);
+    heading(menu, 'Move');
+    if (at > 0) { menu.appendChild(item('chevron-left', 'One place back', { run: function () { moveBy(el, -1); } })); }
+    if (at < list.length - 1) { menu.appendChild(item('chevron-right', 'One place on', { run: function () { moveBy(el, 1); } })); }
+    menu.appendChild(item('arrow-up', 'Out of the folder', { run: function () { outOfFolder(el); } }));
+    sep(menu);
+    keepEntry(menu, el);
+    menu.appendChild(item('eye-off', 'Remove from the home screen', { run: function () { hide(el); } }));
+    editEntry(menu);
+  }
+  // An icon of the dock: out of it, or the dock as it comes.
+  function dockEntries(menu, el) {
+    sep(menu);
+    menu.appendChild(item('minus', 'Remove from Dock', { run: function () { removeFromDock(el); } }));
+    if (dock.hasAttribute('data-dock-custom')) { menu.appendChild(item('restore', 'Reset the Dock', { run: resetDock })); }
+    editEntry(menu);
+  }
+  // The dock beside its icons.
+  function openDockMenu(x, y) {
+    var menu = newMenu();
+    menu.setAttribute('aria-label', 'Dock');
+    heading(menu, 'Dock');
+    if (dock.hasAttribute('data-dock-custom')) { menu.appendChild(item('restore', 'Reset the Dock', { run: resetDock })); }
+    if (wins.length) {
+      if (active()) { menu.appendChild(item('home', 'Show the desktop', { run: showDesktop })); }
+      menu.appendChild(item('x', wins.length === 1 ? 'Close the window' : 'Close all ' + wins.length + ' windows', { run: closeAll }));
+    }
+    editEntry(menu);
     showMenu(menu, x, y);
   }
 
@@ -1627,7 +2208,7 @@
     var x = e.clientX, y = e.clientY;
     // The key for the menu (or Shift+F10) has no pointer: the menu opens below what has the focus.
     if (!x && !y) { var r = t.getBoundingClientRect(); x = r.left; y = r.bottom + 6; }
-    if (editing && t.closest(thing) && e.pointerType === 'touch') { return; }
+    if (editing && t.closest(thing + ', ' + folderThing + ', ' + dockThing) && e.pointerType === 'touch') { return; }
     openMenuFor(t, x, y);
   });
 
@@ -1637,7 +2218,7 @@
     if (e.pointerType === 'mouse') { return; }
     var t = e.target;
     if (!t.closest || t.closest('input, textarea, select, .os-menu, .os-window__frame, .os-editbar, dialog')) { return; }
-    if (editing && t.closest(thing)) { return; }
+    if (editing && t.closest(thing + ', ' + folderThing + ', ' + dockThing)) { return; }
     if (!t.closest('.os-desktop, .os-bottom, .os-window__bar, .os-folder, .os-status')) { return; }
     var x = e.clientX, y = e.clientY;
     press = {
@@ -1660,6 +2241,15 @@
   document.addEventListener('keydown', function (e) {
     var t = e.target;
     var inMenu = t.closest && t.closest('.os-menu');
+    // A submenu: the right arrow on its entry opens it, the left arrow or Escape in it goes back to that entry.
+    if (inMenu && t.hasAttribute && t.hasAttribute('data-os-sub') && e.key === 'ArrowRight') { e.preventDefault(); openSub(t, true); return; }
+    var parentOf = inMenu && inMenu.getAttribute('data-os-parent');
+    if (parentOf && (e.key === 'ArrowLeft' || e.key === 'Escape')) {
+      var back = $('[data-os-sub="' + inMenu.id + '"]');
+      e.preventDefault();
+      if (back) { closeSub(back, true); }
+      return;
+    }
     if (inMenu && /^(ArrowDown|ArrowUp|Home|End)$/.test(e.key)) {
       var entries = $$('.os-menu__item', inMenu).filter(function (b) { return b.offsetParent !== null; });
       var i = entries.indexOf(t);
@@ -1675,17 +2265,24 @@
       return;
     }
     if (!pagesEl || (t && t.closest && t.closest('.os-window')) || e.ctrlKey || e.metaKey || e.altKey || (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName)))) { return; }
-    // While editing, Delete takes the thing that has the focus off the screen.
-    if (editing && (e.key === 'Delete' || e.key === 'Backspace') && t.closest && t.closest(thing) === t) { e.preventDefault(); var nextOne = t.nextElementSibling; hide(t); if (nextOne && nextOne.focus) { nextOne.focus(); } return; }
+    // While editing, Delete takes the thing that has the focus off the screen (an icon of the dock: out of the dock).
+    if (editing && (e.key === 'Delete' || e.key === 'Backspace') && t.matches && t.matches(thing + ', ' + folderThing + ', ' + dockThing)) {
+      e.preventDefault();
+      var nextOne = t.nextElementSibling;
+      if (t.matches(dockThing)) { removeFromDock(t); } else { hide(t); }
+      if (nextOne && nextOne.focus) { nextOne.focus(); }
+      return;
+    }
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && pages().length > 1 && !inMenu) {
       e.preventDefault();
       goToPage(currentPage() + (e.key === 'ArrowRight' ? 1 : -1), true);
     }
   });
 
-  // ------------------------------------------------------------------ folders (System: the engines), like the folders of a phone
+  // ------------------------------------------------------------------ folders (System: the engines, and the person's), like the folders of a phone
 
   function closeFolders() {
+    endRenames();
     $$('.os-folder').forEach(function (f) {
       if (!f.hidden) {
         f.hidden = true;
@@ -1696,19 +2293,13 @@
   }
   document.addEventListener('click', function (e) {
     var btn = e.target.closest ? e.target.closest('[data-os-folder]') : null;
-    if (btn) {
-      var folder = document.getElementById(btn.getAttribute('data-os-folder'));
-      if (!folder) { return; }
-      closeMenus();
-      folder.hidden = false;
-      btn.setAttribute('aria-expanded', 'true');
-      var first = $('.os-app', folder);
-      if (first) { first.focus(); }
-      return;
-    }
+    if (btn) { openFolder(btn); return; }
+    // the name of an open folder of the person: a click renames it
+    var name = e.target.closest ? e.target.closest('[data-folder-title]') : null;
+    if (name) { startRename(name.closest('[data-folder-key]')); return; }
     // a click beside the panel closes the folder
-    var openFolder = e.target.closest ? e.target.closest('.os-folder') : null;
-    if (openFolder && !e.target.closest('.os-folder__panel')) { closeFolders(); }
+    var shown = e.target.closest ? e.target.closest('.os-folder') : null;
+    if (shown && !e.target.closest('.os-folder__panel')) { closeFolders(); }
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeFolders(); } });
 
@@ -1791,7 +2382,9 @@
   setInterval(bell, 30000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { bell(); } });
 
-  // The windows of before a reload, then an address with a window in it (last: everything above is ready).
+  // The small icons of the folders, an empty dock; the windows of before a reload, then an address with a window in it (last: everything above is ready).
+  paintFolders();
+  markDock();
   restoreWindows();
   fromAddress();
   // The end of the first start (/?start=1): the list "Getting started" in a window, only on an administrator's home screen (the page is theirs). The query

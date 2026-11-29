@@ -18,6 +18,8 @@
 // through install_app and removes it through uninstall_app. MATOS_E2E_ONLY=mcp runs only that section.
 // The notifications: a test raised through the API in the bell and the center (light, dark, phone), the rules, notify without a token, and with MatSMTP a
 // test mail MatSMTP accepts. MATOS_E2E_ONLY=notifications runs only that section.
+// The home screen: the menu of MatOS behind the logo, the dock the person keeps (by its menu and by dragging), the folders of the person (an app dropped on
+// another, in and out, renamed, deleted). MATOS_E2E_ONLY=home runs only that section.
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
 
@@ -116,8 +118,11 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (process.env.MATOS_E2E_ONLY === 'volumes' || process.env.MATOS_E2E_ONLY === 'mcp' || process.env.MATOS_E2E_ONLY === 'notifications') {
-    if (process.env.MATOS_E2E_ONLY === 'notifications') {
+  if (['volumes', 'mcp', 'notifications', 'home'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'home') {
+      console.log('The menu of MatOS, the dock and the folders');
+      await homeMenuDockFolders(page, signedIn);
+    } else if (process.env.MATOS_E2E_ONLY === 'notifications') {
       console.log('Notifications');
       await notifications(signedIn, modes);
     } else if (process.env.MATOS_E2E_ONLY === 'mcp') {
@@ -371,7 +376,9 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     expectEqual(await windows(), 3, 'a refresh of the home screen keeps the windows');
     expectTrue((await page.locator('.os-page [data-home-key]').count()) > 5, 'and its things are there');
 
+    // the menu of MatOS (the logo): Show the desktop puts every window away
     await page.click('.os-status__brand');
+    await page.click('#os-brand-menu [data-os-do="desktop"]');
     await page.waitForFunction(() => [...document.querySelectorAll('.os-window')].every(w => w.hidden));
     expectEqual(new URL(page.url()).hash, '', 'the desktop: the address is the home screen');
     expectEqual(await page.locator('.is-running').count(), 4, 'the three apps still run (Activity on the screen and in the dock)');
@@ -535,8 +542,12 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.reload({ waitUntil: 'networkidle' });
     expectEqual(await page.locator('h1').count(), 1, 'one h1');
     expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: token }, data: { pages: [['<x>']] } })).status(), 400, 'a key that is no key: 400');
+    expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: token }, data: { dock: ['w:today'] } })).status(), 400, 'a widget in the dock: 400');
+    expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: token }, data: { folders: [{ key: 'f:system', name: 'Mine', items: [] }] } })).status(), 400, 'the folder System is no folder of the person: 400');
     await page.request.delete(BASE + '/api/home', { headers: { RequestVerificationToken: token } });
   });
+  console.log('The menu of MatOS, the dock and the folders');
+  await homeMenuDockFolders(page, signedIn);
   await check('the wallpaper is chosen on the account and drawn on the home screen', async () => {
     const choose = async (id) => {
       await page.goto(BASE + '/Account/Profile?tab=home');
@@ -1875,4 +1886,269 @@ async function notifications(signedIn, modes) {
     });
   }
   await ctx.close();
+}
+
+// The menu of MatOS behind the logo, the dock the person keeps, the folders of the person (docs/ARCHITECTURE.md "The home screen"). It puts the home screen
+// back as it comes at the end (DELETE /api/home).
+async function homeMenuDockFolders(page, signedIn) {
+  const token = () => page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+  const reset = async () => expectEqual((await page.request.delete(BASE + '/api/home', { headers: { RequestVerificationToken: await token() } })).status(), 204, 'the home screen as it comes');
+  const saved = () => page.waitForResponse(r => r.url().endsWith('/api/home') && r.request().method() === 'PUT');
+  const menu = () => page.locator('.os-menu[role=menu]:not([id])');
+  const entry = text => menu().locator('.os-menu__item', { hasText: text }).first();
+  const dockKeys = () => page.locator('[data-os-dock] > [data-dock-key]').evaluateAll(els => els.map(e => e.getAttribute('data-dock-key')));
+  const focused = () => page.evaluate(() => (document.activeElement && document.activeElement.textContent || '').trim());
+  const center = async (selector, part) => {
+    const b = await page.locator(selector).first().boundingBox();
+    return part === 'left' ? { x: b.x + 6, y: b.y + b.height / 2 } : { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  // the mouse drags from one place to another, a step at a time; `to` is asked again at the end (the things make room meanwhile)
+  const dragTo = async (from, to) => {
+    const a = await from();
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(a.x + 12, a.y + 4, { steps: 3 });
+    const b = await to();
+    await page.mouse.move(b.x, b.y, { steps: 18 });
+    const c = await to();
+    await page.mouse.move(c.x, c.y, { steps: 4 });
+    await page.waitForTimeout(150);
+  };
+
+  await check('the menu of MatOS behind the logo: about, the settings and their parts in windows, the updates, the windows, sign out; keys and Escape', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    await page.reload({ waitUntil: 'networkidle' });
+    expectEqual(await page.locator('.os-status__brand img[src="/img/logo.svg"]').count(), 1, 'the logo stays the planet');
+    await page.click('.os-status__brand');
+    const brand = page.locator('#os-brand-menu');
+    expectTrue(await brand.isVisible(), 'the menu opens under the logo');
+    expectEqual(await page.getAttribute('.os-status__brand', 'aria-expanded'), 'true', 'aria-expanded');
+    expectTrue(/About MatOS/.test(await focused()), 'the focus is on its first entry');
+    const text = await brand.innerText();
+    for (const what of ['About MatOS', 'Settings', 'Updates', 'Store', 'Activity', 'Task Manager', 'Edit the home screen', 'Sign out']) {
+      expectTrue(text.includes(what), 'the menu has ' + what);
+    }
+    expectTrue(!(await brand.locator('[data-os-do="desktop"]').isVisible()), 'no Show the desktop without a window');
+    await page.keyboard.press('ArrowDown');
+    expectTrue(/^Settings/.test(await focused()), 'the arrow keys go down: Settings');
+    await page.keyboard.press('ArrowRight');
+    const sub = page.locator('#os-settings-menu');
+    expectTrue(await sub.isVisible(), 'the right arrow opens the settings beside it');
+    expectEqual(await focused(), 'General', 'and goes into them');
+    for (const part of ['/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/Updates', '/Settings/System']) {
+      expectEqual(await sub.locator(`[data-window="${part}"]`).count(), 1, part + ' in the settings');
+    }
+    await page.keyboard.press('ArrowLeft');
+    expectTrue(!(await sub.isVisible()) && /^Settings/.test(await focused()), 'the left arrow goes back to Settings');
+    await page.keyboard.press('Escape');
+    expectTrue(!(await brand.isVisible()), 'Escape closes the menu');
+
+    // the pointer on Settings opens its parts; one of them opens in a window
+    await page.click('.os-status__brand');
+    await page.hover('#os-brand-menu [data-os-sub]');
+    await sub.waitFor({ state: 'visible' });
+    await sub.locator('[data-window="/Settings/Engines"]').click();
+    await page.waitForFunction(() => location.hash === '#/Settings/Engines');
+    expectTrue(!(await brand.isVisible()), 'the menu closed');
+    await page.click('.os-status__brand');
+    expectTrue(await brand.locator('[data-os-do="desktop"]').isVisible() && await brand.locator('[data-os-do="close-all"]').isVisible(), 'with a window: Show the desktop, Close all windows');
+    await page.click('#os-brand-menu [data-os-do="close-all"]');
+    await page.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+
+    // About MatOS: the version, and the way to the updates
+    await page.click('.os-status__brand');
+    await page.click('#os-brand-menu [data-os-about]');
+    const about = page.locator('#os-about');
+    expectTrue(await about.isVisible(), 'About MatOS opens');
+    expectTrue(/Version \S+/.test(await about.innerText()), 'with the version');
+    await page.keyboard.press('Escape');
+    expectTrue(!(await about.isVisible()), 'Escape closes it');
+  });
+
+  await check('the dock: an app kept there by its menu and by a drag, moved, dragged out, reset; the taskbar follows; the account keeps it', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    await reset();
+    await page.reload({ waitUntil: 'networkidle' });
+    const asItComes = await dockKeys();
+    expectEqual(asItComes, ['s:store', 's:apps', 's:backups', 's:settings'], 'the dock as it comes');
+
+    await page.locator('.os-page [data-home-key="s:people"]').click({ button: 'right' });
+    expectEqual(await entry('Keep in Dock').getAttribute('aria-checked'), 'false', 'Keep in Dock, not ticked');
+    let put = saved();
+    await entry('Keep in Dock').click();
+    expectEqual((await put).status(), 204, 'kept: saved');
+    expectEqual(await dockKeys(), asItComes.concat(['s:people']), 'People at the end of the dock');
+    await page.reload({ waitUntil: 'networkidle' });
+    expectEqual(await dockKeys(), asItComes.concat(['s:people']), 'the account keeps the dock');
+    expectEqual(await page.locator('[data-os-pages][data-os-default]').count(), 1, 'the pages are still as they come');
+
+    // Volumes dragged from the screen to the place before Apps: kept there, and still on the screen
+    put = saved();
+    await dragTo(() => center('.os-page [data-home-key="s:volumes"] .os-app__icon'), () => center('[data-os-dock] > [data-dock-key="s:apps"]', 'left'));
+    expectEqual(await page.locator('.os-dock__slot').count(), 1, 'a gap opens in the dock');
+    await page.mouse.up();
+    await put;
+    expectEqual(await dockKeys(), ['s:store', 's:volumes', 's:apps', 's:backups', 's:settings', 's:people'], 'Volumes kept before Apps');
+    expectEqual(await page.locator('.os-page [data-home-key="s:volumes"]').count(), 1, 'and still on the screen');
+    expectEqual(await page.locator('.os-window').count(), 0, 'the drag opened nothing');
+
+    // People moved to the front of the dock, Volumes dragged up and away
+    put = saved();
+    await dragTo(() => center('[data-os-dock] > [data-dock-key="s:people"]'), () => center('[data-os-dock] > [data-dock-key="s:store"]', 'left'));
+    await page.mouse.up();
+    await put;
+    expectEqual((await dockKeys())[0], 's:people', 'People first');
+    put = saved();
+    await dragTo(() => center('[data-os-dock] > [data-dock-key="s:volumes"]'), async () => { const b = await page.locator('.os-dock').boundingBox(); return { x: b.x + b.width / 2, y: b.y - 180 }; });
+    await page.mouse.up();
+    await put;
+    expectEqual(await dockKeys(), ['s:people', 's:store', 's:apps', 's:backups', 's:settings'], 'Volumes left the dock');
+
+    // the taskbar: a window of an app kept in the dock has its dot there; taken out of the dock, the window gets an icon of its own
+    await page.click('[data-os-dock] > [data-dock-key="s:people"]');
+    await page.waitForFunction(() => location.hash === '#/People');
+    expectEqual(await page.locator('.os-dock__win').count(), 0, 'no icon of its own while People is kept');
+    await page.locator('[data-os-dock] > [data-dock-key="s:people"]').click({ button: 'right' });
+    put = saved();
+    await entry('Remove from Dock').click();
+    await put;
+    expectEqual(await page.locator('.os-dock__win').count(), 1, 'out of the dock: the window has its icon there');
+    await page.locator('.os-window.is-active .os-lights [data-win-min]').click();
+    await page.waitForFunction(() => document.querySelector('.os-window').hidden);
+    await page.locator('.os-page [data-home-key="s:people"]').click({ button: 'right' });
+    expectEqual(await entry('Keep in Dock').getAttribute('aria-checked'), 'false', 'not ticked now');
+    put = saved();
+    await entry('Keep in Dock').click();
+    await put;
+    expectEqual(await page.locator('.os-dock__win').count(), 0, 'kept again: the icon of the window goes');
+    expectEqual(await page.locator('[data-os-dock] > [data-dock-key="s:people"].is-running').count(), 1, 'and its dot is under People');
+    await page.click('.os-status__brand');
+    await page.click('#os-brand-menu [data-os-do="close-all"]');
+    await page.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+
+    await page.locator('[data-os-dock] > [data-dock-key="s:store"]').click({ button: 'right' });
+    put = saved();
+    await entry('Reset the Dock').click();
+    const body = (await put).request().postDataJSON();
+    expectEqual(body.dock, null, 'reset: the dock as it comes is saved as none');
+    expectEqual(await dockKeys(), asItComes, 'the dock as it comes');
+    await page.reload({ waitUntil: 'networkidle' });
+    expectEqual(await page.locator('.os-dock[data-dock-custom]').count(), 0, 'after a reload too');
+  });
+
+  await check('folders: an app dropped on another makes one, named at once; apps dragged in and out; renamed; an empty one deleted; the account keeps them', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: await token() }, data: { pages: [['s:jobs', 's:tasks', 's:volumes', 's:people']] } })).status(), 204, 'four apps first');
+    await page.reload({ waitUntil: 'networkidle' });
+    const panel = () => page.locator('.os-folder[data-folder-key]:not([hidden])');
+    const inFolder = () => panel().locator('[data-folder-grid] > [data-home-key]').evaluateAll(els => els.map(e => e.getAttribute('data-home-key')));
+
+    // Task Manager dropped on Activity
+    await dragTo(() => center('.os-page [data-home-key="s:tasks"] .os-app__icon'), () => center('.os-page [data-home-key="s:jobs"] .os-app__icon'));
+    expectEqual(await page.locator('.os-page [data-home-key="s:jobs"].is-drop-target').count(), 1, 'Activity shows it takes the app');
+    let put = saved();
+    await page.mouse.up();
+    await put;
+    await panel().waitFor({ state: 'visible' });
+    expectEqual(await inFolder(), ['s:jobs', 's:tasks'], 'the two are in the new folder');
+    expectEqual(await page.evaluate(() => document.activeElement && document.activeElement.className), 'os-folder__name', 'its name is asked at once');
+    put = saved();
+    await page.keyboard.type('Machine');
+    await page.keyboard.press('Enter');
+    await put;
+    await page.keyboard.press('Escape');
+    const tile = page.locator('.os-page .os-folderbtn[data-home-key^="f:"]:not([data-home-key="f:system"])');
+    expectEqual(await tile.locator('[data-folder-label]').innerText(), 'Machine', 'the tile has the name');
+    expectEqual(await tile.locator('.os-folderbtn__icon > *').count(), 2, 'and the small icons of the two');
+    expectEqual(await page.locator('.os-page [data-home-key="s:jobs"], .os-page [data-home-key="s:tasks"]').count(), 0, 'they left the page');
+
+    // Volumes dropped on the folder goes in; dragged out of the open folder it is on the page again
+    put = saved();
+    await dragTo(() => center('.os-page [data-home-key="s:volumes"] .os-app__icon'), () => center('.os-page .os-folderbtn[data-home-key^="f:"]:not([data-home-key="f:system"]) .os-app__icon'));
+    await page.mouse.up();
+    await put;
+    await tile.click();
+    expectEqual(await inFolder(), ['s:jobs', 's:tasks', 's:volumes'], 'Volumes went in');
+    put = saved();
+    await dragTo(() => center('.os-folder:not([hidden]) [data-home-key="s:volumes"] .os-app__icon'), async () => ({ x: 120, y: 820 }));
+    expectEqual(await panel().count(), 0, 'out of the panel the folder closes');
+    await page.mouse.up();
+    await put;
+    expectEqual(await page.locator('.os-page [data-home-key="s:volumes"]').count(), 1, 'Volumes is on the page again');
+
+    // renamed by a click on its name; kept after a reload
+    await tile.click();
+    await panel().locator('[data-folder-title]').click();
+    put = saved();
+    await page.locator('.os-folder__name').fill('Tools');
+    await page.keyboard.press('Enter');
+    await put;
+    await page.keyboard.press('Escape');
+    await page.reload({ waitUntil: 'networkidle' });
+    expectEqual(await tile.locator('[data-folder-label]').innerText(), 'Tools', 'the account keeps the name');
+    await tile.click();
+    expectEqual(await inFolder(), ['s:jobs', 's:tasks'], 'and what is in it');
+    expectTrue(await page.locator('[data-folder-title]:visible').innerText() === 'Tools', 'the panel has the name');
+
+    // its apps out of it by the menu, then the empty folder deleted
+    for (const key of ['s:jobs', 's:tasks']) {
+      if (!(await panel().count())) { await tile.click(); }
+      await panel().locator(`[data-home-key="${key}"]`).click({ button: 'right' });
+      put = saved();
+      await entry('Out of the folder').click();
+      await put;
+    }
+    expectEqual(await page.locator('.os-page [data-home-key="s:jobs"], .os-page [data-home-key="s:tasks"]').count(), 2, 'both on the page again');
+    if (await panel().count()) { await page.keyboard.press('Escape'); }
+    await tile.click();
+    expectTrue(await panel().locator('.os-folder__empty').isVisible(), 'the empty folder says so');
+    await page.keyboard.press('Escape');
+    await tile.click({ button: 'right' });
+    put = saved();
+    await entry('Delete the folder').click();
+    const after = (await put).request().postDataJSON();
+    expectEqual(after.folders, [], 'no folder is saved');
+    expectEqual(await page.locator('.os-folderbtn[data-home-key^="f:"]:not([data-home-key="f:system"]), .os-folder[data-folder-key]').count(), 0, 'the folder is gone');
+
+    // a folder from the menu of an app, then the home screen as it comes again
+    await page.locator('.os-page [data-home-key="s:people"]').click({ button: 'right' });
+    put = saved();
+    await entry('Into a new folder').click();
+    await put;
+    await panel().waitFor({ state: 'visible' });
+    expectEqual(await inFolder(), ['s:people'], 'People in a new folder');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await reset();
+    await page.reload({ waitUntil: 'networkidle' });
+    expectEqual(await page.locator('.os-folderbtn[data-home-key^="f:"]:not([data-home-key="f:system"])').count(), 0, 'reset: no folder of the person');
+  });
+
+  await check('the menu of MatOS, a folder and the dock in light, dark and on a phone', async () => {
+    for (const [mode, options] of [['light', { viewport: { width: 1360, height: 900 }, colorScheme: 'light' }], ['dark', { viewport: { width: 1360, height: 900 }, colorScheme: 'dark' }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
+      const { ctx, page: p } = await signedIn(options);
+      await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+      const t = await p.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+      await p.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: t }, data: { pages: [['f:e2e', 's:jobs']], dock: ['s:apps', 's:people'], folders: [{ key: 'f:e2e', name: 'E2E', items: ['s:tasks', 's:volumes'] }] } });
+      await p.reload({ waitUntil: 'networkidle' });
+      if (mode === 'dark') { await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark')); }
+      expectEqual(await p.locator('[data-os-dock] > [data-dock-key]').count(), 2, mode + ': the dock of the person');
+      expectEqual(await p.locator('.os-page .os-folderbtn[data-home-key="f:e2e"] .os-folderbtn__icon > *').count(), 2, mode + ': the folder with its icons');
+      await p.locator('.os-page .os-folderbtn[data-home-key="f:e2e"]').click();
+      expectTrue(await p.locator('#os-folder-u-e2e').isVisible(), mode + ': the folder opens');
+      const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expectTrue(wide <= 0, mode + ': nothing sideways');
+      await p.keyboard.press('Escape');
+      if (mode !== 'phone') {
+        await p.click('.os-status__brand');
+        expectTrue(await p.locator('#os-brand-menu').isVisible(), mode + ': the menu of MatOS');
+        await p.keyboard.press('Escape');
+      }
+      await p.request.delete(BASE + '/api/home', { headers: { RequestVerificationToken: t } });
+      await ctx.close();
+    }
+  });
 }

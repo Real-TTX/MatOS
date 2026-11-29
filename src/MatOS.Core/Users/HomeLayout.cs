@@ -5,17 +5,30 @@ namespace MatOS.Core.Users;
 
 /// <summary>
 /// How a person arranged their home screen (<c>User.HomeLayout</c>, JSON): the pages with the keys of what is on them in order, what they took off the screen,
-/// and the size they chose for a widget. A key names one thing of the home screen (<c>w:today</c>, <c>a:matdrive</c>, <c>a:matdrive/files</c>,
-/// <c>w:matdrive/storage</c>, <c>s:jobs</c>, <c>f:system</c>); the home screen makes them, this class only keeps their order. What a layout does not know
-/// (an app installed since) joins the end of the first page; what is gone from the screen (an app removed) drops out of it.
+/// the size they chose for a widget, the apps they keep in the dock (<see cref="Dock"/>) and the folders they made (<see cref="Folders"/>). A key names one thing of
+/// the home screen (<c>w:today</c>, <c>a:matdrive</c>, <c>a:matdrive/files</c>, <c>w:matdrive/storage</c>, <c>s:jobs</c>, <c>f:system</c>, a folder of the
+/// person's <c>f:&lt;id&gt;</c>); the home screen makes them, this class only keeps their order. What a layout does not know (an app installed since) joins the
+/// end of the first page; what is gone from the screen (an app removed) drops out of it. A layout of before the dock and the folders reads as one without them.
 /// </summary>
 public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pages, IReadOnlyList<string> Hidden, IReadOnlyDictionary<string, string> Sizes)
 {
     /// <summary>The most pages a home screen can have.</summary>
     public const int MaxPages = 20;
 
-    /// <summary>The most keys of a layout, all pages and the hidden ones together.</summary>
+    /// <summary>The most keys of a layout, all pages, the hidden ones and the apps in folders together.</summary>
     public const int MaxKeys = 400;
+
+    /// <summary>The most apps in the dock.</summary>
+    public const int MaxDock = 24;
+
+    /// <summary>The most folders of the person's.</summary>
+    public const int MaxFolders = 60;
+
+    /// <summary>The longest name of a folder.</summary>
+    public const int MaxFolderName = 40;
+
+    /// <summary>The key of the folder of the system (the engines): the home screen's own, never one of the person's.</summary>
+    public const string SystemFolder = "f:system";
 
     /// <summary>The sizes of a widget: two cells (<c>small</c>), two by two (<c>medium</c>), four by two (<c>wide</c>), as the contract names them.</summary>
     public static readonly IReadOnlyList<string> SizeNames = ["small", "medium", "wide"];
@@ -25,10 +38,32 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
     /// <summary>The layout of a person who never arranged anything: the home screen as it comes (<see cref="OrDefault"/>).</summary>
     public static HomeLayout Empty { get; } = new([], [], new Dictionary<string, string>());
 
-    public bool IsEmpty => Pages.Count == 0 && Hidden.Count == 0 && Sizes.Count == 0;
+    /// <summary>
+    /// The apps in the dock, in order (their keys, <c>a:</c> or <c>s:</c>), or <c>null</c> for the dock as it comes (<see cref="DockOr"/>). An empty list is a dock
+    /// the person emptied.
+    /// </summary>
+    public IReadOnlyList<string>? Dock { get; init; }
+
+    /// <summary>The folders the person made: each is a thing of a page (its key on a page or off the screen) with the apps in it, in order.</summary>
+    public IReadOnlyList<HomeFolder> Folders { get; init; } = [];
+
+    public bool IsEmpty => Pages.Count == 0 && Hidden.Count == 0 && Sizes.Count == 0 && Dock is null && Folders.Count == 0;
 
     /// <summary>A key of the home screen: letters, digits and <c>:/._-</c>, starting with a letter or digit, at most 160 characters.</summary>
     public static bool IsKey(string? key) => key is not null && KeyPattern().IsMatch(key);
+
+    /// <summary>A key of an app (an app, one of its launchers, a part of MatOS): what can be in the dock or in a folder. Never a widget or a folder.</summary>
+    public static bool IsAppKey(string? key) => IsKey(key) && (key!.StartsWith("a:", StringComparison.Ordinal) || key.StartsWith("s:", StringComparison.Ordinal));
+
+    /// <summary>A key of a folder of the person's: <c>f:</c> and a name of its own, never the folder of the system.</summary>
+    public static bool IsFolderKey(string? key) => IsKey(key) && key!.StartsWith("f:", StringComparison.Ordinal) && key.Length > 2 && key != SystemFolder;
+
+    /// <summary>The name of a folder as it is kept: trimmed, 1 to <see cref="MaxFolderName"/> characters, no control character; <c>null</c> when it is none.</summary>
+    public static string? FolderName(string? name)
+    {
+        var clean = name?.Trim();
+        return string.IsNullOrEmpty(clean) || clean.Length > MaxFolderName || clean.Any(char.IsControl) ? null : clean;
+    }
 
     /// <summary>
     /// The layout as stored, or <see cref="Empty"/> when there is none or it cannot be read (an old or damaged value never breaks the home screen).
@@ -51,8 +86,9 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
     }
 
     /// <summary>
-    /// A layout sent by the home screen, checked: <c>null</c> when it is not one (too many pages or keys, a key that is no key, an unknown size). A key twice
-    /// counts where it is first; a hidden key is not on a page.
+    /// A layout sent by the home screen, checked: <c>null</c> when it is not one (too many pages, keys, apps in the dock or folders, a key that is no key, an unknown
+    /// size, a widget or a folder in the dock or in a folder, a folder without a name). A key twice counts where it is first: in a folder, then off the screen, then on
+    /// a page.
     /// </summary>
     public static HomeLayout? From(Stored? stored)
     {
@@ -64,20 +100,35 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
         var pages = stored.Pages ?? [];
         var hidden = stored.Hidden ?? [];
         var sizes = stored.Sizes ?? new Dictionary<string, string>();
-        if (pages.Count > MaxPages || pages.Sum(p => p?.Count ?? 0) + hidden.Count > MaxKeys || sizes.Count > MaxKeys)
+        var folders = stored.Folders ?? [];
+        var inFolders = folders.Sum(f => f?.Items?.Count ?? 0);
+        if (pages.Count > MaxPages || pages.Sum(p => p?.Count ?? 0) + hidden.Count + inFolders > MaxKeys || sizes.Count > MaxKeys
+            || stored.Dock is { Count: > MaxDock } || folders.Count > MaxFolders)
         {
             return null;
         }
 
-        if (pages.Any(p => p is null || p.Any(k => !IsKey(k))) || hidden.Any(k => !IsKey(k)) || sizes.Any(s => !IsKey(s.Key) || !SizeNames.Contains(s.Value)))
+        if (pages.Any(p => p is null || p.Any(k => !IsKey(k))) || hidden.Any(k => !IsKey(k)) || sizes.Any(s => !IsKey(s.Key) || !SizeNames.Contains(s.Value))
+            || stored.Dock?.Any(k => !IsAppKey(k)) == true
+            || folders.Any(f => f is null || !IsFolderKey(f.Key) || FolderName(f.Name) is null || f.Items?.Any(k => !IsAppKey(k)) == true))
         {
             return null;
         }
 
+        // What is in a folder is there and nowhere else; a folder twice is the first.
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seenFolders = new HashSet<string>(StringComparer.Ordinal);
+        var cleanFolders = folders
+            .Where(f => seenFolders.Add(f!.Key!))
+            .Select(f => new HomeFolder(f!.Key!, FolderName(f.Name)!, (f.Items ?? []).Where(seen.Add).ToList()))
+            .ToList();
         var cleanHidden = hidden.Where(seen.Add).ToList();
         var cleanPages = pages.Select(p => (IReadOnlyList<string>)p!.Where(seen.Add).ToList()).ToList();
-        return new HomeLayout(cleanPages, cleanHidden, new Dictionary<string, string>(sizes, StringComparer.Ordinal));
+        return new HomeLayout(cleanPages, cleanHidden, new Dictionary<string, string>(sizes, StringComparer.Ordinal))
+        {
+            Dock = stored.Dock?.Distinct(StringComparer.Ordinal).ToList(),
+            Folders = cleanFolders,
+        };
     }
 
     public string ToJson() => JsonSerializer.Serialize(new Stored
@@ -85,23 +136,32 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
         Pages = Pages.Select(p => (List<string>?)p.ToList()).ToList(),
         Hidden = Hidden.ToList(),
         Sizes = new Dictionary<string, string>(Sizes, StringComparer.Ordinal),
+        Dock = Dock?.ToList(),
+        Folders = Folders.Count == 0 ? null : Folders.Select(f => (StoredFolder?)new StoredFolder { Key = f.Key, Name = f.Name, Items = f.Items.ToList() }).ToList(),
     }, Json);
 
     /// <summary>
-    /// The things of the home screen now (<paramref name="keys"/>, in their own order) arranged as the person left them: their pages without what is no
-    /// longer there and without empty pages, what is new at the end of the first page, and what they took off the screen. Always at least one page.
+    /// The things of the home screen now (<paramref name="keys"/>, in their own order) arranged as the person left them: the person's folders with the apps in them
+    /// that are still there (an app in a folder is on no page), their pages without what is no longer there and without empty pages, what is new at the end of the
+    /// first page, and what they took off the screen. A folder stays when its apps are gone (the person deletes it). Always at least one page.
     /// </summary>
     public ArrangedHome Arrange(IReadOnlyList<string> keys)
     {
         var present = new HashSet<string>(keys, StringComparer.Ordinal);
         var placed = new HashSet<string>(StringComparer.Ordinal);
+        var folders = Folders
+            .Where(f => !present.Contains(f.Key))
+            .Select(f => f with { Items = f.Items.Where(k => present.Contains(k) && placed.Add(k)).ToList() })
+            .ToList();
+        present.UnionWith(folders.Select(f => f.Key));
+
         var hidden = Hidden.Where(k => present.Contains(k) && placed.Add(k)).ToList();
         var pages = Pages
             .Select(p => p.Where(k => present.Contains(k) && placed.Add(k)).ToList())
             .Where(p => p.Count > 0)
             .ToList();
 
-        var added = keys.Where(k => placed.Add(k)).ToList();
+        var added = keys.Concat(folders.Select(f => f.Key)).Where(placed.Add).ToList();
         if (pages.Count == 0)
         {
             pages.Add(added);
@@ -111,12 +171,19 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
             pages[0].AddRange(added);
         }
 
-        return new ArrangedHome(pages.Select(p => (IReadOnlyList<string>)p).ToList(), hidden);
+        return new ArrangedHome(pages.Select(p => (IReadOnlyList<string>)p).ToList(), hidden) { Folders = folders };
     }
 
     /// <summary>
-    /// The layout as it is, or, for a person who never placed anything (no pages), the home screen as it comes: <paramref name="pages"/>, with the sizes and
-    /// what they took off the screen kept. The person's own arrangement is never replaced.
+    /// The dock: the person's apps that are still there (<paramref name="dockable"/>), in their order, or the dock as it comes (<paramref name="asItComes"/>) when they
+    /// never changed it.
+    /// </summary>
+    public IReadOnlyList<string> DockOr(IReadOnlyList<string> asItComes, IReadOnlyCollection<string> dockable)
+        => (Dock ?? asItComes).Where(dockable.Contains).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// The layout as it is, or, for a person who never placed anything (no pages), the home screen as it comes: <paramref name="pages"/>, with the sizes, the dock,
+    /// the folders and what they took off the screen kept. The person's own arrangement is never replaced.
     /// </summary>
     public HomeLayout OrDefault(IReadOnlyList<IReadOnlyList<string>> pages) => Pages.Count > 0 ? this : this with { Pages = pages };
 
@@ -127,7 +194,10 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9:/._-]{0,159}$")]
     private static partial Regex KeyPattern();
 
-    /// <summary>The JSON of a layout: <c>{"pages": [["w:today", "a:matdo"], [...]], "hidden": ["w:docker"], "sizes": {"w:today": "wide"}}</c>.</summary>
+    /// <summary>
+    /// The JSON of a layout: <c>{"pages": [["w:today", "a:matdo", "f:k3x9"], [...]], "hidden": ["w:docker"], "sizes": {"w:today": "wide"}, "dock": ["s:store", "a:matdo"],
+    /// "folders": [{"key": "f:k3x9", "name": "Work", "items": ["a:matdrive", "a:matboard"]}]}</c>; <c>dock</c> null or missing is the dock as it comes.
+    /// </summary>
     public sealed class Stored
     {
         public List<List<string>?>? Pages { get; set; }
@@ -135,8 +205,28 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
         public List<string>? Hidden { get; set; }
 
         public Dictionary<string, string>? Sizes { get; set; }
+
+        public List<string>? Dock { get; set; }
+
+        public List<StoredFolder?>? Folders { get; set; }
+    }
+
+    /// <summary>A folder in the JSON of a layout.</summary>
+    public sealed class StoredFolder
+    {
+        public string? Key { get; set; }
+
+        public string? Name { get; set; }
+
+        public List<string>? Items { get; set; }
     }
 }
 
-/// <summary>The home screen as the person arranged it: the keys of each page in order, and the keys they took off the screen.</summary>
-public sealed record ArrangedHome(IReadOnlyList<IReadOnlyList<string>> Pages, IReadOnlyList<string> Hidden);
+/// <summary>A folder the person made on the home screen: its key (<c>f:&lt;id&gt;</c>, its place on a page), its name and the keys of the apps in it, in order.</summary>
+public sealed record HomeFolder(string Key, string Name, IReadOnlyList<string> Items);
+
+/// <summary>The home screen as the person arranged it: the keys of each page in order, the keys they took off the screen, and their folders with what is in them.</summary>
+public sealed record ArrangedHome(IReadOnlyList<IReadOnlyList<string>> Pages, IReadOnlyList<string> Hidden)
+{
+    public IReadOnlyList<HomeFolder> Folders { get; init; } = [];
+}
