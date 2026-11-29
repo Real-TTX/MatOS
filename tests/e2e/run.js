@@ -2142,11 +2142,19 @@ async function homeMenuDockFolders(page, signedIn) {
       const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expectTrue(wide <= 0, mode + ': nothing sideways');
       await p.keyboard.press('Escape');
-      if (mode !== 'phone') {
-        await p.click('.os-status__brand');
-        expectTrue(await p.locator('#os-brand-menu').isVisible(), mode + ': the menu of MatOS');
-        await p.keyboard.press('Escape');
-      }
+      await p.click('.os-status__brand');
+      const brandMenu = p.locator('#os-brand-menu');
+      expectTrue(await brandMenu.isVisible(), mode + ': the menu of MatOS');
+      const inside = async loc => { const b = await loc.boundingBox(); const v = p.viewportSize(); return b.x >= 0 && b.y >= 0 && b.x + b.width <= v.width && b.y + b.height <= v.height; };
+      expectTrue(await inside(brandMenu), mode + ': the menu is on the screen');
+      await p.click('#os-brand-menu [data-os-sub]');
+      expectTrue(await p.locator('#os-settings-menu').isVisible() && await inside(p.locator('#os-settings-menu')), mode + ': the settings open on the screen');
+      await p.click('#os-settings-menu [data-window="/Settings/Engines"]');
+      await p.waitForFunction(() => location.hash === '#/Settings/Engines');
+      expectTrue(!(await brandMenu.isVisible()), mode + ': a part of the settings in a window, the menu closed');
+      await p.click('.os-status__brand');
+      await p.click('#os-brand-menu [data-os-do="close-all"]');
+      await p.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
       await p.request.delete(BASE + '/api/home', { headers: { RequestVerificationToken: t } });
       await ctx.close();
     }
