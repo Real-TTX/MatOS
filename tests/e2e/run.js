@@ -4,7 +4,7 @@
 // in Production, or a second MatOS with its own volume), then  node run.js --first-start [url]. It creates the account anna@example.com and stops on the
 // screen of the engines (its Next starts real installs): MATOS_FIRST_START_INSTALL=1 goes on, and the engines are installed.
 // It signs in with the account of the development stack (admin@example.com / Start12345, set MATOS_USER and MATOS_PASSWORD for another one) and
-// changes nothing that it does not remove again: the one schedule it creates is deleted at the end. Exit code 1 when a check fails.
+// changes nothing that it does not remove again: the plans and targets it creates are deleted at the end. Exit code 1 when a check fails.
 // After a first start the person signs in through MatIdentity (MatOS forgot the local password, docs/ARCHITECTURE.md "The first start"): MATOS_SSO=1 signs in there.
 // A test install reached at its free address through a local edge (CLAUDE.md, "Testing the engines"): MATOS_BROWSER_ARGS passes arguments to the browser
 // (--host-resolver-rules="MAP *.<name>.my.mattiverse.de:443 127.0.0.1:18443"), MATOS_INSECURE=1 accepts a certificate of a test CA.
@@ -21,6 +21,9 @@
 // The home screen: the menu of MatOS behind the logo, the dock the person keeps (by its menu and by dragging), the folders of the person (an app dropped on
 // another, in and out, renamed, deleted), a stopped app's widget at its place, the widget gallery (add, remove, restore by a click or a drag), the size handle and a
 // widget moved to another page. MATOS_E2E_ONLY=home runs only that section.
+// The backup plans: MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:none|explicit|implicit]" (a throwaway FTP server in the shared network) and
+// MATOS_E2E_BACKUP_APP=<slug of an installed app> make an FTP target, a volume and a plan for the app and the volume, run it, restore the volume as a copy and
+// remove all of it again. MATOS_E2E_ONLY=backups runs only that section.
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
 
@@ -55,7 +58,7 @@ function expectEqual(actual, expected, what) {
 }
 
 const pages = [
-  '/', '/Apps', '/Store', '/Store/Install?id=matfile', '/Backups', '/Backups?tab=schedules', '/Backups/Create', '/Backups/ScheduleEdit', '/Backups/Targets', '/Backups/TargetEdit', '/Volumes', '/Volumes/Edit', '/Jobs', '/Tasks',
+  '/', '/Apps', '/Store', '/Store/Install?id=matfile', '/Backups', '/Backups/Create', '/Backups/Plan', '/Backups/Targets', '/Backups/TargetEdit', '/Volumes', '/Volumes/Edit', '/Jobs', '/Tasks',
   '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Updates', '/Settings/System', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
   '/Notifications',
   '/Start',
@@ -119,8 +122,11 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home'].includes(process.env.MATOS_E2E_ONLY)) {
-    if (process.env.MATOS_E2E_ONLY === 'home') {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'backups') {
+      console.log('Backup plans');
+      await backupPlans(page);
+    } else if (process.env.MATOS_E2E_ONLY === 'home') {
       console.log('The menu of MatOS, the dock and the folders');
       await homeMenuDockFolders(page, signedIn);
     } else if (process.env.MATOS_E2E_ONLY === 'notifications') {
@@ -679,7 +685,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
 
   console.log('Forms');
   await check('a required field says what to do, in the field and in the summary', async () => {
-    await page.goto(BASE + '/Backups/ScheduleEdit');
+    await page.goto(BASE + '/Backups/TargetEdit');
     await page.fill('#Input_Name', '');
     await page.click('form.mat-form button[type=submit]:not([formnovalidate])');
     await page.waitForTimeout(200);
@@ -712,22 +718,28 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     }
     expectEqual(/MatIdentity/.test(await page.locator('[aria-label="Second step"]').innerText()), false, 'the tab does not name the engine');
   });
-  await check('a saved schedule is a toast once, and deleting it asks first', async () => {
-    await page.goto(BASE + '/Backups/ScheduleEdit');
-    await page.fill('#Input_Name', 'E2E schedule');
-    await page.click('form.mat-form button[type=submit]:not([formnovalidate])');
-    await page.waitForURL(/tab=schedules/);
+  await check('a saved plan is a toast once, and deleting it asks first', async () => {
+    await page.goto(BASE + '/Backups/Plan');
+    expectTrue(await page.locator('[data-show-value="chosen"]').isHidden(), 'All apps is the first choice: the lists are hidden');
+    expectEqual(await page.locator('input[name="Input.TimeZone"]').inputValue() !== '', true, 'the browser named its time zone');
+    await page.check('input[name="Input.Repeat"][value="Weekly"]');
+    expectTrue(await page.locator('#Input_Weekday').isVisible() && await page.locator('#Input_Time').isVisible(), 'every week asks for the day and the time');
+    await page.check('input[name="Input.Repeat"][value="Daily"]');
+    expectTrue(await page.locator('#Input_Weekday').isHidden(), 'every day does not ask for the day');
+    await page.fill('#Input_Name', 'E2E plan');
+    await Promise.all([page.waitForURL(u => u.pathname === '/Backups'), page.click('form.mat-form button[type=submit]:not([formnovalidate])')]);
     await page.waitForTimeout(400);
     expectTrue(await page.locator('.mat-toast').count() >= 1, 'a toast says it was saved');
-    await page.goto(BASE + '/Backups?tab=schedules');
+    const row = page.locator('[data-plans] tr[data-plan="E2E plan"]');
+    expectEqual(await row.count(), 1, 'the plan is listed');
+    expectTrue(/Every day at 03:00/.test(await row.innerText()), 'it says when in words: ' + await row.innerText());
+    await page.goto(BASE + '/Backups');
     await page.waitForTimeout(400);
     expectEqual(await page.locator('.mat-toast').count(), 0, 'not shown a second time');
-    await page.locator('table.mat-table tbody tr', { hasText: 'E2E schedule' }).locator('a[href*="ScheduleEdit"]').first().click();
-    await page.click('button[formaction*="Delete"], button[asp-page-handler=Delete], form.mat-form button.mat-btn--danger');
+    await page.locator('[data-plans] tr[data-plan="E2E plan"] form[action*="DeletePlan"] button').click();
     expectEqual(await page.locator('dialog.mat-dialog[open]').count(), 1, 'a dialog asks');
-    await page.locator('dialog.mat-dialog[open] .mat-btn--danger').click();
-    await page.waitForURL(/tab=schedules/);
-    expectEqual(await page.locator('table.mat-table tbody tr', { hasText: 'E2E schedule' }).count(), 0, 'the schedule is gone');
+    await Promise.all([page.waitForNavigation(), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+    expectEqual(await page.locator('[data-plans] tr[data-plan="E2E plan"]').count(), 0, 'the plan is gone');
   });
   await check('backup targets: a third tab, a form per kind, a test, a password never shown again, deleting asks first', async () => {
     await page.goto(BASE + '/Backups/Targets');
@@ -775,8 +787,8 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     expectEqual(await page.locator('#Input_Password').getAttribute('placeholder'), 'Stored', 'the field says a password is stored');
     expectEqual(await page.locator('#Input_Kind').getAttribute('type'), 'hidden', 'the kind stays');
 
-    await page.goto(BASE + '/Backups/ScheduleEdit');
-    expectTrue(await page.locator('#Input_Target option', { hasText: 'E2E target' }).count() === 1, 'a schedule can keep its backups at the target');
+    await page.goto(BASE + '/Backups/Plan');
+    expectTrue(await page.locator('#Input_Target option', { hasText: 'E2E target' }).count() === 1, 'a plan can keep its backups at the target');
     await page.goto(BASE + '/Backups/Create');
     if (await page.locator('#Destination').count() === 1) {
       expectTrue(await page.locator('#Destination option', { hasText: 'E2E target' }).count() === 1, 'a backup by hand can go to the target');
@@ -790,6 +802,8 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.waitForURL(/\/Backups\/Targets/);
     expectEqual(await page.locator('table.mat-table tbody tr', { hasText: 'E2E target' }).count(), 0, 'the target is gone');
   });
+  console.log('Backup plans');
+  await backupPlans(page);
   console.log('Nodes');
   await nodes(page);
   console.log('Volumes and the file explorer');
@@ -1381,6 +1395,148 @@ async function volumes(page) {
     expectEqual(await page.locator(`tr[data-volume="${local}"]`).count(), 0, 'gone: ' + await toast());
   });
 }
+
+// The backup plans (docs/ARCHITECTURE.md "Backup plans"): an FTP target (MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:<none|explicit|implicit>]", a throwaway
+// FTP server in the shared network), a volume with a file, a plan for one app (MATOS_E2E_BACKUP_APP, the slug of an installed app) and that volume, by hand, to the
+// target; Run now, the history, the volume restored as a copy (its file read back), the download; then everything it made is removed again.
+async function backupPlans(page) {
+  if (!process.env.MATOS_E2E_FTP || !process.env.MATOS_E2E_BACKUP_APP) {
+    console.log('  (MATOS_E2E_FTP and MATOS_E2E_BACKUP_APP run a plan for real)');
+    return;
+  }
+
+  const [host, port, user, password, folder, encryption = 'none'] = process.env.MATOS_E2E_FTP.split(':');
+  const app = process.env.MATOS_E2E_BACKUP_APP;
+  const volume = 'e2e-backup';
+  const target = 'E2E FTP';
+  const plan = 'E2E backup plan';
+  const content = 'plan-' + Date.now();
+  const toast = async () => (await page.locator('.mat-toast, .mat-alert').allInnerTexts()).join(' | ');
+  let appName = app;
+  let copy = null;
+  const submit = 'form.mat-form button[type=submit]:not([formnovalidate]):not([formaction*="Test"])';
+
+  await check('backup plans: an FTP target is made, tested, and its password is never shown again', async () => {
+    await page.goto(BASE + '/Backups/TargetEdit');
+    expectEqual(await page.locator('#Input_Kind option[value="Ftp"]').count(), 1, 'FTP is a kind (the engine has it)');
+    await page.selectOption('#Input_Kind', 'Ftp');
+    expectTrue(await page.locator('#Input_FtpHost').isVisible() && await page.locator('#Input_Host').isHidden(), 'the fields of FTP show, those of SFTP hide');
+    await page.fill('#Input_Name', target);
+    await page.fill('#Input_FtpHost', host);
+    await page.fill('#Input_FtpPort', port);
+    await page.selectOption('#Input_Encryption', encryption);
+    await page.fill('#Input_FtpFolder', folder);
+    await page.fill('#Input_FtpUsername', user);
+    await page.fill('#Input_FtpPassword', password);
+    await Promise.all([page.waitForURL(/handler=Test/), page.click('button[formaction*="Test"]')]);
+    expectEqual(await page.locator('[data-target-test].mat-alert--success').count(), 1, 'the connection works: ' + await page.locator('[data-target-test]').innerText());
+    await page.fill('#Input_FtpPassword', password);
+    await Promise.all([page.waitForURL(u => u.pathname === '/Backups/Targets'), page.click(submit)]);
+    const row = page.locator('table.mat-table tbody tr', { hasText: target });
+    expectTrue((await row.innerText()).includes('FTP / FTPS'), 'listed with its kind: ' + await toast());
+    await row.locator('a[href*="TargetEdit"]').first().click();
+    expectTrue(!(await page.content()).includes(password), 'the stored password is not in the page');
+    expectEqual(await page.locator('#Input_FtpPassword').getAttribute('placeholder'), 'Stored', 'the field says a password is stored');
+  });
+
+  await check('backup plans: a volume of this machine with a file in it', async () => {
+    await page.goto(BASE + '/Volumes/Edit');
+    await page.fill('#Input_Name', volume);
+    await page.selectOption('#Input_Kind', 'Local');
+    await Promise.all([page.waitForURL(u => u.pathname === '/Volumes'), page.click(submit)]);
+    execFileSync('docker', ['run', '--rm', '-v', `${volume}:/data`, 'busybox:latest', 'sh', '-c', `echo ${content} > /data/e2e-backup.txt`]);
+  });
+
+  await check('backup plans: one guided form makes a plan for one app and one volume, by hand, to the target', async () => {
+    await page.goto(BASE + '/Backups/Plan');
+    await page.check('input[name="Input.What"][value="chosen"]');
+    const appBox = page.locator(`input[name="Input.Apps"][value="${app}"]`);
+    expectEqual(await appBox.count(), 1, `the app ${app} is offered`);
+    appName = (await page.locator('label.mat-check', { has: appBox }).innerText()).trim();
+    await appBox.check();
+    await page.check(`input[name="Input.Volumes"][value="${volume}"]`);
+    await page.check('input[name="Input.Repeat"][value="Manual"]');
+    expectTrue(await page.locator('#Input_Time').isHidden(), 'by hand only asks for no time');
+    await page.check('input[name="Input.KeepMode"][value="last"]');
+    await page.fill('#Input_KeepLast', '3');
+    await page.selectOption('#Input_Target', { label: `${target} (FTP / FTPS)` });
+    await page.fill('#Input_Name', plan);
+    await Promise.all([page.waitForURL(u => u.pathname === '/Backups'), page.click('form.mat-form button[type=submit]:not([formnovalidate])')]);
+    const row = page.locator(`[data-plans] tr[data-plan="${plan}"]`);
+    expectEqual(await row.count(), 1, 'the plan is listed: ' + await toast());
+    const text = await row.innerText();
+    for (const words of ['By hand only', target, 'the last 3', appName, volume, 'Not yet']) {
+      expectTrue(text.includes(words), `the row says ${words}: ${text}`);
+    }
+  });
+
+  await check('backup plans: Run now runs it, the plan says OK with the size, the history has the app and the volume', async () => {
+    await page.goto(BASE + '/Backups');
+    await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator(`[data-plans] tr[data-plan="${plan}"] form[action*="handler=Run"] button`).click()]);
+    await jobEnds(page, 10);
+    await page.goto(BASE + '/Backups');
+    const row = page.locator(`[data-plans] tr[data-plan="${plan}"]`);
+    const text = await row.innerText();
+    expectTrue(/OK/.test(text) && /[0-9.,]+ (B|KB|MB|GB)/.test(text), 'the last run is OK, with its size: ' + text);
+    await page.goto(BASE + '/Backups?plan=' + encodeURIComponent(plan));
+    expectEqual(await page.locator(`[data-history] tr[data-backup="${volume}"]`).count(), 1, 'the backup of the volume');
+    expectEqual(await page.locator(`[data-history] tr[data-backup="${appName}"]`).count(), 1, 'the backup of the app');
+    expectTrue((await page.locator(`[data-history] tr[data-backup="${volume}"]`).innerText()).includes(target), 'kept at the target');
+  });
+
+  await check('backup plans: the backup of the volume downloads', async () => {
+    await page.goto(BASE + '/Backups?plan=' + encodeURIComponent(plan));
+    const href = await page.locator(`[data-history] tr[data-backup="${volume}"] a[href*="handler=Download"]`).getAttribute('href');
+    const response = await page.request.get(BASE + href);
+    expectEqual(response.status(), 200, 'the download');
+    expectTrue((await response.body()).length > 512, 'it has the archive');
+  });
+
+  await check('backup plans: the volume is restored as a copy beside it, with its file', async () => {
+    await page.goto(BASE + '/Backups?plan=' + encodeURIComponent(plan));
+    await page.locator(`[data-history] tr[data-backup="${volume}"] a[href*="/Backups/Restore"]`).click();
+    await page.check('input[name="Mode"][value="copy"]');
+    copy = await page.locator('input[name^="Names["]').first().inputValue();
+    expectTrue(copy.startsWith(volume + '-copy-'), 'the copy gets a name of its own: ' + copy);
+    await page.click('form.mat-form button.mat-btn--danger');
+    await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+    await jobEnds(page, 6);
+    const read = execFileSync('docker', ['run', '--rm', '-v', `${copy}:/d`, 'busybox:latest', 'cat', '/d/e2e-backup.txt']).toString().trim();
+    expectEqual(read, content, 'the file of the copy');
+    await page.goto(BASE + '/Volumes');
+    expectEqual(await page.locator(`tr[data-volume="${copy}"]`).count(), 1, 'the copy is listed under Volumes');
+  });
+
+  await check('backup plans: the backups, the plan, the target and the volumes are removed again', async () => {
+    for (const subject of [volume, appName]) {
+      await page.goto(BASE + '/Backups?plan=' + encodeURIComponent(plan));
+      const row = page.locator(`[data-history] tr[data-backup="${subject}"]`).first();
+      if (await row.count() === 0) { continue; }
+      await row.locator('form[action*="handler=Delete"] button').click();
+      await Promise.all([page.waitForNavigation(), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+    }
+
+    await page.goto(BASE + '/Backups');
+    await page.locator(`[data-plans] tr[data-plan="${plan}"] form[action*="DeletePlan"] button`).click();
+    await Promise.all([page.waitForNavigation(), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+    expectEqual(await page.locator(`[data-plans] tr[data-plan="${plan}"]`).count(), 0, 'the plan is gone');
+
+    await page.goto(BASE + '/Backups/Targets');
+    await page.locator('table.mat-table tbody tr', { hasText: target }).locator('a[href*="TargetEdit"]').first().click();
+    await page.click('form.mat-form button.mat-btn--danger');
+    await Promise.all([page.waitForNavigation(), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+    await page.goto(BASE + '/Backups/Targets');
+    expectEqual(await page.locator('table.mat-table tbody tr', { hasText: target }).count(), 0, 'the target is gone: ' + await toast());
+
+    for (const name of [copy, volume].filter(Boolean)) {
+      await page.goto(`${BASE}/Volumes/Edit?name=${name}`);
+      await page.click('form.mat-form button.mat-btn--danger');
+      await Promise.all([page.waitForURL(u => u.pathname === '/Volumes'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      expectEqual(await page.locator(`tr[data-volume="${name}"]`).count(), 0, `the volume ${name} is gone: ` + await toast());
+    }
+  });
+}
+
 
 async function firstStart(browser, errors) {
   console.log('The first start');
