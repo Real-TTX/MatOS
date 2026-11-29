@@ -248,7 +248,9 @@ public class IndexModel : PageModel
         }
 
         Running = Tiles.Count(t => t.Status.Css == "online");
-        Additions = await _home.BuildAsync(Tiles.Select(t => t.App), isAdmin, Request, ct, person);
+        // an app Docker says does not run is not asked: its launchers and widgets stay, asleep (only when Docker answers, else every app would look stopped)
+        var notRunning = Engine.Available ? Tiles.Where(t => t.Status.Css != "online").Select(t => t.App.Id).ToHashSet() : null;
+        Additions = await _home.BuildAsync(Tiles.Select(t => t.App), isAdmin, Request, ct, person, notRunning);
 
         if (isAdmin)
         {
@@ -357,11 +359,22 @@ public class IndexModel : PageModel
             byKey.TryAdd(item.Key, item);
         }
 
+        var layout = User.GetUserId() is { } userId ? await _users.GetHomeLayoutAsync(userId, HttpContext.RequestAborted) : HomeLayout.Empty;
+
+        // A widget of an app the person placed, while the app is not running and said nothing since MatOS started (else HomeContributions has it from what the
+        // app said last): it keeps its place and the size the person chose, asleep, instead of dropping out of the arrangement.
+        foreach (var key in layout.Pages.SelectMany(p => p).Concat(layout.Hidden).Where(k => !byKey.ContainsKey(k)))
+        {
+            if (AsleepWidget(key, layout) is { } asleep)
+            {
+                byKey[key] = asleep;
+            }
+        }
+
         var keys = byKey.Keys.ToList();
         var asItComes = new List<IReadOnlyList<string>> { keys.Where(k => !MachineKeys.Contains(k)).ToList(), MachineKeys.Where(byKey.ContainsKey).ToList() }
             .Where(p => p.Count > 0)
             .ToList();
-        var layout = User.GetUserId() is { } userId ? await _users.GetHomeLayoutAsync(userId, HttpContext.RequestAborted) : HomeLayout.Empty;
         HomeItem Sized(string key)
         {
             var item = byKey[key];
@@ -397,6 +410,23 @@ public class IndexModel : PageModel
         var inDock = layout.DockOr(DockAsItComes.Select(a => a.Key).ToList(), dockable.Keys);
         Dock = inDock.Select(k => dockable[k]).ToList();
         DockSpare = dockable.Values.Where(d => !inDock.Contains(d.Key)).ToList();
+    }
+
+    /// <summary>
+    /// The place of a widget (<paramref name="key"/>, <c>w:&lt;slug&gt;/&lt;widget&gt;</c>) of an app that is installed but not running and gave nothing since MatOS started:
+    /// asleep, with its id in words and the size the person chose (else small). Null for any other key, and for an app that runs (it no longer has that widget).
+    /// </summary>
+    private HomeItem? AsleepWidget(string key, HomeLayout layout)
+    {
+        if (!HomeLayout.TryAppWidget(key, out var slug, out var id) || Tiles.FirstOrDefault(t => t.App.Slug == slug) is not { } tile || tile.Status.Css == "online")
+        {
+            return null;
+        }
+
+        var size = layout.SizeOf(key, HomeLayout.SizeNames, "small");
+        var widget = new MatOS.Core.Integrations.PlatformWidget(id, HomeLayout.WidgetName(id), "stat", size);
+        var view = new AppWidgetView(tile.App, widget, SizeCss(size), "apps", null, null, null, "ok", null, [], Asleep: true);
+        return new HomeItem(key, HomeKind.AppWidget, $"{widget.Label} · {tile.App.Name}", view, HomeLayout.SizeNames, size, size);
     }
 
     /// <summary>The newest backup in any engine (MatDock keeps its own); a MatDock that does not answer in time leaves the widget at what MatOS knows itself.</summary>

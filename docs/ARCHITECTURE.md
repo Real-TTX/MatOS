@@ -709,6 +709,11 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   `/api/widgets/{id}`; `_AppWidgetBody`). Who sees what follows `audience` (`admin` for administrators); widgets with the values of the `person` who is looking are left out
   until MatOS can ask an app on a person's behalf. The definitions and values are asked with a short timeout and kept a little while (`AppManifests`, `ManifestCache`),
   so a slow or stopped app does not hold the home screen up; a widget with `refresh` makes the home screen reload itself that often (at least every 30 s).
+  - **A stopped app keeps its widgets and launchers in their places** (the owner's wish of 2026-11-29). An app Docker says does not run is not asked at all, and one that does
+    not answer in time is treated alike: its launchers and widgets come from the last definition it gave while this MatOS runs (`AppManifests.LastKnown`, kept 30 days),
+    asleep (`AppWidgetView.Asleep`, `data-asleep`): the same place and size, its head, and one calm line ("Stopped", "Not answering"; "Back when MatDo runs"); it opens the
+    app's page, where it is started. The home screen then looks again every minute, so the values come back by themselves. When the app said nothing since MatOS started,
+    a widget the person placed keeps its place too (`IndexModel.AsleepWidget`: its id in words, the size the person chose), so a save meanwhile never drops it.
 - **The person arranges it, the account keeps it** (`js/os.js`, `Core/Users/HomeLayout.cs`, `User.HomeLayout` as JSON, `PUT` / `DELETE /api/home` with the anti-forgery token
   in the header `RequestVerificationToken`). Every thing of the home screen has a key (`w:today`, `w:<slug>/<widget>`, `a:<slug>`, `a:<slug>/<launcher>`, `s:jobs`, `f:system`, a folder of the person's `f:<id>`;
   `IndexModel.ArrangeAsync`); the layout is the pages with their keys in order, the keys taken off the screen, the size chosen for a widget, the dock and the folders. The page draws it as the

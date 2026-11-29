@@ -780,3 +780,10 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-about[open] { animation: none; }
   .os-editing .os-dock__kept > .os-dock__app, .os-editing .os-folder__grid > [data-home-key] { animation: none; }
 }
+
+/* ---- A widget whose app does not answer (stopped, or not in time): its place and size stay, its head quiet, one calm line instead of values ---- */
+.os-widget--asleep .os-widget__head { opacity: .7; }
+.os-widget--asleep .os-widget__empty .mat-icon { color: var(--os-fg-soft); opacity: 1; }
+.os-widget--asleep .os-widget__empty > span { font-weight: 600; color: var(--os-fg); }
+.os-widget--asleep .os-widget__empty small { font-size: 12px; color: var(--os-fg-soft); }
+.os-w2.os-widget--asleep .os-widget__empty small { display: none; }
