@@ -231,6 +231,26 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.keyboard.press('Escape');
     expectTrue(!(await page.locator('#os-folder-system').isVisible()), 'Escape closes it');
   });
+  await check('a wallpaper saved in its window shows on the home screen at once, without a reload', async () => {
+    await page.goto(BASE + '/#/Account/Profile?tab=home');
+    const desk = () => page.getAttribute('.os-desktop', 'data-wallpaper');
+    const before = await desk();
+    const radios = win().locator('form[data-os-wallpaper] input[name=wallpaper]');
+    await radios.first().waitFor();
+    const target = (await radios.evaluateAll(r => r.map(x => x.value))).find(id => id !== before && id !== 'none');
+    await page.evaluate(() => { window.mvNoReload = true; });
+    const save = async id => {
+      await win().locator(`input[name=wallpaper][value="${id}"]`).check({ force: true });
+      await win().locator('form[data-os-wallpaper] button[type=submit]').click();
+      await page.waitForFunction(t => document.querySelector('.os-desktop').getAttribute('data-wallpaper') === t, id, { timeout: 10000 });
+    };
+    await save(target);
+    expectTrue(await page.evaluate(() => window.mvNoReload === true), 'the home screen did not reload');
+    await save(before);
+    expectEqual(await desk(), before, 'put back');
+    await page.click('.os-window.is-active .os-lights [data-win-close]');
+    await noWindows();
+  });
   await check('a part of MatOS opens in a window: a title, the page without its menu, Back', async () => {
     await page.goto(BASE + '/');
     await page.click('.os-dock a[data-window="/Store"]');

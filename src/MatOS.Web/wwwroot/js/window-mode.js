@@ -75,5 +75,14 @@
     });
   }
 
-  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', tabs); } else { tabs(); }
+  // The saved wallpaper of the account (the page Account, Home screen: data-os-wallpaper): the home screen behind takes it at once (the message mv-wallpaper),
+  // it never reloads by itself.
+  function wallpaper() {
+    var el = document.querySelector('[data-os-wallpaper]');
+    if (!el) { return; }
+    window.top.postMessage({ type: 'mv-wallpaper', id: el.getAttribute('data-os-wallpaper'), dark: el.getAttribute('data-os-wallpaper-dark') === 'true' }, location.origin);
+  }
+
+  function ready() { tabs(); wallpaper(); }
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', ready); } else { ready(); }
 })();
