@@ -282,8 +282,8 @@ Open **http://localhost:8030** and the assistant of the first start takes over, 
 1. **Welcome**: it checks that this computer is ready (and says the one line to add when the Docker socket is missing).
 2. **Your account**: your name, your e-mail (it is your user name) and a password.
 3. **Engines**: what MatOS installs, in plain words. *Next* starts the app manager and mail right away, while you answer the next question.
-4. **How do you reach your apps?** A free address `<name>.my.mattiverse.de` (recommended: from anywhere, HTTPS included, no router settings),
-   your own domain with the account of its DNS provider, or only at home. *Advanced* has the address of this computer.
+4. **How do you reach your apps?** A free address `<name>.my.mattiverse.de` (recommended: from anywhere, HTTPS included, no router settings; it comes
+   with a free Mattiverse account: MatOS shows a code, you confirm it in the browser), your own domain with the account of its DNS provider, or only at home. *Advanced* has the address of this computer.
 5. **Set up MatOS**: one button. A calm screen shows every step (the app manager, web addresses and HTTPS, the address updater, one sign-in
    for all apps, mail, your address) as it happens, with *Try again* and the details for a step that did not work. The last step
    checks whether your apps can be reached from the internet, and the end says it in one sentence.
@@ -424,12 +424,17 @@ Claude Desktop (`claude_desktop_config.json`, through [`mcp-remote`](https://www
 
 How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) "MCP".
 
-## MatOS Services
+## MatOS Services: the Mattiverse Cloud
 
-The free address `<name>.my.mattiverse.de` and the tunnel come from **MatOS Services** (`services.mattiverse.de`, its own project in
+The free address `<name>.my.mattiverse.de` and the tunnel come from **MatOS Services**, the **Mattiverse Cloud** (`services.mattiverse.de`, its own project in
 `src/MatOS.Services` and its own image `ghcr.io/real-ttx/matos-services`; the contract is [docs/SERVICES.md](docs/SERVICES.md)). It hands out
 the names, answers the DNS of the zone `my.mattiverse.de`, passes visitors through to a MatOS behind a router (TLS is never decrypted on the
-way), checks from outside whether a MatOS can be reached directly, and offers DynDNS for everybody at `my.mattiverse.de`.
+way), checks from outside whether a MatOS can be reached directly, and offers DynDNS names for routers and scripts.
+
+The cloud features need a free **Mattiverse account** (an e-mail address confirmed by a link, a password, an optional second step); **MatOS itself never
+needs one**: at home or with a domain of your own it works without. A MatOS signs in with a code you confirm in the browser (it never sees your password).
+The account's **portal** (`/account`) shows your MatOS (online or not, the route, the addresses, the last check from outside), your addresses (one or more,
+each for one MatOS or a router; add, assign, give back) and the account itself (e-mail, password, sessions, deleting it and its data).
 
 Its operator has an **admin area** at `/admin`, in the same look as every Mat app: the installations with their tunnels and own domains,
 block, disconnect or give back a name (each written to a history), the accounts, and **statistics** of the traffic, the visitors, the tunnels,
@@ -559,6 +564,7 @@ GitHub Action, which also builds the multi-arch image (`amd64`, `arm64`).
 | MatOS updates itself; automatic updates of the apps, the engines and MatOS at night | ✅ |
 | The free address and the tunnel of MatOS Services, reached from anywhere (direct or tunnel, chosen by itself) | ✅ |
 | MatOS Services: admin area and statistics | ✅ |
+| The Mattiverse Cloud: accounts, MatOS signs in with a code, several addresses per account, the portal | ✅ (built, deployed on the owner's go) |
 | People, groups and access through MatIdentity; a second step for the sign-in (authenticator, passkeys) | ✅ |
 | A home screen you arrange yourself (pages, dragging, sizes of widgets, kept with your account) | ✅ |
 | Widgets with the data of the person who is looking | planned |

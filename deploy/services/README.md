@@ -66,6 +66,11 @@ SERVER1_IPV4=203.0.113.10
 # SERVER1_IPV6=2001:db8::10
 MATOS_SERVICES_ADMIN_EMAIL=you@example.com
 MATOS_SERVICES_ADMIN_PASSWORD=a-long-random-password
+# The mails of the Mattiverse accounts (an SMTP submission account; without it the sign-up stays closed):
+MATOS_SERVICES_MAIL_HOST=smtp.example.com
+MATOS_SERVICES_MAIL_USER=cloud@mattiverse.de
+MATOS_SERVICES_MAIL_PASSWORD=the-password-of-that-mailbox
+# MATOS_SERVICES_MAIL_FROM=Mattiverse Cloud <cloud@mattiverse.de>
 EOF
 docker compose up -d
 curl -s http://127.0.0.1:8080/healthz    # ok
@@ -73,6 +78,12 @@ curl -s http://127.0.0.1:8080/healthz    # ok
 
 (The file is in the repository `Real-TTX/MatOS` (called Mattiverse until 2026-11). Until the branch `feature/matos` is merged into
 `main`, copy the file instead.)
+
+**The Mattiverse Cloud** (docs/SERVICES.md "Mattiverse accounts"): the portal is `https://services.mattiverse.de/account` and the address MatOS shows with its
+code `https://services.mattiverse.de/link`, both behind the same route to 8080 as the API (nothing to add at the proxy). The sign-up needs the mail settings
+above (STARTTLS on 587; the sender's domain needs SPF and DKIM at its provider for the mails to arrive); without them the page says it is not open yet. New
+names need an account from this version on (`MATOS_SERVICES_ACCOUNTS_REQUIRED=true`, the default): names registered before keep working, and a MatOS that signs
+in claims its own. Set it to `false` only to take new names without an account again for a while.
 
 The admin area is `https://services.mattiverse.de/admin`. `MATOS_SERVICES_ADMIN_EMAIL` and `MATOS_SERVICES_ADMIN_PASSWORD` go together (set both
 or neither; the service does not start with only one): they create the first administrator once, on the first start without any account. The

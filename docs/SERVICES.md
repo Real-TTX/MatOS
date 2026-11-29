@@ -1,7 +1,8 @@
-# MatOS Services (`services.mattiverse.de`)
+# MatOS Services: the Mattiverse Cloud (`services.mattiverse.de`)
 
-MatOS is for people who do not know Docker, and most of them have no domain of their own. MatOS Services gives such an installation a
-**free address**: the person picks a name in the setup assistant (`anna`), the service checks that it is free, and from then on
+MatOS is for people who do not know Docker, and most of them have no domain of their own. MatOS Services, shown to people as the **Mattiverse Cloud**,
+gives such an installation a **free address**: the person signs in with a **Mattiverse account** (below), picks a name in the setup assistant (`anna`), the
+service checks that it is free, and from then on
 
 | | |
 |---|---|
@@ -14,6 +15,101 @@ with a real HTTPS certificate, reachable from anywhere, **without a domain, a DN
 It is one container (`ghcr.io/real-ttx/matos-services`, project `src/MatOS.Services`) that runs on the owner's server1. One instance serves
 every MatOS installation. It is the provider of the hosted address that MatDesign's `docs/APP-MODEL.md` foresees ("a hosted `dns.record` for people without
 their own domain").
+
+## Mattiverse accounts
+
+The cloud features need an account: **MatOS itself works fully without one** (at home, or with a domain of its own and its DNS account); a free address,
+the tunnel, the port check of MatOS and new DynDNS names come with a Mattiverse account. MatOS never refuses to run without one.
+
+- **Sign-up** (`/account/signup`): the e-mail address is the user name, the password follows the rules of every Mat app (`AccountRules` of MatOS.Core,
+  linked: 8 to 128 characters, none of the passwords tried first, not the e-mail address), PBKDF2 as MatOS's hasher writes it. The account waits for its
+  **confirmation**: a mail with a link of a single use (24 hours); opening it shows a button (a POST confirms, so a mail scanner that opens every link
+  confirms nothing). Until then nothing of the cloud can be used and the sign-in says so (with *Send the link again*). The page says the same for a known
+  address: a confirmed account gets a mail that says somebody tried (nobody learns which addresses have an account); one that still waits gets the new
+  password and a new link (the link always confirms the password chosen last, so somebody who signed up with another person's address first gains nothing).
+  An account never confirmed is removed after `Services__Accounts__UnconfirmedDays` (7). New accounts per address: `SignUpsPerIpPerDay` (5, an IPv6
+  address counts as its /48).
+- **Sign-in** (`/account/signin`): limited like the admin area's (20 forms a minute per address, `AccountGuard`: 5 wrong passwords per e-mail address
+  and network lock it for 15 minutes from there, 30 of everybody a minute stop the sign-in from unknown networks), its own counts. The **second step** is a
+  time-based code (TOTP, RFC 6238, any authenticator app; the QR code is drawn by the page) with ten **recovery codes** (shown once, kept as hashes, each used
+  once); a code is taken once. The page of the code carries a protected ticket of five minutes in the form, never in the address.
+- **Sessions**: a cookie of its own (`matos-services.account`, path `/account`, `HttpOnly`, `SameSite=Lax` so the link from MatOS arrives signed in,
+  `Secure` behind https) holds a token; the table `AccountSession` keeps only its SHA-256 and the **network** of the sign-in (an IPv4 /24, an IPv6 /48), not
+  the address. 30 days, sliding; the portal lists them and ends one or all others. A new password ends every other session.
+- **A new password** (`/account/forgot`, `/account/reset`): a link of one hour; the page says the same whether an account has the address.
+  **Another address**: a link to the new address (24 hours) with the password; the old one stays until the link is opened.
+- **Deleting the account** (with the password and a checkbox): its names are given back (a blocked one stays blocked, without its account), its
+  installations, sessions and links go, and the row keeps no address and no password (`deleted-{id}`, soft deleted as every table of the service).
+- **The admin area** keeps its own accounts (`User`, `/admin`): an account of the cloud never opens it, and the two cookies never meet.
+
+### The mails
+
+The service sends few mails (the confirmation, a new password, a new address, "your account was deleted"), plain text, from `Services__Mail__From`
+(`Mattiverse Cloud <cloud@mattiverse.de>`) through **an SMTP submission account** (`Services__Mail__Host`, `Port` 587, `Security` `starttls` or
+`none`, `Username`, `Password`): any provider's, the mail account of mattiverse.de, or a MatSMTP relay user on server1. They leave out of the request
+(`MailQueue`: the time of an answer tells nobody whether a mail went), and a mail that cannot be sent is logged without its address. Without a host they are
+written as `.eml` files to `Services__Mail__PickupDirectory` (in Development `{DataPath}/mail`, which the browser checks read); **outside Development without
+either the sign-up is closed** ("not open yet"), since nobody could confirm an address. The sender's domain needs SPF/DKIM at its provider; that is the
+provider's setup, not this service's. The relay for MatOS's own notifications ("The notification relay" below) is another matter and stays designed only.
+
+## Linking a MatOS
+
+MatOS signs in with the account **without ever seeing the password**: the device flow of RFC 8628.
+
+1. In MatOS (the first start, step *How do you reach your apps?*, or *Settings, Address*), *Sign in with your Mattiverse account*: MatOS asks
+   `POST /api/v1/link {label, version}` and gets a **device code** (its secret) and a **user code** of eight letters (`BCDF-GHJK`; no vowels, nothing that looks
+   alike), valid 15 minutes. It shows the code and *Open the Mattiverse Cloud* (`https://services.mattiverse.de/link?code=BCDF-GHJK`); *Create one* opens the
+   sign-up.
+2. The person signs in (or signs up, confirms, signs in) and sees on `/account/link` the code, the network MatOS asked from (an IPv4 /24, an IPv6 /48), its
+   version and its name (to change); *Link this MatOS* or *Refuse*. An account links at most `Services__Accounts__InstallationsPerAccount` (10).
+3. MatOS asks `POST /api/v1/link/token {deviceCode}` every 5 seconds: `authorization-pending`, `slow-down` (faster than that), `denied`, `expired` (also
+   after it was used once), or the **key of the installation** (`mvi_...`, 32 random bytes; the service keeps its SHA-256 in `Installation`), the e-mail
+   address and the installation. MatOS keeps the key protected (`SystemConfig.Cloud`).
+
+At most 10 links wait per network. The rows of `DeviceLink` keep the codes as hashes and go a day after they ran out.
+
+**A linked installation** calls with `Authorization: Bearer mvi_...` (every call keeps its last contact and its version from `User-Agent: MatOS/<version>`;
+MatOS calls `GET /api/v1/installation` every ten minutes, `CloudHeartbeat`). A key of a blocked account is refused like an unknown one.
+
+### Names from before the accounts
+
+Names registered before the accounts keep working with their keys, unchanged. Right after the link MatOS **claims** its name
+(`POST /api/v1/installation/claim {key}`): the name joins the account and is assigned to that installation; its key stays the same, so nothing changes for the
+tunnel. A claim is never refused for the limit (the name exists already), a name of another account is `claimed`. The admin area filters the names nobody
+claimed yet (*Held by an account: No*). Whether such names should end one day is the owner's decision; nothing ends them today.
+
+## Several addresses per account
+
+An account holds up to `Services__Accounts__AddressesPerAccount` (3) names, or the limit an administrator set for it (`Account.AddressLimit`; a lower limit
+takes nothing away, it stops new names). Every name it holds counts, a router's and an own domain's tunnel name too. A name is assigned to **one installation
+of the account at most** (`Instance.InstallationId`), or to none:
+
+- **For a MatOS**: MatOS gets it with `POST /api/v1/installation/addresses {name}` (assigned to itself, its key in the answer), or the portal makes one and
+  assigns it; MatOS uses a name the portal assigned to it (or to none) with `POST /api/v1/installation/addresses/{name}/use`, which gives it a new key.
+- **For a router or a script** (DynDNS): made in the portal, its key shown once with the settings of a FritzBox, ddclient, Matddns and curl; *New key* in the
+  portal makes another (the old one stops at once).
+- **The key belongs to whoever uses the name**: assigning it to another installation or to none, using it, or a new key gives it a new key; the old one stops
+  at once and its tunnel ends. An installation that is unlinked (in MatOS or in the portal) leaves its names with the account, assigned to none, with new keys.
+
+**Blocking an account** (admin area) ends its sessions, refuses its sign-in and the keys of its installations, and blocks every name it holds (`BlockedByAccount`:
+unblocking the account gives back only those blocks; a block of a name of its own stays).
+
+## The portal
+
+`/account`, on the host of the API only (`services.mattiverse.de`; in Development also the machine itself; never on the zone or below it, 404 there), Razor
+Pages in MatUi like the admin area (the layout `_Portal`: the menu *My MatOS*, *Addresses*, *Account*; `_Bare` with the brand *Mattiverse Cloud* for the pages
+before the sign-in), every form with the antiforgery token, the strict policy of the admin area with `no-referrer` (the links of the mails carry their token)
+and `noindex`. `/link?code=` leads to `/account/link?code=`.
+
+- **My MatOS**: each linked installation with its name, **online or offline** (a connected tunnel, or a call in the last 15 minutes), its **route**
+  (tunnel, direct, the tunnel not connected, no free address), its addresses, its version and when it was last seen; its page adds the **last port check**
+  (what MatOS asked with its key, in plain words) and renaming and unlinking it.
+- **Addresses**: every name of the account (for which MatOS or a router, the mode, the state); a new one (the live check of the name, for a MatOS or a router),
+  and each one's page: assign it, a new key (a router's), give it back.
+- **Account**: the e-mail address (and another one), the signed-in browsers (end one, end the others), the password, the second step (on with the QR code and
+  a code of the app, then the recovery codes once; off with the password), and deleting the account and its data.
+
+`/` of the host of the API is the start page of the Mattiverse Cloud (what it is, *Create an account*, *Sign in*).
 
 ## Two ways in: tunnel and direct
 
@@ -64,11 +160,20 @@ Configuration (environment, section `Services`):
 | `Services__Edge__FallbackProxyProtocol` | `false` | the edge sends a PROXY protocol v2 header to the fallback before the visitor's bytes (Option B), so the existing proxy sees the visitor and not the container. **Required for Option B** (see "Setting it up") |
 | `Services__Dns__Enabled` / `Port` / `Ttl` | `true` / `5353` / `60` | |
 | `Services__Tunnel__PingSeconds` / `PongTimeoutSeconds` / `StreamTimeoutSeconds` | `30` / `90` / `10` | |
+| `Services__Accounts__Required` | `true` | new names and the port check of the API need a Mattiverse account: the anonymous `POST /api/v1/instances` is `403 account-required`, the DynDNS page registers no name (it points to the portal), `POST /api/v1/ports/check` without a key `401 account-required`. Names from before keep working. `false` is the service of before (the tests of the edge and the tunnel use it) |
+| `Services__Accounts__AddressesPerAccount` / `InstallationsPerAccount` | `3` / `10` | names an account may hold (an administrator sets another limit per account) / MatOS it may link |
+| `Services__Accounts__SignUpsPerIpPerDay` / `UnconfirmedDays` | `5` / `7` | new accounts per address (IPv6 /48) in 24 hours / days after which an account never confirmed is removed |
+| `Services__Mail__Host` / `Port` / `Security` / `Username` / `Password` | – / `587` / `starttls` / – / – | the SMTP submission account of the mails ("The mails"); `Security` is `starttls` or `none` |
+| `Services__Mail__From` | `Mattiverse Cloud <cloud@mattiverse.de>` | the sender |
+| `Services__Mail__PickupDirectory` | – (Development: `{DataPath}/mail`) | without a host, the mails are written there as `.eml` files; outside Development without either the sign-up is closed |
 
-Data: one volume (`/data`), tables `Instance`, `Registration` and `CustomDomain` (EF Core migrations, applied on start). The key of an installation is stored as
-a SHA-256 hash only.
+Data: one volume (`/data`), tables `Instance` (a name; `AccountId` and `InstallationId` since the accounts), `Registration` and `CustomDomain`, the
+accounts `Account`, `AccountSession`, `AccountToken` (the links of the mails), `Installation` (a linked MatOS), `DeviceLink` and `SignUp`, and the tables of the
+admin area and of the statistics (EF Core migrations, applied on start). Every key and token is stored as a SHA-256 hash only: the key of a name, of an
+installation, a session, a link of a mail, a device and a user code; the secret of the second step is protected with Data Protection (its keys in the volume).
 
-Project: `src/MatOS.Services` (minimal APIs, no Razor), tests `tests/MatOS.Services.Tests`, image `Dockerfile.services`, server1 setup `deploy/services/`.
+Project: `src/MatOS.Services` (minimal APIs and Razor Pages; the cloud in `Cloud/`: `CloudAccounts`, `CloudAddresses`, `DeviceLinks`, `CloudApi`,
+`PortalArea`/`PortalAuth`, `Totp`, `CloudMail`/`MailQueue`, `AccountAdmin`, `CloudCleanup`; the portal in `Pages/Account`), tests `tests/MatOS.Services.Tests`, image `Dockerfile.services`, server1 setup `deploy/services/`.
 
 ## API v1
 
@@ -78,14 +183,22 @@ without a valid key the answer is `401`. Errors are `{error}` with the code name
 | Method and path | |
 |---|---|
 | `GET /api/v1/names/{name}` | anonymous. `200 {name, available, reason?, address?}`; `reason` is `invalid`, `reserved`, `taken` or `blocked` (an administrator blocked the name; a client treats it like `taken`); `address` = `{name}.{zone}` (left out for an invalid name); `name` is the lowered form |
-| `POST /api/v1/instances` | anonymous, rate-limited. `{name, version?}` → `201 {name, zone, key, mode}`. The key is returned **once**. `409` `taken`/`reserved`/`blocked`, `400` `invalid`, `429` `too-many-registrations` from this address (or from everybody in the last hour) |
+| `POST /api/v1/link` | anonymous, rate-limited. `{label?, version?}` → `{deviceCode, userCode, verificationUri, verificationUriComplete, expiresIn, interval}` ("Linking a MatOS"); `429 too-many-links` beyond 10 waiting per network |
+| `POST /api/v1/link/token` | `{deviceCode}` → `200 {key, email, installation: {id, label}}` once approved; else `400` `authorization-pending`, `slow-down`, `denied`, `expired` or `invalid` |
+| `GET /api/v1/installation` | with the key of a linked installation (`mvi_`): `{id, label, email, version, lastSeen, addressLimit, addresses: [{name, zone, address, kind, mode, assigned, tunnelConnected, blocked}]}`; `kind` is `matos` or `dyndns`, `assigned` `here`, `other` or `none`. Unknown key or blocked account: `401` |
+| `PUT /api/v1/installation` | `{label}` → the same; `400 invalid-label` |
+| `DELETE /api/v1/installation` | `204`: unlinks; its names stay with the account, assigned to none, with new keys |
+| `POST /api/v1/installation/addresses` | `{name}` → `201 {name, zone, key, mode}`: a new name of the account assigned to this installation, the key once. `409` `taken`/`reserved`/`address-limit`, `400 invalid`, `403 blocked-name`, `429 too-many-registrations` |
+| `POST /api/v1/installation/addresses/{name}/use` | → `200 {name, zone, key, mode}`: a name of the account assigned to this installation or to none is assigned here with a new key; `409 assigned-elsewhere`, `dyndns-only`, `404 unknown-address`, `403 blocked` |
+| `POST /api/v1/installation/claim` | `{key}` (the key of a name from before) → `200 {name, zone, mode}`: the name joins the account, assigned here, its key unchanged; `400 invalid-key`, `409 claimed`, `assigned-elsewhere`, `403 blocked` |
+| `POST /api/v1/instances` | **only with `Services__Accounts__Required=false`** (else `403 account-required`): anonymous, rate-limited. `{name, version?}` → `201 {name, zone, key, mode}`. The key is returned **once**. `409` `taken`/`reserved`/`blocked`, `400` `invalid`, `429` `too-many-registrations` from this address (or from everybody in the last hour) |
 | `GET /api/v1/instance` | `{name, zone, mode, publicIp, publicIpv4, publicIpv6, tunnelConnected, lastSeen}`; `publicIp` is the IPv4 address, else the IPv6 one; `lastSeen` is ISO 8601 in UTC with its `Z` (`2026-11-26T16:02:18.1234567Z`), as every time of the API |
 | `PUT /api/v1/instance` | `{mode: "tunnel" \| "direct"}` → the same as `GET`; direct is refused (`409` `no-public-ip`) while no public IP is known; tunnel is refused for a DynDNS-only name (`409` `dyndns-only`); another mode is `400` `invalid-mode` |
 | `POST /api/v1/instance/check` | the service tries to reach the installation directly on 80 and 443 (the IP of the request if it is a public one, else the stored one): `{publicIp, http, https, detail}`; `http` is true only when the answer comes from Caddy (`Server: Caddy`), `https` when a TLS handshake for `{name}.{zone}` succeeds (`detail` says whether the certificate is valid yet). Addresses that are not public are never probed |
 | `DELETE /api/v1/instance` | `204`: gives the name back (the tunnel is closed, the records disappear) |
 | `GET /nic/update?hostname=…&myip=…` | the DynDNS2 protocol for Matddns: Basic auth `name:key` (the user may also be `{name}.{zone}`); answers `good <ip>`, `nochg <ip>`, `badauth`, `nohost`, `notfqdn` (one line per host name; `numhost` for more than 10), and `dnserr` for an address that is not a public one or not an address (also one line per host name: `dnserr` for the own names, `nohost`/`notfqdn` for the others). `myip` may hold an IPv4 and an IPv6 address (comma-separated), `myipv6` is accepted too; a family that is not sent stays as it is. Without either the IP of the request. `hostname` is `{name}.{zone}` or `*.{name}.{zone}`. Without credentials `401` with a Basic challenge |
 | `GET /healthz` | anonymous `ok` |
-| `POST /api/v1/ports/check` | anonymous, or with the Bearer key of an installation. "Check my ports" (below): optional body `{"port": 8443}` (one more port, 1–65535; else `400 invalid-port`). `200 {ipv4, ipv6, checkedAt, ports: [{port, ipv4, ipv6, web}]}`: 80 and 443 always first, then the extra port; per family `open`, `closed` (refused) or `filtered` (no answer in 3 s), `null` for the family that was not checked; `web` is `caddy`, `other` or `null`. Null fields are written (`"ipv6": null`). `422 not-public` when the caller's address is not a public one; `429 {error: "too-many-checks", retryAfter}` (seconds, also as `Retry-After`) beyond 6 checks per address (IPv6 /64) or 20 per installation in 10 minutes. With a key the result is kept as the installation's last check; a wrong key is `401` |
+| `POST /api/v1/ports/check` | with the Bearer key of a name or of a linked installation (`mvi_`, the check of an own domain); anonymous only with `Services__Accounts__Required=false` (else `401 account-required`). "Check my ports" (below): optional body `{"port": 8443}` (one more port, 1–65535; else `400 invalid-port`). `200 {ipv4, ipv6, checkedAt, ports: [{port, ipv4, ipv6, web}]}`: 80 and 443 always first, then the extra port; per family `open`, `closed` (refused) or `filtered` (no answer in 3 s), `null` for the family that was not checked; `web` is `caddy`, `other` or `null`. Null fields are written (`"ipv6": null`). `422 not-public` when the caller's address is not a public one; `429 {error: "too-many-checks", retryAfter}` (seconds, also as `Retry-After`) beyond 6 checks per address (IPv6 /64) or 20 per installation in 10 minutes. With a key the result is kept as the installation's last check; a wrong key is `401` |
 | `GET /api/v1/instance/domains` | the installation's own domains on the tunnel: `[{domain, status, checkedAt, detail}]`, `status` `pending`, `verified` or `failed` |
 | `GET /api/v1/instance/domains/{domain}` | one of them, the same shape; `404 unknown-domain` (what MatOS polls while it waits for the verification) |
 | `POST /api/v1/instance/domains` | `{domain}` → `201 {domain, status, checkedAt, detail}`, checked at once (a second POST of the same domain checks again). `400 invalid-domain` / `forbidden-domain` (the zone, its parent `mattiverse.de` and every name below them), `409 domain-taken` (verified by another installation), `too-many-domains` (5), `dyndns-only` |
@@ -115,9 +228,11 @@ classes of the service's own are `msv-*` in `wwwroot/css/services.css` (tokens o
 (`services.db`, migrated at every start). `tests/MatOS.Services.Tests/ServicesUiTests.cs` checks the source of the pages as MatOS's WebUiTests do,
 and `tests/e2e/services.js` every page in a real browser: `cd tests/e2e && npm install && node services.js` starts a local `dotnet run` of the
 service in `Development` (a data folder of its own in the temp folder, free ports, the test account), checks every page of the admin area and the
-public pages light, dark and at 390 px (one `h1`, no inline style or script, no sideways scrolling, the strict policy, no script error), registers
-a name on the DynDNS page with its proof of work, manages it and gives it back, and stops the service again (`node services.js <url>` checks one
-that runs already).
+public pages light, dark and at 390 px (one `h1`, no inline style or script, no sideways scrolling, the strict policy, no script error), and the
+portal: it signs up (the link of the mail, read from `<data>/mail`), links a MatOS through the device flow, checks every page of the portal the same way,
+gets a name for a router with its key and manages it on the DynDNS page, turns the second step on (a code computed by the script) and off, and deletes the
+account; then it stops the service again (`node services.js <url>` checks one that runs already; `MATOS_SERVICES_MAIL` names its mail folder).
+`tests/e2e/service-run.js` starts the service for it and for MatOS's `run.js` (`MATOS_E2E_ONLY=cloud`: the sign-in of a MatOS end to end).
 
 - **The public pages** (the layout `_Public`: a bar with the name and the theme of this browser, the page, the links at its foot):
   `GET /` is a short page on what the service is (`noindex`); on the host of the zone itself, `my.mattiverse.de`, `/` is the DynDNS page below.
@@ -126,12 +241,15 @@ that runs already).
   `Referrer-Policy: same-origin` (not `no-referrer`, with which a browser sends `Origin: null` on a POST and the same-origin check would refuse
   the forms). They set **no cookie**: their forms carry no antiforgery token but the guards of `FormGuard` (below). A request no form takes
   (`GET /dyndns/register`, a POST to a page without a form) is `405`; the pages are limited to 120 views and 60 forms per address and minute.
+- **The portal** (`/account`, the layout `_Portal`, `_Bare` for the pages before the sign-in): "The portal" above. Its pages carry the antiforgery token
+  (one cookie `matos-services.af` of the host, path `/`, shared with the admin area; the public pages never write it) and a cookie of their own. The forms that
+  take a password or send a mail (sign-in, sign-up, a new password) are limited to 20 a minute per address (an IPv6 /48), the rest to 300.
 - **The admin area** (`/admin`, the layout `_Layout` with the menu, `_Bare` for the sign-in): below.
 
 ## The admin area
 
 `/admin`, only on the host of `Services__PublicUrl` (`services.mattiverse.de`; in `Development` also on the machine itself), never on the zone or
-below it, and `404` while no account exists, as if it did not exist. Its menu: Overview, Installations, Tunnels, Domains, Statistics, Users,
+below it, and `404` while no account exists, as if it did not exist. Its menu: Overview, Accounts, Installations, Tunnels, Domains, Statistics, Users,
 Settings (read-only: the zone, the public address, the edge, the limits, the trusted proxies, the PROXY protocol, the retention; nothing secret),
 the account and the sign-out at its foot.
 
@@ -151,7 +269,12 @@ the account and the sign-out at its foot.
   `HttpOnly`, `SameSite=Strict`, `Secure` behind https and only for the path `/admin`, which browsers match by case: every address the pages make
   (forms, redirects) is lowercase (`RouteOptions.LowercaseUrls`; the values of the query keep theirs); an antiforgery token on every form; the strict policy above with `no-referrer`, `noindex, nofollow` and no secret on any page (keys are hashes, the
   admin password is never shown).
-- **Installations**: a list (search, filters for the kind, the mode, the tunnel and blocked, sort, pages) and a page per name with its facts,
+- **Accounts** (the Mattiverse accounts): a list (search by address, the filter confirmed, not confirmed, blocked; sort, pages) with what each holds, and a
+  page per account with its facts, its linked MatOS (online, route, version), its names, the history, and the actions: the **limit of addresses** (empty is
+  the default), *Confirm the address* (a person whose mail does not arrive), **block** (with a reason: its sessions end, its sign-in and the keys of its MatOS
+  are refused, and every name it holds is blocked) and unblock (only the blocks of the account's block go), and *Delete the account*. Each is an `AdminAction`
+  with the account (`AdminAction.AccountId`).
+- **Installations**: a list (search, filters for the kind, the mode, the tunnel, blocked and *Held by an account*, sort, pages) and a page per name with its facts,
   live tunnel, own domains, last port check, statistics and history, and the actions disconnect, back to tunnel mode, block/unblock and give back,
   each written to the table `AdminAction` (who, what, which name, when). A blocked name is refused by the API (`409 blocked` on registration,
   `403 blocked` on a change or a give-back), the tunnel (`403`), the edge (`403` over HTTP, closed over TLS), the DNS (`NXDOMAIN`),
@@ -184,6 +307,11 @@ start at midnight), and the page says so.
   (up to 50,000) and dropped (never written) with the hour's counters; only their number is stored, so the same visitor in two hours counts twice in a day's total.
 - **Stored**: the addresses of installations (`CreatedFromIp`, `PublicIpv4/6`, a tunnel's address), the operator's evidence, as before; the
   counts above; the administrators' actions (`AdminAction`) and sessions (`UserSession`: the browser and the address of a sign-in).
+- **Of a Mattiverse account**, as little as works: the e-mail address, the hash of the password, when it was confirmed and last signed in, the secret of the
+  second step (protected) and the hashes of its recovery codes; its sessions with the browser and the **network** of the sign-in (not the address); its
+  installations (a name, the version, the last contact, the last port check). Not stored: the address a person signed up from (only a counter per address
+  for one day, `SignUp`, removed after two days). Ended sessions, used or old links of the mails and links of MatOS that ran out are removed for real every
+  hour (`CloudCleanup`); deleting the account removes the rest.
 
 **Retention** (`Services__Usage__HourlyDays`, `DailyDays`, `TunnelSessionDays`): hourly rows 35 days, then rolled up into `UsageDay` and
 `DnsDay`, which are kept 400 days like `ApiDay`; tunnel sessions 180 days. A daily job rolls up and removes them for real.
@@ -251,6 +379,9 @@ The same names, for people **without MatOS**: a FritzBox, ddclient, Matddns, a s
 Razor Pages in the look of every Mat app (`Pages/DynDns`: Index, Manage, Rules; the layout `_Public`), with one script of the service's own
 (`/js/dyndns.js`) beside MatUi's; the strict policy of the public pages ("The pages" above). No cookies, no third party, no captcha service.
 
+- **With the accounts** (`Services__Accounts__Required`, the default) a new name comes from the portal (*Addresses, New address, For a router or a
+  script*): the page says so with *Create an account* and *Sign in*, and its registration form is refused (`403`). *Manage your name* and the port check stay
+  for everybody, with the key of a name. The rest of this section is the page without the accounts.
 - **Pick a name**: a field with a live check (`GET /api/v1/names/{name}`, the same name rules); *Get my name* registers it through the same
   registration as the API (the same limits per address and per hour). Such a name is marked **DynDNS-only** (`Instance.DynDnsOnly`), starts in
   **direct** mode without an address (the DNS answers it with no data until the first update) and never uses the tunnel: the tunnel endpoint
@@ -353,10 +484,17 @@ certificate quota with strangers.
 
 ## MatOS's side
 
-- `SystemConfig.Hosted`: `name`, `zone`, the key (protected), `mode`. `MatOS__ServicesUrl` (default `https://services.mattiverse.de`).
-- The setup assistant: *How do you reach your apps?* — **a free address** `<name>.my.mattiverse.de` (the default; the name is checked while typing),
-  **my own domain** (with the DNS account), or **only here at home** (no address: every app gets a port of this machine). For a free address it registers the
-  name, sets the base domain to `<name>.my.mattiverse.de` without a DNS account (Matcad then gets single host routes with the HTTP/TLS challenge) and starts the tunnel.
+- `SystemConfig.Hosted`: `name`, `zone`, the key (protected), `mode`. `SystemConfig.Cloud`: the link to the Mattiverse account (the e-mail address, the
+  name of this MatOS, the installation, its key protected). `MatOS__ServicesUrl` (default `https://services.mattiverse.de`).
+- **The Mattiverse account** (`CloudLinkService`, the card `_CloudLink` with `js/cloud-link.js`, `/api/cloud/link`): *Sign in with your Mattiverse account*
+  in the first start (the panel of the free address) and in *Settings, Address* starts the device flow, shows the code and *Open the Mattiverse Cloud*, and asks
+  until the person confirmed it; then the key is stored and a free address from before the accounts is claimed. *Create one* opens the sign-up. *Unlink*
+  (Settings) is a job: the cloud forgets the installation, MatOS forgets the free address (it stays in the account). `CloudHeartbeat` calls the cloud every
+  ten minutes; a key it refuses (unlinked in the portal, the account deleted) ends the link here too. Without a link MatOS works on: at home, or with a domain
+  of its own; only the free address, the tunnel and the check from outside wait for it.
+- The setup assistant: *How do you reach your apps?* — **a free address** `<name>.my.mattiverse.de` (the default; the account first, then the name, checked while
+  typing), **my own domain** (with the DNS account), or **only here at home** (no address: every app gets a port of this machine). For a free address it
+  registers the name through the account (`POST /api/v1/installation/addresses`; without a link the test says *Sign in with your Mattiverse account first*), sets the base domain to `<name>.my.mattiverse.de` without a DNS account (Matcad then gets single host routes with the HTTP/TLS challenge) and starts the tunnel.
 - `TunnelClient` (a hosted service in MatOS): keeps the control connection while `Hosted.Mode` is `tunnel` and pipes the streams to Matcad's Caddy.
 - Direct mode: a Matddns domain group of kind `DynDns` with
   `updateUrl` = `<ServicesUrl>/nic/update?hostname={hostname}&myip={ipv4}&myipv6={ipv6}` (Matddns takes the URL as a template: it fills the
@@ -364,7 +502,9 @@ certificate quota with strangers.
   `hostname` and get `notfqdn`), `username` = name, `password` = key, the record `<name>.my.mattiverse.de`, `managedBy: matos`. MatOS creates the
   group first and waits for its first `good`: `PUT /api/v1/instance {mode: "direct"}` is refused (`409 no-public-ip`) until an address is stored.
   Then the tunnel stops.
-- *Settings → Address*: the address, the mode, whether the tunnel is connected, *Check direct access*, the switch, *Give the name back*.
+- *Settings → Address*: the Mattiverse account, the addresses of the account this MatOS can use (*Use it here*), a new one, the address, the mode, whether the
+  tunnel is connected, *Check direct access*, the switch, *Give the name back*.
+- The tunnel name of an own domain ("Your own domain through the tunnel") is a name of the account too; the port check of an own domain uses the key of the link.
 
 ## The notification relay (designed, not built)
 
