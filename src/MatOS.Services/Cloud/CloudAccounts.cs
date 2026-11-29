@@ -564,6 +564,16 @@ public sealed class CloudAccounts(
         await db.AccountSessions.IgnoreQueryFilters().Where(s => s.AccountId == account.Id).ExecuteDeleteAsync(ct);
         await db.AccountTokens.IgnoreQueryFilters().Where(t => t.AccountId == account.Id).ExecuteDeleteAsync(ct);
         await db.DeviceLinks.IgnoreQueryFilters().Where(d => d.AccountId == account.Id).ExecuteDeleteAsync(ct);
+
+        // The rows removed above may be tracked still (the session of this very request): forgotten, so the soft delete of the account does not
+        // cascade into rows that are gone.
+        foreach (var entry in db.ChangeTracker.Entries().Where(e => e.Entity is AccountSession or Installation or AccountToken or DeviceLink).ToList())
+        {
+            entry.State = EntityState.Detached;
+        }
+
+        account.Sessions.Clear();
+        account.Installations.Clear();
         account.Email = $"deleted-{account.Id}";
         account.PasswordHash = "";
         account.TotpSecret = null;
