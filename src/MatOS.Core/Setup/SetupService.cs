@@ -336,7 +336,8 @@ public sealed class SetupService
 
     /// <summary>
     /// The first phase, when the person leaves the screen of the engines: MatDock, MatSMTP and MatAi (<see cref="SetupPlan.FirstSteps"/>; <paramref name="chosen"/>
-    /// may leave MatSMTP out) are queued while the person still answers how the apps are reached. Returns the stored run when there is one (a second click,
+    /// may leave MatSMTP out, and MatAi comes only while its catalog entry installs, <see cref="SetupPlan.CanStart"/>) are queued while the person still answers
+    /// how the apps are reached. Returns the stored run when there is one (a second click,
     /// a second tab), and null on a MatOS set up before the runs existed (nothing to start). It does not finish the first start.
     /// </summary>
     public async Task<SetupRun?> BeginAsync(IReadOnlySet<string>? chosen, CancellationToken ct = default)
@@ -362,8 +363,9 @@ public sealed class SetupService
             var queuedAll = false;
             try
             {
-                // An app the catalog does not have (a catalog of its own in /data/catalog) is left out rather than shown as a line that fails.
-                foreach (var step in SetupPlan.FirstSteps(installed, chosen).Where(s => s.Kind != SetupPlan.AppKind || _catalog.Get(s.CatalogId!) is not null))
+                // An app the catalog does not have (a catalog of its own in /data/catalog) or has as a preview (it cannot be installed yet) is left out rather
+                // than shown as a line that fails (SetupPlan.CanStart).
+                foreach (var step in SetupPlan.FirstSteps(installed, _catalog.Get, chosen))
                 {
                     var needs = SetupPlan.NeedsOf(step.Key, step.Kind).Where(ids.ContainsKey).ToList();
                     var (jobId, appId) = await QueueAsync(step.Kind, step.CatalogId, installedApps, needs.Select(k => ids[k]).ToList(), ct);
@@ -601,7 +603,10 @@ public sealed class SetupService
 
         var ids = run.Steps.Select(s => s.JobId).ToList();
         var jobs = await _db.Jobs.AsNoTracking().Where(j => ids.Contains(j.Id)).ToDictionaryAsync(j => j.Id, ct);
-        return SetupProgress.Of(run, id => jobs.TryGetValue(id, out var job) ? new SetupJobState(job.Status, job.StartedAt, job.Error) : null, DateTime.UtcNow);
+
+        // A run from before SetupPlan.CanStart may hold the failed line of MatAi as a preview: it is left out, its Try again could only fail the same way.
+        var shown = SetupPlan.Shown(run, _catalog.Get, id => !jobs.TryGetValue(id, out var job) || job.Status == JobStatus.Failed);
+        return SetupProgress.Of(shown, id => jobs.TryGetValue(id, out var job) ? new SetupJobState(job.Status, job.StartedAt, job.Error) : null, DateTime.UtcNow);
     }
 
     /// <summary>
@@ -626,7 +631,8 @@ public sealed class SetupService
             bool Failed(string stepKey)
                 => run.Steps.FirstOrDefault(s => s.Key == stepKey) is { } line && (!status.TryGetValue(line.JobId, out var s) || s == JobStatus.Failed);
 
-            if (!Failed(step.Key))
+            // A line the progress screen leaves out (an app the first start does not install, SetupPlan.Shown) is not tried again: it would fail the same way.
+            if (!Failed(step.Key) || SetupPlan.Shown(run, _catalog.Get, id => !status.TryGetValue(id, out var js) || js == JobStatus.Failed).Steps.All(line => line.Key != key))
             {
                 return false;
             }
@@ -778,7 +784,7 @@ public sealed class SetupService
         if (app is null)
         {
             // The app was removed meanwhile (to start over): it is prepared again.
-            return await QueueAsync(step.Kind, step.Key[(step.Key.IndexOf(':') + 1)..], await _apps.ListAsync(ct), needIds, ct);
+            return await QueueAsync(step.Kind, SetupPlan.CatalogIdOf(step.Key), await _apps.ListAsync(ct), needIds, ct);
         }
 
         app.Lifecycle = AppLifecycle.Installing;

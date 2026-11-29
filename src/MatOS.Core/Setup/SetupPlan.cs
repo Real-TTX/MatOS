@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using MatOS.Core.Catalog;
 using MatOS.Core.Configuration;
 using MatOS.Core.Engines;
 using MatOS.Core.Integrations;
@@ -162,18 +163,34 @@ public static partial class SetupPlan
     /// </summary>
     public const string MatAi = "matai";
 
-    /// <summary>The apps the first start installs besides the engines, in their order.</summary>
+    /// <summary>The apps the first start installs besides the engines, in their order, while their catalog entry installs (<see cref="StartAppsOf"/>).</summary>
     public static readonly IReadOnlyList<string> StartApps = [MatAi];
+
+    /// <summary>
+    /// An app the first start installs by itself: one the catalog has, in a state that installs (integrated, beta or alpha: the rule of the first-apps picker
+    /// before it). A preview is only announced (<c>AppService</c> refuses it, so its line could only fail, and Try again the same way), and the first start
+    /// does not bring a third-party app on its own.
+    /// </summary>
+    public static bool CanStart(CatalogApp? app) => app is { State: AppStates.Integrated or AppStates.Beta or AppStates.Alpha };
+
+    /// <summary>
+    /// The apps of <see cref="StartApps"/> the first start installs with this catalog (<see cref="CanStart"/>), in their order: what the screen of the engines
+    /// shows and phase 1 queues. A catalog of its own without the entry, or one where it is a preview, leaves it out.
+    /// </summary>
+    public static IReadOnlyList<string> StartAppsOf(Func<string, CatalogApp?> catalog) => StartApps.Where(id => CanStart(catalog(id))).ToList();
 
     /// <summary>The key of the line that installs an app.</summary>
     public static string AppKey(string catalogId) => $"{AppKind}:{catalogId}";
 
+    /// <summary>The catalog id of a line that installs an engine or an app (<see cref="EngineKey"/>, <see cref="AppKey"/>).</summary>
+    public static string CatalogIdOf(string key) => key[(key.IndexOf(':') + 1)..];
+
     /// <summary>
     /// The first lines, queued when the person leaves the screen of the engines (before the way to the apps is chosen): MatDock, then MatSMTP (unless
-    /// <paramref name="chosen"/> leaves it out), then MatAi (<see cref="StartApps"/>, an app: <paramref name="chosen"/> names engines only), each unless it is
-    /// installed already.
+    /// <paramref name="chosen"/> leaves it out), then MatAi (<see cref="StartAppsOf"/>: an app, so <paramref name="chosen"/> names engines only, and only while
+    /// <paramref name="catalog"/> has it in a state that installs), each unless it is installed already.
     /// </summary>
-    public static IReadOnlyList<PlannedStep> FirstSteps(IReadOnlySet<string> installed, IReadOnlySet<string>? chosen = null)
+    public static IReadOnlyList<PlannedStep> FirstSteps(IReadOnlySet<string> installed, Func<string, CatalogApp?> catalog, IReadOnlySet<string>? chosen = null)
     {
         var steps = new List<PlannedStep>();
         foreach (var engine in new[] { EngineIds.MatDock, EngineIds.MatSmtp })
@@ -187,12 +204,36 @@ public static partial class SetupPlan
         }
 
         // MatAi downloads while the person answers the next screen too; the connection of the engines gives it its sign-in and its address later, like every app.
-        foreach (var app in StartApps.Where(a => !installed.Contains(a)))
+        foreach (var app in StartAppsOf(catalog).Where(a => !installed.Contains(a)))
         {
             steps.Add(new PlannedStep(AppKey(app), AppKind, EngineLabel(app), app));
         }
 
         return steps;
+    }
+
+    /// <summary>
+    /// The run as the progress screen shows it: without a line that installs an app the first start does not install (<see cref="CanStart"/>) and whose job
+    /// did not work (<paramref name="failed"/>). A MatOS before that rule queued MatAi while it was a preview: its line could only fail again, and no line needs
+    /// an app (<see cref="NeedsOf"/>). The stored run is not changed; the same run comes back when nothing is left out.
+    /// </summary>
+    public static SetupRun Shown(SetupRun run, Func<string, CatalogApp?> catalog, Func<long, bool> failed)
+    {
+        bool Stale(SetupRunStep step) => step.Kind == AppKind && !CanStart(catalog(CatalogIdOf(step.Key))) && failed(step.JobId);
+        if (!run.Steps.Any(Stale))
+        {
+            return run;
+        }
+
+        return new SetupRun
+        {
+            StartedAt = run.StartedAt,
+            Phase = run.Phase,
+            ContinuedAt = run.ContinuedAt,
+            Reach = run.Reach,
+            WithIdentity = run.WithIdentity,
+            Steps = run.Steps.Where(s => !Stale(s)).ToList(),
+        };
     }
 
     /// <summary>

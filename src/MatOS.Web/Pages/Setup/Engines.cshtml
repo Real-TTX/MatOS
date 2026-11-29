@@ -7,7 +7,8 @@
     var docker = Model.Docker;
 }
 
-@* The first start, step 3: the engines and MatAi, fixed rows (nothing to tick). Next queues MatDock, MatSMTP and MatAi while the person answers the next screen. No Back: the
+@* The first start, step 3: the engines and MatAi (while its catalog entry installs, not as a preview), fixed rows (nothing to tick). Next queues MatDock, MatSMTP
+   and MatAi while the person answers the next screen. No Back: the
    account exists. One step in a flow, so the busy button and the dots of js/onboarding.js apply. *@
 <form method="post" class="mat-form ob-flow" novalidate data-ob-flow data-ob-offset="2">
     <partial name="_Steps" model="2" />
@@ -16,7 +17,7 @@
         <div class="ob-head">
             <span class="ob-head__icon" aria-hidden="true">@Ui.Icon("layers")</span>
             <h1 class="ob-title ob-title--step" id="ob-engines-title">The engines of MatOS</h1>
-            <p class="ob-lead">MatOS runs on a few engines of its own and brings the AI of your apps. It installs them for you; you do not have to choose anything.</p>
+            <p class="ob-lead">@Model.Lead</p>
         </div>
 
         <ul class="ob-engines">
