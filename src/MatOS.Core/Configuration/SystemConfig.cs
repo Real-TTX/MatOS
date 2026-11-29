@@ -39,6 +39,9 @@ public sealed class SystemConfig
     /// <summary>The DNS account of the domain (the credentials themselves are in <see cref="ProtectedSecrets"/> under <c>dns</c>).</summary>
     public DnsSettings Dns { get; set; } = new();
 
+    /// <summary>MatOS's own binding of <c>ai.tools</c> (its MCP tools for MatAi's agents, Integrations/ToolsLink): the provider and the SHA-256 of the key; null without one.</summary>
+    public Integrations.ToolsBinding? AiTools { get; set; }
+
     /// <summary>The free address of the address service (<c>&lt;name&gt;.my.mattiverse.de</c>, docs/SERVICES.md); null without one.</summary>
     public HostedAddress? Hosted { get; set; }
 

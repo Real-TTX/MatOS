@@ -477,7 +477,7 @@ public sealed class MatOSTools
             throw new McpException($"{found.Name} is an engine of MatOS: it stays.");
         }
 
-        Refuse(McpRules.ConfirmProblem(confirm, deleteData ? $"removes {found.Name} and deletes its data" : $"removes {found.Name} (its data stays)"));
+        Refuse(McpRules.ConfirmProblem(Caller, confirm, deleteData ? $"removes {found.Name} and deletes its data" : $"removes {found.Name} (its data stays)"));
         var jobId = await _jobs.EnqueueAsync(JobKind.Uninstall, $"Uninstall {found.Name}", found, AppJobs.Uninstall(found.Id, deleteData, deleteData && backupFirst), Ct);
         return Started(jobId, found, $"Removing {found.Name}.");
     }
@@ -516,7 +516,7 @@ public sealed class MatOSTools
         }
 
         var app = await _db.InstalledApps.AsNoTracking().FirstOrDefaultAsync(a => a.Slug == backup.AppSlug, Ct);
-        Refuse(McpRules.ConfirmProblem(confirm, $"replaces the data of {backup.AppName} with the backup of {backup.CreatedUtc:yyyy-MM-dd HH:mm} UTC"));
+        Refuse(McpRules.ConfirmProblem(Caller, confirm, $"replaces the data of {backup.AppName} with the backup of {backup.CreatedUtc:yyyy-MM-dd HH:mm} UTC"));
         var jobId = await _jobs.EnqueueAsync(JobKind.Restore, $"Restore {backup.AppName} from {backup.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}", app,
             AppJobs.Restore(backup.Id, app is not null && backupCurrentFirst), Ct);
         return Write(new { jobId, app = backup.AppSlug, message = $"Restoring {backup.AppName}. Follow the job with get_job." });

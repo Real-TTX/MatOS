@@ -5,6 +5,8 @@ using System.Text.Json.Nodes;
 using MatOS.Core;
 using MatOS.Core.Auth;
 using MatOS.Core.Entities;
+using MatOS.Core.Integrations;
+using MatOS.Core.Mcp;
 using MatOS.Web.Mcp;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics;
@@ -85,11 +87,13 @@ public static class McpEndpoint
 public sealed class McpTokenHandler : AuthenticationHandler<AuthenticationSchemeOptions>
 {
     private readonly AccessTokenService _tokens;
+    private readonly ToolsLink _tools;
 
-    public McpTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, AccessTokenService tokens)
+    public McpTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, AccessTokenService tokens, ToolsLink tools)
         : base(options, logger, encoder)
     {
         _tokens = tokens;
+        _tools = tools;
     }
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -100,7 +104,24 @@ public sealed class McpTokenHandler : AuthenticationHandler<AuthenticationScheme
             return AuthenticateResult.NoResult();
         }
 
-        var (user, token, refusal) = await _tokens.AuthenticateAsync(header["Bearer ".Length..].Trim(), Context.Connection.RemoteIpAddress?.ToString(), Context.RequestAborted);
+        var secret = header["Bearer ".Length..].Trim();
+        if (!secret.StartsWith(AccessTokenService.Prefix, StringComparison.Ordinal))
+        {
+            // The key of MatOS's ai.tools binding (MatAi): an administrator that is no person, whose own approval comes before a destructive tool.
+            if (await _tools.AuthenticateAsync(secret, Context.RequestAborted) is { } binding)
+            {
+                var caller = new List<Claim>
+                {
+                    new(ClaimTypes.Name, binding.ProviderSlug),
+                    new(ClaimTypes.Role, UserRole.Admin.ToString()),
+                    new(AuthConstants.DisplayNameClaim, binding.ProviderName + " (ai.tools)"),
+                    new(McpRules.ApprovingCallerClaim, binding.ProviderSlug),
+                };
+                return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(caller, McpEndpoint.Scheme)), McpEndpoint.Scheme));
+            }
+        }
+
+        var (user, token, refusal) = await _tokens.AuthenticateAsync(secret, Context.Connection.RemoteIpAddress?.ToString(), Context.RequestAborted);
         if (user is null || token is null)
         {
             Logger.LogInformation("An access token was refused at {Path}: {Refusal}", Request.Path, refusal);
