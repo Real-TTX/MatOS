@@ -323,4 +323,15 @@
     input.addEventListener('name-recheck', function () { clearTimeout(timer); check(); });
     if (input.value) { check(); }
   });
+
+  // ---- the time zone of the browser (the backup plans run at the times the person means): data-time-zone gets it when it is empty
+  var zone = '';
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { zone = ''; }
+  document.querySelectorAll('input[data-time-zone]').forEach(function (input) {
+    if (input.value || !zone) { return; }
+    input.value = zone;
+    // data-time-zone-label="id": the element that names the zone on the page says it too
+    var label = input.getAttribute('data-time-zone-label') && document.getElementById(input.getAttribute('data-time-zone-label'));
+    if (label) { label.textContent = zone; }
+  });
 })();

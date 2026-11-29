@@ -212,11 +212,11 @@ in the browser (the owner's choice of 2026-11-26). It replaced the old path (`/S
   Matcad on 443 from outside. At home, where MatOS is not behind Matcad, it checks that Matcad's proxy answers on the shared network and that MatOS answers at
   the address of this computer (or says where to open it): a deviation from "through Matcad", on purpose.
 - **Getting started** (`/Start`, `Core/Setup/GettingStarted.cs`) is the end of the assistant: a list of the toolkit (`mat-itemlist--tasks`) whose rows tick
-  themselves off (`GettingStartedService`, the questions to the engines kept a minute and dropped when a backup schedule is saved or a person created; the
+  themselves off (`GettingStartedService`, the questions to the engines kept a minute and dropped when a backup plan is saved or a person created; the
   page looks again every 30 seconds): an app installed (not an engine), a person invited (more MatOS accounts than at `ContinueAsync`,
   `GettingStartedState.UsersAtStart`, or more people in MatIdentity than the baseline `PeopleAtStart`: written by `OwnerHandover`, or without a hand-over by the
   first look at the list; a hand-over after that keeps it and adds only the owner it created, `GettingStarted.BaselineAfterHandover`), the mail (while it is
-  not checked, also after *Later*; a page of the first start, so a tab of its own), the sign-in tested (only with MatIdentity), a backup schedule, the tour.
+  not checked, also after *Later*; a page of the first start, so a tab of its own), the sign-in tested (only with MatIdentity), a backup plan (with a target: *Back up all apps every night* in one click, "Backup plans"), the tour.
   It belongs only to a run of this assistant (`GettingStarted.Belongs`: `SetupRun.ContinuedAt`, `WizardCompleted`), so a MatOS set up before never shows it.
   Once the run is over without a failed line the *Setup* widget opens it in a window ("Getting started", *n of m done*) while it is not hidden
   (`GettingStarted.ShowFor`); *Hide this list* (`ClosedAt`) takes the widget away, and *Settings, General* keeps the way back to the page (*Open the list*),
@@ -351,37 +351,84 @@ forwarding help of an own domain that is reached only at home).
 
 ## Where are the backups?
 
-**In MatDock**, which owns backups and schedules: a bundle of all volumes, the compose and the `.env`, with retention. They show up in MatDock's
-backup and schedule lists and are started from MatOS's *Backups* page (`BackupHub`, ids `matdock:<id>`).
+**In MatDock**, which owns backups, schedules and targets: a bundle of all volumes of an app, its compose and its `.env`, or the archive of one volume, with
+retention. They show up in MatDock's backup and schedule lists and are started from MatOS's *Backups* page (`BackupHub`, ids `matdock:<id>` for a bundle,
+`matdock:v<id>` for a volume).
 
 The apps that MatOS runs itself (MatDock, and everything while MatDock does not answer yet) are backed up by MatOS's own runner
 (`LocalBackupProvider`, ids `local:<id>`): each volume is copied with a throw-away `busybox` container, the manifest keeps the compose files, the
-variables and the image digests, so a local backup restores into a fresh MatOS. The two lists are merged on one page; an *All apps* schedule runs
-in MatDock, a schedule for an app runs where the app runs.
+variables and the image digests, so a local backup restores into a fresh MatOS. The lists are merged on one page.
 
 - **Consistent by default.** Containers are stopped while the volumes are copied and started again afterwards, whatever happens. A live copy is
   possible and marked as such.
-- **Restore** first backs up the current state (switchable) and re-creates the app even when it was uninstalled.
-- **Download** as a `.tar` to copy a backup off the host.
-- Limits: backups contain secrets (the `.env`), so protect the location like the volumes; no encryption.
+- **Restore** to its place first backs up the current state (switchable) and re-creates the app even when it was uninstalled; **as a copy** the volumes of a
+  backup go into new volumes beside the old ones (`<volume>-copy-<date>`, MatOS's mark, MatDock refuses an existing name), which the file explorer opens; nothing
+  running is touched (`BackupCopies`, `AppJobs.RestoreCopies`). MatOS's own backups only go back to their place.
+- **Download** as a `.tar` to copy a backup off the host (a bundle, or the archive of a volume).
+- Limits: backups contain secrets (the `.env`), so protect the location like the volumes; encrypted only on an S3 target (restic).
+
+### Backup plans
+
+The owner's words: *say when I back up which app (or all of them) or which volumes, and where to*. So the one model is a **plan = what + when + where**
+(`Core/Backups/BackupPlan.cs`), made in one guided form (`Pages/Backups/Plan`: 1 What, 2 When, 3 Where) and shown in one list (`Pages/Backups/Index`, above the
+history). A plan **is a MatDock bundle schedule** (`PlanSchedules`: the body MatOS sends and the plan it reads back; docs/ENGINES.md "Backup plans"); MatOS keeps
+nothing of it but what MatDock lists.
+
+- **What** (`PlanWhat`): *all apps* (a schedule without stacks: every stack with MatOS's mark, so an app installed later is in it), or *chosen apps and volumes*
+  (`stacks` and `volumes`). A backup of an app holds all its volumes, its compose file and its settings and puts the app back whole; a volume is copied as it is
+  (MatDock's volume archives). Volumes are MatDock's (`VolumeService`): an app's, a data folder, a volume of MatOS. A network share is left out (its data is
+  elsewhere).
+- **When** (`PlanWhen`): every day / week / month (on day 1 to 28) at a time, *by hand only* (`manual`: never by itself), or an advanced cron of five fields.
+  A preset becomes cron (`0 3 * * *`, `30 4 * * 0`, `0 3 15 * *`) and a cron that is a preset comes back as it (`FromCron`), so a plan made in MatDock or by an
+  older MatOS is shown in words. The times are of the **browser's time zone** (`js/matos.js` fills `data-time-zone`; the cron carries `CRON_TZ=<zone>`, which
+  MatDock understands); a schedule of an older MatOS stays in UTC and says so.
+- **Keep** (`PlanKeep`): the last N, or **daily for 7 days, weekly for 4 weeks, monthly for N months** (restic's `forget`: the newest of each of the most recent
+  days, ISO weeks and months that have a backup), per app and per volume, only the plan's own backups. The same rule (`PlanKeep.Select`) is MatDock's.
+- **Where**: this machine or a **target** (below), made once with *Test connection* and chosen by every plan; *Add a target* in the form comes back to it.
+- **Stop the apps** while they are copied (on by default), and **Pause** (the schedule's `enabled`); *Run now* also runs a paused plan or one by hand
+  (`POST /backup-schedules/{name}/run`; the job `AppJobs.RunPlan` waits for the end and fails when the run failed).
+- **The list** shows per plan what, when (and its zone), where and what it keeps, the last run (OK or failed, with the size MatDock wrote, `lastRunBytes`), the
+  next run, *Run now*, *Pause*/*Resume*, *Edit*, *Delete* (the backups stay). Below it the **history** of every backup (toolbar: search, app or volume, plan,
+  status) with *Restore*, *Download* and *Delete*; a backup names the plan that made it (`scheduleName`).
+- **A failed run raises a notification** (`NotificationWatcher`: the key `plan:<id>`, resolved by the next good run; a failed bundle also raises `backup:<id>`).
+- **Nodes**: MatDock runs a schedule in one environment, so a plan holds the apps of this machine and its volumes, and has a copy `<name>-node<id>` on each node
+  that runs some of its apps (all apps: every node with apps). `SyncNodeSchedulesAsync` places them again after a save and after an app moved; the list shows a
+  plan and its copies as one (their apps together, the newest run, failed when one failed), *Run now* runs them all.
+- **Where a new plan runs**: in MatDock when it answers; a plan of only the apps MatOS runs itself (MatDock's own stack) stays with MatOS's own runner, which
+  knows one app or all, daily or weekly, the last N, this machine (`LocalBackupProvider.CannotRun` says what it does not). A plan that mixes the two is refused
+  with the reason.
+- **An older MatDock** (apiVersion below 10): a plan does what the schedules did (one app or all, daily or weekly at a time in UTC, the last N); the page says
+  that the engines need an update for the rest, and the form refuses it with that reason.
+- **Migration**: nothing is converted. The schedules MatOS made before are MatDock bundle schedules with `frequency`/`time`/`weekday`/`retention` and read as plans
+  of that (`PlanSchedules.FromSchedule`); MatOS's own `BackupSchedule` rows are plans of its own runner (`LocalBackupProvider.ToPlan`); targets are the same.
+  Saving such a plan in the form writes it in the new fields.
+- **One click**: *Getting started* (and an empty list of plans) offers *Back up all apps every night* to the default target (else the first) once a target exists:
+  all apps, 03:00 of the browser's zone, daily for 7 days and weekly for 4 weeks (`GettingStarted.NightlyPlan`; the last 7 with an older MatDock).
+- MCP: `list_backup_plans` and `run_backup_plan` (a job).
 
 ### Backup targets
 
-Besides this machine a backup can be kept on another one: an **SFTP** folder (an SSH server, a NAS), a **WebDAV** folder (Nextcloud, ownCloud) or a
-**network share** (SMB). The targets are **MatDock's** (`/api/v1/backup-targets`, docs/ENGINES.md): MatDock writes the bundle there while it is made, lists
-it with its target and reads it back for a restore, so a target needs nothing in MatOS but its settings. MatOS shows them in its own words under
-*Backups, Targets* (`Pages/Backups/Targets`, `TargetEdit`; `Core/Backups/BackupTargets.cs`) and never names the engine there:
+Besides this machine a backup can be kept on another one: a **network share** (SMB), a **WebDAV** folder (Nextcloud, ownCloud), an **SFTP** folder (an SSH
+server, a NAS), an **FTP** folder (FTPS explicit or implicit, or plain FTP) or a bucket of an **S3-compatible** storage (AWS, MinIO, Wasabi, Backblaze). The
+targets are **MatDock's** (`/api/v1/backup-targets`, docs/ENGINES.md): MatDock writes the backup there while it is made, lists it with its target and reads it
+back for a restore, so a target needs nothing in MatOS but its settings. MatOS shows them in its own words under *Backups, Targets* (`Pages/Backups/Targets`,
+`TargetEdit`; `Core/Backups/BackupTargets.cs`) and never names the engine there:
 
 - **Create, change, test, delete.** A new target is tested at once (a file is written and deleted); *Test connection* tests the form as it is. A
   password or key is never sent back to the page (`hasSftpPassword` …): the field says *Stored* and a blank field keeps it. The kind cannot change.
-- **SFTP pins the server's key** on the first connection (as MatDock's SSH environments do) and refuses another one later; *Forget it* is for a
-  server that was set up again. Password or private key (OpenSSH/PEM, no passphrase), both encrypted in MatDock.
-- **Where a backup goes**: *New backup* and a schedule choose *This machine* or a target; the **default target** is preselected and also takes the
-  backups MatOS starts itself (before an update, before an uninstall: `BackupDestination.Default`). Retention is the schedule's.
+- **SFTP pins the server's key**, **FTPS its certificate**, on the first connection (as MatDock's SSH environments do) and refuses another one later; *Forget it*
+  is for a server that was set up again. SFTP: password or private key (OpenSSH/PEM, no passphrase), both encrypted in MatDock. FTP without a user logs in
+  anonymously; plain FTP is offered for a network one trusts.
+- **S3** is a restic repository of MatDock (`s3:<endpoint>/<bucket>/<folder>`, the keys as `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, an encryption password
+  that is asked once and cannot be changed): restic encrypts and deduplicates, MatDock creates the repository on the first test. A restic repository MatOS did not
+  make stays *restic repository* and can only be chosen.
+- **Where a backup goes**: a plan and *Back up now* choose *This machine* or a target; the **default target** is preselected and also takes the
+  backups MatOS starts itself (before an update, before an uninstall: `BackupDestination.Default`). Retention is the plan's.
 - **Only MatOS's own targets** (`managedBy: matos`) are changed or deleted; one set up in MatDock is listed and can be chosen. MatDock refuses to
-  delete a target that still keeps backups or that a schedule writes to, and MatOS shows its reason.
+  delete a target that still keeps backups or that a plan writes to, and MatOS shows its reason.
 - The apps MatOS runs itself (the engines) keep their backups on this machine: MatOS's own runner has no targets.
-- A MatDock without the API (older than apiVersion 5) makes the page say that targets cannot be used now; backups stay on this machine.
+- A MatDock without the API (older than apiVersion 5) makes the page say that targets cannot be used now; backups stay on this machine. FTP needs apiVersion 10
+  (the kind is offered only then).
 
 ## Where are the compose files?
 
@@ -534,7 +581,7 @@ path to Docker or the engines.
 - **The same rules as the pages** (`Core/Mcp/McpRules.cs`, pure): an administrator may use every tool; a user may only call `whoami`, `list_notifications`,
   `list_apps` and `get_app`, and sees only the apps MatIdentity lets them use (as the page Apps) and only their own notifications. An engine is never uninstalled (only a failed install of it).
 - **The tools** (`Mcp/MatOSTools.cs`) call the services the pages use. Reading: `whoami`, `list_notifications`, `list_apps`, `get_app`, `search_store`, `list_jobs`,
-  `get_job`, `list_backups`, `list_backup_schedules`, `get_tasks`, `list_volumes`, `list_engines`, `get_update_state`. Changing: `install_app`,
+  `get_job`, `list_backups`, `list_backup_plans`, `get_tasks`, `list_volumes`, `list_engines`, `get_update_state`. Changing: `install_app`,
   `start_app`, `stop_app`, `restart_app`, `update_app`, `uninstall_app`, `backup_app`, `restore_backup`, `check_for_updates`. Long work is a job as
   everywhere (`AppJobs.*`): the tool answers at once with the job id and the client follows it with `get_job` (the log from an offset on).
 - **Destructive tools** (`uninstall_app`, `restore_backup`) carry the annotation `destructiveHint` and run only with `confirm: true`; without it they

@@ -176,6 +176,25 @@ Backup targets (apiVersion 5, branch `feature/backup-targets-api`; where a bundl
 | `POST /api/v1/backup-targets/{id}/test` | writes and deletes a test file: `{ok, message, sftpHostKey}`; the first success of an SFTP target saves the server's host key (trust on first use), a different key later is refused |
 | `POST /api/v1/backup-targets/test` | the same for unsaved input (the body of `POST`); `id` fills blank secrets from that target. Always `200 {ok, message}` |
 
+Backup plans (apiVersion 10, MatDock branch `feature/backup-plans`; MatOS's side: docs/ARCHITECTURE.md "Backup plans", `PlanSchedules`, `MatDockBackupProvider`).
+A plan is a bundle schedule with more in it; an older body (the fields above) means what it meant.
+
+| Endpoint | Contract |
+|---|---|
+| `PUT /api/v1/backup-schedules/{name}` | besides the fields above: `cron` (five fields, optionally `CRON_TZ=<zone> ` in front; wins over `frequency`/`time`/`weekday`), `manual: true` (by hand only: no cron, never by itself, `nextRunAt` null), `stacks: [..]` (exactly these stacks, also `[]`; wins over `stack`; absent or null with `stack` null = every stack with the schedule's mark), `volumes: [..]` (volumes of the environment backed up alone by the same run, after the stacks), `keepDaily`, `keepWeekly`, `keepMonthly` (0 = off). Retention: everything 0 keeps all; else the union of the newest `retention` and the newest of each of the `keepDaily` most recent days (ISO weeks, months) that have a backup, in the zone of `CRON_TZ` (else UTC), per stack and per volume of this schedule |
+| `GET /api/v1/backup-schedules` | besides the fields above: `stacks` (array or null), `volumes`, `manual`, `cron`, `timeZone`, `keepDaily`, `keepWeekly`, `keepMonthly`, `lastRunAt`, `lastRunOk`, `lastRunBytes` (what the last run wrote), `lastStatus`, `nextRunAt` (null by hand or paused), `running` |
+| `POST /api/v1/backup-schedules/{name}/run` | runs it now in the background, also a paused one or one by hand: `202 {started: true}`, `409` while it runs, `404` |
+| `GET /api/v1/backups` | besides the fields above: `scheduleId`, `scheduleName` (the schedule that made it), `volumes: [{id, volume, sizeBytes}]` (the archives of the bundle; `id` works with the volume backups below) |
+| `GET /api/v1/volume-backups?volume=` | the archives of single volumes of the environment (`?environment=`): `[{id, volume, createdAt, sizeBytes, targetId, targetName, scheduleId, scheduleName, environmentId, note, kind}]`, newest first |
+| `POST /api/v1/volumes/{name}/backups` | `{targetId?, stopContainers, note?}`: one volume now. `202 {operationId}`, result `{backupId}` |
+| `POST /api/v1/volume-backups/{id}/restore` | `{volume?, stopContainers?, managedBy?, description?}`: without `volume` (or its own name) back into its own volume (the containers that use it stopped and started again); another name is a **copy**: `409` when that volume exists, else made with the labels `matdock.managedBy`/`matdock.description` and filled. Also for the archives of a bundle. `202 {operationId}` |
+| `DELETE /api/v1/volume-backups/{id}`, `GET /api/v1/volume-backups/{id}/download` | `204` (`409` for an archive of a bundle: delete the bundle); the archive as it is stored |
+| `type: "ftp"` targets | `ftpHost`, `ftpPort` (21, 990 for implicit), `ftpDirectory`, `ftpUsername` (blank: anonymous), `ftpPassword` (write only, `hasFtpPassword`), `ftpEncryption` (`explicit` FTPS, `implicit`, `none`), `ftpCertificate` (read only: the SHA-256 of the server's certificate, pinned on the first success like `sftpHostKey`), `resetFtpCertificate`. The test answers `ftpCertificate` |
+
+MatOS asks `apiVersion` (`MatDockClient.HasPlansAsync`) before it sends the new fields: with an older MatDock a plan is a schedule of one stack or all, daily or
+weekly, keeping the last N, and the volume backups and FTP are not offered. An **S3-compatible** target is a `restic` target of MatOS's mark with
+`resticRepository: "s3:<endpoint>/<bucket>/<folder>"`, `resticEnv` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) and `resticPassword` (apiVersion 5 already has it).
+
 Volumes and their files (apiVersion 9, MatDock branch `feature/volumes-api`; MatOS's side: docs/ARCHITECTURE.md "Volumes and the file explorer", `MatDockClient`,
 `Core/Volumes/VolumeService.cs`). An older MatDock lists the volumes without these fields and has none of the other endpoints: MatOS then says volumes need a newer MatDock.
 

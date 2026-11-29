@@ -2,9 +2,9 @@
 @model MatOS.Web.Pages.Backups.RestoreModel
 @{
     var backup = Model.Backup;
-    ViewData["Title"] = $"Restore {backup.AppName}";
-    ViewData["PageSub"] = "Puts the data of this backup back.";
-    ViewData["Crumbs"] = Crumbs.Of(("Backups", "/Backups"), ($"Restore {backup.AppName}", null));
+    ViewData["Title"] = $"Restore {backup.Subject}";
+    ViewData["PageSub"] = backup.IsVolume ? "Puts the data of this backup back into the volume, or into a new one." : "Puts the app back as it was then, or its volumes into new ones beside it.";
+    ViewData["Crumbs"] = Crumbs.Of(("Backups", "/Backups"), ($"Restore {backup.Subject}", null));
     ViewData["Width"] = "narrow";
 }
 
@@ -12,44 +12,79 @@
     <div class="mat-card__head"><icon name="save" /><span class="mat-card__title">The backup</span></div>
     <div class="mat-card__body">
         <dl class="mat-kv">
+            <dt>Of</dt><dd>@(backup.IsVolume ? $"the volume {backup.Volume}" : backup.AppName)</dd>
             <dt>Created</dt><dd>@Format.DateTimeLocal(backup.CreatedUtc) <span class="mat-muted">· @Format.Ago(backup.CreatedUtc)</span></dd>
-            <dt>Kind</dt><dd>@backup.Kind @backup.Note</dd>
-            <dt>Kept by</dt><dd>@MatOS.Web.Pages.Backups.IndexModel.EngineLabel(backup.Engine)</dd>
-            <dt>Content</dt><dd>@backup.VolumeCount volume@(backup.VolumeCount == 1 ? "" : "s"), @Format.Size(backup.SizeBytes)</dd>
-            <dt>Copy</dt><dd>@(backup.Consistent ? "Taken while the app was stopped (consistent)." : "Taken from the running app (a live copy).")</dd>
+            <dt>Made by</dt><dd>@(backup.PlanName is { } plan ? $"the plan {plan}" : backup.Kind == BackupKind.PreUpdate ? "MatOS, before an update" : "By hand") @backup.Note</dd>
+            <dt>Kept at</dt><dd>@(backup.TargetName ?? "this machine")</dd>
+            <dt>Content</dt><dd>@(backup.IsVolume ? "1 volume" : $"{backup.VolumeCount} volume{(backup.VolumeCount == 1 ? "" : "s")}, the compose file and the settings"), @Format.Size(backup.SizeBytes)</dd>
+            @if (!backup.IsVolume)
+            {
+                <dt>Copy</dt><dd>@(backup.Consistent ? "Taken while the app was stopped (consistent)." : "Taken from the running app (a live copy).")</dd>
+            }
         </dl>
     </div>
 </div>
 
-<div class="mat-alert mat-alert--warning">
-    <icon name="alert" />
-    <div class="mat-alert__body">
-        @if (Model.App is null)
-        {
-            <text>The app is not installed any more. It is re-created with the settings and data of this backup.</text>
-        }
-        else
-        {
-            <text>The current data of <strong>@Model.App.Name</strong> is replaced by the data of this backup, and its containers are re-created.</text>
-        }
-    </div>
-</div>
-
 <form method="post" asp-route-id="@backup.Id" class="mat-form" novalidate>
-    @if (Model.App is not null)
-    {
-        <div class="mat-card">
-            <div class="mat-card__body">
-                <label class="mat-check">
-                    <input asp-for="BackupFirst" type="checkbox" />
-                    <span class="mat-check__text">Save the current state as a backup first</span>
-                </label>
+    <partial name="_ValidationSummary" />
+
+    <div class="mat-card">
+        <div class="mat-card__body mat-stack">
+            <fieldset class="mat-field mat-fieldset">
+                <legend class="mat-legend">Restore</legend>
+                <div class="mat-choices">
+                    <label class="mat-choice">
+                        <input type="radio" name="Mode" value="place" checked="@(Model.Mode != "copy")" />
+                        <span class="mat-choice__text">
+                            <strong>To its place</strong>
+                            <small>@(backup.IsVolume ? "The volume gets the data of the backup back; the apps that use it are stopped meanwhile." : Model.App is null ? "The app is installed again with the settings and data of the backup." : $"The current data of {Model.App.Name} is replaced by the backup, and its containers are made again.")</small>
+                        </span>
+                    </label>
+                    @if (backup.CanCopy)
+                    {
+                        <label class="mat-choice">
+                            <input type="radio" name="Mode" value="copy" checked="@(Model.Mode == "copy")" />
+                            <span class="mat-choice__text"><strong>As a copy</strong><small>Into new volumes beside the old ones: nothing running is touched. Open them under Volumes.</small></span>
+                        </label>
+                    }
+                </div>
+            </fieldset>
+
+            <div class="mat-stack" data-show-if="Mode" data-show-value="place" hidden="@(Model.Mode == "copy")">
+                <div class="mat-alert mat-alert--warning">
+                    <icon name="alert" />
+                    <div class="mat-alert__body">What is there now is replaced by the data of this backup.</div>
+                </div>
+                @if (Model.App is not null)
+                {
+                    <label class="mat-check">
+                        <input asp-for="BackupFirst" type="checkbox" />
+                        <span class="mat-check__text">Save the current state as a backup first</span>
+                    </label>
+                }
             </div>
+
+            @if (backup.CanCopy)
+            {
+                <div class="mat-stack" data-show-if="Mode" data-show-value="copy" hidden="@(Model.Mode != "copy")">
+                    @foreach (var part in Model.Parts)
+                    {
+                        <div class="mat-field">
+                            <label class="mat-check">
+                                <input type="checkbox" name="Copy" value="@part.Id" checked="@Model.Copy.Contains(part.Id)" />
+                                <span class="mat-check__text"><span class="mat-mono">@part.Name</span> <span class="mat-muted">· @Format.Size(part.SizeBytes)</span></span>
+                            </label>
+                            <label class="mat-label" for="name-@part.Id">New volume</label>
+                            <input class="mat-input mat-mono" id="name-@part.Id" name="Names[@part.Id]" value="@Model.Names.GetValueOrDefault(part.Id)" maxlength="255" autocomplete="off" spellcheck="false" />
+                        </div>
+                    }
+                </div>
+            }
         </div>
-    }
+    </div>
 
     <div class="mat-btn-row">
-        <button type="submit" class="mat-btn mat-btn--danger" data-confirm="Restore @backup.AppName from the backup of @Format.DateTimeLocal(backup.CreatedUtc)? Its current data is replaced." data-confirm-ok="Restore"><icon name="restore" /><span>Restore</span></button>
+        <button type="submit" class="mat-btn mat-btn--danger" data-confirm="Restore @backup.Subject from the backup of @Format.DateTimeLocal(backup.CreatedUtc)?" data-confirm-ok="Restore"><icon name="restore" /><span>Restore</span></button>
         <a href="/Backups" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
     </div>
 </form>

@@ -2,7 +2,7 @@
 @model MatOS.Web.Pages.Backups.TargetsModel
 @{
     ViewData["Title"] = "Backups";
-    ViewData["PageSub"] = "Where backups are kept besides this machine: an SFTP folder, a WebDAV folder or a network share.";
+    ViewData["PageSub"] = "Where backups are kept besides this machine: a network share (SMB), WebDAV, SFTP, FTP or S3. Made once, used by every plan.";
     ViewData["Crumbs"] = Crumbs.Of(("Backups", "/Backups"), ("Targets", null));
 }
 

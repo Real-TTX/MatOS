@@ -58,12 +58,20 @@ public class BackupHubTests
 
         public Task<BackupDownload?> OpenDownloadAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task<List<ScheduleItem>> ListSchedulesAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task RestoreCopiesAsync(string id, IReadOnlyList<VolumeCopy> copies, Action<string> log, CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task<ScheduleItem?> GetScheduleAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<List<BackupPlan>> ListPlansAsync(CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task SaveScheduleAsync(ScheduleInput input, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<BackupPlan?> GetPlanAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task DeleteScheduleAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<string?> CannotRunAsync(PlanInput input, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task SavePlanAsync(PlanInput input, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task DeletePlanAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<bool> RunPlanAsync(string id, Action<string> log, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task SetPlanEnabledAsync(string id, bool enabled, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

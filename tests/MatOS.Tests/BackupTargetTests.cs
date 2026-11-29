@@ -35,7 +35,7 @@ public class BackupTargetTests
         Assert.True(share.HasPassword);
 
         Assert.True(BackupTargetService.Parse(Listed("""{"id":2,"name":"Old","type":"webdav","managedBy":"mattiverse","webDavUrl":"https://x/dav"}"""))!.Ours);
-        Assert.Null(BackupTargetService.Parse(Listed("""{"id":3,"name":"x","type":"ftp"}""")));
+        Assert.Null(BackupTargetService.Parse(Listed("""{"id":3,"name":"x","type":"tape"}""")));
     }
 
     [Fact]
@@ -100,6 +100,69 @@ public class BackupTargetTests
     [InlineData("nonsense", null, false)]
     public void The_choice_of_a_form_is_where_the_backup_goes(string? value, long? id, bool useDefault)
         => Assert.Equal(new BackupDestination(id, useDefault), BackupDestination.Parse(value));
+
+    [Fact]
+    public void An_ftp_target_is_read_with_its_encryption_and_pinned_certificate()
+    {
+        var ftp = BackupTargetService.Parse(Listed("""
+            {"id":6,"name":"Box","type":"ftp","managedBy":"matos","ftpHost":"nas","ftpPort":2121,"ftpDirectory":"/backups","ftpUsername":"b","hasFtpPassword":true,
+             "ftpEncryption":"explicit","ftpCertificate":"SHA256:cert","backupCount":1}
+            """))!;
+        Assert.Equal((BackupTargetKind.Ftp, true, "SHA256:cert", "explicit"), (ftp.Kind, ftp.HasPassword, ftp.HostKey, ftp.Encryption));
+        Assert.Equal("ftps://b@nas:2121/backups", ftp.Address);
+        Assert.Equal("ftp://nas/", BackupTargetService.Parse(Listed("""{"id":7,"name":"Plain","type":"ftp","ftpHost":"nas","ftpEncryption":"none"}"""))!.Address);
+    }
+
+    [Fact]
+    public void The_ftp_body_has_its_fields_and_keeps_a_blank_password()
+    {
+        var body = BackupTargetService.ToBody(new BackupTargetInput { Name = "F", Kind = BackupTargetKind.Ftp, Host = " nas ", Folder = "b", Username = "u", Encryption = "weird", ResetHostKey = true });
+        Assert.Equal(("ftp", "nas", "explicit", true), (body["type"]!.GetValue<string>(), body["ftpHost"]!.GetValue<string>(), body["ftpEncryption"]!.GetValue<string>(), body["resetFtpCertificate"]!.GetValue<bool>()));
+        Assert.False(body.ContainsKey("ftpPassword"));
+        Assert.Equal("pw", BackupTargetService.ToBody(new BackupTargetInput { Name = "F", Kind = BackupTargetKind.Ftp, Host = "nas", Password = "pw" })["ftpPassword"]!.GetValue<string>());
+
+        Assert.Null(BackupTargetService.Validate(new BackupTargetInput { Name = "F", Kind = BackupTargetKind.Ftp, Host = "nas" }, false, false)); // anonymous
+        Assert.NotNull(BackupTargetService.Validate(new BackupTargetInput { Name = "F", Kind = BackupTargetKind.Ftp, Host = "ftp://nas" }, false, false));
+        Assert.NotNull(BackupTargetService.Validate(new BackupTargetInput { Name = "F", Kind = BackupTargetKind.Ftp, Host = "nas", Username = "u" }, false, false));
+        Assert.Null(BackupTargetService.Validate(new BackupTargetInput { Name = "F", Kind = BackupTargetKind.Ftp, Host = "nas", Username = "u" }, false, true));
+    }
+
+    [Fact]
+    public void An_s3_target_is_a_restic_repository_of_matos_on_s3()
+    {
+        var body = BackupTargetService.ToBody(new BackupTargetInput
+        {
+            Name = "S3", Kind = BackupTargetKind.S3, Url = "https://s3.example.com/", Share = "bucket", Folder = "/matos/", Username = "AKIA", Password = "secret", RepositoryPassword = "long password",
+        });
+        Assert.Equal(("restic", "s3:https://s3.example.com/bucket/matos"), (body["type"]!.GetValue<string>(), body["resticRepository"]!.GetValue<string>()));
+        Assert.Equal("AWS_ACCESS_KEY_ID=AKIA\nAWS_SECRET_ACCESS_KEY=secret", body["resticEnv"]!.GetValue<string>());
+        Assert.Equal("long password", body["resticPassword"]!.GetValue<string>());
+
+        var kept = BackupTargetService.ToBody(new BackupTargetInput { Name = "S3", Kind = BackupTargetKind.S3, Url = "http://minio:9000", Share = "b" });
+        Assert.False(kept.ContainsKey("resticEnv"));
+        Assert.False(kept.ContainsKey("resticPassword"));
+
+        var read = BackupTargetService.Parse(Listed("""{"id":8,"name":"S3","type":"restic","managedBy":"matos","resticRepository":"s3:http://minio:9000/b/x/y","hasResticPassword":true}"""))!;
+        Assert.Equal((BackupTargetKind.S3, "http://minio:9000", "b", "x/y"), (read.Kind, read.Url, read.Share, read.Folder));
+        Assert.Equal("http://minio:9000/b/x/y", read.Address);
+        Assert.Equal(BackupTargetKind.Restic, BackupTargetService.Parse(Listed("""{"id":9,"name":"B2","type":"restic","managedBy":"matos","resticRepository":"b2:bucket:path"}"""))!.Kind);
+        Assert.Equal(BackupTargetKind.Restic, BackupTargetService.Parse(Listed("""{"id":10,"name":"S3","type":"restic","managedBy":null,"resticRepository":"s3:host/b"}"""))!.Kind);
+        Assert.Equal(("https://host", "b", (string?)null), BackupTargetService.ParseS3("s3:host/b")!.Value);
+    }
+
+    [Theory]
+    [InlineData("https://s3.example.com", "bucket", "AKIA", "secret", "long password", false, true)]
+    [InlineData("https://s3.example.com/bucket", "bucket", "AKIA", "secret", "long password", false, false)]
+    [InlineData("https://s3.example.com", "my bucket", "AKIA", "secret", "long password", false, false)]
+    [InlineData("https://s3.example.com", "bucket", "AKIA", "", "long password", false, false)]
+    [InlineData("https://s3.example.com", "bucket", "AKIA", "secret", "short", false, false)]
+    [InlineData("https://s3.example.com", "bucket", "", "", "", true, true)]
+    [InlineData("https://s3.example.com", "bucket", "AKIA", "", "", true, false)]
+    public void An_s3_target_needs_its_address_bucket_keys_and_password(string url, string bucket, string key, string secret, string password, bool isEdit, bool ok)
+    {
+        var input = new BackupTargetInput { Name = "S3", Kind = BackupTargetKind.S3, Url = url, Share = bucket, Username = key, Password = secret, RepositoryPassword = password };
+        Assert.Equal(ok, BackupTargetService.Validate(input, false, isEdit) is null);
+    }
 
     [Fact]
     public void A_schedule_keeps_its_target_when_it_is_written_back()

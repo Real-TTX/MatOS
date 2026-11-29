@@ -80,9 +80,12 @@ you can edit it there, and MatOS keeps your change when it updates the app.
 - **MatOS updates itself**: it shows a new version, and one click (or the night) restarts it on it, with the old version put back if the new one does not start
 - **The updates of this computer** too (Settings, *Updates*, *This computer*): the system updates waiting (how many for security, a new Docker), *Install updates*
   with a live log, and *Restart the computer*, which waits on the page until it is back. MatDock does the work. MatOS updates Debian and Ubuntu; any other system (Docker Desktop too) it names and leaves to its maker
-- **Backups** are MatDock's: compose + `.env` + all volumes, optionally with the app stopped (consistent databases),
-  **schedules with retention**, restore even after the app was uninstalled, download as `.tar`. They show up in MatDock too.
-  **Kept on another machine too**: an SFTP folder, a WebDAV folder (Nextcloud) or a network share (SMB), tested when it is saved, chosen per backup and per schedule
+- **Backups as plans: what, when, where.** One guided form: **what** (all apps, also those installed later, or chosen apps and volumes), **when** (every day,
+  week or month at a time of your time zone, by hand only, or cron) and what is kept (the last N, or daily for 7 days, weekly for 4 weeks, monthly), **where**
+  (this machine, or a target made once and tested: **SMB, WebDAV, SFTP, FTP/FTPS or S3**). One page lists the plans (the last run with its size, the next one,
+  *Run now*, *Pause*) above the history: **restore** an app or a volume to its place or **as a copy** beside it, download as `.tar`. A backup of an app holds its
+  volumes, compose and `.env`, optionally with the app stopped (consistent databases); a failed run is a notification. MatDock makes and keeps them (also
+  visible there); *Getting started* offers *Back up all apps every night* in one click
 - If you **change a stack in MatDock**, the next update keeps your version
 - The **Task Manager** (`/Tasks`): the processor and memory of the host, what its containers send and write, and how full its disk is, with live charts;
   every container grouped by app (the apps, the system, the rest of the host) with its CPU, memory, network and disk, sorted by what uses the most.
@@ -221,12 +224,12 @@ the actions it offers and its settings as a form. MatOS knows nothing about the 
 
 ![The activity: installs, updates and backups with their state and duration](docs/images/jobs.png)
 
-| Backups | A schedule | A place on another machine |
+| Plans and history | A plan: what, when, where | A place on another machine |
 |---|---|---|
-| ![Backups: app, time, kind, size and state](docs/images/backups.png) | ![The backup schedules: apps, time, how many are kept](docs/images/backup-schedules.png) | ![A backup target: SFTP, WebDAV or SMB, tested when it is saved](docs/images/backup-target.png) |
+| ![The plans with their last and next run above the history of the backups](docs/images/backups.png) | ![The guided form of a plan: what, when, where](docs/images/backup-plan.png) | ![A backup target: SMB, WebDAV, SFTP, FTP or S3, tested when it is saved](docs/images/backup-target.png) |
 
-One list for all backups: those MatDock made (also visible in MatDock) next to those of MatOS's own runner. A backup is kept on this machine
-or at a target (an SFTP folder, a WebDAV folder such as Nextcloud, a network share), chosen per backup and per schedule.
+One page for the plans (what, when, where, the last and the next run) and below it every backup, those MatDock made (also visible in MatDock) next to
+those of MatOS's own runner. A backup is kept on this machine or at a target (SMB, WebDAV, SFTP, FTP/FTPS, S3), chosen per plan.
 Every list has its toolbar on top (a search field, *Filter* and *Sort* open dialogs), its actions below and pagination directly under the table.
 
 | Apps | The tools of a list |

@@ -1,90 +1,157 @@
 @page
 @model MatOS.Web.Pages.Backups.IndexModel
+@using MatOS.Core.Backups
 @{
     ViewData["Title"] = "Backups";
-    ViewData["PageSub"] = "Copies of the data of your apps, taken by hand or on a schedule.";
+    ViewData["PageSub"] = "What is backed up, when and where, and every backup made so far.";
     ViewData["Crumbs"] = Crumbs.Of(("Backups", null));
+    var history = Model.History;
 }
 
 @if (Model.MatDockSilent)
 {
     <div class="mat-alert mat-alert--warning">
         <icon name="alert" />
-        <div class="mat-alert__body">MatDock does not answer right now, so its backups and schedules are not listed. They are safe in MatDock.</div>
+        <div class="mat-alert__body">The backup engine does not answer right now, so its plans and backups are not listed. They are safe there.</div>
+    </div>
+}
+else if (Model.EngineOld)
+{
+    <div class="mat-alert mat-alert--info">
+        <icon name="info" />
+        <div class="mat-alert__body">The backup engine is older than the backup plans: a plan backs up one app or all apps, every day or week, keeping the last N. Update the engines under <a href="/Settings/Updates">Settings, Updates</a> for the rest (volumes, by hand, every month, FTP).</div>
     </div>
 }
 
 <tab-bar model="Model.Tabs" label="Backups" />
 
-@if (Model.Schedules is { } schedules)
-{
-    <div class="mat-list">
-        <partial name="_Toolbar" model="schedules.Toolbar" />
-
-        @if (schedules.Items.Count == 0)
-        {
-            <div class="mat-empty">
-                <span class="mat-empty__icon"><icon name="calendar" /></span>
-                @if (schedules.Filtered)
-                {
-                    <div class="mat-empty__title">Nothing matches</div>
-                    <p>Change the search.</p>
-                    <a class="mat-btn mat-btn--secondary" href="/Backups?tab=schedules">Reset the tools</a>
-                }
-                else
-                {
-                    <div class="mat-empty__title">No schedules yet</div>
-                    <p>A schedule backs up your apps automatically and keeps the newest copies.</p>
-                    <a class="mat-btn mat-btn--primary" href="/Backups/ScheduleEdit"><icon name="plus" /><span>New schedule</span></a>
-                }
-            </div>
-        }
-        else
-        {
-            <div class="mat-table-wrap">
-                <table class="mat-table">
-                    <caption class="mat-sr-only">Schedules</caption>
-                    <thead><tr><th scope="col">Schedule</th><th scope="col">Apps</th><th scope="col">When</th><th scope="col" class="mat-hide-sm">Keeps</th><th scope="col" class="mat-hide-sm">Last run</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
-                    <tbody>
-                        @foreach (var schedule in schedules.Items)
-                        {
-                            <tr>
-                                <td data-label="Schedule">
-                                    <div class="mat-table__name">
-                                        <span>
-                                            <a asp-page="/Backups/ScheduleEdit" asp-route-id="@schedule.Id">@schedule.Name</a>
-                                            <small>Runs in @IndexModel.EngineLabel(schedule.Engine)@(schedule.Enabled ? "" : ", switched off")</small>
-                                        </span>
-                                    </div>
-                                </td>
-                                <td data-label="Apps">@Model.AppNameOf(schedule.AppSlug)</td>
-                                <td data-label="When" class="mat-nowrap">@(schedule.Frequency == BackupFrequency.Daily ? "Daily" : $"Weekly, {schedule.Weekday}") at @TimeSpan.FromMinutes(schedule.MinuteOfDay).ToString(@"hh\:mm")</td>
-                                <td data-label="Keeps" class="mat-hide-sm mat-nowrap">@schedule.Retention backups</td>
-                                <td data-label="Last run" class="mat-hide-sm mat-muted">@(schedule.LastStatus ?? "not yet")</td>
-                                <td class="mat-table__cell-actions">
-                                    <div class="mat-table__actions">
-                                        <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" asp-page="/Backups/ScheduleEdit" asp-route-id="@schedule.Id" aria-label="Edit @schedule.Name" data-tip="Edit"><icon name="edit" /></a>
-                                    </div>
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        }
-
-        <partial name="_Pager" model="schedules.Pager" />
-
-        @if (schedules.Items.Count > 0 || schedules.Filtered)
-        {
-            <div class="mat-actions">
-                <a href="/Backups/ScheduleEdit" class="mat-btn mat-btn--primary"><icon name="plus" /><span>New schedule</span></a>
-            </div>
-        }
+<section class="mat-section" aria-labelledby="plans-title" data-plans>
+    <div class="mat-section__head">
+        <h2 id="plans-title">Plans</h2>
+        <p class="mat-section__lead">A plan says what is backed up, when, and where the backups are kept.</p>
     </div>
-}
-else if (Model.History is { } history)
-{
+
+    @if (Model.Plans.Count == 0)
+    {
+        <div class="mat-empty mat-empty--framed">
+            <span class="mat-empty__icon"><icon name="calendar" /></span>
+            <div class="mat-empty__title">No plan yet</div>
+            @if (Model.QuickTarget is { } quick)
+            {
+                <p>Back up all apps every night to @quick.Name, keeping daily copies for 7 days and weekly ones for 4 weeks. Or make a plan of your own.</p>
+                <form method="post" asp-page-handler="Nightly" novalidate class="mat-btn-row">
+                    <input type="hidden" name="zone" data-time-zone />
+                    <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Back up all apps every night</span></button>
+                    <a class="mat-btn mat-btn--secondary" href="/Backups/Plan"><icon name="plus" /><span>New plan</span></a>
+                </form>
+            }
+            else
+            {
+                <p>A plan backs up your apps or volumes on its own and keeps the newest copies. Keep them on another machine too: add a target under Targets.</p>
+                <a class="mat-btn mat-btn--primary" href="/Backups/Plan"><icon name="plus" /><span>New plan</span></a>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="mat-table-wrap">
+            <table class="mat-table">
+                <caption class="mat-sr-only">Backup plans</caption>
+                <thead><tr><th scope="col">Plan</th><th scope="col">When</th><th scope="col" class="mat-hide-sm">Where</th><th scope="col">Last run</th><th scope="col" class="mat-hide-sm">Next run</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                    @foreach (var plan in Model.Plans)
+                    {
+                        <tr data-plan="@plan.Name">
+                            <td data-label="Plan">
+                                <div class="mat-table__name">
+                                    <span>
+                                        @if (plan.Ours)
+                                        {
+                                            <a asp-page="/Backups/Plan" asp-route-id="@plan.Id">@plan.Name</a>
+                                        }
+                                        else
+                                        {
+                                            @plan.Name
+                                        }
+                                        <small>@plan.What.Describe(Model.AppNameOf)@(plan.Ours ? "" : " · set up outside MatOS")</small>
+                                    </span>
+                                </div>
+                            </td>
+                            <td data-label="When">
+                                @plan.When.Describe()@if (plan.When.ZoneLabel is { } zone) {<small class="mat-muted mat-d-block">@zone</small>}
+                                @if (!plan.Enabled)
+                                {
+                                    <span class="mat-pill mat-pill--warn">Paused</span>
+                                }
+                            </td>
+                            <td data-label="Where" class="mat-hide-sm">@Model.WhereOf(plan)<small class="mat-muted mat-d-block">keeps @plan.Keep.Describe().ToLowerInvariant()</small></td>
+                            <td data-label="Last run">
+                                @if (plan.Running)
+                                {
+                                    <span class="mat-pill mat-pill--busy">Running</span>
+                                }
+                                else if (plan.LastRun is { } run)
+                                {
+                                    <span class="mat-pill @(run.Ok == false ? "mat-pill--error" : run.Ok == true ? "mat-pill--ok" : "mat-pill--plain")">@(run.Ok == false ? "Failed" : run.Ok == true ? "OK" : "Ran")</span>
+                                    <small class="mat-muted mat-d-block">@Format.Ago(run.AtUtc)@(run.Bytes is { } bytes ? $", {Format.Size(bytes)}" : "")</small>
+                                    @if (run.Ok == false && !string.IsNullOrWhiteSpace(run.Message))
+                                    {
+                                        <small class="mat-muted mat-d-block">@run.Message</small>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="mat-muted">Not yet</span>
+                                }
+                            </td>
+                            <td data-label="Next run" class="mat-hide-sm mat-nowrap">
+                                @if (plan.NextRunUtc is { } next)
+                                {
+                                    @IndexModel.NextRunText(plan, next)
+                                }
+                                else
+                                {
+                                    <span class="mat-muted">@(plan.When.Repeat == PlanRepeat.Manual ? "By hand" : plan.Enabled ? "—" : "Paused")</span>
+                                }
+                            </td>
+                            <td class="mat-table__cell-actions">
+                                <div class="mat-table__actions">
+                                    <form method="post" asp-page-handler="Run" asp-route-id="@plan.Id">
+                                        <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Run @plan.Name now" data-tip="Run now"><icon name="play" /></button>
+                                    </form>
+                                    @if (plan.Ours)
+                                    {
+                                        @if (plan.When.Repeat != PlanRepeat.Manual)
+                                        {
+                                            <form method="post" asp-page-handler="Pause" asp-route-id="@plan.Id" asp-route-resume="@(!plan.Enabled)">
+                                                <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="@(plan.Enabled ? "Pause" : "Resume") @plan.Name" data-tip="@(plan.Enabled ? "Pause" : "Resume")"><icon name="@(plan.Enabled ? "pause" : "calendar")" /></button>
+                                            </form>
+                                        }
+                                        <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" asp-page="/Backups/Plan" asp-route-id="@plan.Id" aria-label="Edit @plan.Name" data-tip="Edit"><icon name="edit" /></a>
+                                        <form method="post" asp-page-handler="DeletePlan" asp-route-id="@plan.Id" data-confirm="Delete the plan “@plan.Name”? Its backups are kept." data-confirm-ok="Delete" data-confirm-danger>
+                                            <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Delete @plan.Name" data-tip="Delete"><icon name="trash" /></button>
+                                        </form>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="mat-actions">
+            <a href="/Backups/Plan" class="mat-btn mat-btn--primary"><icon name="plus" /><span>New plan</span></a>
+        </div>
+    }
+</section>
+
+<section class="mat-section" aria-labelledby="history-title" data-history>
+    <div class="mat-section__head">
+        <h2 id="history-title">History</h2>
+        <p class="mat-section__lead">A backup of an app holds its volumes (its data), its compose file and its settings; a backup of a volume holds that volume.</p>
+    </div>
+
     <div class="mat-list">
         <partial name="_Toolbar" model="history.Toolbar" />
 
@@ -101,8 +168,8 @@ else if (Model.History is { } history)
                 else
                 {
                     <div class="mat-empty__title">No backups yet</div>
-                    <p>A backup copies the data of an app, so you can go back if something goes wrong.</p>
-                    <a class="mat-btn mat-btn--primary" href="/Backups/Create"><icon name="plus" /><span>New backup</span></a>
+                    <p>A backup copies the data of an app, so you can go back if something goes wrong. Run a plan, or back up one app by hand.</p>
+                    <a class="mat-btn mat-btn--secondary" href="/Backups/Create"><icon name="plus" /><span>Back up an app now</span></a>
                 }
             </div>
         }
@@ -111,20 +178,28 @@ else if (Model.History is { } history)
             <div class="mat-table-wrap">
                 <table class="mat-table">
                     <caption class="mat-sr-only">Backups</caption>
-                    <thead><tr><th scope="col">App</th><th scope="col">Created</th><th scope="col" class="mat-hide-sm">Kind</th><th scope="col" class="mat-hide-sm mat-num">Size</th><th scope="col">Status</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                    <thead><tr><th scope="col">Of</th><th scope="col">Created</th><th scope="col" class="mat-hide-sm">Made by</th><th scope="col" class="mat-hide-sm mat-num">Size</th><th scope="col">Status</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
                     <tbody>
                         @foreach (var backup in history.Items)
                         {
-                            <tr>
-                                <td data-label="App">
+                            <tr data-backup="@backup.Subject">
+                                <td data-label="Of">
                                     <div class="mat-table__name">
-                                        <app-icon name="@backup.AppName" icon="@Model.IconOf(backup.CatalogId)" size="sm" />
-                                        <span>@(backup.AppName)@if (!string.IsNullOrEmpty(backup.Note)) {<small>@backup.Note</small>}</span>
+                                        @if (backup.IsVolume)
+                                        {
+                                            <icon name="hard-drive" />
+                                            <span>@backup.Volume<small>Volume</small></span>
+                                        }
+                                        else
+                                        {
+                                            <app-icon name="@backup.AppName" icon="@Model.IconOf(backup.CatalogId)" size="sm" />
+                                            <span>@backup.AppName@if (!string.IsNullOrEmpty(backup.Note)) {<small>@backup.Note</small>}</span>
+                                        }
                                     </div>
                                 </td>
                                 <td data-label="Created" class="mat-nowrap"><span class="mv-when"><span>@Format.DateTimeLocal(backup.CreatedUtc)</span>@if (Format.AgoBesideDate(backup.CreatedUtc) is { } ago) {<small>@ago</small>}</span></td>
-                                <td data-label="Kind" class="mat-hide-sm">@backup.Kind<small class="mat-muted mat-d-block">@(backup.TargetName is { } kept ? $"kept at {kept}" : $"kept by {IndexModel.EngineLabel(backup.Engine)}")</small></td>
-                                <td data-label="Size" class="mat-hide-sm mat-num">@Format.Size(backup.SizeBytes)<small class="mat-muted mat-d-block">@backup.VolumeCount data folder@(backup.VolumeCount == 1 ? "" : "s")</small></td>
+                                <td data-label="Made by" class="mat-hide-sm">@(backup.PlanName ?? (backup.Kind == BackupKind.PreUpdate ? "Before an update" : backup.Kind == BackupKind.Scheduled ? "A plan" : "By hand"))<small class="mat-muted mat-d-block">kept at @(backup.TargetName ?? "this machine")</small></td>
+                                <td data-label="Size" class="mat-hide-sm mat-num">@Format.Size(backup.SizeBytes)@if (!backup.IsVolume) {<small class="mat-muted mat-d-block">@backup.VolumeCount volume@(backup.VolumeCount == 1 ? "" : "s")</small>}</td>
                                 <td data-label="Status">
                                     <span class="mat-pill @(backup.Status == BackupStatus.Succeeded ? "mat-pill--ok" : backup.Status == BackupStatus.Failed ? "mat-pill--error" : "mat-pill--busy")">@backup.Status</span>
                                     @if (backup.Status == BackupStatus.Succeeded && !backup.Consistent)
@@ -140,11 +215,11 @@ else if (Model.History is { } history)
                                     <div class="mat-table__actions">
                                         @if (backup.Status == BackupStatus.Succeeded)
                                         {
-                                            <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" asp-page="/Backups/Restore" asp-route-id="@backup.Id" aria-label="Restore the backup of @backup.AppName" data-tip="Restore"><icon name="restore" /></a>
-                                            <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" asp-page="/Backups/Index" asp-page-handler="Download" asp-route-id="@backup.Id" aria-label="Download the backup of @backup.AppName as tar" data-tip="Download as tar"><icon name="download" /></a>
+                                            <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" asp-page="/Backups/Restore" asp-route-id="@backup.Id" aria-label="Restore the backup of @backup.Subject" data-tip="Restore"><icon name="restore" /></a>
+                                            <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" asp-page="/Backups/Index" asp-page-handler="Download" asp-route-id="@backup.Id" aria-label="Download the backup of @backup.Subject as tar" data-tip="Download as tar"><icon name="download" /></a>
                                         }
-                                        <form method="post" asp-page-handler="Delete" asp-route-id="@backup.Id" data-confirm="Delete the backup of @backup.AppName from @Format.DateTimeLocal(backup.CreatedUtc)? Its files are removed." data-confirm-ok="Delete" data-confirm-danger>
-                                            <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Delete the backup of @backup.AppName" data-tip="Delete"><icon name="trash" /></button>
+                                        <form method="post" asp-page-handler="Delete" asp-route-id="@backup.Id" data-confirm="Delete the backup of @backup.Subject from @Format.DateTimeLocal(backup.CreatedUtc)? Its files are removed." data-confirm-ok="Delete" data-confirm-danger>
+                                            <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Delete the backup of @backup.Subject" data-tip="Delete"><icon name="trash" /></button>
                                         </form>
                                     </div>
                                 </td>
@@ -160,9 +235,9 @@ else if (Model.History is { } history)
         @if (history.Items.Count > 0 || history.Filtered)
         {
             <div class="mat-actions">
-                <a href="/Backups/Create" class="mat-btn mat-btn--primary"><icon name="plus" /><span>New backup</span></a>
+                <a href="/Backups/Create" class="mat-btn mat-btn--secondary"><icon name="plus" /><span>Back up an app now</span></a>
                 <span class="mat-muted">@Format.Size(Model.TotalSize) in total</span>
             </div>
         }
     </div>
-}
+</section>

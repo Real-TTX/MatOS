@@ -1,7 +1,9 @@
 using MatOS.Core.Backups;
 using MatOS.Core.Catalog;
 using MatOS.Core.Data;
+using MatOS.Core.Engines;
 using MatOS.Core.Entities;
+using MatOS.Core.Jobs;
 using MatOS.Web.Controls;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -9,106 +11,130 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MatOS.Web.Pages.Backups;
 
+/// <summary>
+/// The backups in one page (docs/ARCHITECTURE.md "Backup plans"): the plans (what, when, where, the last and the next run, Run now, Pause, Edit, Delete) and
+/// below them the history of the backups with Restore, Download and Delete.
+/// </summary>
 public class IndexModel : PageModel
 {
     private const int PageSize = 15;
     private static readonly StringComparison Ic = StringComparison.OrdinalIgnoreCase;
-    private static readonly string[] BackupSorts = ["created", "size", "app"];
-    private static readonly string[] ScheduleSorts = ["name", "app"];
+    private static readonly string[] BackupSorts = ["created", "size", "subject"];
 
     private readonly MatOSDbContext _db;
     private readonly BackupHub _backups;
     private readonly CatalogService _catalog;
+    private readonly BackupTargetService _targets;
+    private readonly JobService _jobs;
+    private readonly MatDockClient _matdock;
 
-    public IndexModel(MatOSDbContext db, BackupHub backups, CatalogService catalog)
+    public IndexModel(MatOSDbContext db, BackupHub backups, CatalogService catalog, BackupTargetService targets, JobService jobs, MatDockClient matdock)
     {
         _db = db;
         _backups = backups;
         _catalog = catalog;
+        _targets = targets;
+        _jobs = jobs;
+        _matdock = matdock;
     }
 
-    [BindProperty(SupportsGet = true)]
-    public string? Tab { get; set; }
+    public List<BackupPlan> Plans { get; private set; } = new();
 
-    public bool SchedulesTab => Tab == "schedules";
-
-    public ListView<BackupItem>? History { get; private set; }
-
-    public ListView<ScheduleItem>? Schedules { get; private set; }
+    public ListView<BackupItem> History { get; private set; } = null!;
 
     public Dictionary<string, string> AppNames { get; private set; } = new();
 
+    public Dictionary<long, string> TargetNames { get; private set; } = new();
+
+    /// <summary>The target a plan of one click would use (the default one, else the first); null without targets.</summary>
+    public BackupTarget? QuickTarget { get; private set; }
+
     public long TotalSize { get; private set; }
 
-    /// <summary>MatDock runs apps but does not answer: its backups and schedules cannot be listed right now.</summary>
+    /// <summary>MatDock runs apps but does not answer: its backups and plans cannot be listed right now.</summary>
     public bool MatDockSilent { get; private set; }
+
+    /// <summary>MatDock answers but is older than the backup plans: a plan does what the schedules did before.</summary>
+    public bool EngineOld { get; private set; }
 
     [TempData] public string? StatusMessage { get; set; }
     [TempData] public bool IsError { get; set; }
 
-    public TabBarModel Tabs => TabsFor(SchedulesTab ? "schedules" : "history");
+    public TabBarModel Tabs => TabsFor("overview");
 
-    /// <summary>The tabs of the backups: History, Schedules and Targets (its own page, /Backups/Targets).</summary>
+    /// <summary>The tabs of the backups: the overview (plans and history) and the targets (its own page, /Backups/Targets).</summary>
     public static TabBarModel TabsFor(string active) => new()
     {
         Tabs =
         [
-            new TabItem { Title = "History", Href = "/Backups", Icon = "clock", Active = active == "history" },
-            new TabItem { Title = "Schedules", Href = "/Backups?tab=schedules", Icon = "calendar", Active = active == "schedules" },
+            new TabItem { Title = "Plans and history", Href = "/Backups", Icon = "save", Active = active == "overview" },
             new TabItem { Title = "Targets", Href = "/Backups/Targets", Icon = "hard-drive", Active = active == "targets" },
         ],
     };
 
     public string? IconOf(string catalogId) => _catalog.IconOf(catalogId);
 
-    /// <summary>Where a backup or schedule is kept, as the label the lists show.</summary>
-    public static string EngineLabel(string engine) => engine == "matdock" ? "MatDock" : "MatOS";
+    public string AppNameOf(string slug) => AppNames.GetValueOrDefault(slug, slug);
 
-    public string AppNameOf(string? slug) => slug is null ? "All apps" : AppNames.GetValueOrDefault(slug, "(removed)");
+    /// <summary>The next run in the zone of the plan (the one its times are of), else in the time of this computer.</summary>
+    public static string NextRunText(BackupPlan plan, DateTime nextUtc)
+        => !plan.When.IsUtc && TimeZoneInfo.TryFindSystemTimeZoneById(plan.When.TimeZone!, out var zone)
+            ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(nextUtc, DateTimeKind.Utc), zone).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+            : Support.Format.DateTimeLocal(nextUtc);
+
+    /// <summary>Where a plan keeps its backups, in words.</summary>
+    public string WhereOf(BackupPlan plan) => plan.TargetId is { } id ? TargetNames.GetValueOrDefault(id, "a target that was removed") : "This machine";
 
     public async Task OnGetAsync()
     {
         var ct = HttpContext.RequestAborted;
         AppNames = await _db.InstalledApps.AsNoTracking().ToDictionaryAsync(a => a.Slug, a => a.Name, ct);
-        MatDockSilent = await _db.InstalledApps.AnyAsync(a => a.Engine == "matdock", ct) && !await _backups.ForEngine("matdock").IsAvailableAsync(ct);
+        var matdockApps = await _db.InstalledApps.AnyAsync(a => a.Engine == "matdock", ct);
+        var matdockUp = await _backups.ForEngine("matdock").IsAvailableAsync(ct);
+        MatDockSilent = matdockApps && !matdockUp;
+        EngineOld = matdockUp && !await _matdock.HasPlansAsync(ct);
 
-        if (SchedulesTab)
-        {
-            await BuildSchedulesAsync(ct);
-        }
-        else
-        {
-            await BuildHistoryAsync(ct);
-        }
+        // One engine at a time: the clients share the request's context.
+        Plans = await _backups.ListPlansAsync(ct);
+        var targets = await _targets.ListAsync(ct);
+        TargetNames = targets.ToDictionary(t => t.Id, t => t.Name);
+        QuickTarget = targets.FirstOrDefault();
+        await BuildHistoryAsync(ct);
     }
 
     private async Task BuildHistoryAsync(CancellationToken ct)
     {
         var all = await _backups.ListAsync(ct);
         var q = ListQuery.Text(Request, "q");
-        var app = ListQuery.Text(Request, "app");
-        var kindText = ListQuery.Text(Request, "kind");
+        var subject = ListQuery.Text(Request, "of");
+        var plan = ListQuery.Text(Request, "plan");
+        var statusText = ListQuery.Text(Request, "status");
         var sort = ListQuery.Text(Request, "sort") is { } s && BackupSorts.Contains(s) ? s : "created";
-        var descending = ListQuery.Descending(Request, defaultDescending: sort != "app");
+        var descending = ListQuery.Descending(Request, defaultDescending: sort != "subject");
 
         IEnumerable<BackupItem> query = all;
-        if (app is not null)
+        if (subject is not null)
         {
-            query = query.Where(b => b.AppSlug == app);
+            query = query.Where(b => SubjectKey(b) == subject);
         }
 
-        if (Enum.TryParse<BackupKind>(kindText, out var kind))
+        if (plan is not null)
         {
-            query = query.Where(b => b.Kind == kind);
+            query = query.Where(b => (b.PlanName ?? "") == (plan == "-" ? "" : plan));
+        }
+
+        if (Enum.TryParse<BackupStatus>(statusText, out var status))
+        {
+            query = query.Where(b => b.Status == status);
         }
         else
         {
-            kindText = null;
+            statusText = null;
         }
 
         if (q is not null)
         {
-            query = query.Where(b => b.AppName.Contains(q, Ic) || (b.Note?.Contains(q, Ic) ?? false));
+            query = query.Where(b => b.Subject.Contains(q, Ic) || (b.Note?.Contains(q, Ic) ?? false) || (b.PlanName?.Contains(q, Ic) ?? false));
         }
 
         var filtered = query.ToList();
@@ -117,11 +143,12 @@ public class IndexModel : PageModel
         Func<BackupItem, object> key = sort switch
         {
             "size" => b => b.SizeBytes,
-            "app" => b => b.AppName.ToLowerInvariant(),
+            "subject" => b => b.Subject.ToLowerInvariant(),
             _ => b => b.CreatedUtc,
         };
         var list = (descending ? filtered.OrderByDescending(key) : filtered.OrderBy(key)).ThenByDescending(b => b.CreatedUtc).ToList();
 
+        var planNames = all.Select(b => b.PlanName).Distinct().OrderBy(n => n ?? "").ToList();
         var toolbar = new ToolbarModel
         {
             Id = "backups",
@@ -132,10 +159,12 @@ public class IndexModel : PageModel
             SearchField = true,
             Filters =
             [
-                new FilterField("app", "App", all.Select(b => b.AppSlug).Distinct().Order().Select(slug => new FilterOption(slug, AppNames.GetValueOrDefault(slug, slug))).ToList(), app),
-                new FilterField("kind", "Kind", Enum.GetValues<BackupKind>().Select(k => new FilterOption(k.ToString(), k.ToString())).ToList(), kindText),
+                new FilterField("of", "App or volume", all.Select(b => (Key: SubjectKey(b), Label: b.IsVolume ? $"Volume {b.Volume}" : AppNameOf(b.AppSlug)))
+                    .DistinctBy(x => x.Key).OrderBy(x => x.Label, StringComparer.OrdinalIgnoreCase).Select(x => new FilterOption(x.Key, x.Label)).ToList(), subject),
+                new FilterField("plan", "Plan", planNames.Select(n => new FilterOption(n ?? "-", n ?? "By hand")).ToList(), plan),
+                new FilterField("status", "Status", Enum.GetValues<BackupStatus>().Select(k => new FilterOption(k.ToString(), k.ToString())).ToList(), statusText),
             ],
-            SortOptions = [new("created", "Created"), new("size", "Size"), new("app", "App")],
+            SortOptions = [new("created", "Created"), new("size", "Size"), new("subject", "App or volume")],
             Sort = sort,
             Descending = descending,
             DefaultSort = "created",
@@ -149,42 +178,52 @@ public class IndexModel : PageModel
         History = new ListView<BackupItem> { Items = items, Toolbar = toolbar, Pager = pager };
     }
 
-    private async Task BuildSchedulesAsync(CancellationToken ct)
-    {
-        var all = await _backups.ListSchedulesAsync(ct);
-        var q = ListQuery.Text(Request, "q");
-        var sort = ListQuery.Text(Request, "sort") is { } s && ScheduleSorts.Contains(s) ? s : "name";
-        var descending = ListQuery.Descending(Request, defaultDescending: false);
+    /// <summary>The key of the filter "App or volume": <c>app:&lt;slug&gt;</c> or <c>volume:&lt;name&gt;</c>.</summary>
+    public static string SubjectKey(BackupItem b) => b.IsVolume ? "volume:" + b.Volume : "app:" + b.AppSlug;
 
-        IEnumerable<ScheduleItem> query = all;
-        if (q is not null)
+    /// <summary>Run now: a job runs the plan (also a paused one) and shows its log.</summary>
+    public async Task<IActionResult> OnPostRunAsync(string id)
+    {
+        var plan = await _backups.GetPlanAsync(id, HttpContext.RequestAborted);
+        if (plan is null)
         {
-            query = query.Where(x => x.Name.Contains(q, Ic) || AppNameOf(x.AppSlug).Contains(q, Ic));
+            return NotFound();
         }
 
-        Func<ScheduleItem, string> key = sort == "app" ? x => AppNameOf(x.AppSlug).ToLowerInvariant() : x => x.Name.ToLowerInvariant();
-        var list = (descending ? query.OrderByDescending(key) : query.OrderBy(key)).ToList();
+        var jobId = await _jobs.EnqueueAsync(JobKind.Backup, $"Run the backup plan {plan.Name}", null, AppJobs.RunPlan(plan.Id), HttpContext.RequestAborted);
+        return RedirectToPage("/Jobs/Details", new { id = jobId });
+    }
 
-        var toolbar = new ToolbarModel
+    public async Task<IActionResult> OnPostPauseAsync(string id, bool resume)
+    {
+        try
         {
-            Id = "schedules",
-            Action = "/Backups",
-            Label = "Schedules",
-            Search = q,
-            SearchPlaceholder = "Search schedules",
-            SearchField = true,
-            SortOptions = [new("name", "Name"), new("app", "App")],
-            Sort = sort,
-            Descending = descending,
-            DefaultSort = "name",
-            Keep = new Dictionary<string, string?> { ["tab"] = "schedules" },
-            Total = all.Count,
-            Matching = list.Count,
-            Noun = all.Count == 1 ? "schedule" : "schedules",
-        };
+            await _backups.SetPlanEnabledAsync(id, resume, HttpContext.RequestAborted);
+            StatusMessage = resume ? "The plan runs again on its schedule." : "The plan is paused: it does not run on its own until you resume it. Run now still works.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            StatusMessage = ex is InvalidOperationException ioe ? BackupTargetService.Reason(ioe) : ex.Message;
+            IsError = true;
+        }
 
-        var (items, pager) = ListQuery.Slice(list, Request, PageSize, toolbar.UrlWithPage);
-        Schedules = new ListView<ScheduleItem> { Items = items, Toolbar = toolbar, Pager = pager };
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostDeletePlanAsync(string id)
+    {
+        await _backups.DeletePlanAsync(id, HttpContext.RequestAborted);
+        StatusMessage = "The plan was deleted. Its backups are kept.";
+        return RedirectToPage();
+    }
+
+    /// <summary>The plan of one click: all apps every night to the target.</summary>
+    public async Task<IActionResult> OnPostNightlyAsync(string? zone)
+    {
+        var problem = await Support.BackupPlans.MakeNightlyAsync(HttpContext.RequestServices, zone, HttpContext.RequestAborted);
+        StatusMessage = problem ?? "All apps are backed up every night now.";
+        IsError = problem is not null;
+        return RedirectToPage();
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(string id)
@@ -192,13 +231,6 @@ public class IndexModel : PageModel
         await _backups.DeleteAsync(id, HttpContext.RequestAborted);
         StatusMessage = "The backup was deleted.";
         return RedirectToPage();
-    }
-
-    public async Task<IActionResult> OnPostDeleteScheduleAsync(string id)
-    {
-        await _backups.DeleteScheduleAsync(id, HttpContext.RequestAborted);
-        StatusMessage = "The schedule was deleted. Existing backups are kept.";
-        return RedirectToPage(new { tab = "schedules" });
     }
 
     /// <summary>Streams a backup as a tar file, so it can be copied off the host.</summary>
