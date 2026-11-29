@@ -67,6 +67,10 @@
             }
             else
             {
+                @* A free address comes with the Mattiverse account (docs/SERVICES.md "Linking a MatOS"): signed in, the test reserves the name in it. *@
+                <div class="mat-stack">
+                    <partial name="_CloudLink" model="Model.Cloud" />
+                </div>
                 @* The test (the third card) reserves the name; another name later gives that one back. *@
                 <mat-field label="Your address" asp-for="Name" required="true" hint="Choose a name: 3 to 32 letters, digits and dashes. The test reserves it for you.">
                     <div class="mat-input-group">

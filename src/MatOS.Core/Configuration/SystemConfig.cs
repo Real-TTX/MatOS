@@ -46,6 +46,12 @@ public sealed class SystemConfig
     public HostedAddress? Hosted { get; set; }
 
     /// <summary>
+    /// The link of this MatOS to a Mattiverse account (docs/SERVICES.md "Linking a MatOS"): the cloud features need it (a free address, the tunnel, the
+    /// check from outside); MatOS itself works without. Null while it is not linked.
+    /// </summary>
+    public CloudLink? Cloud { get; set; }
+
+    /// <summary>
     /// Whether the apps live under the free address: it is registered and it is the base domain (else the apps use another domain or their ports, and the
     /// free address waits in Settings, Address).
     /// </summary>
@@ -178,6 +184,23 @@ public sealed class HostedAddress
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsDirect => string.Equals(Mode, Direct, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>This MatOS as an installation of a Mattiverse account: who, under which name, and its key (protected, like the key of the free address).</summary>
+public sealed class CloudLink
+{
+    /// <summary>The e-mail address of the account (shown in Settings, Address; MatOS never sees the password).</summary>
+    public string Email { get; set; } = string.Empty;
+
+    /// <summary>The name of this MatOS in the account.</summary>
+    public string Label { get; set; } = string.Empty;
+
+    public long InstallationId { get; set; }
+
+    /// <summary>The key of the installation (<c>mvi_</c>), protected with Data Protection (<see cref="SystemConfigService.GetCloudKeyAsync"/>).</summary>
+    public string Key { get; set; } = string.Empty;
+
+    public DateTime LinkedAt { get; set; }
 }
 
 /// <summary>The three infrastructure questions of the wizard.</summary>

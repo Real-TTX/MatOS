@@ -61,7 +61,7 @@ public sealed class RouteService
         }
 
         log("MatOS Services tries to reach this computer from the internet ...");
-        var result = await _services.CheckPortsAsync(await _config.GetHostedKeyAsync(ct), null, ct);
+        var result = await _services.CheckPortsAsync(await _config.GetServicesKeyAsync(ct), null, ct);
         if (result.Ok)
         {
             foreach (var port in result.Value!.Ports)
@@ -265,7 +265,10 @@ public sealed class RouteService
         for (var attempt = 0; attempt < 6; attempt++)
         {
             var name = Reachability.TunnelName(domain, attempt);
-            var registration = await _services.RegisterAsync(name, AppVersion.Current, ct);
+            // The tunnel name is a free address of the Mattiverse account too (docs/SERVICES.md "Your own domain through the tunnel").
+            var cloudKey = await _config.GetCloudKeyAsync(ct) ?? throw new InvalidOperationException(
+                "The tunnel for your domain needs your Mattiverse account: sign in with it in Settings, Address.");
+            var registration = await _services.CreateAddressAsync(cloudKey, name, ct);
             if (registration.Ok)
             {
                 var value = registration.Value!;

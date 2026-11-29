@@ -201,6 +201,40 @@ public sealed class SystemConfigService
             c.Hosted = hosted;
         }, ct);
 
+    /// <summary>The key of the link to the Mattiverse account; null while not linked (or when the key ring was lost).</summary>
+    public async Task<string?> GetCloudKeyAsync(CancellationToken ct = default)
+    {
+        var cloud = (await GetAsync(ct)).Cloud;
+        if (cloud is null || string.IsNullOrEmpty(cloud.Key))
+        {
+            return null;
+        }
+
+        try
+        {
+            return _protector.Unprotect(cloud.Key);
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Stores the link to the Mattiverse account with its key (protected here); null forgets it.</summary>
+    public Task SetCloudAsync(CloudLink? cloud, string? key, CancellationToken ct = default)
+        => UpdateAsync(c =>
+        {
+            if (cloud is not null && !string.IsNullOrEmpty(key))
+            {
+                cloud.Key = _protector.Protect(key);
+            }
+
+            c.Cloud = cloud;
+        }, ct);
+
+    /// <summary>The key the cloud checks the ports with: the free address's, else the link's (an own domain without a tunnel name); null without either.</summary>
+    public async Task<string?> GetServicesKeyAsync(CancellationToken ct = default) => await GetHostedKeyAsync(ct) ?? await GetCloudKeyAsync(ct);
+
     /// <summary>Changes the mode of the free address (the address service was told already).</summary>
     public Task SetHostedModeAsync(string mode, CancellationToken ct = default)
         => UpdateAsync(c =>

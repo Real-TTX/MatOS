@@ -127,7 +127,13 @@ public sealed class HostedAddressService
             }
         }
 
-        var registration = await _services.RegisterAsync(normalized, AppVersion.Current, ct);
+        // A new name comes from the Mattiverse account (docs/SERVICES.md "Mattiverse accounts"): this MatOS must be linked to one first.
+        if (await _config.GetCloudKeyAsync(ct) is not { } cloudKey)
+        {
+            return new ServicesResult<HostedAddress>(null, false, "account", ServicesClient.MessageFor("account"));
+        }
+
+        var registration = await _services.CreateAddressAsync(cloudKey, normalized, ct);
         if (!registration.Ok)
         {
             return new ServicesResult<HostedAddress>(null, registration.Unreachable, registration.Error, registration.Message, registration.Status);
@@ -309,6 +315,61 @@ public sealed class HostedAddressService
             log($"The key of {hosted.Address} cannot be read any more: MatOS forgets the address, the name stays taken at the address service.");
         }
 
+        await RemoveDynDnsAsync(log, ct);
+        await _config.UpdateAsync(c =>
+        {
+            if (c.UsesHostedAddress)
+            {
+                c.BaseDomain = null;
+            }
+
+            c.Hosted = null;
+        }, ct);
+        _tunnel.Refresh();
+    }
+
+    /// <summary>
+    /// Uses a free address of the linked Mattiverse account here (Settings, Address: one the portal assigned to this MatOS, or to none): the cloud gives it
+    /// a new key, and it becomes the address of the apps. The caller queues <c>ConnectEngines</c>.
+    /// </summary>
+    public async Task<ServicesResult<HostedAddress>> UseAccountAddressAsync(string name, CancellationToken ct = default)
+    {
+        if ((await _config.GetAsync(ct)).Hosted is { } existing)
+        {
+            return new ServicesResult<HostedAddress>(null, false, "exists", $"This installation has the free address {existing.Address} already.");
+        }
+
+        if (await _config.GetCloudKeyAsync(ct) is not { } cloudKey)
+        {
+            return new ServicesResult<HostedAddress>(null, false, "account", ServicesClient.MessageFor("account"));
+        }
+
+        var answer = await _services.UseAddressAsync(cloudKey, name, ct);
+        if (!answer.Ok)
+        {
+            return new ServicesResult<HostedAddress>(null, answer.Unreachable, answer.Error, answer.Message, answer.Status);
+        }
+
+        var value = answer.Value!;
+        var hosted = new HostedAddress
+        {
+            Name = value.Name,
+            Zone = value.Zone,
+            Mode = string.Equals(value.Mode, HostedAddress.Direct, StringComparison.OrdinalIgnoreCase) ? HostedAddress.Direct : HostedAddress.Tunnel,
+            RegisteredAt = DateTime.UtcNow,
+        };
+        await _config.SetHostedAsync(hosted, value.Key, ct);
+        await UseAsync(ct);
+        _logger.LogInformation("Uses the free address {Address} of the Mattiverse account.", hosted.Address);
+        return ServicesResult<HostedAddress>.Of(hosted);
+    }
+
+    /// <summary>
+    /// Forgets the free address here without giving it back (the link to the account ended: the name stays in the account, its key stopped): the DynDNS group
+    /// goes, and the apps lose the address (the caller runs <c>ConnectEngines</c> after it).
+    /// </summary>
+    public async Task ForgetAsync(Action<string> log, CancellationToken ct)
+    {
         await RemoveDynDnsAsync(log, ct);
         await _config.UpdateAsync(c =>
         {
