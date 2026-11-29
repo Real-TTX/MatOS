@@ -124,6 +124,12 @@ public sealed class SystemSignals
     {
         var apps = await _db.InstalledApps.AsNoTracking().Where(a => a.Lifecycle == AppLifecycle.Installed && a.NodeId == null).ToListAsync(ct);
         var runtimes = await _services.GetRequiredService<AppService>().GetRuntimesAsync(ct);
+        if (runtimes.Count == 0 && apps.Count > 0)
+        {
+            // Not one container answered (Docker or MatDock cannot be asked right now): that says nothing about the apps.
+            return;
+        }
+
         var busy = await _db.Jobs.AsNoTracking().Where(j => j.AppId != null && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running)).Select(j => j.AppId!.Value).ToListAsync(ct);
         foreach (var app in apps)
         {
