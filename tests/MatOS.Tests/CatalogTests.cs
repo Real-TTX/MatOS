@@ -7,7 +7,7 @@ namespace MatOS.Tests;
 
 public class CatalogTests
 {
-    private static CatalogService CreateCatalog(string? dataPath = null)
+    internal static CatalogService CreateCatalog(string? dataPath = null)
         => new(new AppPaths(dataPath ?? Path.Combine(Path.GetTempPath(), "matos-tests-" + Guid.NewGuid().ToString("N"))), NullLogger<CatalogService>.Instance);
 
     [Fact]

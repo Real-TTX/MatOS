@@ -157,8 +157,21 @@ public static partial class SetupPlan
     public static bool Continued(SetupRun? run) => run is { Phase: >= 2 };
 
     /// <summary>
+    /// The catalog id of MatAi, the AI of the apps (it provides <c>ai.openai</c>). The first start installs it like MatSMTP, but as an app, not an engine:
+    /// nothing of MatOS needs it, and an administrator may remove it (docs/ARCHITECTURE.md "The first start").
+    /// </summary>
+    public const string MatAi = "matai";
+
+    /// <summary>The apps the first start installs besides the engines, in their order.</summary>
+    public static readonly IReadOnlyList<string> StartApps = [MatAi];
+
+    /// <summary>The key of the line that installs an app.</summary>
+    public static string AppKey(string catalogId) => $"{AppKind}:{catalogId}";
+
+    /// <summary>
     /// The first lines, queued when the person leaves the screen of the engines (before the way to the apps is chosen): MatDock, then MatSMTP (unless
-    /// <paramref name="chosen"/> leaves it out), each unless it is installed already.
+    /// <paramref name="chosen"/> leaves it out), then MatAi (<see cref="StartApps"/>, an app: <paramref name="chosen"/> names engines only), each unless it is
+    /// installed already.
     /// </summary>
     public static IReadOnlyList<PlannedStep> FirstSteps(IReadOnlySet<string> installed, IReadOnlySet<string>? chosen = null)
     {
@@ -171,6 +184,12 @@ public static partial class SetupPlan
             }
 
             steps.Add(new PlannedStep(EngineKey(engine), EngineKind, EngineLabel(engine), engine));
+        }
+
+        // MatAi downloads while the person answers the next screen too; the connection of the engines gives it its sign-in and its address later, like every app.
+        foreach (var app in StartApps.Where(a => !installed.Contains(a)))
+        {
+            steps.Add(new PlannedStep(AppKey(app), AppKind, EngineLabel(app), app));
         }
 
         return steps;
@@ -257,6 +276,7 @@ public static partial class SetupPlan
         EngineIds.Matddns => "Address updater (Matddns)",
         EngineIds.MatIdentity => "One sign-in for all apps (MatIdentity)",
         EngineIds.MatSmtp => "Mail (MatSMTP)",
+        MatAi => "AI for your apps (MatAi)",
         _ => catalogId,
     };
 
@@ -268,6 +288,7 @@ public static partial class SetupPlan
         EngineIds.Matddns => "Keeps your addresses pointing at this computer when your internet address changes.",
         EngineIds.MatIdentity => "One account for you and the people you invite, in every app.",
         EngineIds.MatSmtp => "Lets your apps send mail, like invitations and password resets.",
+        MatAi => "One place for the AI of your apps. You add your AI account (OpenAI, Anthropic, your own Ollama) in MatAi later.",
         _ => string.Empty,
     };
 

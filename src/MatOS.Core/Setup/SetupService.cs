@@ -23,7 +23,7 @@ public sealed record SetupStart(SetupRun? Run, IReadOnlyList<SetupProblem> Probl
 
 /// <summary>
 /// "Set up MatOS" of the first start and its progress (docs/ARCHITECTURE.md "The first start"), in two phases. Leaving the screen of the engines queues the
-/// first ones (<see cref="BeginAsync"/>: MatDock, then MatSMTP); confirming the way to the apps sets it (the free address registered at the address service,
+/// first ones (<see cref="BeginAsync"/>: MatDock, then MatSMTP, then the app MatAi); confirming the way to the apps sets it (the free address registered at the address service,
 /// the own domain with its DNS account, or none) and queues the rest (<see cref="ContinueAsync"/>): the engines that follow from the answers,
 /// the connection, the sign-in, the records, the address, the checks. Every line names the lines it runs on (<see cref="SetupRunStep.Needs"/>); its job
 /// waits for theirs (<see cref="AppJobs.Gated"/>). The progress screen reads their state, and "Try again" queues a failed line once more, with the lines that
@@ -335,7 +335,7 @@ public sealed class SetupService
     public string? NameOf(string catalogId) => _catalog.Get(catalogId)?.Name;
 
     /// <summary>
-    /// The first phase, when the person leaves the screen of the engines: MatDock and MatSMTP (<see cref="SetupPlan.FirstSteps"/>; <paramref name="chosen"/>
+    /// The first phase, when the person leaves the screen of the engines: MatDock, MatSMTP and MatAi (<see cref="SetupPlan.FirstSteps"/>; <paramref name="chosen"/>
     /// may leave MatSMTP out) are queued while the person still answers how the apps are reached. Returns the stored run when there is one (a second click,
     /// a second tab), and null on a MatOS set up before the runs existed (nothing to start). It does not finish the first start.
     /// </summary>
@@ -362,7 +362,8 @@ public sealed class SetupService
             var queuedAll = false;
             try
             {
-                foreach (var step in SetupPlan.FirstSteps(installed, chosen))
+                // An app the catalog does not have (a catalog of its own in /data/catalog) is left out rather than shown as a line that fails.
+                foreach (var step in SetupPlan.FirstSteps(installed, chosen).Where(s => s.Kind != SetupPlan.AppKind || _catalog.Get(s.CatalogId!) is not null))
                 {
                     var needs = SetupPlan.NeedsOf(step.Key, step.Kind).Where(ids.ContainsKey).ToList();
                     var (jobId, appId) = await QueueAsync(step.Kind, step.CatalogId, installedApps, needs.Select(k => ids[k]).ToList(), ct);

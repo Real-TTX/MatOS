@@ -129,8 +129,6 @@
 .ob-engine__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .ob-engine__text strong { font-weight: 600; color: var(--mat-text); }
 .ob-engine__text small { font-size: var(--mat-fs-sm); line-height: 1.45; color: var(--mat-text-muted); }
-.ob-engine--later .ob-engine__icon { background: var(--mat-surface-3); color: var(--mat-text-muted); }
-.ob-engine--later .ob-engine__text strong { color: var(--mat-text-muted); }
 
 /* ---- Set up: one button ---- */
 .ob-hero--go { padding-top: 6px; }

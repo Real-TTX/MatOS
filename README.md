@@ -544,6 +544,7 @@ GitHub Action, which also builds the multi-arch image (`amd64`, `arm64`).
 | Stack edited in MatDock survives an update | ✅ |
 | Single sign-on through MatIdentity (installed and wired by MatOS: the apps and MatOS itself) | ✅ |
 | Mail through MatSMTP (installed by the first start; a relay user and the `MATSMTP_*` variables for every app that sends mail) | ✅ (the apps still have to read the variables) |
+| AI through MatAi (installed by the first start as an app; a client and the `MATAI_*` variables for every app that consumes `ai.openai`) | ✅ in MatOS; no app consumes `ai.openai` yet |
 | Apps that describe themselves (platform contract): the tab Manage with their tiles, settings and buttons | ✅ |
 | The engines inside a window (`MAT_FRAME_ANCESTORS`, MatPlatform 1.5.0) | ✅ in MatOS; the engines on their `feature/frame-ancestors` branches, in their images with the next release |
 | Apps that connect themselves (bindings) and bring their own icons, widgets and menu entries (contract 2, MatPlatform 2.0) | ✅ MatOffice and MatDrive; the engines move onto the bindings next |
