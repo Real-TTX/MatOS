@@ -58,6 +58,8 @@ public static class PortalAuth
     public static ClaimsPrincipal Principal(Account account, string token) => new(new ClaimsIdentity(
     [
         new Claim(AccountIdClaim, account.Id.ToString(CultureInfo.InvariantCulture)),
+        // The antiforgery token is bound to "sub" (without one, to every claim: a new theme or address would void the tokens of the open pages).
+        new Claim("sub", "account:" + account.Id.ToString(CultureInfo.InvariantCulture)),
         new Claim(ClaimTypes.Name, account.Email),
         new Claim(TokenClaim, token),
         new Claim(ThemeClaim, account.Theme),
