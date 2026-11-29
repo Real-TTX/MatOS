@@ -494,7 +494,13 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os { --os-status-h: 44px; }
   .os-status { background: none; border-bottom: 0; -webkit-backdrop-filter: none; backdrop-filter: none; padding: env(safe-area-inset-top) 12px 0 24px; font-size: 15px; color: var(--os-label); text-shadow: var(--os-label-shadow); }
   .os-has-window .os-status { background: var(--os-window-bg); color: var(--os-fg); text-shadow: none; }
-  .os-status__brand, .os-status__date { display: none; }
+  .os-status__date { display: none; }
+  /* the logo opens the menu of MatOS here too: the planet alone, left of the clock (the name would crowd the bar) */
+  .os-status__brand { order: -2; margin: 0 4px 0 -10px; padding: 0 6px; height: 32px; }
+  .os-status__brand img { width: 20px; height: 20px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .25)); }
+  .os-status__brand > span:not(.os-status__mark) { display: none; }
+  .os-status__mark { top: 5px; left: 21px; }
+  .os-menu--brand { left: 8px; right: 8px; max-width: none; }
   .os-status__end { margin-left: 0; flex: 1 1 auto; }
   .os-status__clock { order: -1; margin-right: auto; padding: 0; font-size: 15px; }
   .os-home { padding: 14px 18px 0; gap: 18px; }

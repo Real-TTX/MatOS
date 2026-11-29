@@ -753,8 +753,8 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   Address, Engines, Nodes, Updates, System; People, Volumes, the setup wizard; opened by the pointer resting on it, a click or the right arrow, the left arrow or Escape
   goes back), *Updates* (a red badge, and a dot on the logo, while an update waits: `UpdateSettings.Notice`), the store, Activity (the number running), the Task
   Manager and the backups, then *Show the desktop* and *Close all windows* while there are windows, *Edit the home screen*, and *Sign out*. A user has the account
-  and the apps instead of the settings. Every page opens in a window (`data-window`); the arrow keys, Home and End move in it, Escape closes it. On a phone the logo is
-  hidden as before (the dock and the person's menu are there).
+  and the apps instead of the settings. Every page opens in a window (`data-window`); the arrow keys, Home and End move in it, Escape closes it. On a phone (the owner's wish of 2026-11-29) the
+  planet alone stands left of the clock and opens the same menu, as wide as the screen; the settings open just below their entry there (no room beside it).
 
 ## Bindings between the apps
 

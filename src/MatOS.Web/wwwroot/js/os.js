@@ -1877,9 +1877,12 @@
     btn.setAttribute('aria-expanded', 'true');
     var r = btn.getBoundingClientRect();
     var w = m.offsetWidth, h = m.offsetHeight;
-    var left = r.right + 6 + w > window.innerWidth - 8 ? r.left - w - 6 : r.right + 6;
+    // beside its entry; where there is no room for that (a phone), just below it, a little indented, over the entries that follow
+    var beside = r.right + 6 + w <= window.innerWidth - 8;
+    var left = beside ? r.right + 6 : r.left - w - 6 >= 8 ? r.left - w - 6 : Math.min(r.left + 24, window.innerWidth - w - 8);
+    var top = beside || r.left - w - 6 >= 8 ? r.top - 6 : r.bottom + 2;
     m.style.left = Math.max(8, left) + 'px';
-    m.style.top = Math.max(8, Math.min(r.top - 6, window.innerHeight - h - 8)) + 'px';
+    m.style.top = Math.max(8, Math.min(top, window.innerHeight - h - 8)) + 'px';
     if (focus) { var first = $('.os-menu__item', m); if (first) { first.focus(); } }
   }
   function closeSub(btn, focus) {
