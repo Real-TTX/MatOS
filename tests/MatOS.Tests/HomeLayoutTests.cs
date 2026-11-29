@@ -137,6 +137,133 @@ public class HomeLayoutTests
         Assert.Equal("medium", layout.SizeOf("w:engines", ["medium", "wide"], "medium"));
     }
 
+    [Fact]
+    public void ALayoutOfBeforeTheDockAndTheFolders_StillLoads_WithTheDockAsItComes()
+    {
+        var old = Layout("""{"pages":[["a:matdrive","w:today"]],"hidden":["w:apps"],"sizes":{"w:today":"wide"}}""");
+
+        Assert.Null(old.Dock);
+        Assert.Empty(old.Folders);
+        Assert.Equal(["a:matdrive", "w:today"], old.Pages[0]);
+        Assert.Equal(["s:store", "s:apps"], old.DockOr(["s:store", "s:apps"], ["s:store", "s:apps", "a:matdrive"]));
+    }
+
+    [Fact]
+    public void Dock_IsThePersonsOrder_WithoutWhatIsGone_AndAnEmptyDockStaysEmpty()
+    {
+        var mine = Layout("""{"dock":["a:matdrive","s:settings","a:gone","a:matdrive"]}""");
+        Assert.Equal(["a:matdrive", "s:settings"], mine.DockOr(["s:store", "s:apps"], ["s:store", "s:apps", "s:settings", "a:matdrive"]));
+        Assert.False(mine.IsEmpty);
+
+        var emptied = Layout("""{"dock":[]}""");
+        Assert.NotNull(emptied.Dock);
+        Assert.Empty(emptied.DockOr(["s:store", "s:apps"], ["s:store", "s:apps"]));
+        Assert.False(emptied.IsEmpty);
+
+        // the dock alone changed: the pages are still the home screen as it comes
+        IReadOnlyList<IReadOnlyList<string>> asItComes = [["w:today", "a:matdo"]];
+        Assert.Equal(asItComes, mine.OrDefault(asItComes).Arrange(["w:today", "a:matdo"]).Pages);
+    }
+
+    [Fact]
+    public void Folders_HoldTheirApps_WhichAreOnNoPage()
+    {
+        var layout = Layout("""
+            {"pages":[["w:today","f:work","a:matdo"]],
+             "folders":[{"key":"f:work","name":"Work","items":["a:matdrive","a:matboard","a:gone"]}]}
+            """);
+
+        var arranged = layout.Arrange(["w:today", "a:matdo", "a:matdrive", "a:matboard", "a:matfile"]);
+
+        Assert.Equal(["w:today", "f:work", "a:matdo", "a:matfile"], Assert.Single(arranged.Pages));
+        var work = Assert.Single(arranged.Folders);
+        Assert.Equal("Work", work.Name);
+        Assert.Equal(["a:matdrive", "a:matboard"], work.Items);
+    }
+
+    [Fact]
+    public void AFolderWhoseAppsAreGone_Stays_AndAFolderOnNoPageJoinsTheFirst()
+    {
+        var layout = Layout("""
+            {"pages":[["w:today"]],
+             "folders":[{"key":"f:old","name":"Old","items":["a:gone"]},{"key":"f:lost","name":"Lost","items":["a:matdo"]}]}
+            """);
+
+        var arranged = layout.Arrange(["w:today", "a:matdo"]);
+
+        Assert.Equal(["w:today", "f:old", "f:lost"], Assert.Single(arranged.Pages));
+        Assert.Empty(arranged.Folders[0].Items);
+        Assert.Equal(["a:matdo"], arranged.Folders[1].Items);
+    }
+
+    [Fact]
+    public void From_KeepsAnAppInAFolderOnlyThere_AndAFolderOnce()
+    {
+        var layout = HomeLayout.From(new HomeLayout.Stored
+        {
+            Pages = [["a:matdo", "f:a", "a:matdrive"]],
+            Hidden = ["a:matdrive"],
+            Folders = [new() { Key = "f:a", Name = "  A  ", Items = ["a:matdrive", "a:matdrive"] }, new() { Key = "f:a", Name = "Again", Items = ["a:matdo"] }],
+        })!;
+
+        var folder = Assert.Single(layout.Folders);
+        Assert.Equal("A", folder.Name);
+        Assert.Equal(["a:matdrive"], folder.Items);
+        Assert.Empty(layout.Hidden);
+        Assert.Equal(["a:matdo", "f:a"], layout.Pages[0]);
+    }
+
+    [Fact]
+    public void From_RefusesADockOrAFolderThatIsNone()
+    {
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Dock = ["w:today"] }));
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Dock = ["f:work"] }));
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Dock = ["<x>"] }));
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Dock = Enumerable.Range(0, HomeLayout.MaxDock + 1).Select(i => $"a:app{i}").ToList() }));
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Folders = [new() { Key = "f:system", Name = "Mine", Items = [] }] }));
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Folders = [new() { Key = "a:matdo", Name = "Mine", Items = [] }] }));
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Folders = [new() { Key = "f:x", Name = "   ", Items = [] }] }));
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Folders = [new() { Key = "f:x", Name = new string('a', HomeLayout.MaxFolderName + 1), Items = [] }] }));
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Folders = [new() { Key = "f:x", Name = "Tab\there", Items = [] }] }));
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Folders = [new() { Key = "f:x", Name = "Nested", Items = ["f:y"] }] }));
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Folders = [new() { Key = "f:x", Name = "Widgets", Items = ["w:today"] }] }));
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Folders = [null] }));
+        Assert.Null(HomeLayout.From(new HomeLayout.Stored { Folders = Enumerable.Range(0, HomeLayout.MaxFolders + 1).Select(i => (HomeLayout.StoredFolder?)new HomeLayout.StoredFolder { Key = $"f:x{i}", Name = "F" }).ToList() }));
+    }
+
+    [Fact]
+    public void ToJson_ReadsBackTheDockAndTheFolders()
+    {
+        var layout = HomeLayout.From(new HomeLayout.Stored
+        {
+            Pages = [["w:today", "f:work"]],
+            Dock = ["a:matdrive", "s:settings"],
+            Folders = [new() { Key = "f:work", Name = "Work · 2026", Items = ["a:matdo"] }],
+        })!;
+
+        var again = HomeLayout.Parse(layout.ToJson());
+
+        Assert.Equal(layout.Dock, again.Dock);
+        var folder = Assert.Single(again.Folders);
+        Assert.Equal(("f:work", "Work · 2026"), (folder.Key, folder.Name));
+        Assert.Equal(["a:matdo"], folder.Items);
+        Assert.Null(HomeLayout.Parse(HomeLayout.From(new HomeLayout.Stored { Pages = [["w:today"]] })!.ToJson()).Dock);
+    }
+
+    [Theory]
+    [InlineData("a:matdo", true, false)]
+    [InlineData("a:matdrive/files", true, false)]
+    [InlineData("s:settings", true, false)]
+    [InlineData("w:today", false, false)]
+    [InlineData("f:work", false, true)]
+    [InlineData("f:system", false, false)]
+    [InlineData("f:", false, false)]
+    public void AppAndFolderKeys(string key, bool app, bool folder)
+    {
+        Assert.Equal(app, HomeLayout.IsAppKey(key));
+        Assert.Equal(folder, HomeLayout.IsFolderKey(key));
+    }
+
     [Theory]
     [InlineData("w:today", true)]
     [InlineData("a:matdrive/files", true)]

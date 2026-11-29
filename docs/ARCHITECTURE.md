@@ -646,7 +646,7 @@ MatOS uses **MatUi**, the UI toolkit of [MatDesign](https://github.com/Real-TTX/
 
 The home screen is a **small operating system** (the owner's choice of 2026-11-08/09, modelled on iOS, umbrelOS and the older matOS desktop), not a page of the toolkit:
 
-- **Its own look.** `Pages/Shared/_Launcher.cshtml` with `css/os.css` and `js/os.js`: a status bar (logo, running tasks, theme, the person, date and time), the wallpaper over
+- **Its own look.** `Pages/Shared/_Launcher.cshtml` with `css/os.css` and `js/os.js`: a status bar (the logo with the menu of MatOS, running tasks, the bell, theme, the person, date and time), the wallpaper over
   the whole screen, widgets of glass, app icons, a search and a dock of glass. Glass, colour gradients on the icons of the system and the system font are allowed there on
   purpose; the colours are the `--os-*` properties of `os.css`. This is a deliberate exception to MatDesign (SHELL-01, SHELL-03, COLOR-06) for the home screen,
   approved by the owner like the logo: do not bring the menu of the toolkit back to it.
@@ -662,8 +662,8 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     the bar fills the screen. Let go at the top of the screen it fills it, at the left or right edge it takes that half (the place is shown while dragging); dragged
     away it has its own size again. A new window opens a step beside the last one. A window that fills the screen ends above the dock.
   - **The dock is the taskbar** and stays above the windows: a dot under an app that has a window (a longer one for the window in front), and an icon for every
-    window whose app is not in the dock, for as long as it is open. A click brings the window to the front; a click on the one in front puts it away. The logo in the
-    status bar shows the desktop (every window is put away), and the status bar names the window in front.
+    window whose app is not in the dock, for as long as it is open. A click brings the window to the front; a click on the one in front puts it away. The menu of
+    MatOS (the logo) shows the desktop (every window is put away) and closes all windows, and the status bar names the window in front.
   - **What is kept.** Every app remembers the place and size of its window in this browser (`localStorage`), and the windows of a tab come back after a reload
     (`sessionStorage`: page, place, order, put away or not). The address keeps the page of the window in front (`/#/Store`), so a link with it opens that window; the
     browser's Back shows the desktop. An address in the hash is a path of this MatOS only.
@@ -672,7 +672,7 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   - **On a phone** a window fills the screen, with a bar at the bottom to go home; the windows are switched with the dock.
 - **Pages that belong to the whole tab** (sign-in, a shared link, an error: `_Bare`, `<html data-top-level>`) leave the window; a link to `/` inside it puts the window away, and a page that
   lands on the home screen closes it. Opened directly (a new tab), every page still has the shell of the toolkit with its menu.
-- **Everything is an app.** The parts of MatOS (`Support/Launcher.cs`): Activity and Users on the screen, Store, Apps, Backups and Settings in the dock (a user gets
+- **Everything is an app.** The parts of MatOS (`Support/Launcher.cs`): Activity and Users on the screen, Store, Apps, Backups and Settings in the dock as it comes (a user gets
   Apps and the account). An installed app opens in a new tab by default (its own address); its menu (a right click, a long press) opens it in the window instead
   (`/Apps/Open`, which falls back to a button when the app forbids a frame) and can make that its default in this browser (localStorage).
 - **The engines are part of the system**, not apps between the others: a widget with the five and their state (from Docker), and the folder *System* with them as apps.
@@ -710,8 +710,8 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   until MatOS can ask an app on a person's behalf. The definitions and values are asked with a short timeout and kept a little while (`AppManifests`, `ManifestCache`),
   so a slow or stopped app does not hold the home screen up; a widget with `refresh` makes the home screen reload itself that often (at least every 30 s).
 - **The person arranges it, the account keeps it** (`js/os.js`, `Core/Users/HomeLayout.cs`, `User.HomeLayout` as JSON, `PUT` / `DELETE /api/home` with the anti-forgery token
-  in the header `RequestVerificationToken`). Every thing of the home screen has a key (`w:today`, `w:<slug>/<widget>`, `a:<slug>`, `a:<slug>/<launcher>`, `s:jobs`, `f:system`;
-  `IndexModel.ArrangeAsync`); the layout is the pages with their keys in order, the keys taken off the screen, and the size chosen for a widget. The page draws it as the
+  in the header `RequestVerificationToken`). Every thing of the home screen has a key (`w:today`, `w:<slug>/<widget>`, `a:<slug>`, `a:<slug>/<launcher>`, `s:jobs`, `f:system`, a folder of the person's `f:<id>`;
+  `IndexModel.ArrangeAsync`); the layout is the pages with their keys in order, the keys taken off the screen, the size chosen for a widget, the dock and the folders. The page draws it as the
   person left it: what is new (an app installed since) joins the end of the first page, what is gone drops out, an empty page goes, and a layout that cannot be read is the
   home screen as it comes. What is off the screen is drawn out of sight (`.os-hidden`), so that it comes back without a reload.
   - **A right click everywhere** (a long press on a touch screen; Shift with the right click is the browser's own menu, a field keeps the browser's menu): an app (open, its quick
@@ -729,7 +729,32 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     the same page; it waits while the person edits or drags (`os-hold`). The search shows the apps of all pages in one grid.
   - **Editing** ("Edit the home screen"): the things wiggle, each has a minus that takes it off the screen (Delete does it by keyboard), the bar instead of the search has
     *Add a page*, *Show again* and *Done*; a tap beside the things ends it.
-  - The dock and the folder *System* stay as they are (the dock is the parts of MatOS, the folder the engines).
+  - **The dock the person keeps** (the owner's wish of 2026-11-29: "you can't customize the taskbar at all"; modelled on the dock of a Mac): an app is kept there by a drag
+    from the screen (a gap opens where it will be; it stays on the screen too) or *Keep in Dock* in its menu (a tick; once more takes it out); the icons are dragged into
+    another order; one dragged up and away from the dock, *Remove from Dock* in its menu, or its minus while editing takes it out; *Reset the Dock* (its menu, the menu of the
+    dock) brings back the dock as it comes. What can be kept: every app and launcher of the screen and every part of MatOS (`IndexModel.DockItem`; the parts of the dock as it
+    comes and of the screen). All of them are drawn: those kept in the dock (`data-os-dock`), the others out of sight (`data-os-dockable`), so that nothing needs a reload.
+    The layout keeps `dock` (the keys in order; `null` is the dock as it comes, `[]` an empty one, `HomeLayout.DockOr`); an app that is gone drops out, a new one does
+    not join a dock of the person. The taskbar follows: the first window of an app kept in the dock has its dot under it, every other window has an icon of its own
+    after the separator (`reconcileEntries()` in `js/os.js` when the dock changes). A change of the dock alone keeps the pages as they come (`pages: []`).
+  - **Folders of the person** (the owner's question of 2026-11-29: "you can't put apps into a folder either?"; like a phone): an app dropped on the middle of another
+    app's icon makes a folder of the two at that place (the other one shows it takes it), which opens with its name to be given; an app dropped on a folder goes in.
+    In the open folder the apps are moved like the things of a page, and an app dragged out of the panel closes it and is a thing of the page that is seen. The name is
+    renamed by a click on it (or *Rename* in the menu of the tile; Enter keeps it, Escape not); *Delete the folder* puts its apps on the page where it was; an empty
+    folder stays until it is deleted (it says so). The menus do all of it without dragging too: *Into <folder>*, *Into a new folder*, *Out of the folder*.
+    Only an app goes into a folder (`a:` or `s:`, never a widget or a folder); the folder *System* stays the home screen's own (the engines). The layout keeps
+    `folders`: `{key: "f:<id>", name, items}` (`HomeFolder`; 1 to 40 characters, no control character; at most 60); an app in a folder is on no page (`HomeLayout.Arrange`),
+    an app that is gone drops out of its folder. The tile is a thing of a page (`f:<id>`, `HomeKind.UserFolder`: moved, taken off the screen, shown again like the
+    others), the panel (`data-folder-key`, its id `os-folder-u-<id>`) holds the apps as things (`data-home-key`), so they keep their menu, the dock and editing (they
+    wiggle and have a minus); `paintFolder()` draws the small icons of the first nine on the tile. The search finds a folder by its name and the names of its apps.
+- **The menu of MatOS** (the owner's wish of 2026-11-29: "click the MatOS icon top left, like on macOS, and see Settings etc."): the logo and the name in the status bar
+  (`.os-status__brand`, the planet of `img/logo.svg`) open a menu of the shell's own look (`#os-brand-menu`, `data-os-menu` like the person's): its head with the version,
+  *About MatOS* (a small dialog: the planet, the version, the name, where the updates stand, a way to them), *Settings* with its parts in a submenu beside it (General,
+  Address, Engines, Nodes, Updates, System; People, Volumes, the setup wizard; opened by the pointer resting on it, a click or the right arrow, the left arrow or Escape
+  goes back), *Updates* (a red badge, and a dot on the logo, while an update waits: `UpdateSettings.Notice`), the store, Activity (the number running), the Task
+  Manager and the backups, then *Show the desktop* and *Close all windows* while there are windows, *Edit the home screen*, and *Sign out*. A user has the account
+  and the apps instead of the settings. Every page opens in a window (`data-window`); the arrow keys, Home and End move in it, Escape closes it. On a phone the logo is
+  hidden as before (the dock and the person's menu are there).
 
 ## Bindings between the apps
 
