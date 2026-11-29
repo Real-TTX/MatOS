@@ -7,8 +7,8 @@ x-matos:
   description: One place for the AI of your apps - an OpenAI-compatible gateway in front of OpenAI, Anthropic, Gemini, Mistral, Azure OpenAI and your own Ollama, with routing policies, fallbacks, instructions, limits and costs, a chat for the people of this MatOS and public assistants for websites. Every app that wants AI gets its own key here by itself.
   category: Productivity
   role: app
-  state: preview
-  stateNote: The image is new (2026-11-28); the end-to-end test through MatOS is next.
+  state: beta
+  stateNote: Tested end to end through MatOS on 2026-11-29 (the published image, one sign-in, the reports through MatSMTP, its agents with MatOS's tools); no app consumes ai.openai yet.
   icon: matai.svg
   homepage: https://github.com/Real-TTX/MatAi
   # Pictures for its page in the store: files below wwwroot/img/store (taken from the app's repository).
