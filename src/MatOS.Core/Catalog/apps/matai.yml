@@ -19,11 +19,12 @@ x-matos:
       caption: Assistants
     - src: matai/models.webp
       caption: Models
-  # The platform contract (/api): MatOS fills MAT_API_KEY. MatAi sends no mail, so there is no mail.smtp.
+  # The platform contract (/api): MatOS fills MAT_API_KEY.
   platform: true
   # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds each when its engine is installed.
   consumes:
     - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*)
+    - capability: mail.smtp       # the reports of its automations through MatSMTP (MATSMTP_*), sender matai@<domain>
   ui:
     service: matai
     # 2310: 2301 was MatAi's first choice, but it is MatNote's.
@@ -66,6 +67,14 @@ services:
       MATIDENTITY_INTERNAL_URL: ${MATIDENTITY_INTERNAL_URL:-}
       MATIDENTITY_CLIENT_ID: ${MATIDENTITY_CLIENT_ID:-}
       MATIDENTITY_CLIENT_SECRET: ${MATIDENTITY_CLIENT_SECRET:-}
+      MATSMTP_HOST: ${MATSMTP_HOST:-}
+      MATSMTP_PORT: ${MATSMTP_PORT:-}
+      MATSMTP_USERNAME: ${MATSMTP_USERNAME:-}
+      MATSMTP_PASSWORD: ${MATSMTP_PASSWORD:-}
+      MATSMTP_FROM: ${MATSMTP_FROM:-}
+      MATSMTP_TLS: ${MATSMTP_TLS:-}
+      # The links in its mail point here.
+      MAT_PUBLIC_URL: ${MAT_PUBLIC_URL:-}
     volumes:
       - matai-data:/data
 
