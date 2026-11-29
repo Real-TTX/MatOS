@@ -35,6 +35,7 @@ public sealed class BindingBroker
     private readonly FrameLink _frames;
     private readonly RouteFrameHeaders _frameHeaders;
     private readonly NotifyLink _notify;
+    private readonly ToolsLink? _tools;
 
     public BindingBroker(
         MatOSDbContext db,
@@ -46,9 +47,11 @@ public sealed class BindingBroker
         SystemConfigService config,
         FrameLink frames,
         RouteFrameHeaders frameHeaders,
-        NotifyLink notify)
+        NotifyLink notify,
+        ToolsLink? tools = null)
     {
         _notify = notify;
+        _tools = tools;
         _db = db;
         _platform = platform;
         _manifests = manifests;
@@ -178,6 +181,12 @@ public sealed class BindingBroker
             }
         }
 
+        // ai.tools: MatOS itself is the consumer (its own MCP endpoint), so no app is deployed again.
+        if (_tools is not null && self is not null)
+        {
+            await _tools.SyncAsync(app, self, apps.Select(a => a.Id).ToHashSet(), log, ct);
+        }
+
         return changed;
     }
 
@@ -187,6 +196,11 @@ public sealed class BindingBroker
     /// </summary>
     public async Task<IReadOnlySet<long>> DisconnectAsync(InstalledApp app, Action<string> log, CancellationToken ct)
     {
+        if (_tools is not null)
+        {
+            await _tools.ForgetAsync(app, log, ct);
+        }
+
         foreach (var binding in await _db.AppBindings.Where(b => b.ConsumerAppId == app.Id).ToListAsync(ct))
         {
             await DropAsync(app, binding, log, ct);

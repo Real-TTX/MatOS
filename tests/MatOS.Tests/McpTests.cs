@@ -199,6 +199,20 @@ public partial class McpTests
     }
 
     [Fact]
+    public void The_caller_of_ai_tools_approved_the_call_itself_so_confirm_is_not_asked_again_but_a_person_is_asked()
+    {
+        var matai = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "matai"), new Claim(ClaimTypes.Role, "Admin"), new Claim(McpRules.ApprovingCallerClaim, "matai")], "McpToken"));
+        Assert.Null(McpRules.AdminProblem(matai));
+        Assert.True(McpRules.ApprovesItself(matai));
+        Assert.Null(McpRules.ConfirmProblem(matai, false, "removes Nextcloud"));
+
+        Assert.NotNull(McpRules.ConfirmProblem(Principal(UserRole.Admin), false, "removes Nextcloud"));
+        Assert.Null(McpRules.ConfirmProblem(Principal(UserRole.Admin), true, "removes Nextcloud"));
+        // The claim without a sign-in counts for nothing.
+        Assert.False(McpRules.ApprovesItself(new ClaimsPrincipal(new ClaimsIdentity([new Claim(McpRules.ApprovingCallerClaim, "matai")]))));
+    }
+
+    [Fact]
     public void The_lifecycle_words_are_the_buttons_of_an_app_and_nothing_else()
     {
         Assert.Equal(JobKind.Start, McpRules.LifecycleKind("start"));
@@ -257,8 +271,8 @@ public partial class McpTests
         foreach (var (name, _, body) in destructive)
         {
             Assert.True(body.Contains("bool confirm = false"), name + " takes confirm, false unless given");
-            Assert.True(body.Contains("McpRules.ConfirmProblem(confirm"), name + " checks confirm");
-            Assert.True(body.IndexOf("McpRules.ConfirmProblem(confirm", StringComparison.Ordinal) < body.IndexOf("EnqueueAsync", StringComparison.Ordinal), name + " checks confirm before it queues the job");
+            Assert.True(body.Contains("McpRules.ConfirmProblem(Caller, confirm"), name + " checks confirm");
+            Assert.True(body.IndexOf("McpRules.ConfirmProblem(Caller, confirm", StringComparison.Ordinal) < body.IndexOf("EnqueueAsync", StringComparison.Ordinal), name + " checks confirm before it queues the job");
         }
     }
 

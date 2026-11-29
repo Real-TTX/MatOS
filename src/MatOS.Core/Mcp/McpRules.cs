@@ -14,6 +14,12 @@ public static class McpRules
 
     public const string NoPerson = "The token does not stand for a person of MatOS.";
 
+    /// <summary>
+    /// The claim of a caller that asks a person itself before every tool that says <c>destructiveHint</c> (the provider of <c>ai.tools</c>, MatAi): its value is the
+    /// app. MatAi's approval is the person's agreement, so <see cref="ConfirmProblem"/> asks no second time.
+    /// </summary>
+    public const string ApprovingCallerClaim = "matos:ai-tools";
+
     /// <summary>The role the caller acts with (Anonymous when not signed in).</summary>
     public static UserRole RoleOf(ClaimsPrincipal user)
         => user.Identity?.IsAuthenticated == true && Enum.TryParse<UserRole>(user.FindFirst(ClaimTypes.Role)?.Value, out var role) ? role : UserRole.Anonymous;
@@ -27,6 +33,13 @@ public static class McpRules
     /// <summary>Null when <paramref name="confirm"/> is true; <paramref name="what"/> says what the tool does ("removes Nextcloud (its data stays)").</summary>
     public static string? ConfirmProblem(bool confirm, string what)
         => confirm ? null : $"This {what}. Ask the person first, then call the tool again with confirm set to true.";
+
+    /// <summary>As <see cref="ConfirmProblem(bool, string)"/>, and null for a caller whose own approval comes first (<see cref="ApprovingCallerClaim"/>).</summary>
+    public static string? ConfirmProblem(ClaimsPrincipal user, bool confirm, string what)
+        => ApprovesItself(user) ? null : ConfirmProblem(confirm, what);
+
+    /// <summary>True for the caller of <c>ai.tools</c>: a person approved the call in that app before it came here.</summary>
+    public static bool ApprovesItself(ClaimsPrincipal user) => user.Identity?.IsAuthenticated == true && user.HasClaim(c => c.Type == ApprovingCallerClaim);
 
     /// <summary>The job of a lifecycle command (start, stop, restart, as the buttons of the page of an app), or null for another word.</summary>
     public static JobKind? LifecycleKind(string command) => command switch

@@ -338,6 +338,9 @@ public static class Capabilities
 
     /// <summary>The OpenAI-compatible API of MatAi: a binding is a client with its key (<c>MATAI_URL</c>, <c>MATAI_KEY</c>, <c>MATAI_MODEL</c>).</summary>
     public const string AiOpenAi = "ai.openai";
+
+    /// <summary>MatAi's agents use the MCP tools of the consumer (a key the provider makes, <c>MAT_AI_TOOLS_KEY</c>); MatOS binds its own <c>/mcp</c> (Integrations/ToolsLink).</summary>
+    public const string AiTools = "ai.tools";
     public const string WebRoute = "web.route";
     public const string ShellEmbed = "shell.embed";
 

@@ -541,6 +541,19 @@ path to Docker or the engines.
   answer what they would do and that the person must be asked first. Every tool says `readOnlyHint` or `destructiveHint`; `McpTests` checks the source.
 - A refusal is an error of the tool (`McpException`), with its reason in plain words; the server's instructions tell the client how to go about it
   (start with `whoami` and `list_apps`, follow jobs, ask before `confirm`).
+- **MatAi's agents without a typed token: `ai.tools`** (since 2026-11-29; MatDesign docs/PLATFORM.md "ai.tools"). MatAi provides the capability `ai.tools`: a
+  binding is an MCP server in its vault, its token a key MatAi makes. MatOS is the consumer itself, like it is the provider of `notify` (`Integrations/ToolsLink.cs`):
+  when an app whose `/api` provides `ai.tools` is installed or updated, the broker (`BindingBroker.ConnectAsync`) binds the consumer `matos` at it, with
+  MatOS's address on the shared network (`http://<container>:<port>`, for a provider on another node MatOS's public address) and the parameter `path: /mcp`.
+  MatOS keeps only the provider and the **SHA-256 of the key** (`SystemConfig.AiTools`); a rebind that does not show the key again keeps it, one that finds no
+  hash asks for a new key. Uninstalling the provider (`DisconnectAsync`), or a version that no longer offers it, removes the binding. One provider at a time:
+  the first one keeps it while it is installed.
+  - `McpTokenHandler` takes a bearer that is not a personal access token (`mos_`) as that key (fixed-time against the hash): the caller is **an administrator
+    that is no person** (the name of the provider, no user id, so `list_notifications` refuses) with the claim `matos:ai-tools` (`McpRules.ApprovingCallerClaim`).
+  - **No second confirmation:** MatAi asks a person before every tool that says `destructiveHint` (an agent's allowed list cannot change that), so for this caller
+    `McpRules.ConfirmProblem` passes without `confirm: true`; every other token still needs it. That is why the annotations of the tools must be right (`McpTests`).
+  - The binding gives no agent anything: an administrator of MatAi grants the credential `matos` to the agents that may use MatOS's tools; the person behind each
+    call is in MatAi's tool log.
 
 ## Notifications
 

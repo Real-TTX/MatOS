@@ -134,6 +134,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Notifications.NotifyRateLimit>();
         services.AddScoped<Notifications.NotifyTokens>();
         services.AddScoped<Notifications.NotifyLink>();
+        services.AddScoped<Integrations.ToolsLink>();
         services.AddScoped<Notifications.MatOSMail>();
         services.AddHttpClient(Notifications.WebPushSender.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
         services.AddScoped<Notifications.WebPushSender>();
