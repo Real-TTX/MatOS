@@ -629,10 +629,18 @@
   // A page in a window asks to go home (a link to /): its window is put away; a page that landed on the home screen closes its window.
   // A page in a window asks for a window of its own (mv-open, a link with data-window there): it opens beside it. Only from this origin and from a frame
   // of one of the windows.
+  // A page in a window names the saved wallpaper (mv-wallpaper, the page Account): the home screen takes it at once, it never reloads by itself.
   window.addEventListener('message', function (e) {
-    if (e.origin !== location.origin || !e.data || (e.data.type !== 'mv-home' && e.data.type !== 'mv-open')) { return; }
+    if (e.origin !== location.origin || !e.data || (e.data.type !== 'mv-home' && e.data.type !== 'mv-open' && e.data.type !== 'mv-wallpaper')) { return; }
     var w = wins.filter(function (o) { return o.frame.contentWindow === e.source; })[0];
     if (!w) { return; }
+    if (e.data.type === 'mv-wallpaper') {
+      var desk = document.querySelector('.os-desktop');
+      if (!desk || typeof e.data.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(e.data.id)) { return; }
+      desk.setAttribute('data-wallpaper', e.data.id);
+      document.body.classList.toggle('os-desktop--dark-wall', e.data.dark === true);
+      return;
+    }
     if (e.data.type === 'mv-open') {
       var url = ownPath(e.data.url);
       if (!url) { return; }

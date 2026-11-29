@@ -20,7 +20,8 @@
 
 @if (Model.HomeTab)
 {
-    <form method="post" asp-page-handler="Wallpaper" class="mat-form" novalidate>
+    @* data-os-wallpaper: the saved one; in a window js/window-mode.js hands it to the home screen behind, so a change shows there at once (no reload). *@
+    <form method="post" asp-page-handler="Wallpaper" class="mat-form" novalidate data-os-wallpaper="@Model.Wallpaper" data-os-wallpaper-dark="@(Wallpapers.All.FirstOrDefault(w => w.Id == Model.Wallpaper)?.Dark == true ? "true" : "false")">
         <fieldset class="mat-fieldset">
             <legend class="mat-label">Wallpaper</legend>
             <p class="mat-hint">The picture behind your home screen. Orbit follows the theme; the others stay as they are and get a lighter veil in the light theme.</p>
