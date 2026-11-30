@@ -52,6 +52,19 @@ public class AppFilesTests
     }
 
     [Fact]
+    public void An_app_the_proxy_routes_keeps_the_ports_its_entry_fixes()
+    {
+        // MatGit's web page goes through Matcad, git over SSH cannot: the routed app drops only its UI port, its SSH port stays.
+        var routed = Parse(Renderer().Render(Entry("matgit"), AppOf("matgit", "web", 7084, 7084), ports: new ComposePorts(false, [])));
+        Assert.Equal(["${SSH_PORT:-7022}:7022"], ((IEnumerable<object>)Service(routed, "web")["ports"]).Select(p => p.ToString()));
+
+        var own = Parse(Renderer().Render(Entry("matgit"), AppOf("matgit", "web", 7084, 7084)));
+        Assert.Equal(["${SSH_PORT:-7022}:7022", "7084:7084"], ((IEnumerable<object>)Service(own, "web")["ports"]).Select(p => p.ToString()));
+        // A variable names the SSH port, so MatOS moves it when another container holds 7022: MatGit's clone addresses must then be told the new port.
+        Assert.Equal("SSH_PORT", PortPlanner.HostPortVariable(Assert.Single(Entry("matgit").FixedPorts).Raw));
+    }
+
+    [Fact]
     public void The_ports_an_entry_declares_are_read_with_the_defaults_of_their_variables()
     {
         Assert.Equal(new HashSet<int> { 80, 443 }, ComposeRenderer.DeclaredHostPorts(Entry("matcad"), "caddy"));
