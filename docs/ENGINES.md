@@ -70,6 +70,11 @@ POST /routes  {"host": "*.apps.example.com", "wildcard": true, "providerId": 1, 
 (other names on the wildcard lead to MatOS) and one single-host route per app with `target: "proxy"`. Without a DNS account only the single
 hosts exist and Caddy uses the HTTP challenge (ports 80 and 443 must reach the host).
 
+**The free address** (`<name>.my.mattiverse.de`) has a DNS provider too: the type `acmedns` (*MatOS Services*, Matcad 0.14 and later; Caddy's module
+`github.com/caddy-dns/acmedns`), credentials `{server_url, username, password, subdomain}` from MatOS Services (`POST /api/v1/instance/acme`, docs/SERVICES.md
+"One certificate for a free address"). MatOS uses it only when `GET /provider-types` lists `acmedns` (`MatcadClient.HasProviderTypeAsync`: a type Matcad lists
+is a module its Caddy has); then the wildcard route `*.<name>.my.mattiverse.de` is made as above.
+
 **Routes of the engines themselves.** Matcad's own UI (role `proxy`) is not published through itself; MatDock and Matddns are.
 
 **Response headers (0.13.0, capability `responseHeaders` in `GET /status`).** `POST /routes` takes `responseHeaders: [{name, value}]` on a route: a value is

@@ -223,8 +223,8 @@
 
         <div class="ob-panel" data-show-if="Reach" data-show-value="@Reach.Free" hidden="@(Model.Reach != Reach.Free)">
             <div class="mat-stack">
-                <p class="ob-note">@Ui.Icon("info")<span>Every app gets a certificate of its own, a moment after it is installed. Nothing to set up.</span></p>
-                <p class="ob-small">Let's Encrypt, who issues them, allows 50 certificates per registered domain and week, and 5 failed attempts per address and hour. The free addresses share my.mattiverse.de, so a new app may have to wait a little.</p>
+                <p class="ob-note">@Ui.Icon("info")<span>One certificate for all your apps, through MatOS Services: a new app works at once. Nothing to set up.</span></p>
+                <p class="ob-small">Technically a wildcard certificate for *.your-name.my.mattiverse.de by the DNS challenge. Let's Encrypt, who issues it, allows 50 certificates per registered domain and week, and the free addresses share my.mattiverse.de, so the first one may take a little while.</p>
             </div>
         </div>
 

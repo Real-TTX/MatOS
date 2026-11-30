@@ -38,6 +38,12 @@ public sealed record CloudAddress(string Name, string Zone, string Address, stri
 /// <summary>This installation in the Mattiverse account (<c>GET /api/v1/installation</c>).</summary>
 public sealed record CloudInstallation(long Id, string Label, string Email, int AddressLimit, IReadOnlyList<CloudAddress> Addresses);
 
+/// <summary>
+/// The credential for the DNS challenge of the free address (<c>POST /api/v1/instance/acme</c>, docs/SERVICES.md "One certificate for a free address"): it may set
+/// only the TXT record <c>_acme-challenge.&lt;name&gt;.&lt;zone&gt;</c>, through the API of acme-dns at <see cref="ServerUrl"/>. The password comes this once.
+/// </summary>
+public sealed record HostedAcme(string ServerUrl, string Username, string Password, string Subdomain);
+
 /// <summary>What the address service found when it tried to reach the install directly (<c>POST /api/v1/instance/check</c>).</summary>
 public sealed record DirectCheck(string? PublicIp, bool Http, bool Https, string? Detail)
 {
@@ -264,6 +270,24 @@ public sealed partial class ServicesClient
             body["http"]?.GetValue<bool>() ?? false,
             body["https"]?.GetValue<bool>() ?? false,
             body["detail"]?.GetValue<string>()));
+    }
+
+    /// <summary>
+    /// A new credential for the DNS challenge of the free address (an earlier one ends). A service from before it answers 404: <see cref="ServicesResult{T}.Unreachable"/>,
+    /// and the certificates stay one per address.
+    /// </summary>
+    public async Task<ServicesResult<HostedAcme>> IssueAcmeAsync(string key, CancellationToken ct = default)
+    {
+        var result = await SendAsync(HttpMethod.Post, "api/v1/instance/acme", new JsonObject(), key, TimeSpan.FromSeconds(10), ct);
+        if (result.Value is not JsonObject body)
+        {
+            return Fail<HostedAcme>(result);
+        }
+
+        return Text(body["serverUrl"]) is { } url && Text(body["username"]) is { } user && Text(body["password"]) is { } password
+            && Text(body["subdomain"]) is { } subdomain
+            ? ServicesResult<HostedAcme>.Of(new HostedAcme(url, user, password, subdomain))
+            : new ServicesResult<HostedAcme>(null, true, null, UnreachableMessage, result.Status);
     }
 
     /// <summary>Gives the name back: the tunnel is closed and the records disappear at the service.</summary>
