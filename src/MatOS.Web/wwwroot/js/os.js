@@ -24,8 +24,11 @@
      and dragged out of the open folder it is on the page again;
    - "Add a widget" opens the widget gallery: every widget with a live preview and its sizes, added by a click or a drag; a removed widget waits there, and
      while editing a widget has a size handle.
+   The drawer All apps (the button in the dock, a swipe up, the search above the dock, the menus) has every app the person may use in one grid, A to Z, wherever it
+   is: on a page, in a folder, in the dock, nowhere. Dragged out of it an app goes onto the page or into the dock; its menu adds it to the home screen or keeps it
+   in the dock. Escape, a swipe down, a click beside the apps and Back close it.
    The home screen refreshes itself without a reload (refresh(): the things are fetched and put in place), so the windows stay.
-   The search narrows the apps of all pages (the key / puts the focus there, Enter opens the first one). The clocks tick here. */
+   The search above the dock opens the drawer with what is typed (the key / puts the focus there). The clocks tick here. */
 (function () {
   'use strict';
 
@@ -127,11 +130,13 @@
     return section && section[0] !== url ? sourceOf(section[0]) : null;
   }
 
-  // Where windows may be: below the status bar, and (filling the screen, or a half) above the dock.
+  // Where windows may be: below the status bar, and (filling the screen, or a half) above the dock; with the taskbar, right down to it.
   function area() {
     var top = statusBar ? statusBar.getBoundingClientRect().bottom : 0;
     var bottom = window.innerHeight;
-    if (dock && !phone.matches) {
+    if (body.classList.contains('os-taskbar')) {
+      bottom = window.innerHeight - taskbarHeight();
+    } else if (dock && !phone.matches) {
       var d = dock.getBoundingClientRect();
       if (d.height && d.top > top + MINH) { bottom = d.top - 10; }
     }
@@ -329,8 +334,25 @@
     } catch (e) { /* private mode */ }
   }
 
+  // The taskbar (the owner's wish of 2026-11-30, the taskbar of Windows 11 the model): while the window in front fills the screen the dock is a flat bar along
+  // the bottom edge (body.os-taskbar, css/os.css draws both forms and the change), and every window that fills the screen reaches down to it. Not on a phone,
+  // where every window fills the screen over the dock. The windows that fill the screen take the new bottom: at once for the bar (its height is known), and
+  // once the dock is back for the floating dock (its place is measured).
+  function taskbarHeight() { return parseFloat(getComputedStyle(body).getPropertyValue('--os-taskbar-h')) || 54; }
+  var taskbarTimer = null;
+  function updateTaskbar() {
+    var top = active();
+    var on = !!top && top.mode === 'max' && !phone.matches;
+    if (body.classList.contains('os-taskbar') === on) { return; }
+    body.classList.toggle('os-taskbar', on);
+    var settle = function () { wins.forEach(function (w) { if (w.mode === 'max' && !w.leaving) { place(w, !w.min && !restoring); } }); };
+    clearTimeout(taskbarTimer);
+    if (on) { settle(); } else { taskbarTimer = setTimeout(settle, reduced ? 0 : 360); }
+  }
+
   // After every change: which window is in front, the dots in the dock, the address, what is kept.
   function sync(push) {
+    updateTaskbar();
     var top = active();
     wins.forEach(function (w) {
       w.el.classList.toggle('is-active', w === top);
@@ -338,6 +360,7 @@
     });
     body.classList.toggle('os-has-window', !!top);
     if (activeName) { activeName.textContent = top ? top.title : ''; }
+    renderBar();
     markRunning(top);
     address(top, push);
     persist();
@@ -387,6 +410,8 @@
 
     // Every page that loads in the window: its title, whether Back has somewhere to go, the address, the theme.
     w.frame.addEventListener('load', function () {
+      // its menus in the status bar: forgotten, and the new page asked (an app of another origin too)
+      askMenus(w);
       var path = pathOf(w);
       if (!path) { return; }
       var s = w.stack;
@@ -445,6 +470,7 @@
     opts = opts || {};
     closeMenus();
     closeFolders();
+    closeDrawer('open');
     var app = opts.app || url;
     var w = opts.fresh ? null : windowOf(app);
     if (w) {
@@ -494,6 +520,7 @@
     if (w.min) { show(w); }
     w.mode = w.mode === mode ? 'normal' : mode;
     if (w.mode === 'normal') { clampRect(w.rect); }
+    updateTaskbar();
     place(w, true);
     remember(w);
     persist();
@@ -510,6 +537,11 @@
     else if (b.hasAttribute('data-win-back')) { goBack(w); }
     else if (b.hasAttribute('data-win-reload')) { reloadWindow(w); }
     else if (b.hasAttribute('data-win-tab')) { windowInTab(w); }
+    else if (b.hasAttribute('data-win-menu')) {
+      // the menus of the window on a phone: the click must not reach the document, which closes the menus
+      e.stopPropagation();
+      if (barOpen && barOpen.w === w && barOpen.index < 0) { closeMenus(); } else { closeMenus(); openWindowMenu(w, b); }
+    }
   });
   layer.addEventListener('dblclick', function (e) {
     var bar = e.target.closest('.os-window__bar');
@@ -546,6 +578,7 @@
         w.rect = seen;
       }
       w.mode = 'normal';
+      updateTaskbar();
       place(w);
     }
     mv.r0 = { x: w.rect.x, y: w.rect.y, w: w.rect.w, h: w.rect.h };
@@ -562,6 +595,7 @@
     if (!m || !m.started) { return; }
     var w = m.w;
     if (m.snap) { w.mode = m.snap; } else { clampRect(w.rect); }
+    updateTaskbar();
     if (snapEl) { snapEl.hidden = true; }
     place(w, true);
     body.classList.remove('os-moving');
@@ -612,6 +646,7 @@
 
   // Another size of the browser: every window keeps its bar on the screen, and a full one stays full.
   window.addEventListener('resize', function () {
+    updateTaskbar();
     wins.forEach(function (w) { clampRect(w.rect); place(w); });
   });
 
@@ -671,6 +706,9 @@
 
   // The browser's Back and Forward, and an address with a window in it (#/Store).
   function fromAddress() {
+    // Back with the drawer open closes it (as on a phone); the step the drawer took itself away is no step of the windows
+    if (drawerPop) { drawerPop = false; return; }
+    if (drawerOpen()) { closeDrawer('back'); return; }
     var h = location.hash;
     if (h.length > 2 && h.charAt(1) === '/') {
       var path;
@@ -721,7 +759,7 @@
   }
   function refresh(later) {
     // (a save still to be sent would be undone by what the server has now)
-    var busy = function () { return editing || !!drag || !!appMenu || !!saveTimer || $$('.os-folder').some(function (f) { return !f.hidden; }) || (!!gallery && !gallery.hidden); };
+    var busy = function () { return editing || !!drag || !!appMenu || !!saveTimer || $$('.os-folder').some(function (f) { return !f.hidden; }) || (!!gallery && !gallery.hidden) || (!!drawer && !drawer.hidden); };
     if (!pagesEl) { later(true); return; }
     if (busy() || document.hidden) { later(false); return; }
     inflight.then(function () { return fetch(location.pathname + location.search, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } }); })
@@ -743,6 +781,8 @@
         if (fresh.hasAttribute('data-autorefresh')) { pagesEl.setAttribute('data-autorefresh', fresh.getAttribute('data-autorefresh')); } else { pagesEl.removeAttribute('data-autorefresh'); }
         var freshHidden = doc.querySelector('[data-os-hidden]');
         if (hiddenBox && freshHidden) { hiddenBox.innerHTML = freshHidden.innerHTML; }
+        var freshSpare = doc.querySelector('[data-os-spare]');
+        if (spareBox && freshSpare) { spareBox.innerHTML = freshSpare.innerHTML; }
         var freshGallery = doc.querySelector('[data-os-gallery-list]');
         var galleryList = gallery ? $('[data-os-gallery-list]', gallery) : null;
         if (galleryList && freshGallery) { galleryList.innerHTML = freshGallery.innerHTML; }
@@ -769,8 +809,7 @@
         if (busyOld) { busyOld.remove(); }
         var end = $('.os-status__end');
         if (busyNow && end) { end.insertBefore(document.importNode(busyNow, true), end.firstChild); }
-        var search = $('[data-os-search]');
-        if (search && search.value) { search.dispatchEvent(new Event('input')); } else { flow(); }
+        flow();
         goToPage(Math.min(now, pages().length - 1), false);
         updateDots();
         markRunning(active());
@@ -824,7 +863,7 @@
     var n = pages().length;
     var now = currentPage();
     dotsEl.innerHTML = '';
-    dotsEl.hidden = n < 2 || (pagesEl && pagesEl.classList.contains('is-searching'));
+    dotsEl.hidden = n < 2;
     for (var i = 0; i < n; i++) {
       var dot = document.createElement('button');
       dot.type = 'button';
@@ -920,7 +959,7 @@
   }
 
   function flow() {
-    if (!pagesEl || pagesEl.classList.contains('is-searching')) { return; }
+    if (!pagesEl) { return; }
     var owner = null;
     pages().forEach(function (page) {
       if (page.hasAttribute('data-continues') && owner) {
@@ -990,7 +1029,7 @@
       });
     }
     // Native dragging of a link or a picture would take the place of moving a thing (on a page, in a folder, in the dock).
-    document.addEventListener('dragstart', function (e) { if (e.target.closest && e.target.closest('.os-pages, .os-folder, .os-dock')) { e.preventDefault(); } });
+    document.addEventListener('dragstart', function (e) { if (e.target.closest && e.target.closest('.os-pages, .os-folder, .os-dock, .os-drawer')) { e.preventDefault(); } });
     keepOrder();
     flow();
     // Another size of the window holds more or less: the pages flow again, and the thing that was first on the screen stays in sight.
@@ -1493,6 +1532,7 @@
   }
   function openGallery() {
     if (!gallery || !pagesEl) { return; }
+    closeDrawer('quick');
     galleryFrom = document.activeElement;
     closeMenus();
     closeFolders();
@@ -1938,7 +1978,6 @@
     var el = t.closest ? t.closest(thing) || t.closest(folderThing) || t.closest(dockThing) : null;
     if (!el || !pagesEl || t.closest('.os-remove') || t.closest('.os-resize') || t.closest('.os-folder__name')) { return; }
     var where = el.matches(dockThing) ? 'dock' : el.matches(folderThing) ? 'folder' : 'page';
-    if (where === 'page' && pagesEl.classList.contains('is-searching')) { return; }
     // A finger drags only while editing; else it swipes the pages and scrolls.
     if (e.pointerType !== 'mouse' && !editing) { return; }
     drag = { el: el, id: e.pointerId, x0: e.clientX, y0: e.clientY, started: false, where: where };
@@ -1986,7 +2025,7 @@
     var tile = t.closest ? t.closest('.os-folderbtn') : null;
     if (tile && tile.matches(thing)) { e.preventDefault(); e.stopPropagation(); openFolder(tile); return; }
     if (t.closest && t.closest(thing + ', ' + folderThing + ', ' + dockThing)) { e.preventDefault(); e.stopPropagation(); return; }
-    if (t.closest && t.closest('.os-editbar, .os-menu, .os-dots, .os-status, .os-bottom, .os-window, .os-folder, .mat-dialog, dialog')) { return; }
+    if (t.closest && t.closest('.os-editbar, .os-menu, .os-dots, .os-status, .os-bottom, .os-window, .os-folder, .os-drawer, .mat-dialog, dialog')) { return; }
     if (t.closest && t.closest('.os-desktop')) { setEditing(false); }
   }, true);
 
@@ -2012,7 +2051,10 @@
   var appMenu = null;
   function closeMenus() {
     $$('.os-menu').forEach(function (m) { if (m !== appMenu) { m.hidden = true; } });
-    $$('[data-os-menu], [data-os-sub]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+    $$('[data-os-menu], [data-os-sub], [data-os-bar], [data-win-menu]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+    // the submenus of the menus of a window (the status bar) are made for each opening
+    $$('[data-os-barsub]').forEach(function (m) { m.remove(); });
+    barOpen = null;
     if (appMenu) { appMenu.remove(); appMenu = null; }
   }
   // The button of a menu of the status bar (for a submenu, the one of the menu it belongs to): a window opened from it grows out of there.
@@ -2050,7 +2092,7 @@
     if (act) {
       closeMenus();
       var what = act.getAttribute('data-os-do');
-      if (what === 'desktop') { showDesktop(); } else if (what === 'close-all') { closeAll(); } else if (what === 'edit') { setEditing(!editing); } else if (what === 'widgets') { openGallery(); }
+      if (what === 'desktop') { showDesktop(); } else if (what === 'close-all') { closeAll(); } else if (what === 'edit') { setEditing(!editing); } else if (what === 'widgets') { openGallery(); } else if (what === 'apps') { openDrawer({}); }
       return;
     }
     var about = e.target.closest ? e.target.closest('[data-os-about]') : null;
@@ -2270,6 +2312,7 @@
     menu.appendChild(item(editing ? 'check' : 'edit', editing ? 'Done' : 'Edit the home screen', { run: function () { setEditing(!editing); } }));
     if (pagesEl) { menu.appendChild(item('plus', 'Add a page', { run: function () { setEditing(true); createPage(); goToPage(pages().length - 1, true); } })); }
     if (gallery && pagesEl) { menu.appendChild(item('grid', 'Add a widget', { run: openGallery })); }
+    if (drawer && pagesEl) { menu.appendChild(item('apps', 'All apps', { run: function () { openDrawer({}); } })); }
     hiddenEntries(menu);
     sep(menu);
     menu.appendChild(item('image', 'Change the wallpaper', { run: function () { open('/Account/Profile?tab=home', { title: 'Wallpaper' }); } }));
@@ -2315,6 +2358,10 @@
     var entry = target.closest('.os-dock__win');
     var ofWindow = bar ? byEl(bar.closest('.os-window')) : entry ? byId(entry.getAttribute('data-win-id')) : null;
     if (ofWindow) { openWindowMenu(ofWindow, x, y); return; }
+    // the drawer All apps: an app has its own menu there, the rest of it none
+    var entry = target.closest(drawerEntry);
+    if (entry) { openDrawerMenu(entry, x, y); return; }
+    if (target.closest('.os-drawer')) { return; }
     var el = target.closest(thing) || target.closest(appSelector) || target.closest('.os-folderbtn');
     if (!el) { if (target.closest('.os-dock')) { openDockMenu(x, y); } else { openScreenMenu(x, y); } return; }
     var isApp = el.matches(appSelector);
@@ -2417,7 +2464,7 @@
   document.addEventListener('pointerdown', function (e) {
     if (e.pointerType === 'mouse') { return; }
     var t = e.target;
-    if (!t.closest || t.closest('input, textarea, select, .os-menu, .os-window__frame, .os-editbar, .os-gallery, dialog')) { return; }
+    if (!t.closest || t.closest('input, textarea, select, .os-menu, .os-window__frame, .os-editbar, .os-gallery, .os-drawer, dialog')) { return; }
     if (editing && t.closest(thing + ', ' + folderThing + ', ' + dockThing)) { return; }
     if (!t.closest('.os-desktop, .os-bottom, .os-window__bar, .os-folder, .os-status')) { return; }
     var x = e.clientX, y = e.clientY;
@@ -2462,10 +2509,15 @@
       if (gallery && !gallery.hidden) { closeGallery(); return; }
       var hadMenu = !!appMenu || $$('.os-menu').some(function (m) { return !m.hidden; });
       closeMenus();
+      if (drawerOpen()) {
+        // a menu of the drawer closes first (the focus goes back to its app), then the text of the search, then the drawer
+        if (hadMenu) { var back = drawerGrid && $('[tabindex="0"]', drawerGrid); if (back) { back.focus(); } } else if (t === drawerFind && drawerFind.value) { drawerFind.value = ''; filterDrawer(); } else { closeDrawer(); }
+        return;
+      }
       if (!hadMenu && editing) { setEditing(false); }
       return;
     }
-    if (!pagesEl || (t && t.closest && t.closest('.os-window')) || e.ctrlKey || e.metaKey || e.altKey || (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName)))) { return; }
+    if (!pagesEl || drawerOpen() || (t && t.closest && t.closest('.os-window')) || e.ctrlKey || e.metaKey || e.altKey || (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName)))) { return; }
     // While editing, Delete takes the thing that has the focus off the screen (an icon of the dock: out of the dock).
     if (editing && (e.key === 'Delete' || e.key === 'Backspace') && t.matches && t.matches(thing + ', ' + folderThing + ', ' + dockThing)) {
       e.preventDefault();
@@ -2504,34 +2556,384 @@
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeFolders(); } });
 
-  // ------------------------------------------------------------------ the search: the apps of every page in one grid
+  // ------------------------------------------------------------------ All apps: the drawer, like the one of a phone
 
-  var find = $('[data-os-search]');
-  if (find) {
-    var filter = function () {
-      var q = find.value.trim().toLowerCase();
-      if (q !== '' && editing) { setEditing(false); }
-      if (pagesEl) { var was = pagesEl.classList.contains('is-searching'); pagesEl.classList.toggle('is-searching', q !== ''); if (was && q === '') { flow(); } }
-      if (dotsEl) { dotsEl.hidden = q !== '' || pages().length < 2; }
-      $$('.os-grid .os-app[data-name]').forEach(function (a) { a.hidden = q !== '' && a.getAttribute('data-name').indexOf(q) === -1; });
-      $$('.os-grid [data-widget]').forEach(function (w) { w.hidden = q !== ''; });
-    };
-    find.addEventListener('input', filter);
-    find.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { find.value = ''; filter(); find.blur(); }
-      if (e.key === 'Enter') {
-        var first = $$('.os-grid .os-app[data-name]').filter(function (a) { return !a.hidden; })[0];
-        if (first) { e.preventDefault(); first.click(); }
+  // Every app the person may use in one grid, A to Z: the apps of the pages, of the folders, those taken off the screen and those that start off it (the parts of
+  // MatOS of the dock and the engines, data-os-spare: HomeLayout.Arrange, offScreen). An entry is a copy of the app's thing (its key, its icon, its menu); the
+  // thing itself stays where it is until the drawer moves it: onto the page that is seen (Add to home screen, a drag) or into the dock (Keep in Dock, a drag).
+  // It slides up from the button in the dock, a swipe up, the search above the dock and the menus; Escape, a swipe down, a click beside the apps, Back and
+  // anything it opens close it. The keys: the arrows move in the grid, Tab stays in the drawer, the key / goes to its search.
+  var drawer = $('[data-os-drawer]');
+  var spareBox = $('[data-os-spare]');
+  var drawerGrid = drawer ? $('[data-os-drawer-grid]', drawer) : null;
+  var drawerFind = drawer ? $('[data-os-drawer-find]', drawer) : null;
+  var drawerSheet = drawer ? $('[data-os-drawer-sheet]', drawer) : null;
+  var drawerButton = $('[data-os-drawer-open]');
+  var drawerEntry = '.os-drawer__grid > [data-home-key]';
+  var drawerFrom = null;
+  var drawerClosing = null;
+  var drawerPop = false;
+  var drawerDrag = null;
+  var pull = null;
+  function drawerOpen() { return !!drawer && !drawer.hidden && !drawerClosing; }
+
+  // The app things of the home screen, wherever they are; a key is in one place only (a page, a folder, off the screen, waiting off it).
+  function appThings() {
+    var roots = pages().concat(folderPanels().map(gridOf), hiddenBox ? [hiddenBox] : [], spareBox ? [spareBox] : []);
+    var all = [];
+    roots.forEach(function (root) {
+      things(root).forEach(function (el) { if (isAppKey(keyOf(el)) && el.matches('.os-app[data-window]')) { all.push(el); } });
+    });
+    return all;
+  }
+  function thingOf(key) { return appThings().filter(function (el) { return keyOf(el) === key; })[0] || null; }
+  // Where an app is: on a page, in a folder that is on a page, or off the screen (taken off it, never put there, in a folder that is off it).
+  function placeOf(el) {
+    if (!el) { return 'off'; }
+    if (el.closest('.os-page')) { return 'page'; }
+    var panel = el.closest('[data-folder-key]');
+    var tile = panel ? tileOf(panel) : null;
+    return tile && tile.closest('.os-page') ? 'folder' : 'off';
+  }
+  function titleOf(el) { return el.getAttribute('data-title') || nameOf(el); }
+
+  function paintDrawer() {
+    if (!drawerGrid) { return; }
+    var list = appThings().sort(function (a, b) { return titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: 'base' }); });
+    drawerGrid.innerHTML = '';
+    list.forEach(function (el) {
+      var c = el.cloneNode(true);
+      $$('.os-remove, .os-resize', c).forEach(function (n) { n.remove(); });
+      $$('[id]', c).forEach(function (n) { n.removeAttribute('id'); });
+      ['id', 'hidden', 'style', 'aria-expanded'].forEach(function (a) { c.removeAttribute(a); });
+      c.classList.remove('is-placeholder', 'is-drop-target', 'os-at-1', 'os-at-3', 'os-at-5', 'os-at-7');
+      c.setAttribute('tabindex', '-1');
+      c.setAttribute('data-drawer-place', placeOf(el));
+      drawerGrid.appendChild(c);
+    });
+    filterDrawer();
+    markRunning(active());
+  }
+  function drawerItems() { return drawerGrid ? $$(':scope > [data-home-key]', drawerGrid).filter(function (a) { return !a.hidden; }) : []; }
+  // One app of the grid takes the Tab (the arrows move it): the one given, else the first that is seen.
+  function rove(to) {
+    if (!drawerGrid) { return; }
+    $$(':scope > [data-home-key]', drawerGrid).forEach(function (a) { a.setAttribute('tabindex', '-1'); });
+    var one = to || drawerItems()[0];
+    if (one) { one.setAttribute('tabindex', '0'); }
+  }
+  function filterDrawer() {
+    var q = drawerFind ? drawerFind.value.trim().toLowerCase() : '';
+    $$(':scope > [data-home-key]', drawerGrid).forEach(function (a) {
+      var words = (a.getAttribute('data-name') || '') + ' ' + titleOf(a).toLowerCase();
+      a.hidden = q !== '' && words.indexOf(q) === -1;
+    });
+    var none = $('[data-os-drawer-none]', drawer);
+    if (none) { none.hidden = drawerItems().length > 0; }
+    rove(null);
+  }
+
+  // opts.query: what was typed (the search above the dock); opts.touch: opened by a finger (the keyboard of a phone stays down: the focus goes to the first app).
+  function openDrawer(opts) {
+    if (!drawer || !pagesEl) { return; }
+    opts = opts || {};
+    if (drawerOpen()) {
+      if (opts.query != null && drawerFind) { drawerFind.value = opts.query; filterDrawer(); drawerFind.focus(); }
+      return;
+    }
+    if (drawerClosing) { drawerClosing(true); }
+    drawerFrom = document.activeElement;
+    closeMenus();
+    closeFolders();
+    closeGallery();
+    if (drawerFind) { drawerFind.value = opts.query || ''; }
+    paintDrawer();
+    drawer.hidden = false;
+    if (drawerButton) { drawerButton.setAttribute('aria-expanded', 'true'); }
+    drawerGrid.scrollTop = 0;
+    // Back closes it, as on a phone: a step in the history of the tab (the address stays as it is)
+    try { if (!(history.state && history.state.osDrawer)) { history.pushState({ os: 1, osDrawer: 1 }, '', location.href); } } catch (e) { /* no history */ }
+    var first = $('[tabindex="0"]', drawerGrid);
+    if (opts.touch && first) { first.focus({ preventScroll: true }); } else if (drawerFind) {
+      drawerFind.focus();
+      var end = drawerFind.value.length;
+      try { drawerFind.setSelectionRange(end, end); } catch (e) { /* a search field may not take a selection */ }
+    }
+  }
+  // how: 'back' (Back closed it), 'open' (a window opens from it: its step in the history becomes the window's), 'drag' (an app was dragged out), 'quick'
+  // (at once, an app was put somewhere), else the person closed it (it slides down). The focus goes back to where it was, but after a drag or an open.
+  function closeDrawer(how) {
+    if (!drawerOpen()) { return; }
+    cancelDrawerPress();
+    pull = null;
+    if (drawerButton) { drawerButton.setAttribute('aria-expanded', 'false'); }
+    try {
+      if (history.state && history.state.osDrawer && how !== 'back') {
+        if (how === 'open') { history.replaceState({ os: 1 }, '', location.href); } else { drawerPop = true; history.back(); }
+      }
+    } catch (e) { drawerPop = false; }
+    var timer = null;
+    var onEnd = function (e) { if (e.target === drawerSheet) { done(); } };
+    function done(keep) {
+      clearTimeout(timer);
+      drawerSheet.removeEventListener('animationend', onEnd);
+      drawerClosing = null;
+      drawer.classList.remove('is-closing');
+      drawerSheet.classList.remove('is-settling');
+      drawerSheet.style.transform = '';
+      if (!keep) { drawer.hidden = true; }
+    }
+    if (reduced || how === 'open' || how === 'drag' || how === 'quick') {
+      done();
+    } else {
+      drawerClosing = done;
+      drawer.classList.add('is-closing');
+      drawerSheet.addEventListener('animationend', onEnd);
+      timer = setTimeout(done, 450);
+    }
+    if (how !== 'open' && how !== 'drag' && drawerFrom && body.contains(drawerFrom) && drawerFrom.getClientRects().length) {
+      try { drawerFrom.focus({ preventScroll: true }); } catch (e) { /* no focus */ }
+    }
+  }
+
+  // Add to home screen: at the end of the page that is seen (out of a folder that is off the screen), then shown there.
+  function addFromDrawer(el) {
+    closeDrawer('quick');
+    var panel = el.closest('[data-folder-key]');
+    restore(el);
+    if (panel) { paintFolder(panel); }
+    goToPage(pages().indexOf(el.parentNode), true);
+    try { el.focus({ preventScroll: true }); } catch (e) { /* not focusable */ }
+  }
+  // Show on the home screen: its page (or its folder, open), and it nods.
+  function showFromDrawer(el) {
+    closeDrawer('quick');
+    var panel = el.closest('[data-folder-key]');
+    if (panel && tileOf(panel)) {
+      goToPage(pages().indexOf(tileOf(panel).parentNode), false);
+      openFolder(tileOf(panel));
+    } else {
+      goToPage(pages().indexOf(el.parentNode), true);
+    }
+    try { el.focus({ preventScroll: true }); } catch (e) { /* not focusable */ }
+    var pic = $('.os-app__icon', el);
+    if (!reduced && pic && pic.animate) { pic.animate([{ transform: 'none' }, { transform: 'scale(1.18)' }, { transform: 'none' }], { duration: 520, delay: 200, easing: 'cubic-bezier(.3, 1.35, .5, 1)' }); }
+  }
+
+  // The menu of an app in the drawer: where it goes (the home screen, the dock), then what every app has (open it here or in a tab, its details).
+  function openDrawerMenu(entry, x, y) {
+    var key = keyOf(entry);
+    var el = thingOf(key);
+    var where = placeOf(el);
+    var kept = inDock(key);
+    var pic = $('.os-app__icon > .mv-appicon, .os-app__icon > .os-ico', entry);
+    var sub = where === 'page' ? 'On the home screen' : where === 'folder' ? 'In a folder' : kept ? 'In the Dock' : 'Not on the home screen';
+    var menu = newMenu(titleOf(entry), pic, sub);
+    if (el && where === 'off') { menu.appendChild(item('plus', 'Add to home screen', { run: function () { addFromDrawer(el); } })); }
+    if (el && where !== 'off') { menu.appendChild(item('home', 'Show on the home screen', { run: function () { showFromDrawer(el); } })); }
+    if (dockableKey(entry)) {
+      menu.appendChild(item(null, 'Keep in Dock', {
+        check: kept,
+        run: function () { closeDrawer('quick'); if (kept) { removeFromDock(dockEntry(key, dockKept)); } else { keepInDock(key); } }
+      }));
+    }
+    sep(menu);
+    appEntries(menu, entry);
+    showMenu(menu, x, y);
+  }
+
+  // An app dragged out of the drawer: the drawer goes, and the app's own thing follows the pointer over the page that is seen, as any thing that is dragged
+  // (onto another app it makes a folder, onto the dock it is kept there and stays where it was). Let go nowhere (Escape): back where it was.
+  function startDrawerDrag(e) {
+    var key = keyOf(drawerDrag.entry);
+    var id = drawerDrag.id;
+    drawerDrag = null;
+    var el = thingOf(key);
+    var page = pages()[currentPage()] || pages()[0];
+    if (!el || !page) { return; }
+    e.preventDefault();
+    var origin = { parent: el.parentNode, next: el.nextSibling };
+    var panel = el.closest('[data-folder-key]');
+    var wasDefault = asItComes();
+    closeDrawer('drag');
+    closeMenus();
+    // the app is put on the desktop: the windows step aside for it
+    if (active()) { showDesktop(); }
+    if (!el.closest('.os-page')) {
+      mine();
+      page.appendChild(el);
+      if (editing) { editHandles(el); }
+      if (panel) { paintFolder(panel); }
+      flow();
+    }
+    drag = { el: el, id: id, x0: e.clientX, y0: e.clientY, started: false, where: 'page' };
+    startDrag(e);
+    var r = el.getBoundingClientRect();
+    drag.dx = Math.min(r.width / 2, 44);
+    drag.dy = Math.min(r.height / 2, 44);
+    drag.origin = origin;
+    drag.panel = panel;
+    drag.wasDefault = wasDefault;
+    moveDrag(e.clientX, e.clientY);
+  }
+  function cancelDrawerPress() { if (drawerDrag) { clearTimeout(drawerDrag.timer); drawerDrag = null; } }
+
+  if (drawer && drawerGrid && drawerSheet) {
+    // a reload while it was open: its step in the history is the home screen's
+    try { if (history.state && history.state.osDrawer) { history.replaceState({ os: 1 }, '', location.href); } } catch (e) { /* no history */ }
+
+    drawer.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t.closest('[data-os-drawer-close]')) { closeDrawer(); return; }
+      // beside the apps: the veil above the sheet, the sheet around the grid, the empty part of the grid below its last row (not the gaps between the apps)
+      var shown = drawerItems();
+      var last = shown[shown.length - 1];
+      var below = t === drawerGrid && (!last || e.clientY > last.getBoundingClientRect().bottom + 8);
+      if (t === drawer || t === drawerSheet || below) { closeDrawer(); }
+    });
+    if (drawerFind) {
+      drawerFind.addEventListener('input', filterDrawer);
+    }
+
+    // The keys: the arrows move in the grid (a row up from the first leads to the search, down from the search into the grid), Enter in the search opens the
+    // first app, Tab and Shift+Tab stay in the drawer (the search, Close, the app of the grid that has the Tab).
+    drawer.addEventListener('keydown', function (e) {
+      var t = e.target;
+      if (e.key === 'Tab') {
+        var stops = [drawerFind, $('[data-os-drawer-close]', drawer), $('[tabindex="0"]', drawerGrid)].filter(function (s) { return s && !s.hidden; });
+        var at = stops.indexOf(document.activeElement);
+        if (at === -1 || (e.shiftKey && at === 0) || (!e.shiftKey && at === stops.length - 1)) {
+          e.preventDefault();
+          stops[e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at === -1 || at === stops.length - 1 ? 0 : at + 1)].focus();
+        }
+        return;
+      }
+      if (t === drawerFind) {
+        var shown = drawerItems();
+        if (e.key === 'ArrowDown' && shown[0]) { e.preventDefault(); rove(shown[0]); shown[0].focus(); }
+        if (e.key === 'Enter' && shown[0]) { e.preventDefault(); shown[0].click(); }
+        return;
+      }
+      var entry = t.closest ? t.closest(drawerEntry) : null;
+      if (!entry || e.ctrlKey || e.metaKey || e.altKey) { return; }
+      var list = drawerItems();
+      var i = list.indexOf(entry);
+      var cols = Math.max(1, getComputedStyle(drawerGrid).gridTemplateColumns.split(' ').length);
+      var next = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + cols, ArrowUp: i - cols, Home: 0, End: list.length - 1 }[e.key];
+      if (next === undefined) { return; }
+      e.preventDefault();
+      if (e.key === 'ArrowUp' && next < 0 && drawerFind) { drawerFind.focus(); return; }
+      if (e.key === 'ArrowDown' && next >= list.length && Math.floor(i / cols) < Math.floor((list.length - 1) / cols)) { next = list.length - 1; }
+      var to = list[next];
+      if (to) { rove(to); to.focus(); }
+    });
+    drawer.addEventListener('focusin', function (e) {
+      var entry = e.target.closest ? e.target.closest(drawerEntry) : null;
+      if (entry && entry.getAttribute('tabindex') !== '0') { rove(entry); }
+    });
+
+    // A press on an app: the mouse drags it at once when it moves; a finger first holds it (its menu opens, as on a phone) and then drags it.
+    drawer.addEventListener('pointerdown', function (e) {
+      var entry = e.target.closest ? e.target.closest(drawerEntry) : null;
+      if (!entry || drag || (e.pointerType === 'mouse' && e.button !== 0)) { return; }
+      cancelDrawerPress();
+      drawerDrag = { entry: entry, id: e.pointerId, x0: e.clientX, y0: e.clientY, armed: e.pointerType === 'mouse', timer: null };
+      if (e.pointerType !== 'mouse') {
+        drawerDrag.timer = setTimeout(function () {
+          if (!drawerDrag) { return; }
+          drawerDrag.armed = true;
+          suppressClick = true;
+          var r = entry.getBoundingClientRect();
+          openDrawerMenu(entry, r.left, r.bottom + 8);
+        }, 450);
       }
     });
-    document.addEventListener('keydown', function (e) {
-      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) { return; }
+    document.addEventListener('pointermove', function (e) {
+      if (!drawerDrag || e.pointerId !== drawerDrag.id || drag) { return; }
+      var moved = Math.abs(e.clientX - drawerDrag.x0) + Math.abs(e.clientY - drawerDrag.y0);
+      // a finger that moves before it held the app scrolls the grid
+      if (!drawerDrag.armed) { if (moved > 10) { cancelDrawerPress(); } return; }
+      if (moved < 8) { return; }
+      startDrawerDrag(e);
+    }, { passive: false });
+    document.addEventListener('pointerup', function (e) { if (drawerDrag && e.pointerId === drawerDrag.id) { cancelDrawerPress(); } });
+    document.addEventListener('pointercancel', function (e) { if (drawerDrag && e.pointerId === drawerDrag.id) { cancelDrawerPress(); } });
+
+    // A finger that holds an app does not scroll the grid while it drags it; a swipe down from the top of the grid (or the head) pulls the sheet down and closes it.
+    drawerSheet.addEventListener('touchstart', function (e) {
+      var t = e.touches[0];
+      var inGrid = e.target.closest && e.target.closest('[data-os-drawer-grid]');
+      pull = e.touches.length === 1 && !(e.target.closest && e.target.closest('input')) ? { x: t.clientX, y: t.clientY, top: !inGrid || drawerGrid.scrollTop <= 0, dy: 0 } : null;
+    }, { passive: true });
+    drawerSheet.addEventListener('touchmove', function (e) {
+      if (drawerDrag && drawerDrag.armed) { if (e.cancelable) { e.preventDefault(); } return; }
+      if (!pull || !pull.top || drag) { return; }
+      var t = e.touches[0];
+      var dy = t.clientY - pull.y;
+      if (dy <= 0 || Math.abs(t.clientX - pull.x) > dy) { if (pull.dy === 0) { pull = null; } return; }
+      if (e.cancelable) { e.preventDefault(); }
+      pull.dy = dy;
+      drawerSheet.classList.remove('is-settling');
+      drawerSheet.style.transform = 'translateY(' + Math.round(dy) + 'px)';
+    }, { passive: false });
+    drawerSheet.addEventListener('touchend', function () {
+      var p = pull;
+      pull = null;
+      if (!p || !p.dy) { return; }
+      if (p.dy > 90) { closeDrawer(); return; }
+      drawerSheet.classList.add('is-settling');
+      drawerSheet.style.transform = '';
+    });
+
+    // The button in the dock opens it.
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-os-drawer-open]') : null;
+      if (b) { openDrawer({ touch: e.pointerType === 'touch' }); }
+    });
+
+    // A swipe up on the home screen opens it (a finger on the pages or at the bottom, nothing being edited, no window in front).
+    var swipe = null;
+    document.addEventListener('touchstart', function (e) {
       var t = e.target;
-      if (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName))) { return; }
-      e.preventDefault();
-      find.focus();
+      swipe = e.touches.length === 1 && !editing && !drag && !drawerOpen() && !active() && t.closest && t.closest('.os-pages, .os-bottom') && !t.closest('input, .os-menu, .os-editbar')
+        ? { x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now() } : null;
+    }, { passive: true });
+    document.addEventListener('touchend', function (e) {
+      var s = swipe;
+      swipe = null;
+      if (!s || drag || editing) { return; }
+      var p = e.changedTouches[0];
+      var dx = p.clientX - s.x;
+      var dy = p.clientY - s.y;
+      if (dy < -70 && Math.abs(dy) > Math.abs(dx) * 1.5 && Date.now() - s.at < 900) { openDrawer({ touch: true }); }
+    }, { passive: true });
+  }
+
+  // The search above the dock is the way into the drawer: what is typed there opens it and goes on in its search. The key / puts the focus there (in the
+  // drawer: on its search).
+  var find = $('[data-os-search]');
+  if (find) {
+    find.addEventListener('input', function () {
+      var q = find.value;
+      if (q.trim() === '') { return; }
+      find.value = '';
+      if (editing) { setEditing(false); }
+      openDrawer({ query: q });
+    });
+    find.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { find.value = ''; find.blur(); }
+      if (e.key === 'Enter' || e.key === 'ArrowUp') { e.preventDefault(); openDrawer({}); }
     });
   }
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) { return; }
+    var t = e.target;
+    if (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName))) { return; }
+    var to = drawerOpen() ? drawerFind : find;
+    if (!to || !to.getClientRects().length) { return; }
+    e.preventDefault();
+    to.focus();
+  });
 
   // ------------------------------------------------------------------ the clocks and the greeting
 
@@ -2555,6 +2957,283 @@
   }
   tick();
   setInterval(tick, 10000);
+
+  // ------------------------------------------------------------------ the menus of the window in front, in the status bar (like the menu bar of a Mac)
+
+  // MatDesign docs/PLATFORM.md "The menus of the window in front": a page in a window declares its menus (<template data-app-menu>, the tag helper app-menu, MatUi).
+  // When its frame has loaded a page, the home screen forgets the menus of the page before and says hello (mat-shell-hello) to the origin it opened there; the page
+  // answers with its menus (mat-app-menu), taken only from the frame of that window and from that origin, and cleaned by the rules below (the same as
+  // Core/Integrations/AppMenus, a test holds the numbers together). While that window is in front they stand in the status bar beside the logo, the first one in bold
+  // (the app's own); the desktop in front has none. An item opens a path of the app in its window or sends its command back into the frame (mat-app-command).
+  // On a phone there is no room in the status bar: a menu button in the bar of the window opens all of them as one list.
+  var MAX_MENUS = 8, MAX_ITEMS = 40, MAX_SUB = 20, MAX_MENU_LABEL = 40, MAX_ITEM_LABEL = 60, MAX_SHORTCUT = 20, MAX_HREF = 512;
+  var MENU_COMMAND = /^[A-Za-z0-9._:-]{1,64}$/;
+  var barEl = null;
+  var barOpen = null;
+  var barSeq = 0;
+
+  // The origin a window opened: this MatOS for its own pages, else the address the window was given (the one Matcad serves for the app).
+  function frameOrigin(w) {
+    try { return new URL(w.url, location.href).origin; } catch (err) { return null; }
+  }
+
+  // The menus a frame sent, as the home screen draws them: labels as text, folded and cut; a link only a path of the frame's origin (resolved there, kept only
+  // when it stays there: the path for this MatOS, the whole address for an app); a command only of MENU_COMMAND; one level of submenus; lines only between entries;
+  // hidden entries and empty menus left out, the numbers limited. What is wrong is left out, never shown.
+  function cleanMenus(menus, origin) {
+    var text = function (v, max) {
+      if (typeof v !== 'string') { return null; }
+      var t = v.replace(/\s+/g, ' ').trim();
+      return t ? t.slice(0, max).trim() : null;
+    };
+    var link = function (path) {
+      if (typeof path !== 'string' || path.length > MAX_HREF || path.charAt(0) !== '/' || path.charAt(1) === '/' || /[\u0000-\u001F\u007F\\]/.test(path)) { return null; }
+      var u;
+      try { u = new URL(path, origin + '/'); } catch (err) { return null; }
+      if (u.origin !== origin) { return null; }
+      return origin === location.origin ? u.pathname + u.search + u.hash : u.href;
+    };
+    var items = function (list, max, deeper) {
+      var out = [];
+      (Array.isArray(list) ? list : []).forEach(function (it) {
+        if (out.length >= max || !it || typeof it !== 'object' || it.hidden === true) { return; }
+        if (it.separator === true) {
+          if (out.length && !out[out.length - 1].separator) { out.push({ separator: true }); }
+          return;
+        }
+        var label = text(it.label, MAX_ITEM_LABEL);
+        if (!label) { return; }
+        var clean = { label: label, disabled: it.disabled === true, checked: typeof it.checked === 'boolean' ? it.checked : null, shortcut: text(it.shortcut, MAX_SHORTCUT) };
+        if (it.href !== undefined && it.href !== null) {
+          clean.href = link(it.href);
+          if (!clean.href) { return; }
+        } else if (it.command !== undefined && it.command !== null) {
+          if (typeof it.command !== 'string' || !MENU_COMMAND.test(it.command)) { return; }
+          clean.command = it.command;
+        } else if (Array.isArray(it.items) && deeper) {
+          clean.items = items(it.items, MAX_SUB, false);
+          clean.checked = null;
+          clean.shortcut = null;
+          if (!clean.items.length) { return; }
+        } else { return; }
+        out.push(clean);
+      });
+      while (out.length && out[out.length - 1].separator) { out.pop(); }
+      return out;
+    };
+    var result = [];
+    (Array.isArray(menus) ? menus : []).forEach(function (m) {
+      if (result.length >= MAX_MENUS || !m || typeof m !== 'object') { return; }
+      var label = text(m.label, MAX_MENU_LABEL);
+      var list = label ? items(m.items, MAX_ITEMS, true) : [];
+      if (list.length) { result.push({ label: label, items: list }); }
+    });
+    return result;
+  }
+
+  // A page loaded in the window: its menus are the old page's no more, and the new one is asked (to the origin the window opened: a page elsewhere never hears it).
+  function askMenus(w) {
+    w.menus = null;
+    w.menuBtn = w.menuBtn || $('[data-win-menu]', w.el);
+    if (w.menuBtn) { w.menuBtn.hidden = true; }
+    if (w === active() || (barOpen && barOpen.w === w)) { renderBar(); }
+    var origin = frameOrigin(w);
+    try { if (origin && w.frame.contentWindow) { w.frame.contentWindow.postMessage({ type: 'mat-shell-hello', version: 1 }, origin); } } catch (err) { /* the frame went away */ }
+  }
+
+  window.addEventListener('message', function (e) {
+    if (!e.data || typeof e.data !== 'object' || e.data.type !== 'mat-app-menu') { return; }
+    var w = wins.filter(function (o) { return !o.leaving && o.frame.contentWindow === e.source && e.origin === frameOrigin(o); })[0];
+    if (!w) { return; }
+    w.menus = cleanMenus(e.data.menus, e.origin);
+    w.menuOrigin = e.origin;
+    w.menuBtn = w.menuBtn || $('[data-win-menu]', w.el);
+    if (w.menuBtn) { w.menuBtn.hidden = !w.menus.length; }
+    if (w === active()) { renderBar(); }
+  });
+
+  // What an item does: a link opens in the window, a command goes back into the frame (to the origin the menus came from); then the window has the focus.
+  function choose(w, it) {
+    if (!w || w.leaving || !it || it.disabled) { return; }
+    closeMenus();
+    if (it.href) { w.frame.setAttribute('src', it.href); }
+    else if (it.command && w.menuOrigin) {
+      try { w.frame.contentWindow.postMessage({ type: 'mat-app-command', version: 1, command: it.command }, w.menuOrigin); } catch (err) { /* the frame went away */ }
+    }
+    try { w.frame.focus({ preventScroll: true }); } catch (err) { /* no focus */ }
+  }
+
+  // The entries of one menu (into a menu of the home screen): a check item says so (aria-checked, the tick of .os-menu__item), a disabled one is aria-disabled
+  // (it keeps the focus moving through the menu), a shortcut stands at the right, a submenu opens beside its entry like Settings in the menu of MatOS.
+  function fillMenu(menu, w, list) {
+    list.forEach(function (it) {
+      if (it.separator) { sep(menu); return; }
+      var b;
+      if (it.items) {
+        var sub = newMenu(null);
+        sub.id = 'os-bar-sub-' + (++barSeq);
+        sub.classList.add('os-menu--sub');
+        sub.setAttribute('aria-label', it.label);
+        sub.setAttribute('data-os-parent', menu.id);
+        sub.setAttribute('data-os-barsub', '');
+        sub.hidden = true;
+        fillMenu(sub, w, it.items);
+        body.appendChild(sub);
+        b = item(null, it.label, { 'data-os-sub': sub.id, 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
+        b.lastChild.className = 'os-menu__text';
+        var more = document.createElement('span');
+        more.className = 'os-menu__more';
+        more.innerHTML = icon('chevron-right');
+        b.appendChild(more);
+      } else {
+        b = item(null, it.label, { check: it.checked, run: it.disabled ? null : function () { choose(w, it); } });
+        if (it.shortcut) {
+          b.lastChild.className = 'os-menu__text';
+          var key = document.createElement('kbd');
+          key.className = 'os-menu__key';
+          key.textContent = it.shortcut;
+          b.appendChild(key);
+        }
+      }
+      if (it.disabled) { b.setAttribute('aria-disabled', 'true'); }
+      menu.appendChild(b);
+    });
+    var last = menu.lastElementChild;
+    if (last && last.classList.contains('os-menu__sep')) { last.remove(); }
+  }
+
+  // The menus in the status bar: after the logo, in place of the name of the window in front.
+  function renderBar() {
+    if (!statusBar || !activeName) { return; }
+    if (!barEl) {
+      barEl = document.createElement('nav');
+      barEl.className = 'os-appmenu';
+      barEl.setAttribute('data-os-appmenu', '');
+      barEl.setAttribute('aria-label', 'Menus of the window');
+      barEl.hidden = true;
+      activeName.parentNode.insertBefore(barEl, activeName.nextSibling);
+      barEl.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('[data-os-bar]') : null;
+        if (!b) { return; }
+        e.stopPropagation();
+        var i = parseInt(b.getAttribute('data-os-bar'), 10);
+        if (barOpen && barOpen.index === i) { closeMenus(); } else { openBar(i, true); }
+      });
+      // the pointer moving to another menu while one is open opens that one, as on a Mac
+      barEl.addEventListener('pointerover', function (e) {
+        var b = e.target.closest ? e.target.closest('[data-os-bar]') : null;
+        if (b && barOpen && barOpen.index !== parseInt(b.getAttribute('data-os-bar'), 10) && e.pointerType === 'mouse') { openBar(parseInt(b.getAttribute('data-os-bar'), 10), false); }
+      });
+      barEl.addEventListener('keydown', function (e) {
+        var b = e.target.closest ? e.target.closest('[data-os-bar]') : null;
+        if (!b) { return; }
+        var all = $$('[data-os-bar]', barEl);
+        var i = all.indexOf(b);
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          e.stopPropagation();
+          all[(i + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length].focus();
+        } else if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          openBar(i, true);
+        }
+      });
+    }
+    var top = active();
+    var menus = top && top.menus && top.menus.length ? top.menus : null;
+    if (barOpen && (!menus || barOpen.w !== top)) { closeMenus(); }
+    var open = barOpen ? barOpen.index : -1;
+    var had = document.activeElement && barEl.contains(document.activeElement) ? $$('[data-os-bar]', barEl).indexOf(document.activeElement) : -1;
+    barEl.innerHTML = '';
+    barEl.hidden = !menus;
+    activeName.hidden = !!menus;
+    if (!menus) { return; }
+    menus.forEach(function (m, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'os-appmenu__btn' + (i === 0 ? ' os-appmenu__btn--app' : '');
+      b.setAttribute('data-os-bar', String(i));
+      b.setAttribute('aria-haspopup', 'menu');
+      b.setAttribute('aria-expanded', 'false');
+      b.textContent = m.label;
+      barEl.appendChild(b);
+    });
+    var buttons = $$('[data-os-bar]', barEl);
+    if (had >= 0 && buttons[Math.min(had, buttons.length - 1)]) { buttons[Math.min(had, buttons.length - 1)].focus(); }
+    // a menu that was open is drawn again in place (the page changed its menus: a Save that is offered now)
+    if (open >= 0 && buttons[open]) { openBar(open, !!(document.activeElement && document.activeElement.closest && document.activeElement.closest('.os-menu'))); }
+  }
+
+  function openBar(i, focus) {
+    var top = active();
+    var buttons = $$('[data-os-bar]', barEl);
+    if (!top || !top.menus || !top.menus[i] || !buttons[i]) { return; }
+    closeMenus();
+    var menu = newMenu(null);
+    menu.id = 'os-bar-menu';
+    menu.classList.add('os-menu--bar');
+    menu.setAttribute('aria-label', top.menus[i].label);
+    fillMenu(menu, top, top.menus[i].items);
+    var r = buttons[i].getBoundingClientRect();
+    body.appendChild(menu);
+    appMenu = menu;
+    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = (r.bottom + 4) + 'px';
+    buttons[i].setAttribute('aria-expanded', 'true');
+    barOpen = { w: top, index: i, btn: buttons[i] };
+    if (focus) { var first = $('.os-menu__item', menu); if (first) { first.focus(); } }
+  }
+
+  // On a phone: the menu button of the window opens all of its menus as one list, each under its name (a submenu as its entries under its own name).
+  function openWindowMenu(w, btn) {
+    if (!w.menus || !w.menus.length) { return; }
+    var menu = newMenu(null);
+    menu.id = 'os-bar-menu';
+    menu.classList.add('os-menu--bar', 'os-menu--window');
+    menu.setAttribute('aria-label', w.title || 'Menu');
+    w.menus.forEach(function (m) {
+      sep(menu);
+      heading(menu, m.label);
+      var run = [];
+      var flush = function () { fillMenu(menu, w, run); run = []; };
+      m.items.forEach(function (it) {
+        if (!it.items) { run.push(it); return; }
+        flush();
+        heading(menu, it.label);
+        fillMenu(menu, w, it.items);
+      });
+      flush();
+    });
+    var r = btn.getBoundingClientRect();
+    body.appendChild(menu);
+    appMenu = menu;
+    menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - menu.offsetHeight - 8)) + 'px';
+    btn.setAttribute('aria-expanded', 'true');
+    barOpen = { w: w, index: -1, btn: btn };
+    var first = $('.os-menu__item', menu);
+    if (first) { first.focus(); }
+  }
+
+  // The keys inside a menu of the bar: left and right go to the menu beside it (not on the entry of a submenu or inside one: that is the submenu's), Escape
+  // gives the focus back to the menu's name in the bar.
+  document.addEventListener('keydown', function (e) {
+    if (!barOpen) { return; }
+    var t = e.target;
+    var inBar = t && t.closest && t.closest('#os-bar-menu');
+    if (e.key === 'Escape') {
+      var back = barOpen.btn;
+      if (!(t && t.closest && t.closest('.os-menu--sub'))) { e.stopPropagation(); closeMenus(); if (back && body.contains(back)) { back.focus(); } }
+      return;
+    }
+    if (!inBar || barOpen.index < 0 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) { return; }
+    if (t.closest('.os-menu--sub') || (e.key === 'ArrowRight' && t.hasAttribute('data-os-sub'))) { return; }
+    var count = $$('[data-os-bar]', barEl).length;
+    e.preventDefault();
+    e.stopPropagation();
+    openBar((barOpen.index + (e.key === 'ArrowRight' ? 1 : count - 1)) % count, true);
+  }, true);
 
   // ------------------------------------------------------------------ the bell: the number of unread notifications
 

@@ -98,7 +98,7 @@
             }
         </form>
         <form method="post" asp-page-handler="Check">
-            <button type="submit" class="mat-btn mat-btn--ghost" disabled="@Model.Restarting"><icon name="refresh" /><span>Check now</span></button>
+            <button type="submit" class="mat-btn mat-btn--ghost" disabled="@Model.Restarting" data-app-command="check-updates"><icon name="refresh" /><span>Check now</span></button>
         </form>
     </div>
 </section>

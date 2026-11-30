@@ -7,6 +7,7 @@
     ViewData["Width"] = "narrow";
 }
 
+@{ ViewData["AppMenu"] = new MatOS.Core.Integrations.AppMenu("Node", [MatOS.Core.Integrations.AppMenuItem.Link("All nodes", "/Settings/Nodes")]); }
 <partial name="_SettingsTabs" model="@("nodes")" />
 
 @if (Model.Unavailable is not null)
