@@ -1006,6 +1006,22 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   Manager and the backups, then *Show the desktop* and *Close all windows* while there are windows, *All apps*, *Edit the home screen*, and *Sign out*. A user has the account
   and the apps instead of the settings. Every page opens in a window (`data-window`); the arrow keys, Home and End move in it, Escape closes it. On a phone (the owner's wish of 2026-11-29) the
   planet alone stands left of the clock and opens the same menu, as wide as the screen; the settings open just below their entry there (no room beside it).
+- **The menus of the window in front** (the owner's wish of 2026-11-30: "apps send a JSON in their HTML so that their commands go into the header bar, like on macOS";
+  MatDesign docs/PLATFORM.md "The menus of the window in front", a proposal there): a page declares its menus in `<template data-app-menu>` with JSON (the tag helper
+  `<app-menu model="...">`, `Controls/AppMenuTagHelper.cs`; a template is never run, so it is no inline script). An item is a link (a path of the app, opened in its window), a
+  command the page handles (`data-app-command="<command>"` on a button is clicked; `data-app-command-when="changed"`: offered once its form changed), a submenu (one level) or
+  a line; `disabled`, `checked`, `hidden`, `shortcut` (only shown). When a window's frame has loaded a page, `js/os.js` forgets its menus and says hello (`mat-shell-hello`)
+  to the origin it opened there; the page answers (`mat-app-menu`: `js/window-mode.js` for MatOS's pages, `matui.js` for an app with the toolkit's part), and a chosen command
+  goes back (`mat-app-command`). The home screen takes a menu **only from the frame of that window and the origin it opened** (`frameOrigin`: this MatOS, or the address
+  Matcad serves for the app) and cleans it (`cleanMenus`, the rules of `Core/Integrations/AppMenus.cs`: 8 menus, 40 entries, 20 in a submenu, labels as text and cut, a link
+  only a path of that origin, a command only of `[A-Za-z0-9._:-]`; `AppMenuTests` holds both together). A page answers only the home screen of its own origin (an app of
+  another origin also those of its `data-app-shell`, the same list as `MAT_FRAME_ANCESTORS`). While that window is in front the menus stand in the status bar beside the
+  logo, in place of the window's name, the first one (the app's own) in bold; a click, Enter, Space or the down arrow opens one, the arrows move between them and in them,
+  Escape gives the focus back, and the pointer moving to another one while one is open opens that one. The desktop in front has none. On a phone the status bar has no room:
+  a menu button in the bar of the window (`data-win-menu`) opens all of them as one list, each under its name. **The settings first** (`Core/Integrations/SettingsMenu.cs`,
+  drawn by `Settings/_SettingsTabs` on every page of the settings): *Settings* (About MatOS, Check for updates (on Updates the page's own button), Engines, the setup
+  wizard), the page's own (`ViewData["AppMenu"]`: General *File, Save*; Engines; Nodes and a node), *View* (the parts, a check on the one shown) and *Help* (Getting
+  started, Activity, the Task Manager).
 
 ## Bindings between the apps
 

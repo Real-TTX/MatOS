@@ -2,6 +2,7 @@
 @{
     // Inside the window of the home screen the menu (with its submenu Settings) is gone: these tabs lead between the pages of the settings.
     // They are shown only there (mv-window-only); in the shell the submenu does it. A window that is wide enough shows them as its sidebar (mv-winnav), under what this is.
+    var menus = MatOS.Core.Integrations.SettingsMenu.For(Model, ViewData["AppMenu"] as MatOS.Core.Integrations.AppMenu, Ui.App.Name);
     var tabs = new TabBarModel
     {
         Tabs =
@@ -16,6 +17,8 @@
         ],
     };
 }
+@* The menus of the settings in the status bar of the home screen, while this window is in front (Support/SettingsMenu; a page adds its own in ViewData["AppMenu"]). *@
+<app-menu model="menus" />
 <div class="mv-window-only mv-winnav">
     <div class="mv-winnav__head">@Ui.Logo("sm")<span><strong>@Ui.App.Name</strong><small>Version @AppVersion.Current</small></span></div>
     <tab-bar model="tabs" label="Settings" />

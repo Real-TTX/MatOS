@@ -9,6 +9,7 @@
     var dns = DnsProviders.Find(Model.Config.Dns.Provider);
 }
 
+@{ ViewData["AppMenu"] = new MatOS.Core.Integrations.AppMenu("Engines", [MatOS.Core.Integrations.AppMenuItem.Run("Connect again", "reconnect"), MatOS.Core.Integrations.AppMenuItem.Run("Look for apps in MatDock", "adopt")]); }
 <partial name="_SettingsTabs" model="@("engines")" />
 
 @* One grouped list, as the settings of a phone: an engine per row with its state; a row opens the engine (its page in the window: open it, its details, what it does for the apps). *@
@@ -64,10 +65,10 @@
 
 <div class="mat-actions">
     <form method="post" asp-page-handler="Reconnect">
-        <button type="submit" class="mat-btn mat-btn--primary"><icon name="refresh" /><span>Connect again</span></button>
+        <button type="submit" class="mat-btn mat-btn--primary" data-app-command="reconnect"><icon name="refresh" /><span>Connect again</span></button>
     </form>
     <form method="post" asp-page-handler="Adopt">
-        <button type="submit" class="mat-btn mat-btn--secondary"><icon name="restore" /><span>Look for apps in MatDock</span></button>
+        <button type="submit" class="mat-btn mat-btn--secondary" data-app-command="adopt"><icon name="restore" /><span>Look for apps in MatDock</span></button>
     </form>
     <a href="/Wizard" class="mat-btn mat-btn--ghost"><icon name="sparkles" /><span>Run the setup wizard</span></a>
 </div>

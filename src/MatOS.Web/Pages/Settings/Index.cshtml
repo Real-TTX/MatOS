@@ -7,6 +7,7 @@
     ViewData["Width"] = "narrow";
 }
 
+@{ ViewData["AppMenu"] = new MatOS.Core.Integrations.AppMenu("File", [MatOS.Core.Integrations.AppMenuItem.Run("Save", "save")]); }
 <partial name="_SettingsTabs" model="@("general")" />
 
 <form method="post" class="mat-form" novalidate>
@@ -74,7 +75,7 @@
     </section>
 
     <div class="mat-btn-row">
-        <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
+        <button type="submit" class="mat-btn mat-btn--primary" data-app-command="save" data-app-command-when="changed"><icon name="save" /><span>Save</span></button>
     </div>
 </form>
 

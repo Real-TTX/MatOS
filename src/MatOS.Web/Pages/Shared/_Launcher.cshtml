@@ -84,6 +84,8 @@
                 <button type="button" class="os-wbtn" data-win-back aria-label="Back" title="Back" disabled>@Ui.Icon("chevron-left")</button>
                 <div class="os-window__title"><span class="os-window__icon" data-win-icon></span><span data-win-title></span></div>
                 <div class="os-window__end">
+                    @* The menus of the page (MatDesign docs/PLATFORM.md "The menus of the window in front") on a phone, where the status bar has no room for them: js/os.js shows it when the page has menus. *@
+                    <button type="button" class="os-wbtn os-wbtn--menu" data-win-menu aria-haspopup="menu" aria-expanded="false" aria-label="Menus" title="Menus" hidden>@Ui.Icon("more-horizontal")</button>
                     <button type="button" class="os-wbtn" data-win-reload aria-label="Reload" title="Reload">@Ui.Icon("refresh")</button>
                     <button type="button" class="os-wbtn" data-win-tab aria-label="Open in a new tab" title="Open in a new tab">@Ui.Icon("external")</button>
                     <button type="button" class="os-wbtn os-wbtn--x" data-win-close aria-label="Close" title="Close">@Ui.Icon("x")</button>

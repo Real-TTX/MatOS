@@ -10,6 +10,17 @@
     var needsKey = !node.IsLocal && !node.IsOnline && node.PublicKey is not null;
 }
 
+@{
+    // The menu of this page in the status bar of the home screen (Support/SettingsMenu): the test is the button below.
+    var tasks = "/Tasks" + (node.IsLocal ? string.Empty : "?node=" + node.Id);
+    ViewData["AppMenu"] = new MatOS.Core.Integrations.AppMenu("Node",
+    [
+        node.IsLocal ? new MatOS.Core.Integrations.AppMenuItem { Hidden = true } : MatOS.Core.Integrations.AppMenuItem.Run("Test connection", "test-node"),
+        MatOS.Core.Integrations.AppMenuItem.Link("Task Manager", tasks),
+        MatOS.Core.Integrations.AppMenuItem.Line,
+        MatOS.Core.Integrations.AppMenuItem.Link("All nodes", "/Settings/Nodes"),
+    ]);
+}
 <partial name="_SettingsTabs" model="@("nodes")" />
 
 @if (Model.TestMessage is not null)
@@ -91,7 +102,7 @@
     @if (!node.IsLocal)
     {
         <form method="post" asp-page-handler="Test" asp-route-id="@node.Id">
-            <button type="submit" class="mat-btn mat-btn--primary"><icon name="plug" /><span>Test connection</span></button>
+            <button type="submit" class="mat-btn mat-btn--primary" data-app-command="test-node"><icon name="plug" /><span>Test connection</span></button>
         </form>
     }
     <a href="/Tasks@(node.IsLocal ? string.Empty : "?node=" + node.Id)" class="mat-btn mat-btn--secondary" data-window="/Tasks@(node.IsLocal ? string.Empty : "?node=" + node.Id)" data-title="Task Manager"><icon name="activity" /><span>Task Manager</span></a>

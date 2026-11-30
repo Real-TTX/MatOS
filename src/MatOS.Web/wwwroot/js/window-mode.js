@@ -84,6 +84,67 @@
     window.top.postMessage({ type: 'mv-wallpaper', id: el.getAttribute('data-os-wallpaper'), dark: el.getAttribute('data-os-wallpaper-dark') === 'true' }, location.origin);
   }
 
+  // The menus of the page in the status bar of the home screen (MatDesign docs/PLATFORM.md "The menus of the window in front"): the page declares them in
+  // <template data-app-menu> (JSON, the tag helper app-menu). When the frame has loaded, the home screen says hello (mat-shell-hello); the page answers with its
+  // menus (mat-app-menu), and a chosen command comes back (mat-app-command): the event mat:app-command on the template and a click on [data-app-command="<command>"].
+  // data-app-command-when="changed" keeps that item disabled until its form has changed. Only with the home screen of this origin, its parent. A toolkit that does
+  // this itself (MatUi.appMenu, a later matui.js) has the last word: then this part steps aside.
+  var AM_COMMAND = /^[A-Za-z0-9._:-]{1,64}$/;
+  var am = { ready: false, changed: [] };
+  function amToolkit() { return !!(window.MatUi && window.MatUi.appMenu); }
+  function amTemplate() { return document.querySelector('template[data-app-menu]'); }
+  function amRead() {
+    var t = amTemplate();
+    if (!t) { return null; }
+    try {
+      var data = JSON.parse((t.content || t).textContent || '');
+      return data && Array.isArray(data.menus) ? data.menus : [];
+    } catch (err) { return []; }
+  }
+  function amTarget(command) { return AM_COMMAND.test(command) ? document.querySelector('[data-app-command="' + command + '"]') : null; }
+  function amWaits(el) {
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') { return true; }
+    return el.getAttribute('data-app-command-when') === 'changed' && am.changed.indexOf(el.form || el.closest('form')) < 0;
+  }
+  function amState(items) {
+    return items.map(function (it) {
+      if (!it || typeof it !== 'object') { return it; }
+      var copy = {};
+      Object.keys(it).forEach(function (k) { copy[k] = it[k]; });
+      if (Array.isArray(it.items)) { copy.items = amState(it.items); }
+      var el = typeof it.command === 'string' && it.disabled === undefined ? amTarget(it.command) : null;
+      if (el) { copy.disabled = amWaits(el); }
+      return copy;
+    });
+  }
+  function amSend() {
+    var menus = amRead();
+    if (!am.ready || !menus || amToolkit()) { return; }
+    window.parent.postMessage({ type: 'mat-app-menu', version: 1, menus: amState(menus) }, location.origin);
+  }
+  function amHas(items, command) {
+    return items.some(function (it) { return it && !it.hidden && !it.disabled && (it.command === command || (Array.isArray(it.items) && amHas(it.items, command))); });
+  }
+  window.addEventListener('message', function (e) {
+    if (e.source !== window.parent || e.origin !== location.origin || !e.data || typeof e.data !== 'object' || amToolkit()) { return; }
+    if (e.data.type === 'mat-shell-hello') { am.ready = true; amSend(); return; }
+    if (e.data.type !== 'mat-app-command' || !am.ready || typeof e.data.command !== 'string') { return; }
+    var command = e.data.command;
+    var menus = amRead();
+    if (!menus || !AM_COMMAND.test(command) || !amHas(amState(menus), command)) { return; }
+    amTemplate().dispatchEvent(new CustomEvent('mat:app-command', { bubbles: true, detail: { command: command } }));
+    var el = amTarget(command);
+    if (el && !amWaits(el)) { el.click(); }
+  });
+  function amChange(e) {
+    var form = e.target && e.target.form;
+    if (!form || am.changed.indexOf(form) >= 0 || !form.querySelector('[data-app-command-when="changed"]')) { return; }
+    am.changed.push(form);
+    amSend();
+  }
+  document.addEventListener('input', amChange, true);
+  document.addEventListener('change', amChange, true);
+
   // A page that loads in a window (Update MatOS or Install updates was just clicked there) asks the home screen to look at the update screen now
   // (the message mv-update-check, js/update-screen.js), not at its next look.
   function updates() { window.top.postMessage({ type: 'mv-update-check' }, location.origin); }

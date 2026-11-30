@@ -8,6 +8,7 @@
     var others = Model.Rows.Count(r => !r.Node.IsLocal);
 }
 
+@{ ViewData["AppMenu"] = new MatOS.Core.Integrations.AppMenu("Node", [MatOS.Core.Integrations.AppMenuItem.Link("Add a node…", "/Settings/NodeAdd")]); }
 <partial name="_SettingsTabs" model="@("nodes")" />
 
 @* docs/ARCHITECTURE.md "Nodes": a node is one of MatDock's environments. One grouped list, as the settings of a phone; a row opens the node. *@
