@@ -207,3 +207,5 @@ does not work with dynamic memory): on the development PC quit Docker Desktop wh
 ```
 
 The checks run through PowerShell Direct with the VM's local account (asked for, kept nowhere), so they need no network to the VM.
+Windows runs no scripts by default: `Set-ExecutionPolicy -Scope Process Bypass` in that PowerShell first. `New-MatOSTestVm.ps1` checks the free memory before it
+makes anything and writes its log to `%TEMP%\MatOS-TestVm.log`.

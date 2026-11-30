@@ -19,6 +19,9 @@ param(
     [string]$Switch = 'Default Switch'
 )
 $ErrorActionPreference = 'Stop'
+# a log beside the user's temp files: what failed can be read afterwards, also from a shell that is not elevated
+Start-Transcript -Path (Join-Path $env:TEMP 'MatOS-TestVm.log') -Force | Out-Null
+trap { Write-Host "FAILED: $($_.Exception.Message)`n$($_.InvocationInfo.PositionMessage)" -ForegroundColor Red; Stop-Transcript | Out-Null; break }
 
 if (-not (Test-Path $IsoPath)) { throw "The ISO $IsoPath does not exist." }
 if (Get-VM -Name $Name -ErrorAction SilentlyContinue) { throw "A VM named $Name exists already (Remove-MatOSTestVm.ps1 removes it)." }
@@ -27,7 +30,8 @@ if (-not (Get-VMSwitch -Name $Switch -ErrorAction SilentlyContinue)) { throw "Th
 $freeGB = [math]::Floor((Get-PSDrive ($Folder.Substring(0, 1))).Free / 1GB)
 $memoryFreeGB = [math]::Floor((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB)
 Write-Host "Free: $freeGB GB on $($Folder.Substring(0, 2)), $memoryFreeGB GB of memory. The VM takes up to $DiskGB GB (it grows) and $MemoryGB GB of memory while it runs."
-if ($memoryFreeGB -lt $MemoryGB) { Write-Warning "Less free memory than the VM needs: it will not start until memory is freed (Docker Desktop holds a lot), or pass -MemoryGB 6." }
+# the memory is static (nested virtualization needs it): without enough free the VM would be made but would not start
+if ($memoryFreeGB -lt $MemoryGB) { throw "Only $memoryFreeGB GB of memory free, the VM needs $MemoryGB GB: quit Docker Desktop (it holds several GB) or pass -MemoryGB $([math]::Max(4, $memoryFreeGB - 1))." }
 if ($freeGB -lt 40) { Write-Warning "Less than 40 GB free: Windows, WSL and MatOS inside need about 35 GB." }
 
 New-Item -ItemType Directory -Force -Path $Folder | Out-Null
@@ -54,3 +58,4 @@ The VM $Name runs and its console is open. Press a key when it says "Press any k
   - a local account (Windows 11 Pro: "Sign-in options" > "Domain join instead", or press Shift+F10 and run OOBE\BYPASSNRO before the network step)
 When Windows runs: .\Copy-MatOSSetupToVm.ps1 -Exe <MatOS-Setup.exe>, then run it on the VM's desktop.
 "@
+Stop-Transcript | Out-Null
