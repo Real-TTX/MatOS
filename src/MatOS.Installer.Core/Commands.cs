@@ -151,3 +151,10 @@ public static class Commands
         return reader.ReadToEnd().Replace("\r\n", "\n", StringComparison.Ordinal);
     }
 }
+
+/// <summary>Paths of Windows put together with <c>\</c> wherever the code runs (the installer runs on Windows; its tests run on Linux too).</summary>
+public static class WindowsPath
+{
+    /// <summary>The parts joined with one <c>\</c> between them.</summary>
+    public static string Combine(params string[] parts) => string.Join('\\', parts.Select((part, i) => i == 0 ? part.TrimEnd('\\', '/') : part.Trim('\\', '/')));
+}

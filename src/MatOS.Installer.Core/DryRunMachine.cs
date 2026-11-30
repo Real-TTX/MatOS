@@ -66,7 +66,7 @@ public sealed class DryRunMachine(string programFolder, string dataFolder, strin
     public void DeletePath(string path) => Would($"delete {path} (if it exists)");
 
     /// <inheritdoc />
-    public void InstallProgram() => Would($"copy this program to {Path.Combine(programFolder, "MatOS.exe")}");
+    public void InstallProgram() => Would($"copy this program to {WindowsPath.Combine(programFolder, "MatOS.exe")}");
 
     /// <inheritdoc />
     public void RemoveProgramLater() => Would($"delete {programFolder} and {dataFolder} after the uninstall");

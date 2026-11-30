@@ -90,13 +90,13 @@ public sealed class InstallerRun(IMachine machine, IFactsReader factsReader, Ins
 
     private DateTimeOffset Now => (clock ?? TimeProvider.System).GetUtcNow();
 
-    private string ProgramExe => Path.Combine(machine.ProgramFolder, "MatOS.exe");
+    private string ProgramExe => WindowsPath.Combine(machine.ProgramFolder, "MatOS.exe");
 
-    private string DistroFolder => Path.Combine(machine.DataFolder, "wsl");
+    private string DistroFolder => WindowsPath.Combine(machine.DataFolder, "wsl");
 
-    private string DownloadFolder => Path.Combine(machine.DataFolder, "downloads");
+    private string DownloadFolder => WindowsPath.Combine(machine.DataFolder, "downloads");
 
-    private string TaskFolder => Path.Combine(machine.DataFolder, "tasks");
+    private string TaskFolder => WindowsPath.Combine(machine.DataFolder, "tasks");
 
     /// <summary>The entry in Installed apps.</summary>
     public UninstallEntry Entry(bool dockerOnly) => new(
@@ -157,7 +157,7 @@ public sealed class InstallerRun(IMachine machine, IFactsReader factsReader, Ins
             if (!facts.DistroExists)
             {
                 var rootfs = Rootfs.For(facts.Architecture);
-                var file = Path.Combine(DownloadFolder, rootfs.File);
+                var file = WindowsPath.Combine(DownloadFolder, rootfs.File);
                 steps.Add((Texts.Format("step.download", Rootfs.Version), () => Done(() => machine.DownloadAsync(rootfs.Url, file, rootfs.Sha256, cancellationToken))));
                 steps.Add((Texts.Get("step.distro"), () => Done(() => ImportAsync(file, cancellationToken))));
             }
@@ -389,8 +389,8 @@ public sealed class InstallerRun(IMachine machine, IFactsReader factsReader, Ins
             throw new InstallerException(Texts.Format("error.wslAfterRestart", install.Message));
         }
 
-        machine.WriteText(Path.Combine(TaskFolder, "resume.xml"), TaskXml.Resume(ProgramExe, machine.UserSid, quiet), utf16: true);
-        await MustAsync(Commands.TaskCreate(Commands.ResumeTask, Path.Combine(TaskFolder, "resume.xml")), "error.autostart", cancellationToken);
+        machine.WriteText(WindowsPath.Combine(TaskFolder, "resume.xml"), TaskXml.Resume(ProgramExe, machine.UserSid, quiet), utf16: true);
+        await MustAsync(Commands.TaskCreate(Commands.ResumeTask, WindowsPath.Combine(TaskFolder, "resume.xml")), "error.autostart", cancellationToken);
         machine.SaveState(state with { ResumePending = true });
         return false;
     }
@@ -449,8 +449,8 @@ public sealed class InstallerRun(IMachine machine, IFactsReader factsReader, Ins
 
     private async Task AutostartAsync(CancellationToken cancellationToken)
     {
-        var start = Path.Combine(TaskFolder, "start.xml");
-        var signIn = Path.Combine(TaskFolder, "start-at-sign-in.xml");
+        var start = WindowsPath.Combine(TaskFolder, "start.xml");
+        var signIn = WindowsPath.Combine(TaskFolder, "start-at-sign-in.xml");
         machine.WriteText(start, TaskXml.Start(ProgramExe, machine.UserSid), utf16: true);
         machine.WriteText(signIn, TaskXml.SignIn(ProgramExe, machine.UserSid), utf16: true);
         await MustAsync(Commands.TaskCreate(Commands.StartTask, start), "error.autostart", cancellationToken);
@@ -502,7 +502,7 @@ public sealed class InstallerRun(IMachine machine, IFactsReader factsReader, Ins
         }
 
         var cli = state.DockerCli ?? throw new InstallerException(Texts.Get("error.dockerExisting"));
-        var compose = Path.Combine(machine.ProgramFolder, "docker-compose.yml");
+        var compose = WindowsPath.Combine(machine.ProgramFolder, "docker-compose.yml");
         machine.WriteText(compose, Commands.ComposeFile);
         var exists = await machine.RunAsync(Commands.Docker(cli, ["container", "inspect", "matos", "--format", "{{.Name}}"]), cancellationToken);
         await MustAsync(exists.Ok ? Commands.Docker(cli, ["start", "matos"]) : Commands.DockerComposeUp(cli, compose, state.Port), "error.deploy", cancellationToken);
@@ -533,7 +533,7 @@ public sealed class InstallerRun(IMachine machine, IFactsReader factsReader, Ins
         machine.Register(Entry(dockerOnly: false));
         machine.SaveState(state with { MatOSInstalled = true, ResumePending = false });
         await machine.RunAsync(Commands.TaskDelete(Commands.ResumeTask), cancellationToken);
-        machine.DeletePath(Path.Combine(TaskFolder, "resume.xml"));
+        machine.DeletePath(WindowsPath.Combine(TaskFolder, "resume.xml"));
         machine.DeletePath(DownloadFolder);
     }
 
