@@ -19,6 +19,9 @@ public sealed partial class ComposeRenderer
     /// <summary>The label that says where a data folder of a service is: <c>matos.folder.&lt;volume&gt;</c> = the chosen volume or <c>own</c>.</summary>
     public const string FolderLabelPrefix = "matos.folder.";
 
+    /// <summary>The label of an extra mount (<see cref="AppMount"/>): <c>matos.mount.&lt;n&gt;</c> = <c>volume:/path:ro|rw</c>.</summary>
+    public const string MountLabelPrefix = "matos.mount.";
+
     private readonly MatOSOptions _options;
 
     public ComposeRenderer(IOptions<MatOSOptions> options)
@@ -46,10 +49,16 @@ public sealed partial class ComposeRenderer
     /// The data folders the person put on a volume of their own (docs/CATALOG.md "Data folders"): compose volume of the entry → the name of that volume. Each becomes
     /// an external volume of that name; a folder the app only reads is mounted read-only.
     /// </param>
+    /// <param name="mounts">The extra mounts the person added (<see cref="AppMounts"/>): each an external volume at its path in its service; none on another node.</param>
+    /// <param name="shares">
+    /// The chosen volumes that are network shares: mounted with <c>nocopy</c>, so Docker never copies the files of the image onto the share (it cannot keep their
+    /// times and owners there, and the install would fail).
+    /// </param>
     public string Render(CatalogApp catalog, InstalledApp app, IEnumerable<string>? injected = null, ComposePorts? ports = null,
-        IReadOnlyDictionary<string, string>? folders = null)
+        IReadOnlyDictionary<string, string>? folders = null, IReadOnlyList<AppMount>? mounts = null, IReadOnlySet<string>? shares = null)
     {
         var names = injected?.ToList() ?? [];
+        IReadOnlyList<AppMount> extra = app.NodeId is not null ? [] : mounts ?? [];
         var stream = new YamlStream();
         using (var reader = new StringReader(catalog.ComposeYaml))
         {
@@ -85,9 +94,23 @@ public sealed partial class ComposeRenderer
 
             // Where each data folder of the service is (the chosen volume, or "own"): compose re-creates a container only when its own definition changes, not when
             // a top-level volume does, so the place is part of the service. It also says on the container where its folder is.
+            // A folder MatOS found itself (not in the entry's folders) is labelled only when it is put elsewhere, so an app that never chose keeps its containers.
             foreach (var folder in catalog.Folders.Where(f => f.Mounts.Any(m => m.StartsWith(name + ":", StringComparison.Ordinal))))
             {
-                labels[FolderLabelPrefix + folder.Volume] = folders?.GetValueOrDefault(folder.Volume) ?? "own";
+                var chosen = folders?.GetValueOrDefault(folder.Volume);
+                if (folder.Declared || chosen is not null)
+                {
+                    labels[FolderLabelPrefix + folder.Volume] = chosen ?? "own";
+                }
+            }
+
+            // The extra mounts of this service: a label each, for the same reason.
+            for (var i = 0; i < extra.Count; i++)
+            {
+                if (extra[i].Service == name)
+                {
+                    labels[MountLabelPrefix + (i + 1)] = $"{extra[i].Volume}:{extra[i].Path}:{(extra[i].ReadOnly ? "ro" : "rw")}";
+                }
             }
 
             MergeLabels(service, labels);
@@ -125,8 +148,13 @@ public sealed partial class ComposeRenderer
         {
             if (catalog.Folders.FirstOrDefault(f => f.Volume == volume) is { } folder)
             {
-                UseVolume(root, services, folder, external);
+                UseVolume(root, services, folder, external, shares?.Contains(external) == true);
             }
+        }
+
+        for (var i = 0; i < extra.Count; i++)
+        {
+            AddMount(root, services, extra[i], AppMount.Alias(i), shares?.Contains(extra[i].Volume) == true);
         }
 
         RenameCatalogBlock(root);
@@ -269,8 +297,28 @@ public sealed partial class ComposeRenderer
         service.Children[node] = sequence;
     }
 
+    /// <summary>An extra mount: the external volume under its alias in the top-level <c>volumes</c>, and <c>alias:/path[:ro]</c> in the service's mounts.</summary>
+    private static void AddMount(YamlMappingNode root, YamlMappingNode services, AppMount mount, string alias, bool share)
+    {
+        if (!services.Children.TryGetValue(new YamlScalarNode(mount.Service), out var serviceNode) || serviceNode is not YamlMappingNode service)
+        {
+            return;
+        }
+
+        var key = new YamlScalarNode("volumes");
+        var volumes = root.Children.TryGetValue(key, out var existing) && existing is YamlMappingNode map ? map : new YamlMappingNode();
+        volumes.Children[new YamlScalarNode(alias)] = new YamlMappingNode
+        {
+            { "name", new YamlScalarNode(mount.Volume) { Style = ScalarStyle.DoubleQuoted } },
+            { "external", new YamlScalarNode("true") },
+        };
+        root.Children[key] = volumes;
+        var options = (mount.ReadOnly ? "ro" : string.Empty) + (share ? (mount.ReadOnly ? ",nocopy" : "nocopy") : string.Empty);
+        AppendToSequence(service, "volumes", $"{alias}:{mount.Path}{(options.Length > 0 ? ":" + options : string.Empty)}");
+    }
+
     /// <summary>The compose volume <paramref name="folder"/> becomes the external volume <paramref name="external"/>; read-only mounts when the app only reads it.</summary>
-    private static void UseVolume(YamlMappingNode root, YamlMappingNode services, CatalogFolder folder, string external)
+    private static void UseVolume(YamlMappingNode root, YamlMappingNode services, CatalogFolder folder, string external, bool share)
     {
         if (root.Children.TryGetValue(new YamlScalarNode("volumes"), out var volumesNode) && volumesNode is YamlMappingNode volumes)
         {
@@ -281,7 +329,7 @@ public sealed partial class ComposeRenderer
             };
         }
 
-        if (!folder.ReadOnly)
+        if (!folder.ReadOnly && !share)
         {
             return;
         }
@@ -298,12 +346,30 @@ public sealed partial class ComposeRenderer
                 switch (mounts.Children[i])
                 {
                     case YamlScalarNode { Value: { } text } when text.Split(':') is { Length: >= 2 } parts && parts[0] == folder.Volume:
-                        var options = parts.Length > 2 ? parts[2].Split(',').Where(o => o is not ("rw" or "ro")).ToList() : [];
-                        options.Insert(0, "ro");
+                        var options = parts.Length > 2 ? parts[2].Split(',').Where(o => o is not ("rw" or "ro" or "nocopy")).ToList() : [];
+                        if (folder.ReadOnly || options.Count == 0 && !share)
+                        {
+                            options.Insert(0, folder.ReadOnly ? "ro" : "rw");
+                        }
+
+                        if (share)
+                        {
+                            options.Add("nocopy");
+                        }
+
                         mounts.Children[i] = new YamlScalarNode($"{parts[0]}:{parts[1]}:{string.Join(',', options)}") { Style = ScalarStyle.DoubleQuoted };
                         break;
                     case YamlMappingNode map when map.Children.TryGetValue(new YamlScalarNode("source"), out var src) && src is YamlScalarNode { Value: { } name } && name == folder.Volume:
-                        map.Children[new YamlScalarNode("read_only")] = new YamlScalarNode("true");
+                        if (folder.ReadOnly)
+                        {
+                            map.Children[new YamlScalarNode("read_only")] = new YamlScalarNode("true");
+                        }
+
+                        if (share)
+                        {
+                            map.Children[new YamlScalarNode("volume")] = new YamlMappingNode { { "nocopy", new YamlScalarNode("true") } };
+                        }
+
                         break;
                 }
             }

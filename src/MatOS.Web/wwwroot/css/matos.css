@@ -288,3 +288,10 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 .mv-update__s[data-state="failed"] { color: var(--mat-danger-text); font-weight: 600; }
 .mv-update__s[data-state="failed"]::before { background: var(--mat-danger); }
 .mv-update .mat-dialog__foot[hidden], .mv-update [data-us-link][hidden] { display: none; }
+
+/* ---- Where an app keeps its data (_DataFolders: the install form, Apps/Folders) ---- */
+.mv-volumes { display: flex; flex-direction: column; gap: var(--mat-space-2); }
+.mv-volumes__list { margin: 0; }
+.mv-volumes__item, .mv-volumes__mount { display: block; padding: var(--mat-space-3) var(--mat-space-4); }
+.mv-volumes__more { margin: var(--mat-space-4) 0 0; }
+.mv-volumes__ro { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--mat-space-2); align-self: end; min-height: var(--mat-control-h); }

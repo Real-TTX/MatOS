@@ -300,6 +300,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-ico--activity { background: linear-gradient(165deg, #ffc073, #f56a00); }
 .os-ico--tasks { background: linear-gradient(165deg, #ff8fa3, #d6336c); }
 .os-ico--volumes { background: linear-gradient(165deg, #ffd66b, #e0a100); }
+.os-ico--files { background: linear-gradient(165deg, #6fc3ff, #1a73e8); }
 .os-ico--users { background: linear-gradient(165deg, #5ee9d0, #0b8f86); }
 .os-ico--account { background: linear-gradient(165deg, #d0b6ff, #7c3aed); }
 
@@ -318,8 +319,6 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-search input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--os-fg); font: 500 14px var(--os-font); }
 .os-search input::placeholder { color: var(--os-fg-soft); }
 .os-search input::-webkit-search-cancel-button { cursor: pointer; }
-.os-search kbd { flex: none; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; font: 600 11px var(--os-font); border-radius: 6px; background: var(--os-hover); color: var(--os-fg-soft); }
-.os-search:focus-within kbd { display: none; }
 /* The dock is the taskbar too: it stays above the windows, an app with a window has a dot (a longer one for the window in front), and a window
    whose app is not in the dock has its icon there for as long as it is open. */
 .os-dock {

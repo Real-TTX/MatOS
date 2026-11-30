@@ -70,6 +70,11 @@ POST /routes  {"host": "*.apps.example.com", "wildcard": true, "providerId": 1, 
 (other names on the wildcard lead to MatOS) and one single-host route per app with `target: "proxy"`. Without a DNS account only the single
 hosts exist and Caddy uses the HTTP challenge (ports 80 and 443 must reach the host).
 
+**The free address** (`<name>.my.mattiverse.de`) has a DNS provider too: the type `acmedns` (*MatOS Services*, Matcad 0.14 and later; Caddy's module
+`github.com/caddy-dns/acmedns`), credentials `{server_url, username, password, subdomain}` from MatOS Services (`POST /api/v1/instance/acme`, docs/SERVICES.md
+"One certificate for a free address"). MatOS uses it only when `GET /provider-types` lists `acmedns` (`MatcadClient.HasProviderTypeAsync`: a type Matcad lists
+is a module its Caddy has); then the wildcard route `*.<name>.my.mattiverse.de` is made as above.
+
 **Routes of the engines themselves.** Matcad's own UI (role `proxy`) is not published through itself; MatDock and Matddns are.
 
 **Response headers (0.13.0, capability `responseHeaders` in `GET /status`).** `POST /routes` takes `responseHeaders: [{name, value}]` on a route: a value is
@@ -214,6 +219,19 @@ Volumes and their files (apiVersion 9, MatDock branch `feature/volumes-api`; Mat
 
 Every path is relative to the root of the volume; `..`, control characters and `:` are refused, and a path that leads out of the volume through a symbolic link is
 `403` (MatDock's helper resolves it with `readlink -f` below `/data`). The files are reached through a throwaway `busybox` helper with the volume mounted.
+
+The file manager (apiVersion 11, MatDock branch `feature/file-manager`; MatOS's side: docs/ARCHITECTURE.md "The file manager", `MatDockClient.FilesApiVersion`,
+`Core/Volumes/FileManagerService.cs`). Additive: everything of apiVersion 9 answers as before, with one more field.
+
+| Endpoint | Contract |
+|---|---|
+| `GET .../files?path=`, `GET .../files/stat?path=` | each entry also has `modified` (Unix seconds of the last change, 0 when not known); a link is followed for its size and time |
+| `GET .../files/download?path=` with `Range: bytes=a-b` (or `a-`, or `-n`) | `206` with `Content-Range` and only that part (a video that seeks, a PDF): `dd` seeks to the block, the rest is cut; several ranges get the whole file; a range after the end is `416`; `Accept-Ranges: bytes` always |
+| `PUT .../files?path=&append=true` | the body is added to the end of the file (made when missing): one part of an upload in parts. A link is never written through, a folder of that name is `409`. `{ok, message, path, size}` with the length the file has now |
+| `POST .../files/copy {from, to}` | a copy within the volume (`cp -a`); the target must not exist (`409`), a folder not into itself (`400`) |
+| `POST /api/v1/volumes/transfer {fromVolume, from, toVolume, to, move}` | copies or moves a file or folder to another volume (or the same) in one helper with both mounted (the source read-only for a copy); the target must not exist (`409 Already exists.`); `from: ""` copies what the whole volume holds into `to`, a folder that is empty or missing (`409 The target folder is not empty.`); `move` removes the source after a copy that worked. Copying onto a share that cannot keep the owner is no failure. May take hours: MatOS calls it from a job |
+| `GET .../files/archive?path=a&path=b` | a zip of entries of one folder (`400` for entries of several folders), made as it streams: the helper sends a tar, MatDock writes it out as a zip. Folders keep their structure and times; links and devices are left out |
+| `GET .../files/search?path=&q=` | `{path, more, entries: [{path, isDirectory, size, modified}]}`: the entries below the folder whose name holds `q` (case does not matter; `* ? [ ] \` are dropped), at most 500, `more: true` when there are more. Links are not followed |
 
 `targetId` on `POST /stacks/{name}/backups` and on a bundle schedule chooses the target; `GET /backups` answers `targetId` and `targetName` per bundle.
 A restore reads the bundle from the target it was written to. MatOS only changes and deletes targets with its mark (`managedBy: matos` or `mattiverse`); the others can be chosen.

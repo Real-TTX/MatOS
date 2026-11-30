@@ -385,7 +385,7 @@
             @if (isAdmin && app.Lifecycle is not (AppLifecycle.Removing or AppLifecycle.Failed) && !app.IsCore)
             {
                 <div class="mat-actions">
-                    @if (Model.Catalog is { Folders.Count: > 0 })
+                    @if (Model.Catalog is { Core: false })
                     {
                         <a href="/Apps/Folders?id=@app.Id" class="mat-btn mat-btn--secondary @(Model.IsBusy ? "is-disabled" : "")" aria-disabled="@(Model.IsBusy ? "true" : null)"><icon name="hard-drive" /><span>Data folders</span></a>
                     }

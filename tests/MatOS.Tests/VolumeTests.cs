@@ -68,7 +68,14 @@ public class VolumeTests
     public void A_data_folder_names_a_volume_and_learns_where_it_is_mounted()
     {
         var app = Entry();
-        Assert.Equal(2, app.Folders.Count);
+        // The two the entry names, with its words, then every other volume of the compose file that a service mounts.
+        Assert.Equal(["library", "inbox", "data"], app.Folders.Select(f => f.Volume).ToArray());
+        Assert.Equal([true, true, false], app.Folders.Select(f => f.Declared).ToArray());
+        var data = app.Folders[2];
+        Assert.Equal(("Data", "The data of web.", FolderKind.Data, false), (data.Name, data.Purpose, data.Kind, data.ReadOnly));
+        Assert.Equal("Db data", CatalogFolder.NameOf("db-data"));
+        Assert.Equal("Matphoto photos", CatalogFolder.NameOf("matphoto_photos"));
+        Assert.Equal(["web:/data"], data.Mounts);
         var library = app.Folders[0];
         Assert.Equal(("library", "Photo library", "Where the photos are.", false), (library.Volume, library.Name, library.Purpose, library.ReadOnly));
         Assert.Equal(["web:/photos", "worker:/photos"], library.Mounts);
@@ -110,7 +117,10 @@ public class VolumeTests
     [Fact]
     public void MatPhoto_offers_its_photo_library()
     {
-        var folder = Assert.Single(BuiltIn("matphoto").Folders);
+        var all = BuiltIn("matphoto").Folders;
+        var folder = Assert.Single(all, f => f.Declared);
+        // Its database and its other data are found too: a database is said to want this machine.
+        Assert.Contains(all, f => f is { Volume: "matphoto-db", Kind: FolderKind.Database, WantsLocalDisk: true, Purpose: "The database of db." });
         Assert.Equal("matphoto-photos", folder.Volume);
         Assert.Equal(["web:/storage/photos"], folder.Mounts);
         Assert.False(folder.ReadOnly);

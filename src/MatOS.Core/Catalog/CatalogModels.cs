@@ -283,6 +283,106 @@ public sealed class CatalogFolder
     /// <summary>The variable that keeps the choice (the name of the chosen volume, empty for the app's own): <c>MATOS_FOLDER_&lt;VOLUME&gt;</c>.</summary>
     [YamlIgnore]
     public string Key => FolderKeys.Of(Volume);
+
+    /// <summary>The catalog entry names it in its <c>folders</c> (its words); otherwise it is a volume of the compose file that MatOS found itself.</summary>
+    [YamlIgnore]
+    public bool Declared { get; set; }
+
+    /// <summary>What it holds, as far as its mounts tell (<see cref="Guess"/>).</summary>
+    [YamlIgnore]
+    public FolderKind Kind { get; set; }
+
+    /// <summary>A database wants a disk of this machine: on a network share it is slow or breaks (locks, fsync).</summary>
+    [YamlIgnore]
+    public bool WantsLocalDisk => Kind == FolderKind.Database;
+
+    /// <summary>What a volume holds, guessed from the paths it is mounted at (<c>db:/var/lib/postgresql/data</c> is a database).</summary>
+    public static FolderKind Guess(IEnumerable<string> mounts)
+    {
+        foreach (var mount in mounts)
+        {
+            var path = (mount.Contains(':') ? mount[(mount.IndexOf(':') + 1)..] : mount).ToLowerInvariant();
+            var service = mount.Contains(':') ? mount[..mount.IndexOf(':')].ToLowerInvariant() : string.Empty;
+            if (DatabaseWords.Any(w => path.Contains(w, StringComparison.Ordinal)) || service is "db" or "database" || DatabaseWords.Any(w => service.Contains(w, StringComparison.Ordinal)))
+            {
+                return FolderKind.Database;
+            }
+
+            if (path.Contains("/config", StringComparison.Ordinal) || path.Contains("/settings", StringComparison.Ordinal) || path.EndsWith("/etc", StringComparison.Ordinal))
+            {
+                return FolderKind.Settings;
+            }
+
+            if (path.Contains("/log", StringComparison.Ordinal))
+            {
+                return FolderKind.Logs;
+            }
+
+            if (path.Contains("/backup", StringComparison.Ordinal))
+            {
+                return FolderKind.Backups;
+            }
+
+            if (MediaWords.Any(w => path.Contains(w, StringComparison.Ordinal)))
+            {
+                return FolderKind.Media;
+            }
+
+            if (FileWords.Any(w => path.Contains(w, StringComparison.Ordinal)))
+            {
+                return FolderKind.Files;
+            }
+
+            if (path.Contains("/cache", StringComparison.Ordinal) || path.Contains("/.cache", StringComparison.Ordinal))
+            {
+                return FolderKind.Cache;
+            }
+        }
+
+        return FolderKind.Data;
+    }
+
+    /// <summary>The name of a folder MatOS found itself, from the key of its volume: <c>db-data</c> is <c>Db data</c>.</summary>
+    public static string NameOf(string volume)
+    {
+        var words = (volume ?? string.Empty).Replace('_', ' ').Replace('-', ' ').Replace('.', ' ').Trim();
+        return words.Length == 0 ? volume ?? string.Empty : char.ToUpperInvariant(words[0]) + words[1..];
+    }
+
+    /// <summary>The sentence of a folder MatOS found itself: what it holds and of which service (<c>The database of db.</c>).</summary>
+    public static string Describe(FolderKind kind, IReadOnlyCollection<string> mounts)
+    {
+        var services = mounts.Select(m => m.Contains(':') ? m[..m.IndexOf(':')] : m).Distinct(StringComparer.Ordinal).ToList();
+        var what = kind switch
+        {
+            FolderKind.Database => "The database",
+            FolderKind.Settings => "The settings",
+            FolderKind.Logs => "The logs",
+            FolderKind.Backups => "The backups",
+            FolderKind.Media => "The media",
+            FolderKind.Files => "The files",
+            FolderKind.Cache => "The cache",
+            _ => "The data",
+        };
+        return services.Count == 0 ? what + "." : $"{what} of {string.Join(" and ", services)}.";
+    }
+
+    private static readonly string[] DatabaseWords = ["postgres", "mysql", "mariadb", "mongo", "redis", "valkey", "sqlite", "couchdb", "influx", "clickhouse", "elasticsearch", "/pgdata"];
+    private static readonly string[] MediaWords = ["/media", "/photo", "/pictures", "/music", "/video", "/movies", "/tv", "/library"];
+    private static readonly string[] FileWords = ["/upload", "/files", "/storage", "/documents", "/share", "/nextcloud", "/drive"];
+}
+
+/// <summary>What a data folder holds (it changes the words and the warnings, nothing else).</summary>
+public enum FolderKind
+{
+    Data,
+    Database,
+    Settings,
+    Logs,
+    Backups,
+    Media,
+    Files,
+    Cache,
 }
 
 /// <summary>The variables that keep the choices of the data folders.</summary>

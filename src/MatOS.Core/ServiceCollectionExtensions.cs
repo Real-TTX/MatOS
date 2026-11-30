@@ -65,6 +65,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<BackupHub>();
         services.AddScoped<BackupTargetService>();
         services.AddScoped<Volumes.VolumeService>();
+        services.AddScoped<Volumes.FileManagerService>();
 
         services.AddScoped<JobService>();
 
@@ -81,6 +82,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<MatcadClient>();
         services.AddScoped<MatddnsClient>();
         services.AddScoped<ProxyPublisher>();
+        services.AddScoped<HostedCertificates>();
         services.AddScoped<DnsPublisher>();
         services.AddScoped<IAppProvisioner, MatDockProvisioner>();
         services.AddScoped<IAppProvisioner, MatcadProvisioner>();

@@ -1,0 +1,70 @@
+@*
+    A new network share made right where a volume is chosen (the install form, Data folders, Give to an app): js/volumes.js opens it when "A new network share…" is
+    chosen, posts it to /Volumes/Edit?handler=Quick (MatOS tests it, then MatDock makes it with the mark of MatOS) and puts the new share into every list of
+    volumes on the page, chosen in the list that asked. Without the script the choice says to make the share on the page Volumes first.
+*@
+<dialog class="mat-dialog" id="new-share" aria-labelledby="new-share-title" data-new-share>
+    <form class="mat-dialog__form mat-form" method="post" action="/Volumes/Edit?handler=Quick" novalidate data-new-share-form>
+        @Html.AntiForgeryToken()
+        <div class="mat-dialog__head">
+            @Ui.Icon("server")
+            <h2 class="mat-dialog__title" id="new-share-title">A new network share</h2>
+            <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-dialog__close" data-dialog-close aria-label="Close">@Ui.Icon("x")</button>
+        </div>
+        <div class="mat-dialog__body">
+            <div class="mat-alert mat-alert--danger" role="alert" data-new-share-error hidden>
+                @Ui.Icon("x-circle")
+                <div class="mat-alert__body" data-new-share-message></div>
+            </div>
+            <div class="mat-form__grid">
+                <div class="mat-field">
+                    <label class="mat-label" for="ns-name">Name <span class="mat-req" aria-hidden="true">*</span></label>
+                    <input class="mat-input mat-mono" id="ns-name" name="ns.Name" required maxlength="63" pattern="[a-z0-9][a-z0-9_.\-]*" autocomplete="off" spellcheck="false" placeholder="photos-nas"
+                           data-msg-required="Please enter a name." data-msg-pattern="Lowercase letters, digits and . _ - (it starts with a letter or a digit)." />
+                    <span class="mat-hint">Lowercase letters, digits and . _ -</span>
+                </div>
+                <div class="mat-field">
+                    <label class="mat-label" for="ns-kind">Kind</label>
+                    <select class="mat-select" id="ns-kind" name="ns.Kind">
+                        <option value="Smb">SMB (a NAS, Windows)</option>
+                        <option value="Nfs">NFS (a NAS, Linux)</option>
+                    </select>
+                </div>
+                <div class="mat-field">
+                    <label class="mat-label" for="ns-host">Server <span class="mat-req" aria-hidden="true">*</span></label>
+                    <input class="mat-input" id="ns-host" name="ns.Host" required autocomplete="off" spellcheck="false" placeholder="nas.local or 192.168.1.20" data-msg-required="Please enter the server." />
+                </div>
+                <div class="mat-field" data-show-if="#ns-kind" data-show-value="Smb">
+                    <label class="mat-label" for="ns-share">Share <span class="mat-req" aria-hidden="true">*</span></label>
+                    <input class="mat-input" id="ns-share" name="ns.Share" autocomplete="off" spellcheck="false" placeholder="photos" />
+                </div>
+                <div class="mat-field mat-field--full">
+                    <label class="mat-label" for="ns-path">Folder</label>
+                    <input class="mat-input mat-mono" id="ns-path" name="ns.Path" autocomplete="off" spellcheck="false" placeholder="family/2026 (SMB) or /srv/photos (NFS)" />
+                    <span class="mat-hint">SMB: optional, a folder in the share. NFS: the exported path.</span>
+                </div>
+                <div class="mat-field" data-show-if="#ns-kind" data-show-value="Smb">
+                    <label class="mat-label" for="ns-user">User</label>
+                    <input class="mat-input" id="ns-user" name="ns.Username" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="mat-field" data-show-if="#ns-kind" data-show-value="Smb">
+                    <label class="mat-label" for="ns-password">Password</label>
+                    <input class="mat-input" id="ns-password" name="ns.Password" type="password" autocomplete="new-password" />
+                    <span class="mat-hint">Empty for a share open to guests. Kept by Docker, never shown again.</span>
+                </div>
+                <div class="mat-field mat-field--full">
+                    <label class="mat-check">
+                        <input type="checkbox" name="ns.ReadOnly" value="true" />
+                        <span class="mat-check__text">Read-only: no app can change or delete the files on the share</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+        <div class="mat-dialog__foot">
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="submit" class="mat-btn mat-btn--primary" data-new-share-submit>@Ui.Icon("plug")<span>Test and add</span></button>
+                <button type="button" class="mat-btn mat-btn--secondary" data-dialog-close>Cancel</button>
+            </div>
+        </div>
+    </form>
+</dialog>

@@ -42,7 +42,8 @@ public sealed record VolumeView(
     string? Version,
     bool HasPassword,
     bool ReadOnly,
-    string? Options)
+    string? Options,
+    string? Stack = null)
 {
     public bool InUse => Containers.Count > 0;
 
@@ -87,7 +88,7 @@ public sealed class VolumeInput
 }
 
 /// <summary>One entry of a folder in the explorer.</summary>
-public sealed record VolumeEntry(string Name, string Path, bool IsFolder, long Size)
+public sealed record VolumeEntry(string Name, string Path, bool IsFolder, long Size, long Modified = 0)
 {
     public FilePreview Preview => IsFolder ? FilePreview.None : VolumePaths.PreviewOf(Name);
 }
@@ -106,9 +107,12 @@ public sealed class VolumeService
     private readonly CatalogService _catalog;
     private readonly ISecretProtector _protector;
     private readonly IMemoryCache _cache;
+    private readonly string _prefix;
 
-    public VolumeService(MatDockClient client, MatDockEngine engine, MatOSDbContext db, CatalogService catalog, ISecretProtector protector, IMemoryCache cache)
+    public VolumeService(MatDockClient client, MatDockEngine engine, MatOSDbContext db, CatalogService catalog, ISecretProtector protector, IMemoryCache cache,
+        Microsoft.Extensions.Options.IOptions<Configuration.MatOSOptions> options)
     {
+        _prefix = options.Value.ProjectPrefix;
         _client = client;
         _engine = engine;
         _db = db;
@@ -170,8 +174,9 @@ public sealed class VolumeService
     }
 
     /// <summary>
-    /// The volumes a data folder of an app may be put on: MatOS's own volumes (local or a share) and every volume another app does not own. The app's own
-    /// volume is the default and not in this list.
+    /// The volumes a data folder or an extra mount of an app may be put on: MatOS's own volumes (local or a share) first, then the volumes of this machine that no
+    /// installed app owns (left over from an app that was removed, or made outside MatOS). The volumes of other apps are not offered: removing that app would
+    /// take them along (copy one into a volume of MatOS first, on the page of the volume). The app's own volume is the default and not in this list.
     /// </summary>
     public async Task<List<VolumeView>> ChoicesAsync(CancellationToken ct = default)
     {
@@ -182,7 +187,7 @@ public sealed class VolumeService
 
         try
         {
-            return (await ListAsync(sizes: false, ct)).Where(v => v.Ours && v.Kind != VolumeKind.Other).ToList();
+            return Choices(await ListAsync(sizes: false, ct, all: true), _prefix);
         }
         catch (InvalidOperationException)
         {
@@ -190,28 +195,68 @@ public sealed class VolumeService
         }
     }
 
-    /// <summary>The apps whose data folders are put on <paramref name="volume"/> (their choice, whether they run or not).</summary>
+    /// <summary>
+    /// The volumes a data folder may be put on (<see cref="ChoicesAsync"/>), from a list of all: MatOS's own that no app owns, then those an app of MatOS left behind
+    /// (their compose project starts with <paramref name="prefix"/>, and the app is gone). Every other volume of the host (another project, an anonymous one) is not offered.
+    /// </summary>
+    public static List<VolumeView> Choices(IEnumerable<VolumeView> all, string prefix)
+        => all.Where(v => v.Kind != VolumeKind.Other && v.Owner is null
+                && (v.Ours || (v.ManagedBy is null && v.Stack is { } stack && stack.StartsWith(prefix + "-", StringComparison.Ordinal))))
+            .OrderBy(v => v.Ours ? 0 : 1)
+            .ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    /// <summary>Whether a volume can be given to an app as it is (<see cref="Choices"/>); another one is copied first.</summary>
+    public bool CanChoose(VolumeView volume) => Choices([volume], _prefix).Count == 1;
+
+    /// <summary>The apps whose data folders or extra mounts are put on <paramref name="volume"/> (their choice, whether they run or not).</summary>
     public async Task<List<InstalledApp>> AppsChoosingAsync(string volume, CancellationToken ct = default)
+        => (await ChoicesByVolumeAsync(ct)).TryGetValue(volume, out var uses) ? uses.Select(u => u.App).DistinctBy(a => a.Id).ToList() : [];
+
+    /// <summary>
+    /// Which app put what on which volume (docs/ARCHITECTURE.md "Volumes and the file explorer"): the name of the volume → the apps with the data folder or the
+    /// extra mount they keep there.
+    /// </summary>
+    public async Task<Dictionary<string, List<VolumeUse>>> ChoicesByVolumeAsync(CancellationToken ct = default)
     {
-        var result = new List<InstalledApp>();
+        var result = new Dictionary<string, List<VolumeUse>>(StringComparer.Ordinal);
         foreach (var app in await _db.InstalledApps.AsNoTracking().ToListAsync(ct))
         {
             var catalog = _catalog.Get(app.CatalogId);
-            if (catalog is null || catalog.Folders.Count == 0)
+            if (catalog is null)
             {
                 continue;
             }
 
             var variables = AppVariables.Deserialize(catalog, app.VariablesJson, _protector);
-            if (AppVariables.Folders(catalog, variables).Values.Contains(volume, StringComparer.Ordinal))
+            foreach (var use in Uses(app, catalog, variables))
             {
-                result.Add(app);
+                if (!result.TryGetValue(use.Volume, out var list))
+                {
+                    result[use.Volume] = list = [];
+                }
+
+                list.Add(use);
             }
         }
 
         return result;
     }
 
+    /// <summary>What an app keeps on volumes of its choice: each chosen data folder and each extra mount.</summary>
+    public static IEnumerable<VolumeUse> Uses(InstalledApp app, CatalogApp catalog, IReadOnlyDictionary<string, string> variables)
+    {
+        foreach (var (folder, volume) in AppVariables.Folders(catalog, variables))
+        {
+            var name = catalog.Folders.FirstOrDefault(f => f.Volume == folder)?.Name ?? folder;
+            yield return new VolumeUse(app, volume, name, folder, null);
+        }
+
+        foreach (var mount in AppVariables.Mounts(variables))
+        {
+            yield return new VolumeUse(app, mount.Volume, $"{mount.Service}:{mount.Path}{(mount.ReadOnly ? " (read-only)" : string.Empty)}", null, mount);
+        }
+    }
     /// <summary>A rule of the form, before MatDock is asked: the name of a new volume, what the kind needs. Null when it is fine.</summary>
     public static string? Validate(VolumeInput input, bool isEdit)
     {
@@ -407,7 +452,7 @@ public sealed class VolumeService
         return (answer["entries"] as JsonArray ?? [])
             .OfType<JsonObject>()
             .Select(e => e["name"]?.GetValue<string>() is { Length: > 0 } name
-                ? new VolumeEntry(name, VolumePaths.Combine(path, name), e["isDirectory"]?.GetValue<bool>() == true, e["size"]?.GetValue<long>() ?? 0)
+                ? new VolumeEntry(name, VolumePaths.Combine(path, name), e["isDirectory"]?.GetValue<bool>() == true, e["size"]?.GetValue<long>() ?? 0, e["modified"]?.GetValue<long>() ?? 0)
                 : null)
             .Where(e => e is not null)
             .Select(e => e!)
@@ -419,7 +464,7 @@ public sealed class VolumeService
     /// <summary>What is at a path: a folder or a file with its size; null when there is nothing.</summary>
     public async Task<VolumeEntry?> StatAsync(string volume, string path, CancellationToken ct = default)
         => await _client.StatFileAsync(volume, path, ct) is { } e
-            ? new VolumeEntry(VolumePaths.Leaf(path), path, e["isDirectory"]?.GetValue<bool>() == true, e["size"]?.GetValue<long>() ?? 0)
+            ? new VolumeEntry(VolumePaths.Leaf(path), path, e["isDirectory"]?.GetValue<bool>() == true, e["size"]?.GetValue<long>() ?? 0, e["modified"]?.GetValue<long>() ?? 0)
             : null;
 
     /// <summary>The beginning of a text file for the preview: the text, whether it was cut, whether it is not text at all.</summary>
@@ -497,7 +542,8 @@ public sealed class VolumeService
             kind == VolumeKind.Nfs ? Text("nfsVersion") : Text("smbVersion"),
             Flag("hasSmbPassword"),
             Flag("readOnly"),
-            Text("extraOptions"));
+            Text("extraOptions"),
+            stack);
     }
 
     /// <summary>The app a container belongs to by its name (<c>&lt;project&gt;-&lt;service&gt;</c>; the longest project wins).</summary>
@@ -543,3 +589,6 @@ public sealed class VolumeService
         return colon > 0 ? message[(colon + 2)..] : message;
     }
 }
+
+/// <summary>What an app keeps on a volume of its choice: a data folder (<see cref="Folder"/>, the compose volume) or an extra mount (<see cref="Mount"/>).</summary>
+public sealed record VolumeUse(InstalledApp App, string Volume, string What, string? Folder, AppMount? Mount);

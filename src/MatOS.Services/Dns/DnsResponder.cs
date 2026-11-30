@@ -11,12 +11,18 @@ public sealed record DnsZone(string Zone, IReadOnlyList<string> NameServers, IPA
 /// <summary>
 /// Answers queries for the zone: <c>SOA</c> and <c>NS</c> at the apex, <c>A</c>/<c>AAAA</c> for the apex (the edge) and for every installation
 /// (<c>{name}.{zone}</c> and anything below it, the wildcard): its own address in direct mode, the edge in tunnel mode. Unknown and blocked names are
-/// NXDOMAIN, other zones REFUSED (the server is authoritative only, never a resolver).
+/// NXDOMAIN, other zones REFUSED (the server is authoritative only, never a resolver). <c>TXT</c> only for <c>_acme-challenge.{name}.{zone}</c>: the
+/// values of the DNS challenge the installation set (docs/SERVICES.md "One certificate for a free address").
 /// </summary>
 /// <param name="usage">Counts the answers for the statistics: per installation, and every NXDOMAIN for the zone only.</param>
+/// <param name="challenges">The TXT values of the DNS challenge of a name (<see cref="AcmeChallenges.Values"/>).</param>
 public sealed class DnsResponder(
-    DnsZone zone, Func<string, CancellationToken, ValueTask<InstanceAddress?>> lookup, Usage.UsageRecorder? usage = null)
+    DnsZone zone, Func<string, CancellationToken, ValueTask<InstanceAddress?>> lookup, Usage.UsageRecorder? usage = null,
+    Func<string, IReadOnlyList<string>>? challenges = null)
 {
+    /// <summary>The first label of the name the DNS challenge asks for (RFC 8555, 8.4).</summary>
+    public const string ChallengeLabel = "_acme-challenge";
+
     /// <summary>The classic UDP limit; the answers of this zone never come close, but a query for something odd must not overflow it.</summary>
     public const int UdpLimit = 512;
 
@@ -59,6 +65,7 @@ public sealed class DnsResponder(
         IPAddress? ipv4;
         IPAddress? ipv6;
         var counted = "";
+        IReadOnlyList<string> txt = [];
         if (name == zone.Zone)
         {
             ipv4 = zone.EdgeIpv4;
@@ -94,6 +101,11 @@ public sealed class DnsResponder(
 
             (ipv4, ipv6) = instance.Mode == InstanceMode.Direct ? (instance.Ipv4, instance.Ipv6) : (zone.EdgeIpv4, zone.EdgeIpv6);
             counted = instance.Name;
+            if (challenges is not null && query.Type is DnsType.Txt or DnsType.Any
+                && name == $"{ChallengeLabel}.{instance.Name}.{zone.Zone}")
+            {
+                txt = challenges(instance.Name);
+            }
         }
 
         usage?.DnsAnswered(counted, query.Type);
@@ -109,6 +121,8 @@ public sealed class DnsResponder(
             answers.Add(new Record(Owner.Question, DnsType.Aaaa, ipv6));
         }
 
+        answers.AddRange(txt.Select(value => new Record(Owner.Question, DnsType.Txt, value, AcmeChallenges.Ttl)));
+
         // No data of this type: NOERROR with the SOA, so resolvers cache the absence for the TTL (RFC 2308).
         return Build(packet.Span, query, DnsRcode.NoError, true, answers, answers.Count == 0 ? soa : [], maxSize);
     }
@@ -119,8 +133,11 @@ public sealed class DnsResponder(
         Zone,
     }
 
-    /// <summary>One record to write; <c>Data</c> is the address (A/AAAA), the name (NS) or nothing (SOA, built from the zone).</summary>
-    private sealed record Record(Owner Owner, ushort Type, object? Data);
+    /// <summary>
+    /// One record to write; <c>Data</c> is the address (A/AAAA), the name (NS), the text (TXT) or nothing (SOA, built from the zone). <c>Ttl</c> overrides the
+    /// zone's (the short one of the challenge).
+    /// </summary>
+    private sealed record Record(Owner Owner, ushort Type, object? Data, uint? Ttl = null);
 
     private byte[] Build(
         ReadOnlySpan<byte> packet, DnsQuery query, DnsRcode rcode, bool authoritative, IReadOnlyList<Record> answers,
@@ -191,7 +208,7 @@ public sealed class DnsResponder(
 
         writer.WriteUInt16(record.Type);
         writer.WriteUInt16(DnsType.ClassIn);
-        writer.WriteUInt32(zone.Ttl);
+        writer.WriteUInt32(record.Ttl ?? zone.Ttl);
         var end = writer.BeginData();
         switch (record.Type)
         {
@@ -200,6 +217,12 @@ public sealed class DnsResponder(
                 break;
             case DnsType.Ns:
                 writer.WriteName((string)record.Data!);
+                break;
+            case DnsType.Txt:
+                // One character-string: a length byte and the text (a challenge value is 43 ASCII characters, AcmeCredentials.IsChallengeValue).
+                var text = System.Text.Encoding.ASCII.GetBytes((string)record.Data!);
+                writer.Write([(byte)text.Length]);
+                writer.Write(text);
                 break;
             case DnsType.Soa:
                 var primary = zone.NameServers.Count > 0 ? zone.NameServers[0] : zone.Zone;

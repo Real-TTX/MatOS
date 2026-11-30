@@ -24,6 +24,15 @@ public class IndexModel : PageModel
 
     public ListView<VolumeView>? List { get; private set; }
 
+    /// <summary>Which app put what on which volume (a chosen data folder, an extra mount): by the name of the volume.</summary>
+    public Dictionary<string, List<VolumeUse>> Uses { get; private set; } = new(StringComparer.Ordinal);
+
+    /// <summary>A volume of MatOS that nothing uses and no app has chosen: it may be removed (also several at once).</summary>
+    public bool Removable(VolumeView v) => v.Ours && !v.InUse && !Uses.ContainsKey(v.Name);
+
+    /// <summary>Whether anything uses the volume: a container, an app that owns it or chose it.</summary>
+    public bool Used(VolumeView v) => v.InUse || v.Owner is not null || Uses.ContainsKey(v.Name);
+
     /// <summary>Volumes cannot be used now: MatDock does not answer, or it is older than the volumes of its API.</summary>
     public bool Unavailable { get; private set; }
 
@@ -45,6 +54,7 @@ public class IndexModel : PageModel
             {
                 // Those of MatOS and its apps; "Everything on this machine" lists the others of the host too.
                 all = await _volumes.ListAsync(sizes: true, ct, all: belongs == "host");
+                Uses = await _volumes.ChoicesByVolumeAsync(ct);
             }
             catch (InvalidOperationException ex)
             {
@@ -78,10 +88,22 @@ public class IndexModel : PageModel
             belongs = null;
         }
 
+        var use = ListQuery.Text(Request, "use");
+        query = use switch
+        {
+            "used" => query.Where(Used),
+            "unused" => query.Where(v => !Used(v)),
+            _ => query,
+        };
+        if (use is not ("used" or "unused"))
+        {
+            use = null;
+        }
+
         if (q is not null)
         {
             query = query.Where(v => v.Name.Contains(q, Ic) || (v.Description?.Contains(q, Ic) ?? false) || (v.Owner?.Name.Contains(q, Ic) ?? false)
-                || v.Users.Any(u => u.Contains(q, Ic)) || v.Address.Contains(q, Ic));
+                || v.Users.Any(u => u.Contains(q, Ic)) || v.Address.Contains(q, Ic) || (Uses.TryGetValue(v.Name, out var uses) && uses.Any(u => u.App.Name.Contains(q, Ic))));
         }
 
         Func<VolumeView, object> key = sort switch
@@ -106,6 +128,7 @@ public class IndexModel : PageModel
                 new FilterField("kind", "Kind", all.Select(v => v.Kind).Distinct().Order()
                     .Select(k => new FilterOption(k.ToString(), VolumeView.LabelOf(k))).ToList(), kindText),
                 new FilterField("belongs", "Belongs to", [new FilterOption("own", "MatOS (your own)"), new FilterOption("apps", "An app"), new FilterOption("host", "Everything on this machine")], belongs),
+                new FilterField("use", "In use", [new FilterOption("used", "In use"), new FilterOption("unused", "Not used by anything")], use),
             ],
             SortOptions = [new("name", "Name"), new("kind", "Kind"), new("app", "App"), new("size", "Size")],
             Sort = sort,
@@ -118,6 +141,33 @@ public class IndexModel : PageModel
 
         var (items, pager) = ListQuery.Slice(list, Request, PageSize, toolbar.UrlWithPage);
         List = new ListView<VolumeView> { Items = items, Toolbar = toolbar, Pager = pager };
+    }
+
+    /// <summary>
+    /// Removes several volumes of MatOS at once (the selection of the list): only those nothing uses and no app has chosen; a share loses only the connection. The
+    /// others are named in the answer. Confirmed on the page first (data-confirm).
+    /// </summary>
+    public async Task<IActionResult> OnPostRemoveAsync(List<string> names)
+    {
+        var ct = HttpContext.RequestAborted;
+        var removed = new List<string>();
+        var problems = new List<string>();
+        foreach (var name in names.Where(VolumePaths.IsVolumeName).Distinct(StringComparer.Ordinal))
+        {
+            if (await _volumes.DeleteAsync(name, ct) is { } problem)
+            {
+                problems.Add($"{name}: {problem}");
+            }
+            else
+            {
+                removed.Add(name);
+            }
+        }
+
+        StatusMessage = (removed.Count == 0 ? "Nothing was removed." : removed.Count == 1 ? $"{removed[0]} was removed." : $"{removed.Count} volumes were removed.")
+                        + (problems.Count == 0 ? string.Empty : " " + string.Join(" ", problems));
+        IsError = problems.Count > 0;
+        return RedirectToPage();
     }
 
     /// <summary>Tests a volume from the list: mounted in a helper, listed and written to.</summary>

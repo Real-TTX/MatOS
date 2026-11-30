@@ -75,6 +75,18 @@ public sealed class Instance
     /// <summary>The installation of that account the name is assigned to; null while it is assigned to none (a spare, or a DynDNS name).</summary>
     public long? InstallationId { get; set; }
 
+    /// <summary>
+    /// The user of its credential for the DNS challenge (<see cref="Instances.AcmeCredentials"/>, docs/SERVICES.md "One certificate for a free address");
+    /// null while it has none.
+    /// </summary>
+    public string? AcmeUser { get; set; }
+
+    /// <summary>SHA-256 of the password of that credential (hex).</summary>
+    public string? AcmeKeyHash { get; set; }
+
+    /// <summary>The <see cref="KeyHash"/> the credential was made for: a new key (the name moved to another MatOS) ends it.</summary>
+    public string? AcmeForKeyHash { get; set; }
+
     /// <summary>Its own domains on the tunnel (docs/SERVICES.md "Your own domain through the tunnel").</summary>
     public List<CustomDomain> Domains { get; set; } = [];
 

@@ -68,6 +68,10 @@ public sealed class ServicesDbContext(DbContextOptions<ServicesDbContext> option
             e.Property(i => i.PublicIpv4).HasMaxLength(15);
             e.Property(i => i.PublicIpv6).HasMaxLength(45);
             e.Property(i => i.Version).HasMaxLength(64);
+            e.Property(i => i.AcmeUser).HasMaxLength(36);
+            e.HasIndex(i => i.AcmeUser).IsUnique();
+            e.Property(i => i.AcmeKeyHash).HasMaxLength(64);
+            e.Property(i => i.AcmeForKeyHash).HasMaxLength(64);
             e.Property(i => i.CreatedFromIp).HasMaxLength(45);
             e.Property(i => i.LastPortCheck).HasMaxLength(2000);
             e.Property(i => i.BlockedReason).HasMaxLength(300);

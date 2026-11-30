@@ -189,7 +189,7 @@ in the browser (the owner's choice of 2026-11-26). It replaced the old path (`/S
 | 1. Welcome | `/Setup` | A browser that came as `localhost` goes on at `127.0.0.1` first (`SetupFlow.LoopbackOf`, before the account cookie exists: Docker Desktop may stop answering `localhost` once MatOS joined its network). The check of Docker in plain words (`Core/Setup/DockerAdvice.cs`): "This computer is ready", or what is wrong and the one line that fixes it (the socket line of the compose file when the socket is missing, the socket of rootless Docker or Podman when the path is an empty folder, `label=disable` for SELinux, starting Docker). |
 | 2. Your account | `/Setup` | Name, e-mail (the user name), password twice, "Show the password". The password follows MatIdentity's rules (`AccountRules`: 8 to 128 characters, not one of the passwords tried first, not the e-mail), so MatIdentity takes it later. Creates the administrator and signs them in. |
 | 3. Engines | `/Setup/Engines` | Fixed rows, nothing to tick: MatDock, MatIdentity and MatSMTP in plain words (`SetupPlan.EngineLabel`, `EngineDoes`; *There already* for an installed one) and MatAi, the AI of the apps (`SetupPlan.StartApps`: an app, not an engine; the owner's decision of 2026-11-29; only while its catalog entry installs, not as a preview: `SetupPlan.CanStart`); a note that the web addresses and, when the internet address changes, the address updater follow from the next screen. Under it the one question of the updates (*Keep my apps up to date at night*, recommended, "How MatOS updates itself"), stored on *Next*. Without Docker the check says why and *Next* waits. *Next* queues MatDock, MatSMTP and MatAi (`SetupService.BeginAsync`, phase 1). No *Back*: the account exists. |
-| 4. How do you reach your apps? | `/Setup/Choose` | Three cards of one form, all on the dot of this step (`data-ob-dot`). **(a) The tree**: a **free address** (recommended; the name only, the test reserves it), **my own domain** (the domain and `_DnsProviderChoice`: the provider as radios, Netcup, Cloudflare, Hetzner, or *I create the records myself*; for a provider its account, the zone and the question whether the connection has a fixed IP address, "Domain and DNS"; by hand the records to create, `SetupPlan.RecordsFor`: `A` for `matos.<domain>` and `*.<domain>`, `AAAA` optional, `CNAME` when a host name is given, filled with the address MatOS Services saw through `/api/setup/ip`; the same records, with the fixed IP, show for a provider and a fixed IP, since no Matddns writes them then; a fixed IP and records by hand carry a CGNAT/DS-Lite note), **only here at home**. The engines follow from the answers (`SetupPlan.EnginesFor`: always MatDock, Matcad, MatIdentity and MatSMTP, Matcad also at home where it publishes the ports of the apps; Matddns only for an own domain with a DNS provider and an internet address that changes or may change). Records by hand and a fixed IP are reached only through the router (`SetupPlan.Normalize`: nothing points their records at the tunnel); *Advanced* offers how an own domain is reached from outside (*MatOS takes care of it* or *Only through my router*, "Reached from anywhere") only for a provider and a changing IP, and the address of this machine (prefilled from the browser; opened as `localhost` it is asked for in *Only here at home* instead). **(b) The certificates**: an own domain with a provider chooses one certificate for all apps (recommended, the wildcard route) or one each (`SystemConfig.Certificates`, `ProxyPublisher.WantsWildcard`); by hand and with a free address every app gets its own (the free address names the limits of Let's Encrypt); at home plain http. **(c) The test** (`POST /api/setup/test`, `SetupService.TestAsync`, rows `SetupTest`): the ports 80 and 443 here (required: a container that holds them is named), MatOS Services and the free name (required; the panel of the free address first asks for the Mattiverse account, `_CloudLink`, "The Mattiverse account";
+| 4. How do you reach your apps? | `/Setup/Choose` | Three cards of one form, all on the dot of this step (`data-ob-dot`). **(a) The tree**: a **free address** (recommended; the name only, the test reserves it), **my own domain** (the domain and `_DnsProviderChoice`: the provider as radios, Netcup, Cloudflare, Hetzner, or *I create the records myself*; for a provider its account, the zone and the question whether the connection has a fixed IP address, "Domain and DNS"; by hand the records to create, `SetupPlan.RecordsFor`: `A` for `matos.<domain>` and `*.<domain>`, `AAAA` optional, `CNAME` when a host name is given, filled with the address MatOS Services saw through `/api/setup/ip`; the same records, with the fixed IP, show for a provider and a fixed IP, since no Matddns writes them then; a fixed IP and records by hand carry a CGNAT/DS-Lite note), **only here at home**. The engines follow from the answers (`SetupPlan.EnginesFor`: always MatDock, Matcad, MatIdentity and MatSMTP, Matcad also at home where it publishes the ports of the apps; Matddns only for an own domain with a DNS provider and an internet address that changes or may change). Records by hand and a fixed IP are reached only through the router (`SetupPlan.Normalize`: nothing points their records at the tunnel); *Advanced* offers how an own domain is reached from outside (*MatOS takes care of it* or *Only through my router*, "Reached from anywhere") only for a provider and a changing IP, and the address of this machine (prefilled from the browser; opened as `localhost` it is asked for in *Only here at home* instead). **(b) The certificates**: an own domain with a provider chooses one certificate for all apps (recommended, the wildcard route) or one each (`SystemConfig.Certificates`, `ProxyPublisher.WantsWildcard`); by hand every app gets its own; a free address gets one through the DNS challenge of MatOS Services ("The free address"); at home plain http. **(c) The test** (`POST /api/setup/test`, `SetupService.TestAsync`, rows `SetupTest`): the ports 80 and 443 here (required: a container that holds them is named), MatOS Services and the free name (required; the panel of the free address first asks for the Mattiverse account, `_CloudLink`, "The Mattiverse account";
 the name is **reserved** here in the account, `HostedAddressService.ReserveAsync`, and an earlier name of the same unfinished run is given back; *Set up the rest* with another way gives a name only reserved back, `SetupService.ContinueAsync`), the domain exists (its name servers, `DnsCheck`; only "does not exist" fails), the records by hand (advisory) and the ports from outside (advisory; one check of MatOS Services in five minutes, shared with `/api/setup/ip`; before Matcad nothing answers there). It runs when its card is shown and after a change, one request at a time; *Set up the rest* stays enabled, the failed required rows are said beside it, and the server tests again. One line under the dots says how far MatDock, MatSMTP and MatAi are (`/api/setup/progress` every 5 seconds; a failed one links to the progress screen). |
 | 5. Progress | `/Setup/Progress` | One line per step in plain words, live, an overall bar and an estimate; a failed line has *Try again* and *Show details* (its job log), and *Try all again* retries every failed line in the order of the plan (both take a local `returnUrl`, so a screen that waits for a line comes back to itself); at the end "Your MatOS is ready", whether the apps can be reached from the internet (the last line checks it, "Reached from anywhere"; `_Reach` with *Check again*) and the address MatOS is opened at from anywhere (`SetupPlan.SelfUrl`, with a copy button). In every phase the button to the next screen, *Next: your sign-in* (`/Setup/Account`, or *Next: mail* `/Setup/Mail` when the run has no sign-in line; a build without those screens leads to the home screen instead, never to a page that is not there), with "You can go on, it keeps working.": nothing goes on by itself. A screen reader hears every line that ends (a polite live region); when MatOS does not answer a few rounds in a row, or the session ended, the card says so (and offers `127.0.0.1` when the browser came as `localhost`). |
 | 6. Your account in MatIdentity | `/Setup/Account` | Only with MatIdentity (else it goes on to the mail). Waits for the line "signin", says how the hand-over ended and offers *Test the sign-in* once the self check is over (below). |
@@ -341,10 +341,17 @@ of `web.route` move from hosts to ports and back; the old cleanup leaves routes 
 Who has no domain gets one from the address service (`services.mattiverse.de`, docs/SERVICES.md; `MatOS__ServicesUrl`): a name, checked while typing
 (`GET /api/address/name`, open during the first-run setup and to administrators; `data-name-check` in `js/matos.js`), becomes `<name>.my.mattiverse.de`.
 `SystemConfig.Hosted` keeps the name, the zone, the key (protected) and the mode. It is **a base domain without a DNS account**: the base domain is set to
-it and the DNS provider to none, so Matcad gets one route per host and Caddy gets every certificate itself (HTTP or TLS challenge); `ProxyPublisher` never
-gives Matcad a DNS account for it, `DnsPublisher` never writes records for it, and the wizard and the settings refuse a DNS account for it and any other name
-below the zone. `SystemConfig.UsesHostedAddress` says whether the apps use it (it is the base domain); another domain in General leaves it registered and unused.
+it and the DNS provider of the person to none: `DnsPublisher` never writes records for it, and the wizard and the settings refuse a DNS account for
+it and any other name below the zone. `SystemConfig.UsesHostedAddress` says whether the apps use it (it is the base domain); another domain in General leaves it registered and unused.
 
+- **One certificate** for `*.<name>.my.mattiverse.de` (docs/SERVICES.md "One certificate for a free address"): the DNS challenge is the address service's
+  own. `HostedCertificates` asks it once for a credential that may set only the TXT record `_acme-challenge.<name>.my.mattiverse.de` (`POST /api/v1/instance/acme`
+  with the key of the name), keeps it protected (`ProtectedSecrets["hosted.acme"]` with the SHA-256 of the key it was made for: a new key or another name asks
+  again; it goes with the free address), and `ProxyPublisher` gives it to Matcad as the provider *MatOS DNS* of type `acmedns` (Caddy's module, which speaks the
+  API of acme-dns) and publishes the wildcard route, as for an own domain with a DNS account (`WantsWildcard`). It works in both modes. Only when Matcad lists
+  the provider type `acmedns` (`MatcadClient.HasProviderTypeAsync`: its Caddy has the module) and the service gives a credential; otherwise, as before, Matcad
+  gets one route per host and Caddy every certificate itself (HTTP or TLS challenge, in the tunnel through the tunnel). The routes of the apps stay as they are
+  either way.
 - **Tunnel** (the default): `TunnelClient` (a hosted service) keeps the control WebSocket while the address is used in tunnel mode, answers the pings, reconnects
   after 1, 2, 5, 10, 30, 60 s, and for every `open` connects the stream WebSocket to Caddy on the shared network (`TunnelTarget`: the route service of the proxy,
   ports 80/443 inside) through `TunnelPipe`. Nothing goes to Matddns.
@@ -578,9 +585,34 @@ The owner (2026-11-27): the apps need data volumes one can point them at, networ
 with a file explorer, even where an app could reach the share itself. The volumes are **MatDock's** (the rule "read and change through the engines"): MatOS keeps no
 list of its own, it asks `/api/v1/volumes` (MatDock apiVersion 9, branch `feature/volumes-api`, docs/ENGINES.md) and writes there with `managedBy: matos`.
 
+- **Every volume of an app, at install** (owner, 2026-11-30: *"I want to see which volumes an app creates when I install it, and assign others, an SMB drive for
+  example"*). Every named volume of an entry's compose file that a service mounts and that is not external is a **data folder** (`CatalogParser.ReadFolders`): the
+  ones the entry names in `folders` keep its words (docs/CATALOG.md "Data folders"), every other one is found by MatOS, named after its volume (`db-data` is *Db data*) and described by where it
+  is mounted (`CatalogFolder.Guess`: a database, settings, logs, backups, media, files, a cache, data; *The database of db.*). An engine (`core`) keeps only the folders
+  it names. The store page of an app has a fold **Storage** (`_DataFolders`): each volume with what it is for and where it is inside the app, on **a new volume of its
+  own** (the default), **a volume of MatOS** (on this machine or a share), **another volume of this machine no app owns** (left over from an app that was removed), or
+  **a new network share made right there** (`_NewShareDialog`, js/volumes.js: tested, then made with the mark of MatOS, `Volumes/Edit?handler=Quick`). A database is
+  said to want this machine (on a share it is slow or breaks). The volume of another app is not offered: removing that app would take it along (copy it first, below).
+- **Further folders** (`AppMounts`): a volume at a path of the person's choosing in one of the app's services, read-only or not (an SMB drive at `/mnt/photos`). They
+  are the variable `MATOS_MOUNTS` (`service|volume|/path|ro;...`, kept with the app's variables and in its `.env` like the folders); `ComposeRenderer` adds each as an
+  external volume `matos-mount-<n>` and a mount of its service, with a label `matos.mount.<n>` so compose re-creates the container when it changes. A path is a plain
+  absolute path of letters, digits, spaces and `. _ - @ +`, never the system of the container (`/`, `/etc`, `/usr`, anything below `/proc`, `/sys`, `/dev`, `/run`) and
+  never a place the app mounts itself; at most 20. An update of the entry never fails on them: one that no longer fits is dropped.
+- **The choices stay** on the app's page *Data folders* (`Apps/Folders`, every app but an engine): the same partial, saved, the app deployed again without new images
+  (job `Redeploy`); the files of the old place are not moved (copy them in Files). The choice of a data folder is the variable `MATOS_FOLDER_<VOLUME>`; `ComposeRenderer`
+  writes the chosen volume as `external: true` with its name, and a folder the app only reads (`readOnly`) is mounted read-only. A folder the entry names is labelled
+  `matos.folder.<volume>` always (`own` or the volume), one MatOS found only when it is put elsewhere, so an app that never chose keeps its containers. An app on
+  another node keeps its own volumes and has no further folders (the volumes of MatOS are on this machine). MatDock leaves a share out of the app's backups.
 - **The list** (`Pages/Volumes/Index`, `Core/Volumes/VolumeService`): the volumes of the apps (the compose project of the app is the volume's stack), MatOS's own and
-  every volume an app uses; the kind (on this machine, SMB, NFS), the app it belongs to, what uses it (the containers that mount it, by app) and its size (Docker's
-  `system df`; a share says *On the share*). A share is tested from the list. Without MatDock's volumes API the page says so and nothing else.
+  every volume an app uses; the kind, the app it belongs to, **who uses it** (the containers that mount it, and the apps that chose it for a data folder or a further
+  folder, `VolumeService.ChoicesByVolumeAsync`) and its size (Docker's `system df`; a share says *On the share*). Filters by kind, by whom it belongs to and *In use* /
+  *Not used by anything*; the volumes of MatOS that nothing uses can be chosen and **removed at once** (`data-selectable`, confirmed). Without MatDock's volumes API the
+  page says so and nothing else.
+- **One volume** (`Volumes/Details`): where its files are, its size, who made it, who uses it and as what (with a link to change it), and what can be done: its files,
+  **give it to an app**, test, change (a share of MatOS), remove (only MatOS's own that nothing uses and no app has chosen).
+- **Give to an app, copy** (`Volumes/Assign`, `VolumeJobs`): the volume becomes one of an app's data folders or a further folder at a path; the app is deployed again
+  (job). A volume of another app is **copied first** into a new volume of MatOS (MatDock copies what it holds, `POST /volumes/transfer` with the root; job `Volume`) and
+  the copy is given; a volume can also only be copied.
 - **A volume of MatOS** (`Volumes/Edit`): on this machine (a plain local volume) or a network share, **SMB/CIFS** (server, share, a folder in it, user, password, domain,
   version) or **NFS** (server, exported path, version), read-only or not, more mount options. MatDock makes it with Docker's local driver (`type=cifs`/`nfs`, `addr=` so
   Docker resolves the name, `file_mode/dir_mode=0777` so every container user can write) and the labels `matdock.managedBy` and `matdock.description`.
@@ -591,19 +623,43 @@ list of its own, it asks `/api/v1/volumes` (MatDock apiVersion 9, branch `featur
 - **Changing a share** removes it and makes it again with the same name (Docker cannot change a volume), only while nothing uses it; the new settings are tested first.
   A volume on this machine keeps its settings (its data lies in it). **Removing** is for MatOS's own volumes only, never one a container uses or an app has chosen for a data
   folder; a share loses only the connection, its files stay on the share.
-- **Data folders of the apps** (docs/CATALOG.md "Data folders"): an entry names the volumes the person may put elsewhere. The install form (*More options*) and the app's page
-  *Data folders* (`Apps/Folders`) offer the app's own volume (the default) or a volume of MatOS. The choice is the variable `MATOS_FOLDER_<VOLUME>` (kept with the
-  app's variables and in its `.env`, so a stack taken back by `AppReconciler` keeps it); `ComposeRenderer` writes the chosen volume as `external: true` with its name, and a
-  folder the app only reads (`readOnly`) is mounted read-only. A change deploys the app again without new images (job `Redeploy`); the files of the old place are not
-  moved. An app on another node keeps its own volumes (the volumes of MatOS are on this machine). MatDock leaves a share out of the app's backups (its data is elsewhere).
-- **The file explorer** (`Volumes/Files`, administrators only, in the window like every page): the folders and files of a volume with a path bar, a search and a sort; a
-  preview of pictures (up to 25 MB, served with `Content-Security-Policy: sandbox` and `nosniff`, so an SVG never runs) and of texts (the first 512 KB); upload (several
-  files, up to 2 GB in one go, an existing file is replaced only when asked), download, a new folder, rename, move (never over an existing name) and delete (`data-confirm`).
-  A read-only share is shown without the tools that write; a volume of an app warns that the app may stop working when its files change.
+- **The files** are the file manager's ("The file manager" below); the old address `/Volumes/Files` leads there.
 - **Safe paths, twice.** MatOS takes a path apart first (`VolumePaths.Normalize`: no `..`, no control character, no `:`, at most 1024 characters; a name is one segment).
   MatDock works in a throwaway helper with the volume at `/data` and checks again where a path **really** leads (`readlink -f`): the path itself for reading, the nearest
   folder that exists above it for writing; one that leaves `/data` through a symbolic link is refused (403). A link inside the volume is followed; deleting a link removes
   the link, never what it points to.
+
+## The file manager
+
+The owner (2026-11-30): *"A file manager is missing! A proper one!"* It is an app of the home screen (**Files**, `Pages/Files/Index`, css/files.css, js/files.js),
+administrators only, and it opens in a window like every part of MatOS. Everything goes through `/api/files` (`Infrastructure/FileEndpoints`, `Core/Volumes/FileManagerService`)
+and from there through MatDock (apiVersion 11, docs/ENGINES.md "The file manager"): MatOS never touches a file itself.
+
+- **The look**: the volumes and shares at the left as the toolkit's tree (`mat-tree`; the folders of a folder load when it opens, `mat:tree-load`), the folder at the
+  right with the path above it (`mat-crumbs`), a search below the folder (MatDock's `find`, at most 500), **a list** (the toolkit's table) **or tiles** (`mat-gallery`,
+  a picture shows itself), sorted by name, time, size or kind (folders first). Several are chosen by a click with Ctrl or Shift or by their checks; a bar says how
+  many (`mat-bulk`). On a phone the volumes fold away behind a button and the tools keep their icons.
+- **Upload**: files or whole folders dropped onto the folder (or onto a folder in it), or chosen. Each file goes up **in parts** of 16 MB (`PUT /api/files/upload`
+  with the offset and the length of the file), each with its progress in the card *Uploads*: the first part starts the file under a name of its own
+  (`.<name>.matos-upload`), MatDock adds the next ones to its end (`append`), the last one puts it in its place. A part out of step is refused and the file starts
+  again. A name that is there is replaced only when the person says so. At most 64 GB a file.
+- **Download** of a file as it is; several, or a folder, as a **zip** that MatDock makes as it streams (nothing is kept on a disk).
+- **New folder, rename, copy and move**: by the menu, the bar, the keys (Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D duplicates) or by **dragging** onto a folder, a volume of the
+  tree or a step of the path (Ctrl while dragging copies; to another volume is always a copy). A name that is taken gets a number (`photo (2).jpg`). Within a volume a
+  move and a copy of files are done at once; between volumes, and a copy of a folder, are a **job** (`JobKind.Files`, `FileJobs`): the page says so, follows the job's
+  log and reads the folder again when it is done; Activity shows it too.
+- **Delete**: in a volume of MatOS that can be written it goes to the **bin** (`FileBin`, the hidden folder `.matos-bin` at the top of the volume: each thing in a folder
+  `<time>-<random>~<the folder it came from, base64url>`), which the button *Bin* shows: put back (where it came from, a name that is taken there gets a number, a folder
+  that is gone is made again), delete for good, empty the bin (a job). A volume of an app has no bin (a folder the app does not know could confuse it): there a delete
+  is **for good and asked for** first, and the page warns that the app may stop working. A read-only share shows no tool that writes.
+- **Preview** (a dialog, with the one before and the next one): pictures up to 25 MB, texts (the first 512 KB), PDFs (the browser's viewer), videos and sounds (they
+  seek: MatOS passes a `Range` on to MatDock). A file is served inline only when the browser shows it by itself (`VolumePaths.InlineType`), with `nosniff` and a
+  `Content-Security-Policy` that allows nothing else (`sandbox` but for a PDF, whose viewer a sandbox stops); every other file is an attachment.
+- **The menu of a right click** (also Shift+F10 and the menu key): open, download, rename, copy to, move to, duplicate, copy the path, delete; on the empty folder: new
+  folder, upload, paste, choose all, reload. **Keys**: the arrows, Home, End, Enter opens, Backspace or Alt+Up goes up, Space chooses, Ctrl+A, Delete, F2, F5, Escape,
+  `/` searches.
+- **The rules**: every path is taken apart by `VolumePaths` (no `..`, no control character, no `:`) and never reaches into the bin except through its own calls;
+  MatDock checks it again where the files are. Every change carries the anti-forgery token of the page.
 
 ## How a long task runs
 

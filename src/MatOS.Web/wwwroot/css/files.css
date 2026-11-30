@@ -1,0 +1,103 @@
+/* MatOS: the file manager (Pages/Files/Index.cshtml, js/files.js). The toolkit draws the tree, the table, the tiles, the menus and the dialogs; this file only
+   lays them out as a file manager: the volumes at the left, the folder at the right, the tools above it. The toolkit's tokens only, no literal colour
+   (WebUiTests); its own classes start with mv-fm. */
+
+.mv-fm { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: var(--mat-gap); align-items: start; min-height: 60vh; }
+.mv-fm__side { position: sticky; top: var(--mat-space-3); display: flex; flex-direction: column; gap: var(--mat-space-2); max-height: calc(100dvh - 2 * var(--mat-space-5));
+  overflow: auto; padding: var(--mat-space-2); background: var(--mat-surface); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); }
+.mv-fm__side { grid-column: 1; grid-row: 1; }
+.mv-fm__main { grid-column: 2; grid-row: 1; }
+.mv-fm__sidetoggle { display: none; }
+.mv-fm__main { display: flex; flex-direction: column; gap: var(--mat-space-3); min-width: 0; }
+
+/* ---- The tools: where you are on its own line, the tools under it (they wrap on a narrow window). */
+.mv-fm__bar { display: flex; flex-direction: column; gap: var(--mat-space-2); min-width: 0; }
+.mv-fm__crumbs ol { flex-wrap: wrap; }
+.mv-fm__crumbs .mat-icon { margin-right: var(--mat-space-1); }
+.mv-fm__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2); }
+.mv-fm__search { flex: 1 1 200px; min-width: 0; }
+.mv-fm__sort { width: auto; }
+
+/* ---- The folder: the place things are dropped onto. */
+.mv-fm__drop { position: relative; min-height: 240px; border-radius: var(--mat-radius-lg); outline: none; }
+.mv-fm__dropnote { display: none; position: absolute; inset: 0; place-items: center; gap: var(--mat-space-2); align-content: center; justify-items: center;
+  border: 2px dashed var(--mat-accent); border-radius: var(--mat-radius-lg); background: var(--mat-accent-soft); color: var(--mat-accent-text); font-weight: 600; pointer-events: none; }
+.mv-fm.is-dropping .mv-fm__dropnote { display: grid; }
+.mv-fm__list[aria-busy="true"] { opacity: .6; transition: opacity var(--mat-dur) var(--mat-ease); }
+.mv-fm__empty { padding-block: var(--mat-space-7, 48px); }
+.mv-fm__status { margin: 0; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); min-height: 1.4em; }
+.mv-fm__binbar { margin-bottom: var(--mat-space-3); }
+/* The bar of what is chosen keeps its place when nothing is (only hidden): the rows never move under the pointer. */
+.mv-fm__bulk.is-idle { visibility: hidden; }
+
+/* A row of the list: the whole row is the target, the chosen one is a tint (COLOR-08), the one a drop goes into is outlined. */
+.mv-fm__table { user-select: none; }
+.mv-fm__row { cursor: default; }
+.mv-fm__row:focus-visible { outline: 2px solid var(--mat-accent); outline-offset: -2px; }
+.mv-fm__row.is-selected > td { background: var(--mat-accent-soft); }
+.mv-fm__row.is-drop > td, .mv-fm__tile.is-drop, .mat-tree__item.is-drop > .mat-tree__row, .mv-fm__crumbs a.is-drop { background: var(--mat-accent-soft); box-shadow: inset 0 0 0 2px var(--mat-accent); }
+.mv-fm__name { display: flex; align-items: center; gap: var(--mat-space-3); min-width: 0; }
+.mv-fm__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-fm__icon { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: var(--mat-radius-sm); background: var(--mat-surface-3); color: var(--mat-text-muted); }
+.mv-fm__icon--folder { color: var(--mat-accent-text); }
+.mv-fm__icon.mv-fm__icon--folder { background: var(--mat-accent-soft); }
+
+/* ---- Tiles: a picture shows itself, the rest its icon. */
+.mv-fm__grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr)); user-select: none; }
+.mv-fm__tile { cursor: default; }
+.mv-fm__tile:focus-visible { outline: 2px solid var(--mat-accent); outline-offset: 2px; }
+.mv-fm__tile.is-selected { background: var(--mat-accent-soft); }
+.mv-fm__media { aspect-ratio: 1 / 1; font-size: 2.25rem; }
+.mv-fm__media.mv-fm__icon--folder { color: var(--mat-accent-text); }
+.mv-fm__tilebody { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--mat-space-2); align-items: center; padding: var(--mat-space-2) var(--mat-space-3); }
+.mv-fm__tilebody .mat-tile__meta { grid-column: 2; }
+.mv-fm__tilecheck { grid-row: span 2; }
+
+/* ---- The uploads: a card at the bottom of the window while files go up. */
+.mv-fm__uploads { position: fixed; z-index: var(--mat-z-toast, 60); right: var(--mat-space-4); bottom: var(--mat-space-4); width: min(380px, calc(100vw - 2 * var(--mat-space-4)));
+  max-height: 50dvh; overflow: auto; box-shadow: var(--mat-shadow-2); }
+.mv-fm__uploadlist { margin: 0; }
+.mv-fm__upload { display: flex; flex-direction: column; align-items: stretch; gap: var(--mat-space-1); }
+.mv-fm__uploadtext { display: flex; justify-content: space-between; gap: var(--mat-space-2); min-width: 0; }
+.mv-fm__uploadmeter { width: 100%; max-width: none; }
+.mv-fm__upload.is-failed small { color: var(--mat-danger-text); }
+.mv-fm__upload.is-done small { color: var(--mat-success-text); }
+
+/* ---- The menu of a right click (the toolkit's menu, placed at the pointer by the script); the keys of an item at the end. */
+.mv-fm__menu kbd { margin-left: auto; color: var(--mat-text-faint); font-size: var(--mat-fs-xs); }
+
+/* ---- The preview: as large as the window allows. */
+.mv-fm__previewbody { display: grid; place-items: center; min-height: 40vh; }
+.mv-fm__previewimg, .mv-fm__previewmedia { display: block; max-width: 100%; max-height: 72dvh; border-radius: var(--mat-radius-sm); background: var(--mat-surface-3); }
+.mv-fm__previewaudio { width: min(100%, 520px); }
+.mv-fm__previewpdf { width: 100%; height: 72dvh; border: 0; border-radius: var(--mat-radius-sm); background: var(--mat-surface-3); }
+.mv-fm__previewtext { width: 100%; max-height: 72dvh; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mv-fm__targettree { max-height: 50dvh; overflow: auto; }
+
+/* ---- A phone or a narrow window: the volumes fold away behind a button. */
+@media (max-width: 760px) {
+  .mv-fm { grid-template-columns: minmax(0, 1fr); }
+  .mv-fm__side, .mv-fm__main { grid-column: 1; grid-row: auto; }
+  .mv-fm__side { position: static; max-height: none; padding: var(--mat-space-1); }
+  .mv-fm__sidetoggle { display: inline-flex; align-self: flex-start; }
+  .mv-fm__side .mat-tree { display: none; }
+  .mv-fm.is-side-open .mv-fm__side .mat-tree { display: block; }
+  .mv-fm__tools .mat-btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mv-fm__search { flex-basis: 100%; }
+  /* A phone does not double-click: a tap opens, so the bar of the chosen need not keep its place. */
+  .mv-fm__bulk.is-idle { display: none; }
+}
+
+/* Under 720 px the toolkit makes a row of a table a card of label and value; a file is one line instead: its check, its icon and name, its size. */
+@media (max-width: 720px) {
+  .mv-fm__table tr.mv-fm__row { display: flex; align-items: center; gap: var(--mat-space-3); }
+  .mv-fm__table tr.mv-fm__row > td { width: auto; padding: 0; }
+  .mv-fm__table tr.mv-fm__row > td::before { content: none; }
+  .mv-fm__table tr.mv-fm__row > td.mv-fm__name { flex: 1 1 auto; min-width: 0; justify-content: flex-start; align-items: center; text-align: left; }
+  .mv-fm__table tr.mv-fm__row > td.mat-table__select { width: auto; flex: none; }
+  .mv-fm__table tr.mv-fm__row > td.mat-num { flex: none; white-space: nowrap; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mv-fm__list[aria-busy="true"] { transition: none; }
+}

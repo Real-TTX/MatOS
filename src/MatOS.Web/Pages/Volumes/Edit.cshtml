@@ -173,7 +173,7 @@
         }
         @if (Model.IsEdit)
         {
-            <a asp-page="/Volumes/Files" asp-route-volume="@Model.Name" class="mat-btn mat-btn--secondary"><icon name="folder-open" /><span>Files</span></a>
+            <a href="/Files?volume=@Uri.EscapeDataString(Model.Name!)" class="mat-btn mat-btn--secondary"><icon name="folder-open" /><span>Files</span></a>
         }
         <a href="/Volumes" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
         @if (Model.IsEdit)
