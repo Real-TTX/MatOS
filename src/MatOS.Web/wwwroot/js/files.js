@@ -206,6 +206,8 @@
     if (!o.keepChosen) { state.chosen.clear(); state.anchor = -1; state.focus = 0; }
     var ticket = ++state.loading;
     el.list.setAttribute('aria-busy', 'true');
+    drawCrumbs();
+    say('Loading …');
     return api('GET', '/api/files/list?' + q({ volume: volume, path: state.path }))
       .then(function (answer) {
         if (ticket !== state.loading) { return; }
@@ -219,8 +221,10 @@
         if (ticket !== state.loading) { return; }
         if (error.status === 404 && state.path) { toast(error.message, 'warning'); return load(volume, parent(state.path)); }
         state.entries = [];
+        if (window.console) { window.console.error(error); }
         render(error.message);
       })
+      .catch(function (error) { if (window.console) { window.console.error(error); } say(error.message); })
       .then(function () { if (ticket === state.loading) { el.list.setAttribute('aria-busy', 'false'); } });
   }
 
@@ -480,6 +484,7 @@
   function item(n, entry, i) {
     n.setAttribute('data-fm-item', '');
     n.setAttribute('data-index', i);
+    n.setAttribute('data-path', entry.path);
     n.setAttribute('role', 'row');
     n.setAttribute('aria-selected', state.chosen.has(entry.path) ? 'true' : 'false');
     n.tabIndex = i === state.focus ? 0 : -1;
@@ -492,10 +497,17 @@
 
   function items() { return $$('[data-fm-item]', el.list); }
 
+  // The place of a row or tile in the list, by the path it shows (never by a number drawn earlier: the list may have been read again since).
+  function indexOf(n) {
+    var path = n.getAttribute('data-path');
+    var i = state.entries.findIndex(function (e) { return e.path === path; });
+    return i >= 0 ? i : +n.getAttribute('data-index');
+  }
+
   function syncChosen() {
     var count = state.chosen.size;
     items().forEach(function (n) {
-      var entry = state.entries[+n.getAttribute('data-index')];
+      var entry = state.entries[indexOf(n)];
       var on = state.chosen.has(entry.path);
       n.setAttribute('aria-selected', on ? 'true' : 'false');
       n.classList.toggle('is-selected', on);
@@ -1036,8 +1048,8 @@
   fm.addEventListener('dragstart', function (e) {
     var n = e.target.closest && e.target.closest('[data-fm-item]');
     if (!n || state.mode === 'bin') { return; }
-    var entry = state.entries[+n.getAttribute('data-index')];
-    if (!state.chosen.has(entry.path)) { choose(+n.getAttribute('data-index')); }
+    var entry = state.entries[indexOf(n)];
+    if (!state.chosen.has(entry.path)) { choose(indexOf(n)); }
     dragging = { volume: state.volume, paths: chosenEntries().map(function (x) { return x.path; }) };
     e.dataTransfer.effectAllowed = 'copyMove';
     e.dataTransfer.setData('text/plain', dragging.paths.join('\n'));
@@ -1092,7 +1104,7 @@
 
   el.list.addEventListener('click', function (e) {
     var box = e.target.closest('[data-fm-check]');
-    if (box) { choose(+box.getAttribute('data-index'), 'toggle'); return; }
+    if (box) { choose(indexOf(box.closest('[data-fm-item]')), 'toggle'); return; }
     var all = e.target.closest('[data-fm-all]');
     if (all) {
       if (all.checked) { state.entries.forEach(function (x) { state.chosen.add(x.path); }); } else { state.chosen.clear(); }
@@ -1103,12 +1115,12 @@
     if (act2) { act(act2.getAttribute('data-fm-act')); return; }
     var n = e.target.closest('[data-fm-item]');
     if (!n) { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) { state.chosen.clear(); syncChosen(); } return; }
-    choose(+n.getAttribute('data-index'), e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'one');
+    choose(indexOf(n), e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'one');
   });
 
   el.list.addEventListener('dblclick', function (e) {
     var n = e.target.closest('[data-fm-item]');
-    if (n && !e.target.closest('[data-fm-check]')) { open(state.entries[+n.getAttribute('data-index')]); }
+    if (n && !e.target.closest('[data-fm-check]')) { open(state.entries[indexOf(n)]); }
   });
 
   fm.addEventListener('keydown', function (e) {
@@ -1180,7 +1192,7 @@
 
   function menuFor(n, e) {
     if (!n) { return; }
-    var index = +n.getAttribute('data-index');
+    var index = indexOf(n);
     var entry = state.entries[index];
     if (!state.chosen.has(entry.path)) { choose(index); }
     var chosen = chosenEntries();
@@ -1253,10 +1265,13 @@
 
   // ------------------------------------------------------------------ the start
 
-  if (state.volume) {
+  function start() {
+    if (!state.volume) { return; }
     load(state.volume, state.path);
-    // The tree opens the volume shown.
+    // The tree opens the volume shown (after the toolkit has set the tree up: its script starts on DOMContentLoaded too, and first).
     var first = $$('.mat-tree__item', el.tree).filter(function (i) { return i.getAttribute('data-fm-volume') === state.volume; })[0];
     if (first && window.MatUi && window.MatUi.tree) { window.MatUi.tree.expand(first); }
   }
+
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', start); } else { start(); }
 })();

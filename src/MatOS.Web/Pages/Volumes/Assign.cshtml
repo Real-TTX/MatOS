@@ -19,7 +19,7 @@
             <div class="mat-form__grid">
                 <mat-field label="App" for-id="assign-app" full="true" hint="An app of this machine. Only copy it: a new volume of yours with the same files.">
                     <select id="assign-app" name="AppId" class="mat-select">
-                        <option value="0" selected="@(Model.AppId == 0)">Only copy it (no app)</option>
+                        <option value="0" selected="@(Model.AppId == 0)">No app: only copy it</option>
                         @foreach (var (app, _) in Model.Apps)
                         {
                             <option value="@app.Id" selected="@(Model.AppId == app.Id)">@app.Name</option>
@@ -27,7 +27,8 @@
                     </select>
                 </mat-field>
 
-                <fieldset class="mat-fieldset mat-field--full" data-show-if="#assign-app" data-show-value="@ids">
+                <div class="mat-form__grid mat-field--full" data-show-if="#assign-app" data-show-value="@ids">
+                <fieldset class="mat-fieldset mat-field--full">
                     <legend class="mat-legend">As</legend>
                     <div class="mat-checks mat-checks--inline">
                         <label class="mat-check"><input type="radio" name="As" value="mount" checked="@(Model.As != "folder")" /><span class="mat-check__text">A further folder</span></label>
@@ -73,17 +74,18 @@
                         </label>
                     </div>
                 </div>
+                </div>
 
                 @if (Model.Assignable)
                 {
-                    <div class="mat-field mat-field--full" data-show-if="#assign-app" data-show-value="@ids">
+                    <div class="mat-field mat-field--full">
                         <label class="mat-check">
                             <input type="checkbox" id="assign-copy" name="CopyFirst" value="true" checked="@Model.CopyFirst" />
-                            <span class="mat-check__text">Give the app a copy, not this volume itself</span>
+                            <span class="mat-check__text">Copy it into a new volume (an app gets the copy, not this volume itself)</span>
                         </label>
                     </div>
                 }
-                <mat-field label="Name of the copy" for-id="assign-copy-name" hint="A new volume of yours on this machine; the files are copied into it (a job, it takes as long as they are large).">
+                <mat-field label="Name of the copy" for-id="assign-copy-name" data-show-if="@(Model.Assignable ? "#assign-copy" : null)" data-show-value="@(Model.Assignable ? "true" : null)" hint="A new volume of yours on this machine; the files are copied into it (a job, it takes as long as they are large).">
                     <input id="assign-copy-name" name="CopyName" value="@Model.CopyName" class="mat-input mat-mono" maxlength="63" autocomplete="off" spellcheck="false" />
                 </mat-field>
             </div>

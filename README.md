@@ -92,9 +92,13 @@ you can edit it there, and MatOS keeps your change when it updates the app.
   The log of each; the apps can be started, stopped and restarted, the engines restarted
 - **Nodes** (Settings, *Nodes*): more Docker hosts, like the VMs of a homelab, reached by SSH through MatDock. An app is installed on the node you choose,
   moved to another later, backed up and updated there; the Task Manager has a tab per node
-- **Volumes** (`/Volumes`): the volumes of the apps and your own, with their size and who uses them; make one **on this machine or a network share** (SMB or NFS of
-  your NAS), tested before it is saved, its password never shown again. An app can keep a **data folder** there (MatPhoto's photo library), chosen at the install or
-  later on the app's page. A **file explorer** for every volume: folders, upload, download, rename, move, delete, a preview of pictures and texts
+- **Volumes** (`/Volumes`): the volumes of the apps and your own, with their size and **who uses them**; make one **on this machine or a network share** (SMB or NFS of
+  your NAS), tested before it is saved, its password never shown again; give one to an app, copy it, remove the unused ones at once. **At the install** the store shows
+  every volume an app makes, what it holds and where: each new, on a volume of yours, or on a **share made right there**, and **further folders** (your NAS at
+  `/mnt/photos`, read-only or not); the same later on the app's page
+- **Files**, a real **file manager** (an app of the home screen): the volumes and shares as a tree, list or tiles, search, several chosen, uploads of any size by
+  dragging (in parts, with progress), a folder as a zip, copy and move by dragging (between volumes too), a **bin**, a preview of pictures, texts, PDFs, videos and
+  sounds, a menu on a right click and the keys of a file manager
 - **Shared links** let someone without an account open one app
 
 **Users**
@@ -191,8 +195,9 @@ With more nodes there is a tab per node.
 |---|---|---|
 | ![Volumes: your own and those of the apps, with kind, app, users and size](docs/images/volumes.png) | ![The file explorer of a volume: folders and files, upload, new folder](docs/images/files.png) | ![The preview of a picture in the file explorer](docs/images/files-preview.png) |
 
-A volume on this machine or a network share (SMB, NFS) of your NAS, tested before it is saved. An app keeps a data folder there when it offers one
-(MatPhoto's photo library). The file explorer uploads, downloads, renames, moves and deletes, and shows pictures and texts.
+A volume on this machine or a network share (SMB, NFS) of your NAS, tested before it is saved. Every volume of an app can go there, at the install or later, and
+an app can see further folders of yours. The file manager uploads (also whole folders, in parts), downloads (a folder as a zip), copies and moves by dragging, keeps
+what you delete in a bin, and shows pictures, texts, PDFs, videos and sounds.
 
 ### The engines
 

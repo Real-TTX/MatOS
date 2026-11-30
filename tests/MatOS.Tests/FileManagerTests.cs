@@ -192,6 +192,25 @@ public class FileManagerTests
     }
 
     [Fact]
+    public void A_network_share_is_mounted_without_the_files_of_the_image()
+    {
+        // Docker copies the files of an image into an empty volume; onto a share it cannot (times, owners), so a share is mounted with nocopy.
+        var yaml = Wiki.Replace("      - config:/app/config", "      - config:/app/config:z\n      - type: volume\n        source: uploads\n        target: /more", StringComparison.Ordinal);
+        var compose = Parse(new ComposeRenderer(Options).Render(Entry(yaml), App(),
+            folders: new Dictionary<string, string> { ["uploads"] = "nas", ["config"] = "nas-config", ["pgdata"] = "local-db" },
+            mounts: [new AppMount("web", "nas", "/mnt/n", true), new AppMount("web", "local-db", "/mnt/l", false)],
+            shares: new HashSet<string> { "nas", "nas-config" }));
+        var web = (IList<object>)Map(Map(compose["services"])["web"])["volumes"];
+        Assert.Contains("uploads:/app/uploads:nocopy", web);
+        Assert.Contains("config:/app/config:z,nocopy", web);
+        Assert.Equal("true", Map(Map(web.OfType<IDictionary<object, object>>().Single(m => (string)m["target"] == "/more"))["volume"])["nocopy"]);
+        Assert.Contains("matos-mount-1:/mnt/n:ro,nocopy", web);
+        Assert.Contains("matos-mount-2:/mnt/l", web);
+        // A volume of this machine keeps the files of the image.
+        Assert.Contains("pgdata:/var/lib/postgresql/data", (IList<object>)Map(Map(compose["services"])["db"])["volumes"]);
+    }
+
+    [Fact]
     public void On_another_node_there_are_no_further_folders()
     {
         var compose = Parse(new ComposeRenderer(Options).Render(Entry(), App(node: 3), mounts: [new AppMount("web", "nas", "/mnt/x", false)]));
@@ -207,12 +226,15 @@ public class FileManagerTests
     {
         var app = App();
         var own = Volume("""{"name":"nas","kind":"smb","managedBy":"matos","containers":[]}""");
-        var leftOver = Volume("""{"name":"old-app_data","kind":"local","stack":"old-app","containers":[]}""");
+        var leftOver = Volume("""{"name":"matos-old_data","kind":"local","stack":"matos-old","containers":[]}""");
+        var otherProject = Volume("""{"name":"shop_db","kind":"local","stack":"shop","containers":[]}""");
+        var anonymous = Volume("""{"name":"0f3a9c","kind":"local","containers":[]}""");
         var ofApp = Volume("""{"name":"matos-wiki_uploads","kind":"local","stack":"matos-wiki","containers":[]}""", app);
         var otherTool = Volume("""{"name":"portainer","kind":"local","managedBy":"someone","containers":[]}""");
         var driver = Volume("""{"name":"weird","kind":"other","containers":[]}""");
         var copyOfMatOS = Volume("""{"name":"restore-copy","kind":"local","managedBy":"mattiverse","containers":[]}""");
-        Assert.Equal(["nas", "restore-copy", "old-app_data"], VolumeService.Choices([leftOver, ofApp, own, otherTool, driver, copyOfMatOS]).Select(v => v.Name).ToArray());
+        Assert.Equal(["nas", "restore-copy", "matos-old_data"],
+            VolumeService.Choices([leftOver, ofApp, own, otherTool, driver, copyOfMatOS, otherProject, anonymous], "matos").Select(v => v.Name).ToArray());
     }
 
     [Fact]

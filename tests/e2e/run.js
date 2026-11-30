@@ -11,7 +11,7 @@
 // Nodes (docs/ARCHITECTURE.md "Nodes"): without more a node at an address that does not answer is added, tested and removed again. MATOS_E2E_NODE="<host>:<port>:<user>"
 // adds a real one; MATOS_E2E_NODE_CONTAINER names the container of that test node, where the key is put (docker exec), and MATOS_E2E_NODE_APP the catalog id
 // of a small app that is installed there, moved to this machine and uninstalled again (the e2e of CLAUDE.md: a docker:dind container with sshd in the shared network).
-// Volumes (docs/ARCHITECTURE.md "Volumes and the file explorer"): a volume on this machine and its files, always (it needs MatDock with apiVersion 9 and Docker here to
+// Volumes and the file manager (docs/ARCHITECTURE.md "Volumes and the file explorer", "The file manager"): a volume on this machine and its files in the file manager, always (it needs MatDock with apiVersion 11 and Docker here to
 // plant a link). MATOS_E2E_SMB="<host>:<share>:<user>:<password>" adds an SMB share (a dperson/samba container), MATOS_E2E_FOLDER_APP the catalog id of a small app
 // with a data folder (`folders`) that is installed with it on the share and uninstalled again. MATOS_E2E_ONLY=volumes runs only that section.
 // MCP (docs/ARCHITECTURE.md "MCP"): a token made in the account, the endpoint called with it, then revoked. MATOS_E2E_MCP_APP=<catalog id> also installs that app
@@ -1195,7 +1195,7 @@ async function volumes(page) {
   }
 
   const local = 'e2e-local';
-  const filesOf = (volume, path = '') => `${BASE}/Volumes/Files?volume=${volume}${path ? '&path=' + encodeURIComponent(path) : ''}`;
+  const filesOf = (volume, path = '') => `${BASE}/Files?volume=${volume}${path ? '&path=' + encodeURIComponent(path) : ''}`;
   const toast = async () => (await page.locator('.mat-toast, .mat-alert').allInnerTexts()).join(' | ');
 
   await check('volumes: a volume on this machine is made and listed as your own', async () => {
@@ -1212,97 +1212,218 @@ async function volumes(page) {
     expectTrue((await row.innerText()).includes('On this machine'), 'its kind');
   });
 
-  await check('files: a folder, an upload, the previews of a text and a picture, a download', async () => {
+  // The file manager needs MatDock with apiVersion 11: an older one gets a page that says so, and the checks of the files wait for it.
+  await page.goto(filesOf(local));
+  if (await page.locator('.mat-empty__title', { hasText: 'cannot be shown' }).count() > 0) {
+    await check('files: the file manager says MatDock is not up to date (apiVersion 11 needed), nothing else', async () => {
+      expectEqual(await page.locator('[data-fm]').count(), 0, 'no file manager');
+    });
+    await page.goto(`${BASE}/Volumes/Edit?name=${local}`);
+    await page.click('form.mat-form button.mat-btn--danger');
+    await Promise.all([page.waitForURL(u => u.pathname === '/Volumes'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+    return;
+  }
+
+  // The file manager (docs/ARCHITECTURE.md "The file manager"): js/files.js over /api/files; the checks click and type where a person would, and read the
+  // answers of the API where they make sure of what happened.
+  // Through Playwright's own requests (the cookie of the page, its anti-forgery token): an answer that is meant to be a refusal is no error in the browser's console.
+  const api = async (path, body) => {
+    const token = await page.evaluate(() => { const t = document.querySelector('[data-fm-token] input, input[name="__RequestVerificationToken"]'); return t ? t.value : ''; });
+    const r = body === undefined
+      ? await page.request.get(BASE + path)
+      : await page.request.post(BASE + path, { headers: { 'Content-Type': 'application/json', RequestVerificationToken: token }, data: JSON.stringify(body) });
+    const text = await r.text();
+    try { return { status: r.status(), ...JSON.parse(text) }; } catch (e) { return { status: r.status(), text }; }
+  };
+  const shown = async () => {
+    await page.waitForFunction(() => {
+      const s = document.querySelector('[data-fm-status]');
+      return s && s.textContent && s.textContent.indexOf('Loading') < 0 && document.querySelector('[data-fm-list]').getAttribute('aria-busy') === 'false';
+    }, null, { timeout: 30000 });
+  };
+  const row = name => page.locator('[data-fm-item]', { has: page.locator('.mv-fm__label', { hasText: new RegExp('^' + name.replace(/[.()]/g, '\\$&') + '$') }) });
+  const answerPrompt = async value => {
+    const d = page.locator('dialog.mat-dialog[open]');
+    await d.locator('input[name=value]').fill(value);
+    await d.locator('button[value=ok]').click();
+  };
+  const waitJobs = async () => page.waitForFunction(() => {
+    const s = document.querySelector('[data-fm-status]').textContent || '';
+    return !s.includes('in the background') && !/^\(\d+\/\d+\)/.test(s) && !s.startsWith('Deleting');
+  }, null, { timeout: 120000 });
+
+  await check('files: the file manager opens a volume, its tree and its path', async () => {
     await page.goto(filesOf(local));
-    expectTrue((await page.locator('.mat-empty__title').innerText()).includes('empty'), 'a new volume is empty');
-    await page.click('[data-dialog-open="files-folder"]');
-    await page.fill('#folder-name', 'docs');
-    await Promise.all([page.waitForNavigation(), page.locator('#files-folder button[type=submit]').click()]);
-    expectEqual(await page.locator('tr[data-entry="docs"]').count(), 1, 'the folder is listed: ' + await toast());
-    await page.locator('tr[data-entry="docs"] a').first().click();
-    await page.waitForURL(/path=docs/);
-    await page.click('[data-dialog-open="files-upload"]');
-    // A 1x1 PNG and a text, uploaded together.
-    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-    await page.setInputFiles('#upload-files', [
-      { name: 'hello.txt', mimeType: 'text/plain', buffer: Buffer.from('Hello from the e2e test\nline two\n') },
-      { name: 'dot.png', mimeType: 'image/png', buffer: png },
-    ]);
-    await Promise.all([page.waitForNavigation(), page.locator('#files-upload button[type=submit]').click()]);
-    expectTrue((await toast()).includes('2 files were uploaded'), 'the upload says so: ' + await toast());
-    expectEqual(await page.locator('tr[data-entry]').count(), 2, 'both are listed');
-
-    await page.locator('tr[data-entry="hello.txt"] a').first().click();
-    expectTrue((await page.locator('.mv-files__text').innerText()).includes('Hello from the e2e test'), 'the text is shown');
-    const download = await page.evaluate(async url => { const r = await fetch(url); return { status: r.status, type: r.headers.get('content-type'), body: await r.text(), disposition: r.headers.get('content-disposition') }; },
-      await page.locator('[data-file-preview] a[download]').getAttribute('href'));
-    expectEqual(download.status, 200, 'the download');
-    expectTrue(download.body.startsWith('Hello from the e2e test'), 'the download is the file');
-    expectTrue((download.disposition || '').includes('attachment'), 'it is an attachment');
-
-    await page.goto(filesOf(local, 'docs') + '&open=dot.png');
-    const img = page.locator('img.mv-files__image');
-    await img.waitFor();
-    expectTrue(await img.evaluate(i => i.complete && i.naturalWidth === 1), 'the picture is shown');
-    const raw = await page.evaluate(async url => { const r = await fetch(url); return { csp: r.headers.get('content-security-policy'), nosniff: r.headers.get('x-content-type-options') }; }, await img.getAttribute('src'));
-    expectTrue((raw.csp || '').includes('sandbox') && raw.nosniff === 'nosniff', 'a picture is served sandboxed');
+    await shown();
+    expectTrue((await page.locator('[data-fm-empty-title]').innerText()).includes('empty'), 'a new volume is empty');
+    expectEqual(await page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${local}"]`).count(), 1, 'the volume is in the tree');
+    expectTrue((await page.locator('[data-fm-crumbs]').innerText()).includes(local), 'the path starts at the volume');
+    expectTrue(await page.locator('[data-fm-bin]').isVisible(), 'a volume of MatOS has a bin');
   });
 
-  await check('files: rename, move to the top, delete with a question', async () => {
-    await page.goto(filesOf(local, 'docs') + '&rename=hello.txt');
-    await page.fill('#rename-name', 'greeting.txt');
-    await Promise.all([page.waitForNavigation(), page.locator('.mv-files__action button[type=submit]').click()]);
-    expectEqual(await page.locator('tr[data-entry="greeting.txt"]').count(), 1, 'renamed: ' + await toast());
+  await check('files: a new folder, an upload in parts with its progress, the list and the tiles', async () => {
+    await page.click('[data-fm-newfolder]');
+    await answerPrompt('docs');
+    await row('docs').waitFor();
+    await row('docs').dblclick();
+    await page.waitForURL(/path=docs/);
+    await shown();
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const big = Buffer.alloc(20 * 1024 * 1024 + 123, 7);
+    await page.setInputFiles('[data-fm-file]', [
+      { name: 'hello.txt', mimeType: 'text/plain', buffer: Buffer.from('Hello from the e2e test\nline two\n') },
+      { name: 'dot.png', mimeType: 'image/png', buffer: png },
+      { name: 'big.bin', mimeType: 'application/octet-stream', buffer: big },
+    ]);
+    await page.waitForFunction(() => document.querySelectorAll('.mv-fm__upload.is-done').length === 3, null, { timeout: 120000 });
+    await shown();
+    await page.waitForFunction(() => document.querySelectorAll('[data-fm-item]').length === 3, null, { timeout: 10000 });
+    const sizes = await api(`/api/files/list?volume=${local}&path=docs`);
+    expectEqual(sizes.entries.find(e => e.name === 'big.bin').size, big.length, 'the file of two parts is whole');
+    expectTrue(sizes.entries.every(e => !e.name.endsWith('.matos-upload')), 'no part is left over');
+    expectTrue(sizes.entries.every(e => e.modified > 1700000000), 'every entry has its time');
+    await page.click('[data-fm-view="grid"]');
+    await page.waitForFunction(() => { const i = document.querySelector('.mv-fm__tile img'); return i && i.complete && i.naturalWidth === 1; });
+    await page.click('[data-fm-view="list"]');
+  });
 
-    await page.goto(filesOf(local, 'docs') + '&move=greeting.txt');
-    await page.fill('#move-to', '');
-    await Promise.all([page.waitForNavigation(), page.locator('.mv-files__action button[type=submit]').click()]);
-    expectEqual(await page.locator('tr[data-entry="greeting.txt"]').count(), 0, 'moved away: ' + await toast());
-    await page.goto(filesOf(local));
-    expectEqual(await page.locator('tr[data-entry="greeting.txt"]').count(), 1, 'it is at the top');
+  await check('files: the preview of a text and a picture, served safely, and a part of a file', async () => {
+    await row('hello.txt').dblclick();
+    await page.waitForFunction(() => { const t = document.querySelector('#fm-preview[open] .mv-fm__previewtext'); return t && t.textContent.includes('Hello from the e2e test'); });
+    await page.click('[data-fm-preview-next]');
+    await page.locator('#fm-preview[open] .mv-fm__previewimg').waitFor();
+    await page.keyboard.press('Escape');
+    const raw = await page.evaluate(async url => { const r = await fetch(url); return { csp: r.headers.get('content-security-policy'), nosniff: r.headers.get('x-content-type-options'), type: r.headers.get('content-type') }; },
+      `/api/files/file?volume=${local}&path=docs%2Fdot.png&inline=true`);
+    expectTrue((raw.csp || '').includes('sandbox') && raw.nosniff === 'nosniff' && raw.type === 'image/png', 'a picture is served sandboxed: ' + JSON.stringify(raw));
+    const text = await page.evaluate(async url => { const r = await fetch(url); return { type: r.headers.get('content-type'), disposition: r.headers.get('content-disposition') || '' }; },
+      `/api/files/file?volume=${local}&path=docs%2Fhello.txt&inline=true`);
+    expectTrue(text.type === 'application/octet-stream' && text.disposition.startsWith('attachment'), 'a text is never served as a page: ' + JSON.stringify(text));
+    const part = await page.evaluate(async url => { const r = await fetch(url, { headers: { Range: 'bytes=10-19' } }); return { status: r.status, range: r.headers.get('content-range'), length: (await r.arrayBuffer()).byteLength }; },
+      `/api/files/file?volume=${local}&path=docs%2Fbig.bin`);
+    expectEqual(part.status, 206, 'a part of a file');
+    expectEqual(part.range, `bytes 10-19/${20 * 1024 * 1024 + 123}`, 'its range');
+    expectEqual(part.length, 10, 'its length');
+  });
 
-    // A folder cannot go into itself; a name over another is refused.
-    await page.goto(filesOf(local) + '&move=docs');
-    await page.fill('#move-to', 'docs/inner');
-    await Promise.all([page.waitForNavigation(), page.locator('.mv-files__action button[type=submit]').click()]);
-    expectTrue((await toast()).includes('cannot move into itself'), 'a folder does not move into itself: ' + await toast());
+  await check('files: rename with F2, duplicate with Ctrl+D, the menu of a right click, search, a zip', async () => {
+    await row('hello.txt').click();
+    await page.keyboard.press('F2');
+    await answerPrompt('greeting.txt');
+    await row('greeting.txt').waitFor();
+    await row('greeting.txt').click();
+    await page.keyboard.press('Control+d');
+    await row('greeting (2).txt').waitFor();
+    await row('dot.png').click({ button: 'right' });
+    expectTrue(await page.locator('[data-fm-menu]').isVisible(), 'the menu opens');
+    expectTrue((await page.locator('[data-fm-menu]').innerText()).includes('Rename'), 'with its items');
+    await page.keyboard.press('Escape');
+    expectTrue(await page.locator('[data-fm-menu]').isHidden(), 'Escape closes it');
+    await page.fill('[data-fm-search]', 'GREET');
+    await page.waitForFunction(() => document.querySelector('[data-fm-status]').textContent.startsWith('Found'), null, { timeout: 30000 });
+    expectEqual(await page.locator('[data-fm-item]').count(), 2, 'search finds both greetings');
+    await page.locator('[data-fm-search]').press('Escape');
+    await shown();
+    const zip = await page.evaluate(async url => { const r = await fetch(url); const b = new Uint8Array(await r.arrayBuffer()); return { status: r.status, type: r.headers.get('content-type'), magic: b[0] === 0x50 && b[1] === 0x4b, size: b.length }; },
+      `/api/files/zip?volume=${local}&path=docs%2Fdot.png&path=docs%2Fgreeting.txt`);
+    expectTrue(zip.status === 200 && zip.type === 'application/zip' && zip.magic, 'a zip of two: ' + JSON.stringify(zip));
+  });
 
-    await page.locator('tr[data-entry="greeting.txt"] button[aria-label^="Delete"]').click();
-    expectEqual(await page.locator('dialog.mat-dialog[open]').count(), 1, 'a dialog asks');
-    await Promise.all([page.waitForNavigation(), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
-    expectEqual(await page.locator('tr[data-entry="greeting.txt"]').count(), 0, 'deleted: ' + await toast());
+  await check('files: delete into the bin, put back, empty the bin', async () => {
+    await row('greeting (2).txt').click();
+    await page.keyboard.press('Delete');
+    await page.waitForFunction(() => ![...document.querySelectorAll('.mv-fm__label')].some(l => l.textContent === 'greeting (2).txt'), null, { timeout: 30000 });
+    await page.click('[data-fm-bin]');
+    await page.waitForFunction(() => document.querySelector('[data-fm-status]').textContent.startsWith('In the bin'), null, { timeout: 30000 });
+    expectEqual(await page.locator('[data-fm-item]').count(), 1, 'it is in the bin');
+    await page.locator('[data-fm-item]').first().click();
+    await page.click('[data-fm-act="restore"]');
+    await page.waitForFunction(() => document.querySelector('[data-fm-status]').textContent.startsWith('In the bin: 0 folders, 0 files'), null, { timeout: 30000 });
+    const back = await api(`/api/files/list?volume=${local}&path=docs`);
+    expectTrue(back.entries.some(e => e.name === 'greeting (2).txt'), 'it is back where it was');
+    await row('greeting (2).txt').count();
+    await page.goto(filesOf(local, 'docs'));
+    await shown();
+    await row('greeting (2).txt').click();
+    await page.keyboard.press('Delete');
+    await page.waitForFunction(() => ![...document.querySelectorAll('.mv-fm__label')].some(l => l.textContent === 'greeting (2).txt'), null, { timeout: 30000 });
+    await page.click('[data-fm-bin]');
+    await page.waitForFunction(() => document.querySelector('[data-fm-status]').textContent.startsWith('In the bin'), null, { timeout: 30000 });
+    await page.click('[data-fm-act="emptybin"]');
+    expectEqual(await page.locator('dialog.mat-dialog[open]').count(), 1, 'emptying asks first');
+    await page.locator('dialog.mat-dialog[open] .mat-btn--danger').click();
+    let bin = await api(`/api/files/bin?volume=${local}`);
+    for (let i = 0; i < 60 && bin.items.length > 0; i++) { await page.waitForTimeout(1000); bin = await api(`/api/files/bin?volume=${local}`); }
+    expectEqual(bin.items.length, 0, 'the bin is empty');
+  });
+
+  const other = 'e2e-other';
+  await check('files: dragged onto another volume it is copied (a job); cut and paste moves', async () => {
+    await page.goto(BASE + '/Volumes/Edit');
+    await page.fill('#Input_Name', other);
+    await page.selectOption('#Input_Kind', 'Local');
+    await Promise.all([page.waitForURL(u => u.pathname === '/Volumes'), page.click('form.mat-form button[type=submit]:not([formnovalidate]):not([formaction*="Test"])')]);
+    await page.goto(filesOf(local, 'docs'));
+    await shown();
+    await row('dot.png').dragTo(page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${other}"] > .mat-tree__row`));
+    let copied = await api(`/api/files/list?volume=${other}&path=`);
+    for (let i = 0; i < 60 && !copied.entries.some(e => e.name === 'dot.png'); i++) { await page.waitForTimeout(1000); copied = await api(`/api/files/list?volume=${other}&path=`); }
+    expectTrue(copied.entries.some(e => e.name === 'dot.png'), 'the copy is in the other volume');
+    expectEqual((await api(`/api/files/list?volume=${local}&path=docs`)).entries.filter(e => e.name === 'dot.png').length, 1, 'and the picture is still here');
+    await row('greeting.txt').click();
+    await page.keyboard.press('Control+x');
+    await page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${local}"] > .mat-tree__row`).click();
+    await shown();
+    await page.locator('[data-fm-drop]').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('Control+v');
+    let top = await api(`/api/files/list?volume=${local}&path=`);
+    for (let i = 0; i < 30 && !top.entries.some(e => e.name === 'greeting.txt'); i++) { await page.waitForTimeout(1000); top = await api(`/api/files/list?volume=${local}&path=`); }
+    expectTrue(top.entries.some(e => e.name === 'greeting.txt'), 'it was moved to the top');
   });
 
   await check('files: a path never leaves the volume, not even through a link', async () => {
-    for (const bad of ['..', '../..', 'docs/../../etc', 'C:/x']) {
-      const response = await page.goto(filesOf(local, bad));
-      expectEqual(response.status(), 404, `the path ${bad}`);
+    for (const bad of ['..', '../..', 'docs/../../etc', 'C:/x', '.matos-bin']) {
+      expectEqual((await api(`/api/files/list?volume=${local}&path=${encodeURIComponent(bad)}`)).status, 400, `the path ${bad}`);
     }
 
-    const passwd = await page.evaluate(async url => (await fetch(url)).status, `${BASE}/Volumes/Files?handler=Download&volume=${local}&path=${encodeURIComponent('../../etc/passwd')}`);
-    expectEqual(passwd, 404, 'a download outside the volume');
+    expectEqual((await api(`/api/files/file?volume=${local}&path=${encodeURIComponent('../../etc/passwd')}`)).status, 404, 'a download outside the volume');
+    expectEqual((await api('/api/files/folder', { volume: local, folder: '', name: '../x' })).status, 409, 'a name is one word');
+    expectEqual((await page.request.post(BASE + '/api/files/folder', { headers: { 'Content-Type': 'application/json' }, data: '{}' })).status(), 400, 'a change needs the token of the page');
 
     // A link inside the volume that points out of it (planted with Docker): neither listed nor read.
     execFileSync('docker', ['run', '--rm', '-v', `${local}:/data`, 'busybox:latest', 'sh', '-c', 'ln -s /etc /data/escape && ln -s /etc/passwd /data/passwd-link && ln -s docs /data/docs-link']);
-    await page.goto(filesOf(local, 'escape'));
-    expectTrue(!(await page.content()).includes('hostname'), 'the folder behind the link is not listed');
-    expectTrue(/does not exist|could not be read|leads out/.test(await toast()), 'it says why: ' + await toast());
-    const linked = await page.evaluate(async url => { const r = await fetch(url); return { disposition: r.headers.get('content-disposition'), body: await r.text() }; }, `${BASE}/Volumes/Files?handler=Download&volume=${local}&path=passwd-link`);
-    expectTrue(linked.disposition === null && !linked.body.includes('root:x:0:0'), 'a file behind a link out of the volume is not downloaded');
-    await page.goto(filesOf(local, 'docs-link'));
-    expectEqual(await page.locator('tr[data-entry="dot.png"]').count(), 1, 'a link inside the volume is followed');
+    const escape = await api(`/api/files/list?volume=${local}&path=escape`);
+    expectTrue(escape.status >= 400 && !JSON.stringify(escape).includes('hostname'), 'the folder behind the link is not listed: ' + escape.status);
+    const linkedAnswer = await page.request.get(`${BASE}/api/files/file?volume=${local}&path=passwd-link`);
+    const linked = { status: linkedAnswer.status(), body: await linkedAnswer.text() };
+    expectTrue(linked.status >= 400 && !linked.body.includes('root:x:0:0'), 'a file behind a link out of the volume is not downloaded');
+    expectTrue((await api(`/api/files/list?volume=${local}&path=docs-link`)).entries.some(e => e.name === 'dot.png'), 'a link inside the volume is followed');
   });
 
-  await check('volumes: the list and the explorer at 390 px and in dark mode', async () => {
+  await check('volumes: one volume, who uses it, give it to an app; several removed at once', async () => {
+    await page.goto(`${BASE}/Volumes/Details?name=${local}`);
+    expectTrue((await page.locator('main').innerText()).includes('Nothing uses it'), 'nothing uses it');
+    expectEqual(await page.locator('a[href^="/Volumes/Assign"]').count(), 1, 'it can be given to an app');
+    await page.goto(`${BASE}/Volumes/Assign?name=${local}`);
+    expectTrue(await page.locator('#assign-path').isHidden(), 'without an app nothing but the copy is asked');
+    await page.goto(BASE + '/Volumes?use=unused');
+    await page.locator(`tr[data-volume="${other}"] input[data-select-row]`).check();
+    expectTrue(await page.locator('[data-bulk-bar]').isVisible(), 'the bar of the chosen');
+    await page.locator('[data-bulk-bar] .mat-btn--danger').click();
+    await Promise.all([page.waitForURL(u => u.pathname === '/Volumes'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+    expectEqual(await page.locator(`tr[data-volume="${other}"]`).count(), 0, 'removed: ' + await toast());
+  });
+
+  await check('volumes: the pages of the volumes and the file manager at 390 px and in dark mode', async () => {
     for (const [width, theme] of [[390, 'light'], [1360, 'dark']]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const url of [BASE + '/Volumes', filesOf(local, 'docs'), filesOf(local, 'docs') + '&open=dot.png', `${BASE}/Volumes/Edit?name=${local}`]) {
+      for (const url of [BASE + '/Volumes', filesOf(local, 'docs'), `${BASE}/Volumes/Details?name=${local}`, `${BASE}/Volumes/Assign?name=${local}`, `${BASE}/Volumes/Edit?name=${local}`]) {
         await page.goto(url, { waitUntil: 'networkidle' });
         await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
         expectEqual(await page.locator('h1').count(), 1, url + ' h1');
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expectTrue(wide <= 1, `${url} scrolls sideways by ${wide}px at ${width}`);
-        expectEqual(await page.locator('[style]').count(), 0, url + ' inline styles');
+        expectEqual(await page.locator('[style]:not(.mat-menu):not(.mat-tree__item)').count(), 0, url + ' inline styles (the tree sets only its --mat-tree-level)');
       }
     }
 
@@ -1344,39 +1465,71 @@ async function volumes(page) {
 
     const appId = process.env.MATOS_E2E_FOLDER_APP;
     if (appId) {
-      await check(`volumes: ${appId} keeps its data folder on the share, its files show in the explorer`, async () => {
+      await check(`volumes: ${appId} at install: its volumes shown, one on the share, one on a share made right there, a further folder read-only`, async () => {
         await page.goto(`${BASE}/Store/Install?id=${appId}`);
-        await page.locator('details.mv-storepage__options > summary').click();
-        const select = page.locator('select[data-folder]').first();
-        await select.selectOption(share);
+        const appName = (await page.locator('h1').first().innerText()).trim();
+        await page.locator('details[data-storage] > summary').click();
+        const folders = page.locator('select[data-folder]');
+        expectTrue(await folders.count() >= 1, 'the volumes of the app are shown');
+        expectTrue((await page.locator('details[data-storage]').innerText()).includes('Inside the app:'), 'with where they are inside the app');
+        await folders.first().selectOption(share);
+        let second = null;
+        if (await folders.count() > 1) {
+          await folders.nth(1).selectOption('+new-share');
+          await page.locator('#new-share[open]').waitFor();
+          await page.fill('#ns-name', 'e2e-smb2');
+          await page.fill('#ns-host', smb[0]);
+          await page.fill('#ns-share', smb[1]);
+          await page.fill('#ns-user', smb[2]);
+          await page.fill('#ns-password', smb[3]);
+          await page.click('[data-new-share-submit]');
+          await page.locator('#new-share').waitFor({ state: 'hidden', timeout: 90000 });
+          expectEqual(await folders.nth(1).inputValue(), 'e2e-smb2', 'the share made in the dialog is chosen');
+          expectTrue(await page.locator('#mount-0-volume option[value="e2e-smb2"]').count() === 1, 'and offered everywhere on the page');
+          second = 'e2e-smb2';
+        }
+
+        await page.selectOption('#mount-0-volume', local);
+        await page.fill('#mount-0-path', '/mnt/e2e');
+        await page.check('#mount-0-ro');
         await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('.mv-storepage__install').first().click()]);
         await jobEnds(page, 6);
-        const slug = appId;
-        const mounts = execFileSync('docker', ['ps', '--filter', `label=matos.instance=${slug}`, '--format', '{{.Names}} {{.Mounts}}']).toString();
-        expectTrue(mounts.includes(share), 'the container mounts the share: ' + mounts);
-        await page.waitForTimeout(7000);
-        await page.goto(filesOf(share, 'out'));
-        expectEqual(await page.locator('tr[data-entry]').count(), 1, 'the file the app wrote is in the explorer');
-        await page.goto(BASE + '/Volumes');
-        expectTrue((await page.locator(`tr[data-volume="${share}"]`).innerText()).includes('Volume test'), 'the list names the app that uses it');
+        const containers = execFileSync('docker', ['ps', '--filter', `label=matos.instance=${appId}`, '--format', '{{.Names}}']).toString().split('\n').filter(Boolean);
+        const mounts = JSON.parse(execFileSync('docker', ['inspect', '--format', '{{json .Mounts}}', ...containers]).toString().split('\n').filter(Boolean).map(l => l).join('').replace(/\]\[/g, ','));
+        expectTrue(mounts.some(m => m.Name === share), 'the share is mounted: ' + JSON.stringify(mounts.map(m => m.Name)));
+        if (second) {
+          expectTrue(mounts.some(m => m.Name === second), 'the share made in the dialog is mounted');
+        }
 
-        // In use: not removed, not changed.
+        const further = mounts.find(m => m.Name === local);
+        expectTrue(further && further.Destination === '/mnt/e2e' && further.RW === false, 'the further folder is read-only at its path: ' + JSON.stringify(further));
+        await page.goto(BASE + '/Volumes');
+        expectTrue((await page.locator(`tr[data-volume="${share}"]`).innerText()).includes(appName), 'the list names the app that uses the share');
+        await page.goto(`${BASE}/Volumes/Details?name=${local}`);
+        expectTrue((await page.locator('main').innerText()).includes('Further folder'), 'the volume says which app has it as a further folder');
+
+        // In use: not removed.
         await page.goto(`${BASE}/Volumes/Edit?name=${share}`);
         await page.click('form.mat-form button.mat-btn--danger');
         await Promise.all([page.waitForNavigation(), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
         expectTrue((await toast()).includes('not removed'), 'a volume in use is not removed: ' + await toast());
 
-        // The app's page: back to its own volume (deployed again).
+        // The app's page Data folders: back to its own volumes, the further folder removed (deployed again).
         await page.goto(BASE + '/Apps');
-        const appLink = page.locator('a[href*="/Apps/Details?id="]', { hasText: 'Volume test' }).first();
+        const appLink = page.locator('a[href*="/Apps/Details?id="]', { hasText: appName }).first();
         const id = new URL(await appLink.getAttribute('href'), BASE).searchParams.get('id');
         await page.goto(`${BASE}/Apps/Folders?id=${id}`);
-        expectEqual(await page.locator('select[data-folder]').inputValue(), share, 'the page shows the choice');
-        await page.locator('select[data-folder]').selectOption('');
+        expectEqual(await folders.first().inputValue(), share, 'the page shows the choice');
+        expectEqual(await page.locator('#mount-0-path').inputValue(), '/mnt/e2e', 'and the further folder');
+        for (let i = 0; i < await folders.count(); i++) {
+          await folders.nth(i).selectOption('');
+        }
+
+        await page.locator('[data-mount-row]').first().locator('[data-mount-remove]').click();
         await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.click('form.mat-form button[type=submit]')]);
         await jobEnds(page, 6);
-        const after = execFileSync('docker', ['ps', '--filter', `label=matos.instance=${slug}`, '--format', '{{.Mounts}}']).toString();
-        expectTrue(!after.includes(share), 'the app left the share: ' + after);
+        const after = execFileSync('docker', ['ps', '--filter', `label=matos.instance=${appId}`, '--format', '{{.Mounts}}']).toString();
+        expectTrue(!after.includes(share) && !after.includes(local), 'the app left the share and the further folder: ' + after);
 
         await page.goto(`${BASE}/Apps/Uninstall?id=${id}`);
         await page.check('#DeleteData');
@@ -1384,6 +1537,11 @@ async function volumes(page) {
         await page.click('form button.mat-btn--danger');
         await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
         await jobEnds(page, 6);
+        if (second) {
+          await page.goto(`${BASE}/Volumes/Details?name=${second}`);
+          await page.locator('form button.mat-btn--danger').click();
+          await Promise.all([page.waitForURL(u => u.pathname === '/Volumes'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+        }
       });
     }
 

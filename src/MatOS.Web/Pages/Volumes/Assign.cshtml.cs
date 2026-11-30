@@ -90,7 +90,7 @@ public class AssignModel : PageModel
         }
 
         var copy = CopyFirst || !Assignable || AppId == 0;
-        var copyName = CopyName?.Trim() ?? string.Empty;
+        var copyName = string.IsNullOrWhiteSpace(CopyName) ? FreeCopyName() : CopyName.Trim();
         if (copy && !VolumePaths.IsOwnName(copyName))
         {
             ModelState.AddModelError(nameof(CopyName), "The name of the copy is lowercase letters, digits and . _ - (it starts with a letter or a digit, at most 63).");
@@ -161,7 +161,7 @@ public class AssignModel : PageModel
         }
 
         Volume = volume;
-        Assignable = VolumeService.Choices([volume]).Count == 1;
+        Assignable = _volumes.CanChoose(volume);
         Apps = (await _db.InstalledApps.AsNoTracking().Where(a => a.NodeId == null).OrderBy(a => a.Name).ToListAsync(ct))
             .Select(a => (App: a, Catalog: _catalog.Get(a.CatalogId)!))
             .Where(a => a.Catalog is { Core: false } && a.App.Lifecycle == AppLifecycle.Installed)

@@ -316,7 +316,14 @@ public sealed class FileManagerService
         foreach (var path in paths)
         {
             var id = FileBin.NewId(DateTime.UtcNow, VolumePaths.Parent(path));
-            var error = await _volumes.MoveAsync(volume, path, FileBin.ItemPath(id, VolumePaths.Leaf(path)), ct);
+            // The folder of the thing in the bin first (and the bin with it): a move makes no folder.
+            var error = await _volumes.MakeFolderAsync(volume, FileBin.ItemFolder(id), ct)
+                ?? await _volumes.MoveAsync(volume, path, FileBin.ItemPath(id, VolumePaths.Leaf(path)), ct);
+            if (error is not null)
+            {
+                await _volumes.DeleteFileAsync(volume, FileBin.ItemFolder(id), ct);
+            }
+
             if (error is not null)
             {
                 problems.Add($"{VolumePaths.Leaf(path)}: {error}");

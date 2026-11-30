@@ -39,7 +39,7 @@ else if (Model.Roots.Count == 0)
 else
 {
     <div class="mv-fm" data-fm data-part="@FileManagerService.PartBytes" data-max="@FileManagerService.MaxFileBytes" data-volume="@Model.Volume" data-path="@Model.Path">
-        <form data-fm-token>@Html.AntiForgeryToken()</form>
+        <form data-fm-token hidden>@Html.AntiForgeryToken()</form>
         <noscript><p class="mat-alert mat-alert--warning">The file manager needs JavaScript.</p></noscript>
 
         <aside class="mv-fm__side" aria-label="Volumes">

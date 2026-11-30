@@ -52,7 +52,7 @@ public class DetailsModel : PageModel
 
         Volume = volume;
         Uses = (await _volumes.ChoicesByVolumeAsync(ct)).GetValueOrDefault(volume.Name) ?? [];
-        Assignable = VolumeService.Choices([volume]).Count == 1;
+        Assignable = _volumes.CanChoose(volume);
         return Page();
     }
 

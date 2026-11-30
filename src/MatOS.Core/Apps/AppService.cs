@@ -667,7 +667,39 @@ public sealed partial class AppService
         var config = await _config.GetAsync(ct);
         app.VariablesJson = AppVariables.Serialize(catalog, variables, _protector);
         await _db.SaveChangesAsync(ct);
-        return (_files.Build(app, catalog, variables, config.PublicHost ?? "localhost", injected, ports), variables);
+        var shares = await SharesAsync(app, catalog, variables, log, ct);
+        return (_files.Build(app, catalog, variables, config.PublicHost ?? "localhost", injected, ports, shares), variables);
+    }
+
+    /// <summary>
+    /// The volumes of its choice that are network shares (MatDock says the kind): they are mounted with <c>nocopy</c>, since Docker cannot copy the files of an image
+    /// onto a share. A volume MatDock does not answer for counts as one of this machine.
+    /// </summary>
+    private async Task<IReadOnlySet<string>?> SharesAsync(InstalledApp app, CatalogApp catalog, IReadOnlyDictionary<string, string> variables, Action<string> log, CancellationToken ct)
+    {
+        var chosen = AppVariables.Folders(catalog, variables).Values.Concat(AppMounts.Volumes(AppVariables.Mounts(variables))).Distinct(StringComparer.Ordinal).ToList();
+        if (chosen.Count == 0 || app.NodeId is not null)
+        {
+            return null;
+        }
+
+        var shares = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in chosen)
+        {
+            try
+            {
+                if (await _matDock.GetVolumeAsync(name, size: false, ct) is { } volume && volume["kind"]?.GetValue<string>() is "smb" or "nfs")
+                {
+                    shares.Add(name);
+                }
+            }
+            catch (InvalidOperationException ex)
+            {
+                log($"MatDock does not say what {name} is ({ex.Message}): it is mounted as a volume of this machine.");
+            }
+        }
+
+        return shares;
     }
 
     /// <summary>The hash of the compose text as the engine stores it (an engine may re-format the YAML), falling back to what was sent.</summary>

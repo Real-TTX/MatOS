@@ -5,6 +5,8 @@
 .mv-fm { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: var(--mat-gap); align-items: start; min-height: 60vh; }
 .mv-fm__side { position: sticky; top: var(--mat-space-3); display: flex; flex-direction: column; gap: var(--mat-space-2); max-height: calc(100dvh - 2 * var(--mat-space-5));
   overflow: auto; padding: var(--mat-space-2); background: var(--mat-surface); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); }
+.mv-fm__side { grid-column: 1; grid-row: 1; }
+.mv-fm__main { grid-column: 2; grid-row: 1; }
 .mv-fm__sidetoggle { display: none; }
 .mv-fm__main { display: flex; flex-direction: column; gap: var(--mat-space-3); min-width: 0; }
 
@@ -73,6 +75,7 @@
 /* ---- A phone or a narrow window: the volumes fold away behind a button. */
 @media (max-width: 760px) {
   .mv-fm { grid-template-columns: minmax(0, 1fr); }
+  .mv-fm__side, .mv-fm__main { grid-column: 1; grid-row: auto; }
   .mv-fm__side { position: static; max-height: none; padding: var(--mat-space-1); }
   .mv-fm__sidetoggle { display: inline-flex; align-self: flex-start; }
   .mv-fm__side .mat-tree { display: none; }

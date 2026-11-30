@@ -42,7 +42,8 @@ public sealed record VolumeView(
     string? Version,
     bool HasPassword,
     bool ReadOnly,
-    string? Options)
+    string? Options,
+    string? Stack = null)
 {
     public bool InUse => Containers.Count > 0;
 
@@ -106,9 +107,12 @@ public sealed class VolumeService
     private readonly CatalogService _catalog;
     private readonly ISecretProtector _protector;
     private readonly IMemoryCache _cache;
+    private readonly string _prefix;
 
-    public VolumeService(MatDockClient client, MatDockEngine engine, MatOSDbContext db, CatalogService catalog, ISecretProtector protector, IMemoryCache cache)
+    public VolumeService(MatDockClient client, MatDockEngine engine, MatOSDbContext db, CatalogService catalog, ISecretProtector protector, IMemoryCache cache,
+        Microsoft.Extensions.Options.IOptions<Configuration.MatOSOptions> options)
     {
+        _prefix = options.Value.ProjectPrefix;
         _client = client;
         _engine = engine;
         _db = db;
@@ -183,7 +187,7 @@ public sealed class VolumeService
 
         try
         {
-            return Choices(await ListAsync(sizes: false, ct, all: true));
+            return Choices(await ListAsync(sizes: false, ct, all: true), _prefix);
         }
         catch (InvalidOperationException)
         {
@@ -191,12 +195,19 @@ public sealed class VolumeService
         }
     }
 
-    /// <summary>The volumes a data folder may be put on (<see cref="ChoicesAsync"/>), from a list of all: MatOS's own, then those no app owns.</summary>
-    public static List<VolumeView> Choices(IEnumerable<VolumeView> all)
-        => all.Where(v => v.Kind != VolumeKind.Other && (v.Ours ? v.Owner is null : v.Owner is null && v.ManagedBy is null))
+    /// <summary>
+    /// The volumes a data folder may be put on (<see cref="ChoicesAsync"/>), from a list of all: MatOS's own that no app owns, then those an app of MatOS left behind
+    /// (their compose project starts with <paramref name="prefix"/>, and the app is gone). Every other volume of the host (another project, an anonymous one) is not offered.
+    /// </summary>
+    public static List<VolumeView> Choices(IEnumerable<VolumeView> all, string prefix)
+        => all.Where(v => v.Kind != VolumeKind.Other && v.Owner is null
+                && (v.Ours || (v.ManagedBy is null && v.Stack is { } stack && stack.StartsWith(prefix + "-", StringComparison.Ordinal))))
             .OrderBy(v => v.Ours ? 0 : 1)
             .ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    /// <summary>Whether a volume can be given to an app as it is (<see cref="Choices"/>); another one is copied first.</summary>
+    public bool CanChoose(VolumeView volume) => Choices([volume], _prefix).Count == 1;
 
     /// <summary>The apps whose data folders or extra mounts are put on <paramref name="volume"/> (their choice, whether they run or not).</summary>
     public async Task<List<InstalledApp>> AppsChoosingAsync(string volume, CancellationToken ct = default)
@@ -531,7 +542,8 @@ public sealed class VolumeService
             kind == VolumeKind.Nfs ? Text("nfsVersion") : Text("smbVersion"),
             Flag("hasSmbPassword"),
             Flag("readOnly"),
-            Text("extraOptions"));
+            Text("extraOptions"),
+            stack);
     }
 
     /// <summary>The app a container belongs to by its name (<c>&lt;project&gt;-&lt;service&gt;</c>; the longest project wins).</summary>
