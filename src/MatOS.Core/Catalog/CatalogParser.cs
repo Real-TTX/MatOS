@@ -239,32 +239,33 @@ public static partial class CatalogParser
     }
 
     /// <summary>
-    /// The data folders (docs/CATALOG.md "Data folders"): each names a volume of the top-level <c>volumes</c> that a service mounts, once; its mounts are read
-    /// from the services (short <c>volume:/path[:ro]</c> or long <c>{type: volume, source, target}</c>). A folder of an external volume makes no sense: refused.
+    /// The data folders (docs/CATALOG.md "Data folders"): every named volume of the top-level <c>volumes</c> that a service mounts and that is not external. The entry's
+    /// <c>folders</c> give one its words (name, purpose, read-only) and must name a volume that is there, once; every other volume becomes a folder too, its name the
+    /// volume's and what it holds guessed from where it is mounted (<see cref="CatalogFolder.Guess"/>). An engine (<c>core</c>) keeps only the folders it names.
+    /// The mounts are read from the services (short <c>volume:/path[:ro]</c> or long <c>{type: volume, source, target}</c>).
     /// </summary>
     private static void ReadFolders(CatalogApp app, string yaml, string source)
     {
         app.Folders ??= new List<CatalogFolder>();
-        if (app.Folders.Count == 0)
-        {
-            return;
-        }
-
         var root = GenericDeserializer.Deserialize<object>(yaml) as IDictionary<object, object>;
         var declared = root is not null && root.TryGetValue("volumes", out var volumesRaw) && volumesRaw is IDictionary<object, object> volumes ? volumes : new Dictionary<object, object>();
         var services = root is not null && root.TryGetValue("services", out var servicesRaw) && servicesRaw is IDictionary<object, object> s ? s : new Dictionary<object, object>();
+        static bool IsExternal(object? definition)
+            => definition is IDictionary<object, object> map && map.TryGetValue("external", out var external) && external?.ToString() is "true" or "True";
+
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var folder in app.Folders)
         {
             folder.Volume = folder.Volume?.Trim() ?? string.Empty;
             folder.Name = folder.Name?.Trim() ?? string.Empty;
             folder.Purpose = string.IsNullOrWhiteSpace(folder.Purpose) ? null : folder.Purpose.Trim();
+            folder.Declared = true;
             if (!declared.ContainsKey(folder.Volume))
             {
                 throw new FormatException($"{source}: folders: '{folder.Volume}' is not a volume of the compose file (its top-level volumes).");
             }
 
-            if (declared[folder.Volume] is IDictionary<object, object> definition && definition.TryGetValue("external", out var external) && external?.ToString() is "true" or "True")
+            if (IsExternal(declared[folder.Volume]))
             {
                 throw new FormatException($"{source}: folders: '{folder.Volume}' is an external volume already.");
             }
@@ -279,34 +280,69 @@ public static partial class CatalogParser
                 throw new FormatException($"{source}: folders: '{folder.Volume}' is named twice.");
             }
 
-            foreach (var (serviceName, serviceRaw) in services)
-            {
-                if (serviceRaw is not IDictionary<object, object> service || !service.TryGetValue("volumes", out var mountsRaw) || mountsRaw is not IList<object> mounts)
-                {
-                    continue;
-                }
-
-                foreach (var mount in mounts)
-                {
-                    var target = mount switch
-                    {
-                        string text when text.Split(':') is { Length: >= 2 } parts && parts[0] == folder.Volume => parts[1],
-                        IDictionary<object, object> map when map.TryGetValue("source", out var src) && src?.ToString() == folder.Volume
-                            && map.TryGetValue("target", out var dst) => dst?.ToString(),
-                        _ => null,
-                    };
-                    if (target is not null)
-                    {
-                        folder.Mounts.Add($"{serviceName}:{target}");
-                    }
-                }
-            }
-
+            folder.Mounts.AddRange(MountsOf(services, folder.Volume));
             if (folder.Mounts.Count == 0)
             {
                 throw new FormatException($"{source}: folders: no service mounts the volume '{folder.Volume}'.");
             }
+
+            folder.Kind = CatalogFolder.Guess(folder.Mounts);
         }
+
+        if (app.Core)
+        {
+            return;
+        }
+
+        foreach (var (key, definition) in declared)
+        {
+            var volume = key?.ToString() ?? string.Empty;
+            if (volume.Length == 0 || seen.Contains(volume) || IsExternal(definition))
+            {
+                continue;
+            }
+
+            var mounts = MountsOf(services, volume);
+            if (mounts.Count == 0)
+            {
+                continue;
+            }
+
+            var kind = CatalogFolder.Guess(mounts);
+            var folder = new CatalogFolder { Volume = volume, Name = volume, Kind = kind, Purpose = CatalogFolder.Describe(kind, mounts) };
+            folder.Mounts.AddRange(mounts);
+            app.Folders.Add(folder);
+        }
+    }
+
+    /// <summary>Where the services mount a named volume: <c>service:/path</c>.</summary>
+    private static List<string> MountsOf(IDictionary<object, object> services, string volume)
+    {
+        var result = new List<string>();
+        foreach (var (serviceName, serviceRaw) in services)
+        {
+            if (serviceRaw is not IDictionary<object, object> service || !service.TryGetValue("volumes", out var mountsRaw) || mountsRaw is not IList<object> mounts)
+            {
+                continue;
+            }
+
+            foreach (var mount in mounts)
+            {
+                var target = mount switch
+                {
+                    string text when text.Split(':') is { Length: >= 2 } parts && parts[0] == volume => parts[1],
+                    IDictionary<object, object> map when map.TryGetValue("source", out var src) && src?.ToString() == volume
+                        && map.TryGetValue("target", out var dst) => dst?.ToString(),
+                    _ => null,
+                };
+                if (target is not null)
+                {
+                    result.Add($"{serviceName}:{target}");
+                }
+            }
+        }
+
+        return result;
     }
 
     private static CatalogPort? ParsePort(object? definition)

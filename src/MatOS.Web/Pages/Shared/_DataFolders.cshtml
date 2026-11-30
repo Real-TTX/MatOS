@@ -1,20 +1,131 @@
 @model MatOS.Web.Support.DataFoldersView
-@* The data folders of an app (docs/CATALOG.md "Data folders"): each on the app's own volume (the default) or on a volume of MatOS. *@
-@foreach (var folder in Model.Folders)
-{
-    var chosen = Model.Values.GetValueOrDefault(folder.Key) ?? string.Empty;
-    var hint = (folder.Purpose is null ? string.Empty : folder.Purpose + " ") + $"Inside the app: {MatOS.Web.Support.DataFoldersView.MountsOf(folder)}" + (folder.ReadOnly ? ", read-only." : ".");
-    <mat-field label="@folder.Name" for-id="folder-@folder.Key" hint="@hint" full="true">
-        <select id="folder-@folder.Key" name="Values[@folder.Key]" class="mat-select" data-folder="@folder.Volume">
-            <option value="" selected="@(chosen.Length == 0)">Its own volume (on this machine)</option>
-            @foreach (var volume in Model.Choices)
-            {
-                <option value="@volume.Name" selected="@(chosen == volume.Name)">@MatOS.Web.Support.DataFoldersView.Label(volume)</option>
-            }
-            @if (chosen.Length > 0 && Model.Choices.All(v => v.Name != chosen))
-            {
-                <option value="@chosen" selected>@chosen (not found)</option>
-            }
-        </select>
-    </mat-field>
+@using MatOS.Web.Support
+@*
+    Where an app keeps its data (docs/ARCHITECTURE.md "Volumes and the file explorer"): every volume the app makes, what it is for and where it is inside the app,
+    each on a new volume of its own (the default), a volume of MatOS (on this machine or a network share), another volume of this machine, or a new share made right
+    here (js/volumes.js, _NewShareDialog). Below them the further folders: a volume at a path of the person's choosing (an SMB drive at /mnt/photos), read-only or not.
+*@
+@{
+    async Task VolumeOptions(string chosen, bool own)
+    {
+        if (own)
+        {
+            <option value="" selected="@(chosen.Length == 0)">A new volume of its own, on this machine</option>
+        }
+        else
+        {
+            <option value="" selected="@(chosen.Length == 0)">Choose a volume</option>
+        }
+
+        if (Model.Ours.Any())
+        {
+            <optgroup label="Volumes of MatOS">
+                @foreach (var volume in Model.Ours)
+                {
+                    <option value="@volume.Name" selected="@(chosen == volume.Name)">@DataFoldersView.Label(volume)</option>
+                }
+            </optgroup>
+        }
+
+        if (Model.Others.Any())
+        {
+            <optgroup label="Other volumes on this machine">
+                @foreach (var volume in Model.Others)
+                {
+                    <option value="@volume.Name" selected="@(chosen == volume.Name)">@DataFoldersView.Label(volume)</option>
+                }
+            </optgroup>
+        }
+
+        if (chosen.Length > 0 && Model.Choices.All(v => v.Name != chosen))
+        {
+            <option value="@chosen" selected>@chosen (not found)</option>
+        }
+
+        if (!Model.Remote)
+        {
+            <option value="@DataFoldersView.NewShare">A new network share…</option>
+        }
+    }
 }
+
+<div class="mat-field mat-field--full mv-volumes" data-volume-choices>
+    @if (Model.Remote)
+    {
+        <p class="mat-hint">On another node the app keeps its data in volumes of its own there: the volumes of MatOS are on this machine.</p>
+    }
+
+    @if (Model.Folders.Count == 0)
+    {
+        <p class="mat-muted">The app makes no volume of its own.</p>
+    }
+    else
+    {
+        <ul class="mat-listgroup mv-volumes__list" aria-label="The volumes of the app">
+            @foreach (var folder in Model.Folders)
+            {
+                var chosen = Model.Values.GetValueOrDefault(folder.Key) ?? string.Empty;
+                <li class="mat-listgroup__item mv-volumes__item">
+                    <mat-field label="@folder.Name" for-id="folder-@folder.Key" hint="@DataFoldersView.Hint(folder)" full="true">
+                        <select id="folder-@folder.Key" name="Values[@folder.Key]" class="mat-select" data-folder="@folder.Volume" data-volume-select disabled="@Model.Remote">
+                            @{ await VolumeOptions(chosen, own: true); }
+                        </select>
+                    </mat-field>
+                </li>
+            }
+        </ul>
+    }
+
+    @if (!Model.Remote)
+    {
+        <h3 class="mat-label mv-volumes__more">Further folders</h3>
+        <p class="mat-hint">Show the app another volume too, a share of your NAS for example, at a folder of your choosing.</p>
+        <ul class="mat-listgroup mv-volumes__list" data-mount-rows>
+            @{ var i = 0; }
+            @foreach (var row in Model.Rows)
+            {
+                <li class="mat-listgroup__item mv-volumes__mount" data-mount-row>
+                    <div class="mat-form__grid">
+                        @if (Model.Services.Count > 1)
+                        {
+                            <div class="mat-field">
+                                <label class="mat-label" for="mount-@i-service">Part of the app</label>
+                                <select class="mat-select" id="mount-@i-service" name="Mounts[@i].Service" data-mount-field="Service">
+                                    @foreach (var service in Model.Services)
+                                    {
+                                        <option value="@service" selected="@(row.Service == service)">@service</option>
+                                    }
+                                </select>
+                            </div>
+                        }
+                        else
+                        {
+                            <input type="hidden" name="Mounts[@i].Service" value="@(Model.Services.FirstOrDefault())" data-mount-field="Service" />
+                        }
+                        <div class="mat-field">
+                            <label class="mat-label" for="mount-@i-volume">Volume</label>
+                            <select class="mat-select" id="mount-@i-volume" name="Mounts[@i].Volume" data-mount-field="Volume" data-volume-select>
+                                @{ await VolumeOptions(row.Volume ?? string.Empty, own: false); }
+                            </select>
+                        </div>
+                        <div class="mat-field">
+                            <label class="mat-label" for="mount-@i-path">Folder inside the app</label>
+                            <input class="mat-input mat-mono" id="mount-@i-path" name="Mounts[@i].Path" value="@row.Path" placeholder="/mnt/photos" autocomplete="off" spellcheck="false" data-mount-field="Path" />
+                        </div>
+                        <div class="mat-field mv-volumes__ro">
+                            <label class="mat-check">
+                                <input type="checkbox" id="mount-@i-ro" name="Mounts[@i].ReadOnly" value="true" checked="@row.ReadOnly" data-mount-field="ReadOnly" />
+                                <span class="mat-check__text">Read-only</span>
+                            </label>
+                            <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon" data-mount-remove aria-label="Remove this folder" hidden>@Ui.Icon("trash")</button>
+                        </div>
+                    </div>
+                </li>
+                i++;
+            }
+        </ul>
+        <div class="mat-btn-row mat-btn-row--plain">
+            <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-mount-add hidden>@Ui.Icon("plus")<span>Add a folder</span></button>
+        </div>
+    }
+</div>

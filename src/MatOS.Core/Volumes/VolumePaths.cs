@@ -99,7 +99,7 @@ public static partial class VolumePaths
     public static bool IsInside(string target, string folder)
         => folder.Length > 0 && (target == folder || target.StartsWith(folder + "/", StringComparison.Ordinal));
 
-    /// <summary>What the explorer can show of a file by its name: a picture, a text, or nothing (download only).</summary>
+    /// <summary>What the file manager can show of a file by its name: a picture, a text, a PDF, a video, a sound, or nothing (download only).</summary>
     public static FilePreview PreviewOf(string name)
     {
         var dot = name.LastIndexOf('.');
@@ -109,7 +109,23 @@ public static partial class VolumePaths
             return FilePreview.Image;
         }
 
+        if (MediaTypes.TryGetValue(ext, out var media))
+        {
+            return media.Preview;
+        }
+
         return TextExtensions.Contains(ext) || (dot < 0 && name.Length > 0) || name.StartsWith('.') ? FilePreview.Text : FilePreview.None;
+    }
+
+    /// <summary>
+    /// The media type the browser shows a file in by itself (a picture, a PDF, a video, a sound), or null: such a file is served as it is, every other one only as
+    /// a download.
+    /// </summary>
+    public static string? InlineType(string name)
+    {
+        var dot = name.LastIndexOf('.');
+        var ext = dot >= 0 ? name[(dot + 1)..].ToLowerInvariant() : string.Empty;
+        return ImageTypes.TryGetValue(ext, out var image) ? image : MediaTypes.TryGetValue(ext, out var media) ? media.Type : null;
     }
 
     /// <summary>The media type of a picture by its extension (only the ones a browser shows in an <c>img</c>), or null.</summary>
@@ -132,6 +148,24 @@ public static partial class VolumePaths
         ["ico"] = "image/x-icon",
     };
 
+    private static readonly Dictionary<string, (string Type, FilePreview Preview)> MediaTypes = new(StringComparer.Ordinal)
+    {
+        ["pdf"] = ("application/pdf", FilePreview.Pdf),
+        ["mp4"] = ("video/mp4", FilePreview.Video),
+        ["m4v"] = ("video/mp4", FilePreview.Video),
+        ["mov"] = ("video/mp4", FilePreview.Video),
+        ["webm"] = ("video/webm", FilePreview.Video),
+        ["ogv"] = ("video/ogg", FilePreview.Video),
+        ["mp3"] = ("audio/mpeg", FilePreview.Audio),
+        ["m4a"] = ("audio/mp4", FilePreview.Audio),
+        ["aac"] = ("audio/aac", FilePreview.Audio),
+        ["ogg"] = ("audio/ogg", FilePreview.Audio),
+        ["oga"] = ("audio/ogg", FilePreview.Audio),
+        ["opus"] = ("audio/ogg", FilePreview.Audio),
+        ["wav"] = ("audio/wav", FilePreview.Audio),
+        ["flac"] = ("audio/flac", FilePreview.Audio),
+    };
+
     private static readonly HashSet<string> TextExtensions = new(StringComparer.Ordinal)
     {
         "txt", "md", "log", "csv", "tsv", "json", "xml", "yml", "yaml", "toml", "ini", "conf", "cfg", "env", "properties", "html", "htm", "css", "js", "ts",
@@ -145,4 +179,7 @@ public enum FilePreview
     None,
     Image,
     Text,
+    Pdf,
+    Video,
+    Audio,
 }

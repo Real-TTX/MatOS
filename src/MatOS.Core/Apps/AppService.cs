@@ -187,7 +187,7 @@ public sealed partial class AppService
         }
 
         var variables = AppVariables.Resolve(catalog, request.Values, existing: null, errors);
-        if (node is not null && AppVariables.Folders(catalog, variables).Count > 0)
+        if (node is not null && (AppVariables.Folders(catalog, variables).Count > 0 || AppVariables.Mounts(variables).Count > 0))
         {
             errors.Add("On another node the data folders stay the app's own volumes (the volumes of MatOS are on this machine).");
         }
@@ -375,26 +375,32 @@ public sealed partial class AppService
     // ------------------------------------------------------------------ the data folders (docs/CATALOG.md "Data folders")
 
     /// <summary>
-    /// Saves where the data folders of an app are (<see cref="CatalogFolder.Key"/> → the name of a volume, empty for the app's own). Returns the reasons it was refused;
+    /// Saves where the data folders of an app are (<see cref="CatalogFolder.Key"/> → the name of a volume, empty for the app's own) and, when <paramref name="choices"/> has
+    /// <see cref="AppMounts.Key"/>, its extra mounts. Returns the reasons it was refused;
     /// the app is deployed again by <see cref="RunRedeployAsync"/>. The files of the old place are not moved.
     /// </summary>
     public async Task<IReadOnlyList<string>> SetFoldersAsync(long appId, IReadOnlyDictionary<string, string?> choices, CancellationToken ct = default)
     {
         var app = await RequireAsync(appId, ct);
         var catalog = _catalog.Get(app.CatalogId);
-        if (catalog is null || catalog.Folders.Count == 0)
+        if (catalog is null)
         {
-            return ["This app has no data folders that can be put elsewhere."];
+            return ["The catalog entry of this app no longer exists."];
         }
 
         var errors = new List<string>();
-        if (app.NodeId is not null && catalog.Folders.Any(f => !string.IsNullOrEmpty(choices.GetValueOrDefault(f.Key))))
+        if (app.NodeId is not null && (catalog.Folders.Any(f => !string.IsNullOrEmpty(choices.GetValueOrDefault(f.Key))) || !string.IsNullOrEmpty(choices.GetValueOrDefault(AppMounts.Key))))
         {
             errors.Add("The app runs on another node: its data folders stay its own volumes there (the volumes of MatOS are on this machine).");
         }
 
         var existing = AppVariables.Deserialize(catalog, app.VariablesJson, _protector);
         var input = catalog.Folders.ToDictionary(f => f.Key, f => (string?)(choices.GetValueOrDefault(f.Key) ?? string.Empty));
+        if (choices.TryGetValue(AppMounts.Key, out var mounts))
+        {
+            input[AppMounts.Key] = mounts ?? string.Empty;
+        }
+
         var variables = AppVariables.Resolve(catalog, input, existing, errors);
         if (errors.Count > 0)
         {
@@ -417,6 +423,11 @@ public sealed partial class AppService
         {
             var chosen = variables.GetValueOrDefault(folder.Key);
             log($"{folder.Name}: {(string.IsNullOrEmpty(chosen) ? "the app's own volume" : "the volume " + chosen)}{(folder.ReadOnly && !string.IsNullOrEmpty(chosen) ? " (read-only)" : string.Empty)}.");
+        }
+
+        foreach (var mount in AppVariables.Mounts(variables))
+        {
+            log($"Also: {mount.Describe()}.");
         }
 
         var engine = _engines.For(app);

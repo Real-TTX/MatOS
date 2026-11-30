@@ -1,0 +1,118 @@
+@page
+@model MatOS.Web.Pages.Volumes.DetailsModel
+@using MatOS.Core.Volumes
+@{
+    var v = Model.Volume;
+    ViewData["Title"] = v.Name;
+    ViewData["PageSub"] = v.Description ?? v.KindLabel;
+    ViewData["Crumbs"] = Crumbs.Of(("Volumes", "/Volumes"), (v.Name, null));
+    ViewData["Width"] = "narrow";
+}
+
+@* docs/ARCHITECTURE.md "Volumes and the file explorer": one volume, who uses it and what can be done with it. *@
+<div class="mat-card">
+    <div class="mat-card__head">
+        <icon name="@(v.IsShare ? "server" : "hard-drive")" />
+        <h2 class="mat-card__title">@v.KindLabel</h2>
+        @if (v.Ours)
+        {
+            <span class="mat-pill mat-pill--info">Your own</span>
+        }
+        else if (v.Owner is { } owner)
+        {
+            <span class="mat-pill">Of @owner.Name</span>
+        }
+        @if (v.ReadOnly)
+        {
+            <span class="mat-pill mat-pill--warn">Read-only</span>
+        }
+    </div>
+    <div class="mat-card__body">
+        <dl class="mat-kv">
+            <dt>Where</dt>
+            <dd class="@(v.IsShare ? "mat-mono mat-text-break" : null)">@v.Address</dd>
+            <dt>Size</dt>
+            <dd>@(v.SizeBytes is { } size ? Format.Size(size) : v.IsShare ? "Counted on the share" : "Not known")</dd>
+            @if (!string.IsNullOrEmpty(v.CreatedAt) && DateTimeOffset.TryParse(v.CreatedAt, out var created))
+            {
+                <dt>Made</dt>
+                <dd><time datetime="@created.ToString("o")">@Format.DateTimeLocal(created.UtcDateTime)</time></dd>
+            }
+            <dt>Made by</dt>
+            <dd>@(v.Ours ? "MatOS" : v.Owner is { } app ? $"{app.Name} (when it was installed)" : v.ManagedBy is { } by ? by : "Not MatOS (it stays as it is)")</dd>
+        </dl>
+    </div>
+</div>
+
+<section class="mat-card" aria-labelledby="volume-uses">
+    <div class="mat-card__head"><icon name="layers" /><h2 class="mat-card__title" id="volume-uses">Who uses it</h2></div>
+    @if (v.Owner is null && Model.Uses.Count == 0 && v.Containers.Count == 0)
+    {
+        <div class="mat-empty">
+            <span class="mat-empty__icon"><icon name="hard-drive" /></span>
+            <div class="mat-empty__title">Nothing uses it</div>
+            <p>@(v.Ours ? "Give it to an app, or remove it when you do not need it any more." : "MatOS did not make it, so it does not remove it either.")</p>
+        </div>
+    }
+    else
+    {
+        <div class="mat-table-wrap">
+            <table class="mat-table">
+                <caption class="mat-sr-only">Who uses the volume</caption>
+                <thead><tr><th scope="col">App</th><th scope="col">As</th></tr></thead>
+                <tbody>
+                    @if (v.Owner is { } own)
+                    {
+                        <tr>
+                            <td data-label="App"><a href="/Apps/Details?id=@own.Id">@own.Name</a></td>
+                            <td data-label="As">Its own volume</td>
+                        </tr>
+                    }
+                    @foreach (var use in Model.Uses)
+                    {
+                        <tr>
+                            <td data-label="App"><a href="/Apps/Details?id=@use.App.Id">@use.App.Name</a></td>
+                            <td data-label="As">@(use.Mount is null ? $"Data folder: {use.What}" : $"Further folder: {use.What}") · <a href="/Apps/Folders?id=@use.App.Id">Change</a></td>
+                        </tr>
+                    }
+                    @foreach (var container in v.Containers.Where(c => v.Owner is null || !c.StartsWith(v.Owner.ProjectName + "-", StringComparison.Ordinal)).Where(c => Model.Uses.All(u => !c.StartsWith(u.App.ProjectName + "-", StringComparison.Ordinal))))
+                    {
+                        <tr>
+                            <td data-label="App" class="mat-mono">@container</td>
+                            <td data-label="As">A container that runs now</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+<div class="mat-btn-row">
+    <a href="/Files?volume=@Uri.EscapeDataString(v.Name)" class="mat-btn mat-btn--primary"><icon name="folder-open" /><span>Files</span></a>
+    <a href="/Volumes/Assign?name=@Uri.EscapeDataString(v.Name)" class="mat-btn mat-btn--secondary"><icon name="link" /><span>@(Model.Assignable ? "Give to an app" : "Copy for another app")</span></a>
+    @if (v.IsShare)
+    {
+        <form method="post" asp-page-handler="Test" asp-route-name="@v.Name">
+            <button type="submit" class="mat-btn mat-btn--secondary"><icon name="plug" /><span>Test</span></button>
+        </form>
+    }
+    @if (v.Ours && v.IsShare)
+    {
+        <a href="/Volumes/Edit?name=@Uri.EscapeDataString(v.Name)" class="mat-btn mat-btn--secondary"><icon name="edit" /><span>Change</span></a>
+    }
+    <a href="/Volumes" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+    @if (Model.Removable)
+    {
+        <span class="mat-btn-row__spacer"></span>
+        <form method="post" asp-page-handler="Delete" asp-route-name="@v.Name">
+            <button type="submit" class="mat-btn mat-btn--danger"
+                    data-confirm="@(v.IsShare ? $"Remove the volume “{v.Name}”? The files stay on the share; MatOS only forgets the connection." : $"Remove the volume “{v.Name}” with all its files? This cannot be undone.")"
+                    data-confirm-ok="Remove" data-confirm-danger><icon name="trash" /><span>Remove</span></button>
+        </form>
+    }
+</div>
+@if (!v.Ours)
+{
+    <p class="mat-hint">MatOS removes only the volumes it made. @(v.Owner is { } o ? $"This one goes with {o.Name} when it is removed with its data." : string.Empty)</p>
+}
