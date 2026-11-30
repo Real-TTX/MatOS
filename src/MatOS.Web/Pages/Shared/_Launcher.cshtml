@@ -197,6 +197,41 @@
         <div class="os-menu__foot">@Ui.App.Name @AppVersion.Current</div>
     </div>
 
+    @* The panel MatOS: everything of the status bar where there is none (a phone shows its own clock, so the home screen draws no status bar there). The app
+       MatOS (the planet, Support/Launcher.MatOSKey) opens it: the person, the notifications, what runs, the theme, then the menu of MatOS, the settings and the
+       account (js/os.js copies the entries of the menus above into data-os-center-list when it opens, so the menus stay the one place they are written). *@
+    <div class="os-center" id="os-center" role="dialog" aria-modal="true" aria-labelledby="os-center-title" hidden>
+        <div class="os-center__sheet" data-os-center-sheet>
+            <div class="os-center__head">
+                <img class="os-center__logo" src="/img/logo.svg" alt="" width="40" height="40" />
+                <div class="os-center__title"><h2 id="os-center-title">@name</h2><small>@Ui.App.Name @AppVersion.Current</small></div>
+                <button type="button" class="os-center__close" data-os-center-close aria-label="Close" title="Close">@Ui.Icon("x")</button>
+            </div>
+            <a class="os-center__person" href="/Account/Profile" data-window="/Account/Profile" data-title="Account">
+                <span class="os-avatar" aria-hidden="true">@Ui.Initials(displayName)</span>
+                <span><strong>@displayName</strong><small>@User.GetUsername() · @role</small></span>
+                @Ui.Icon("chevron-right")
+            </a>
+            <div class="os-center__tiles">
+                <a class="os-center__tile" href="/Notifications" data-window="/Notifications" data-title="Notifications" data-os-center-bell>
+                    @Ui.Icon("bell")<span>Notifications</span><span class="os-bell__count" data-os-bell-count hidden="@(unread == 0)">@(unread > 99 ? "99+" : unread.ToString())</span>
+                </a>
+                @if (isAdmin)
+                {
+                    <a class="os-center__tile" href="/Jobs" data-window="/Jobs" data-title="Activity">
+                        @Ui.Icon("activity")<span>@(activeJobs == 0 ? "Nothing runs" : activeJobs == 1 ? "1 task runs" : $"{activeJobs} tasks run")</span>
+                    </a>
+                }
+            </div>
+            <div class="os-center__theme" role="group" aria-label="Theme">
+                <button type="button" data-theme-set="system" data-theme-save-url="/api/theme" aria-pressed="false">@Ui.Icon("monitor")<span>System</span></button>
+                <button type="button" data-theme-set="light" data-theme-save-url="/api/theme" aria-pressed="false">@Ui.Icon("sun")<span>Light</span></button>
+                <button type="button" data-theme-set="dark" data-theme-save-url="/api/theme" aria-pressed="false">@Ui.Icon("moon")<span>Dark</span></button>
+            </div>
+            <div class="os-center__list" data-os-center-list></div>
+        </div>
+    </div>
+
     @if (!string.IsNullOrEmpty(flash) && !flashIsError)
     {
         <div data-toast="@flash" data-tone="success" hidden></div>

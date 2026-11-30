@@ -46,4 +46,14 @@ public static partial class Ui
         /// <summary>The accent as the toolkit registry has it; it colours the bar of the browser. A unit test compares it with <c>matui.css</c>.</summary>
         public const string Accent = "#8558ec";
     }
+
+    /// <summary>
+    /// The colour of the bar of the browser on the home screen, and of the title bar of MatOS installed as an app: the colour of its status bar, so the two
+    /// read as one bar (<c>--os-chrome</c> in <c>css/os.css</c>, which <c>js/os.js</c> keeps current after the first paint; a unit test holds them together).
+    /// </summary>
+    public static class Chrome
+    {
+        public const string Light = "#f6f6f8";
+        public const string Dark = "#1c1c20";
+    }
 }

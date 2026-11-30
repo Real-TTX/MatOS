@@ -359,6 +359,7 @@
       if (w.entry) { w.entry.classList.toggle('is-front', w === top); }
     });
     body.classList.toggle('os-has-window', !!top);
+    paintChrome();
     if (activeName) { activeName.textContent = top ? top.title : ''; }
     renderBar();
     markRunning(top);
@@ -374,7 +375,52 @@
     var t = html.getAttribute('data-theme');
     if (t) { doc.documentElement.setAttribute('data-theme', t); } else { doc.documentElement.removeAttribute('data-theme'); }
   }
-  new MutationObserver(function () { wins.forEach(syncTheme); }).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(function () { wins.forEach(syncTheme); paintChrome(); }).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
+
+  // The bar of the browser, and the title bar of MatOS installed as an app, take the colour of the status bar (--os-chrome in css/os.css: light, dark, and
+  // on a phone the colour of the window that fills the screen), so the two read as one bar. _Head writes the first colour (one per scheme while the theme is
+  // System); from here on one <meta name="theme-color"> without a media query follows the theme, the scheme of the device and the windows.
+  var chromeMeta = null;
+  function paintChrome() {
+    var colour = getComputedStyle(body).getPropertyValue('--os-chrome').trim();
+    if (!colour) { return; }
+    if (!chromeMeta) {
+      $$('meta[name="theme-color"]').forEach(function (m) { m.parentNode.removeChild(m); });
+      chromeMeta = document.createElement('meta');
+      chromeMeta.setAttribute('name', 'theme-color');
+      document.head.appendChild(chromeMeta);
+    }
+    if (chromeMeta.getAttribute('content') !== colour) { chromeMeta.setAttribute('content', colour); }
+  }
+  var darkScheme = window.matchMedia('(prefers-color-scheme: dark)');
+  if (darkScheme.addEventListener) { darkScheme.addEventListener('change', paintChrome); }
+  if (phone.addEventListener) { phone.addEventListener('change', paintChrome); }
+  paintChrome();
+
+  // Fitted again to the screen: the insets of the device (the safe area of a notch, the clock of a phone, an installed app drawn edge to edge) and the height
+  // of the screen are not always final when an installed app paints first (an app started from the home screen of a phone, or brought back), and a browser
+  // may keep what it measured then until something changes the style of the page. The class os-refit asks for the styles of the page anew (css/os.css), the
+  // windows take their places in the new area, and the bar of the browser its colour.
+  var refitting = 0;
+  function refit() {
+    if (refitting) { return; }
+    refitting = requestAnimationFrame(function () {
+      body.classList.add('os-refit');
+      requestAnimationFrame(function () {
+        body.classList.remove('os-refit');
+        refitting = 0;
+        wins.forEach(function (w) { clampRect(w.rect); place(w); });
+        paintChrome();
+      });
+    });
+  }
+  window.addEventListener('pageshow', refit);
+  window.addEventListener('orientationchange', refit);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { refit(); } });
+  if (window.visualViewport) { window.visualViewport.addEventListener('resize', refit); }
+  var standalone = window.matchMedia('(display-mode: standalone)');
+  if (standalone.addEventListener) { standalone.addEventListener('change', refit); }
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(refit); }
 
   function create(app, url, opts) {
     var el = template.content.firstElementChild.cloneNode(true);
@@ -709,6 +755,9 @@
     // Back with the drawer open closes it (as on a phone); the step the drawer took itself away is no step of the windows
     if (drawerPop) { drawerPop = false; return; }
     if (drawerOpen()) { closeDrawer('back'); return; }
+    // the same for the panel MatOS
+    if (centerPop) { centerPop = false; return; }
+    if (centerOpen()) { closeCenter('back'); return; }
     var h = location.hash;
     if (h.length > 2 && h.charAt(1) === '/') {
       var path;
@@ -1180,8 +1229,10 @@
     save();
   }
 
+  // MatOS itself (the planet, data-os-fixed: Support/Launcher.MatOSKey) cannot leave the home screen: never off it, never out of the dock, never into a folder.
+  function fixed(el) { return !!el && !!el.hasAttribute && el.hasAttribute('data-os-fixed'); }
   function hide(el) {
-    if (!hiddenBox) { return; }
+    if (!hiddenBox || fixed(el)) { return; }
     mine();
     var at = snapshot();
     $$(':scope > .os-remove, :scope > .os-resize', el).forEach(function (b) { b.remove(); });
@@ -1254,7 +1305,7 @@
     dockChanged();
   }
   function removeFromDock(el) {
-    if (!el || !dockSpare) { return; }
+    if (!el || !dockSpare || fixed(el)) { return; }
     var at = dockSnapshot();
     $$(':scope > .os-remove', el).forEach(function (b) { b.remove(); });
     el.classList.remove('is-placeholder');
@@ -1675,7 +1726,7 @@
 
   // The minus of a thing while editing: off the home screen, or (an icon of the dock) out of the dock.
   function addRemove(el, ofDock) {
-    if ($(':scope > .os-remove', el)) { return; }
+    if (fixed(el) || $(':scope > .os-remove', el)) { return; }
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'os-remove';
@@ -1789,7 +1840,7 @@
   // Over the middle of the icon of another app (or of a folder of the person): letting go there makes a folder with it (puts it into the folder), so the
   // things make no room for it meanwhile. Only an app goes into a folder, never a widget or a folder.
   function ontoTarget(target, x, y) {
-    if (!target || target === drag.el || !isAppKey(keyOf(drag.el))) { return null; }
+    if (!target || target === drag.el || !isAppKey(keyOf(drag.el)) || fixed(drag.el) || fixed(target)) { return null; }
     if (!isUserFolder(target) && !(target.classList.contains('os-app') && isAppKey(keyOf(target)))) { return null; }
     var icon = $('.os-app__icon', target);
     if (!icon) { return null; }
@@ -1929,7 +1980,8 @@
       if (d.where === 'dock') { dockKept.insertBefore(d.el, d.origin.next && d.origin.next.parentNode === dockKept ? d.origin.next : null); } else { putBack(d); }
       changed = false;
     } else if (d.where === 'dock') {
-      if (d.away) { removeFromDock(d.el); landing = null; } else if (dockKeys().join(' ') !== d.dockBefore) { dockChanged(); }
+      // MatOS itself (data-os-fixed) never leaves the dock by a drag: it glides back to its place
+      if (d.away && fixed(d.el)) { d.el.classList.remove('is-placeholder'); if (dockKeys().join(' ') !== d.dockBefore) { dockChanged(); } } else if (d.away) { removeFromDock(d.el); landing = null; } else if (dockKeys().join(' ') !== d.dockBefore) { dockChanged(); }
       changed = false;
     } else if (slot) {
       // kept in the dock at the gap; on the screen it stays where it was
@@ -2284,6 +2336,7 @@
         menu.appendChild(item(null, labels[s] || s, { radio: true, check: el.getAttribute('data-size') === s, run: function () { setSize(el, s); } }));
       });
     }
+    if (fixed(el)) { editEntry(menu); return; }
     folderEntries(menu, el);
     sep(menu);
     keepEntry(menu, el);
@@ -2362,15 +2415,18 @@
     var entry = target.closest(drawerEntry);
     if (entry) { openDrawerMenu(entry, x, y); return; }
     if (target.closest('.os-drawer')) { return; }
-    var el = target.closest(thing) || target.closest(appSelector) || target.closest('.os-folderbtn');
+    var el = target.closest(thing) || target.closest(appSelector) || target.closest('.os-dock__app[data-os-center]') || target.closest('.os-folderbtn');
     if (!el) { if (target.closest('.os-dock')) { openDockMenu(x, y); } else { openScreenMenu(x, y); } return; }
     var isApp = el.matches(appSelector);
     var pic = el.querySelector('.os-app__icon > .mv-appicon, .os-app__icon > .os-ico, :scope > .os-ico, :scope > .mv-appicon');
     var name = isApp ? (el.getAttribute('data-title') || '') : nameOf(el);
     var sub = isApp ? (el.getAttribute('data-sub') || (el.getAttribute('title') ? el.getAttribute('title').split(' · ').slice(1).join(' · ') : 'MatOS')) : el.classList.contains('os-folderbtn') ? 'Folder' : 'Widget';
+    if (fixed(el)) { sub = 'MatOS'; }
     var menu = newMenu(name, pic, sub);
     if (isApp) {
       appEntries(menu, el);
+    } else if (el.hasAttribute('data-os-center')) {
+      menu.appendChild(item('monitor', 'Open', { run: function () { openCenter(); } }));
     } else if (el.classList.contains('os-folderbtn')) {
       menu.appendChild(item('folder-open', 'Open', { run: function () { openFolder(el); } }));
       if (isUserFolder(el)) {
@@ -2402,7 +2458,7 @@
   }
   // An app of a page into a folder: one of the person, or a new one where the app is.
   function folderEntries(menu, el) {
-    if (!isAppKey(keyOf(el)) || !foldersBox) { return; }
+    if (!isAppKey(keyOf(el)) || !foldersBox || fixed(el)) { return; }
     sep(menu);
     heading(menu, 'Folder');
     folderPanels().slice(0, 8).forEach(function (panel) {
@@ -2427,7 +2483,7 @@
   // An icon of the dock: out of it, or the dock as it comes.
   function dockEntries(menu, el) {
     sep(menu);
-    menu.appendChild(item('minus', 'Remove from Dock', { run: function () { removeFromDock(el); } }));
+    if (!fixed(el)) { menu.appendChild(item('minus', 'Remove from Dock', { run: function () { removeFromDock(el); } })); }
     if (dock.hasAttribute('data-dock-custom')) { menu.appendChild(item('restore', 'Reset the Dock', { run: resetDock })); }
     editEntry(menu);
   }
@@ -2582,7 +2638,7 @@
     var roots = pages().concat(folderPanels().map(gridOf), hiddenBox ? [hiddenBox] : [], spareBox ? [spareBox] : []);
     var all = [];
     roots.forEach(function (root) {
-      things(root).forEach(function (el) { if (isAppKey(keyOf(el)) && el.matches('.os-app[data-window]')) { all.push(el); } });
+      things(root).forEach(function (el) { if (isAppKey(keyOf(el)) && el.matches('.os-app[data-window], .os-app[data-os-center]')) { all.push(el); } });
     });
     return all;
   }
@@ -2731,6 +2787,13 @@
     var menu = newMenu(titleOf(entry), pic, sub);
     if (el && where === 'off') { menu.appendChild(item('plus', 'Add to home screen', { run: function () { addFromDrawer(el); } })); }
     if (el && where !== 'off') { menu.appendChild(item('home', 'Show on the home screen', { run: function () { showFromDrawer(el); } })); }
+    // MatOS itself: it opens its panel, and stays in the dock
+    if (fixed(entry)) {
+      sep(menu);
+      menu.appendChild(item('monitor', 'Open', { run: function () { closeDrawer('quick'); openCenter(); } }));
+      showMenu(menu, x, y);
+      return;
+    }
     if (dockableKey(entry)) {
       menu.appendChild(item(null, 'Keep in Dock', {
         check: kept,
@@ -2933,6 +2996,103 @@
     if (!to || !to.getClientRects().length) { return; }
     e.preventDefault();
     to.focus();
+  });
+
+  // ------------------------------------------------------------------ the panel MatOS (the app MatOS: everything of the status bar where there is none)
+
+  // A phone has no status bar (it shows its own clock): the app MatOS (the planet, data-os-center) opens this panel instead, a sheet of glass like the drawer.
+  // It has the person, the notifications, what runs, the theme, then the entries of the menu of MatOS, of the settings and of the account: copied from those
+  // menus each time it opens, so they are written in one place (_Launcher) and work the same (data-window, data-os-do, About, sign out). Escape, the button,
+  // a click beside the sheet and Back close it; an entry that opens something closes it first.
+  var center = document.getElementById('os-center');
+  var centerSheet = center ? $('[data-os-center-sheet]', center) : null;
+  var centerList = center ? $('[data-os-center-list]', center) : null;
+  var centerFrom = null;
+  var centerPop = false;
+  function centerOpen() { return !!center && !center.hidden; }
+  function copyEntries(menu, skip) {
+    var out = [];
+    if (!menu) { return out; }
+    Array.prototype.slice.call(menu.children).forEach(function (n) {
+      if (n.matches('.os-menu__head, .os-menu__foot') || (skip && skip(n))) { return; }
+      var sub = n.matches('[data-os-sub]') ? document.getElementById(n.getAttribute('data-os-sub')) : null;
+      if (sub) {
+        var head = document.createElement('div');
+        head.className = 'os-menu__label';
+        head.textContent = (n.querySelector('.os-menu__text') || n).textContent.trim();
+        out.push(head);
+        out = out.concat(copyEntries(sub));
+        return;
+      }
+      var c = n.cloneNode(true);
+      [c].concat($$('[role], [id]', c)).forEach(function (x) { x.removeAttribute('role'); x.removeAttribute('id'); });
+      out.push(c);
+    });
+    return out;
+  }
+  function paintCenter() {
+    if (!centerList) { return; }
+    centerList.innerHTML = '';
+    var brand = copyEntries(document.getElementById('os-brand-menu'));
+    // the account's entries, without its second Sign out (the menu of MatOS has one)
+    var account = copyEntries(document.getElementById('os-user-menu'), function (n) { return n.tagName === 'FORM'; });
+    var heading = document.createElement('div');
+    heading.className = 'os-menu__label';
+    heading.textContent = 'Account';
+    brand.concat([heading], account).forEach(function (n) { centerList.appendChild(n); });
+    prepareMenu(centerList);
+  }
+  function openCenter() {
+    if (!center || centerOpen()) { return; }
+    centerFrom = document.activeElement;
+    closeMenus();
+    closeDrawer('quick');
+    closeFolders();
+    closeGallery();
+    paintCenter();
+    center.hidden = false;
+    $$('[data-os-center]').forEach(function (b) { b.setAttribute('aria-expanded', 'true'); });
+    if (centerSheet) { centerSheet.scrollTop = 0; }
+    try { if (!(history.state && history.state.osCenter)) { history.pushState({ os: 1, osCenter: 1 }, '', location.href); } } catch (e) { /* no history */ }
+    var close = $('[data-os-center-close]', center);
+    if (close) { close.focus({ preventScroll: true }); }
+  }
+  // how: 'back' (Back closed it), 'open' (a window opens from it: its step in the history becomes the window's), else the person closed it.
+  function closeCenter(how) {
+    if (!centerOpen()) { return; }
+    try {
+      if (history.state && history.state.osCenter && how !== 'back') {
+        if (how === 'open') { history.replaceState({ os: 1 }, '', location.href); } else { centerPop = true; history.back(); }
+      }
+    } catch (e) { centerPop = false; }
+    center.hidden = true;
+    $$('[data-os-center]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+    if (how !== 'open' && centerFrom && centerFrom.focus && document.contains(centerFrom)) { centerFrom.focus({ preventScroll: true }); }
+    centerFrom = null;
+  }
+  if (center) {
+    // Before the handlers of the document: what opens a window takes the panel's step in the history; the rest closes it and then does what it does.
+    center.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t === center || (t.closest && t.closest('[data-os-center-close]'))) { closeCenter(); return; }
+      if (!t.closest || t.closest('[data-theme-set]')) { return; }
+      if (t.closest('[data-window]')) { closeCenter('open'); return; }
+      if (t.closest('[data-os-do], [data-os-about], button[type="submit"]')) { closeCenter(); }
+    });
+    center.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCenter(); return; }
+      if (e.key !== 'Tab' || !centerSheet) { return; }
+      // the focus stays in the panel
+      var f = $$('a[href], button:not([disabled])', centerSheet).filter(function (x) { return !x.hidden && x.offsetParent !== null; });
+      if (!f.length) { return; }
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-os-center]') : null;
+    if (!b || editing) { return; }
+    e.preventDefault();
+    if (centerOpen()) { closeCenter(); } else { openCenter(); }
   });
 
   // ------------------------------------------------------------------ the clocks and the greeting
@@ -3238,12 +3398,12 @@
   // ------------------------------------------------------------------ the bell: the number of unread notifications
 
   // GET /api/notifications says how many are unread; the bell shows it (99+ above), its label says it in words. Every 30 seconds while the tab is seen,
-  // after a page loaded in a window (the center reads and clears), and when the tab is seen again.
+  // after a page loaded in a window (the center reads and clears), and when the tab is seen again. On a phone, without the status bar, the app MatOS and its
+  // panel carry the same number.
   var bellTimer = null;
   function bell() {
     var link = $('[data-os-bell]');
-    var count = link ? $('[data-os-bell-count]', link) : null;
-    if (!count || document.hidden) { return; }
+    if (!$('[data-os-bell-count]') || document.hidden) { return; }
     clearTimeout(bellTimer);
     bellTimer = setTimeout(function () {
       fetch('/api/notifications?limit=1', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
@@ -3251,16 +3411,23 @@
         .then(function (answer) {
           if (!answer || typeof answer.unread !== 'number') { return; }
           var n = answer.unread;
-          count.textContent = n > 99 ? '99+' : String(n);
-          count.hidden = n === 0;
+          $$('[data-os-bell-count]').forEach(function (count) {
+            count.textContent = n > 99 ? '99+' : String(n);
+            count.hidden = n === 0;
+          });
           var label = n === 0 ? 'Notifications' : 'Notifications, ' + n + ' unread';
-          link.setAttribute('aria-label', label);
-          link.setAttribute('title', label);
+          if (link) {
+            link.setAttribute('aria-label', label);
+            link.setAttribute('title', label);
+          }
+          $$('[data-os-center]').forEach(function (b) { b.setAttribute('aria-label', n === 0 ? 'MatOS' : 'MatOS, ' + n + ' unread notifications'); });
         }).catch(function () { /* the next look */ });
     }, 300);
   }
   setInterval(bell, 30000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { bell(); } });
+  // the icon of MatOS has no number of its own when the page is drawn: it asks at once
+  bell();
 
   // The small icons of the folders, an empty dock; the windows of before a reload, then an address with a window in it (last: everything above is ready).
   paintFolders();

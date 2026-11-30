@@ -17,11 +17,29 @@ public sealed record SystemApp(string Name, string Href, string Icon, string Loo
 /// <summary>Which parts of MatOS the home screen shows as apps, for an administrator and for a user (the menus of <see cref="Navigation"/> as icons).</summary>
 public static class Launcher
 {
-    /// <summary>The dock at the bottom as it comes: what is used most. The person changes it (<c>HomeLayout.Dock</c>).</summary>
+    /// <summary>
+    /// The key of MatOS itself on the home screen: the planet. On a phone, where the home screen has no status bar (the phone shows its own clock), it opens
+    /// everything the status bar has on a larger screen (the panel MatOS, <c>os-center</c> in <c>_Launcher</c>: the menu of MatOS, the settings, the account,
+    /// the notifications, what runs, the theme). It cannot leave the home screen: no minus, no "Remove", never out of the dock unless it is on a page. On a
+    /// larger screen the status bar does this, and it is not shown (<c>css/os.css</c>).
+    /// </summary>
+    public const string MatOSKey = "s:matos";
+
+    /// <summary>MatOS itself as an app (<see cref="MatOSKey"/>): first in the dock as it comes, for everyone.</summary>
+    public static SystemApp MatOS { get; } = new(Ui.App.Name, "/", "home", "os-ico--matos", Id: MatOSKey);
+
+    /// <summary>
+    /// The dock as it is drawn: the person's (or as it comes), with MatOS first when it is neither there nor on a page (<paramref name="placed"/>), so it can
+    /// never be gone from the home screen (a dock the person arranged before it existed gets it too).
+    /// </summary>
+    public static IReadOnlyList<string> KeepMatOS(IReadOnlyList<string> dock, bool placed) => global::MatOS.Core.Users.HomeLayout.Keeping(dock, MatOSKey, placed);
+
+    /// <summary>The dock at the bottom as it comes: MatOS itself, then what is used most. The person changes it (<c>HomeLayout.Dock</c>).</summary>
     /// <param name="updateNotice">What waits in Settings, Updates (a newer MatOS, security updates of this computer), or null: a mark on Settings (an administrator's) that leads there.</param>
     public static IReadOnlyList<SystemApp> Dock(bool isAdmin, string? updateNotice = null) => isAdmin
         ?
         [
+            MatOS,
             new("Store", "/Store", "store", "os-ico--store"),
             new("Apps", "/Apps", "apps", "os-ico--apps"),
             new("Backups", "/Backups", "save", "os-ico--backups"),
@@ -31,6 +49,7 @@ public static class Launcher
         ]
         :
         [
+            MatOS,
             new("Apps", "/Apps", "apps", "os-ico--apps"),
             new("Account", "/Account/Profile", "user", "os-ico--account"),
         ];

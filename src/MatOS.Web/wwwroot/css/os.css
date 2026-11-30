@@ -37,7 +37,14 @@
   --os-snap-line: rgba(97, 100, 236, .55);
   --os-veil: rgba(255, 255, 255, .06);
   --os-blur: blur(28px) saturate(1.8);
-  --os-status-h: 34px;
+  /* The status bar: its own 34px below what the device keeps for itself at the top (the clock of a phone, its notch; an installed app that is drawn
+     edge to edge). The height of the bar includes that inset, so its buttons and its clock stay on one line in the 34px and nothing below it slides
+     under them; everything that keeps clear of the bar uses --os-status-h. */
+  --os-safe-top: env(safe-area-inset-top, 0px);
+  --os-status-h: calc(34px + var(--os-safe-top));
+  /* The colour of the browser's own bar and of the title bar of the installed app (<meta name="theme-color">, js/os.js keeps it current): the colour of
+     the status bar, so both read as one bar. */
+  --os-chrome: #f6f6f8;
   --os-wall: none;
   --os-ease: cubic-bezier(.2, .9, .25, 1);
   --os-spring: cubic-bezier(.3, 1.35, .5, 1);
@@ -73,12 +80,14 @@
   background: #000;
   -webkit-font-smoothing: antialiased;
 }
-:root[data-theme="dark"] .os { --os-fg: #f5f5f7; --os-fg-soft: rgba(245, 245, 247, .66); --os-label: #ffffff; --os-label-shadow: 0 1px 2px rgba(0, 0, 0, .7), 0 1px 12px rgba(0, 0, 0, .45); --os-glass: rgba(30, 30, 36, .55); --os-glass-strong: rgba(36, 36, 42, .9); --os-glass-line: rgba(255, 255, 255, .12); --os-bar: rgba(28, 28, 32, .7); --os-line: rgba(255, 255, 255, .1); --os-hover: rgba(255, 255, 255, .1); --os-tile: rgba(255, 255, 255, .07); --os-folder-bg: rgba(40, 36, 64, .72); --os-accent: #8f92ff; --os-warn: #ffb340; --os-danger: #ff6b6b; --os-window-bg: #161616; --os-shadow: 0 12px 40px rgba(0, 0, 0, .4); --os-veil: rgba(0, 0, 0, .1); --os-shadow-window: 0 0 0 1px rgba(255, 255, 255, .14), 0 2px 6px rgba(0, 0, 0, .3), 0 28px 80px rgba(0, 0, 0, .65); --os-shadow-window-back: 0 0 0 1px rgba(255, 255, 255, .09), 0 10px 30px rgba(0, 0, 0, .45); --os-bar-solid: #232326; --os-light-off: rgba(255, 255, 255, .2); --os-shine: rgba(255, 255, 255, .1); --os-snap: rgba(143, 146, 255, .18); --os-snap-line: rgba(143, 146, 255, .6); --os-tint: rgba(143, 146, 255, .22); --os-ok: #4ade80; --os-dot-ok: #32d74b; --os-badge-ring: rgba(30, 30, 36, .9); --os-scrim: rgba(0, 0, 0, .38); --os-folder-title: #ffffff; --os-shadow-lift: 0 18px 44px rgba(0, 0, 0, .5); --os-tip: rgba(245, 245, 247, .92); --os-tip-fg: #1d1d1f; }
+:root[data-theme="dark"] .os { --os-fg: #f5f5f7; --os-fg-soft: rgba(245, 245, 247, .66); --os-label: #ffffff; --os-label-shadow: 0 1px 2px rgba(0, 0, 0, .7), 0 1px 12px rgba(0, 0, 0, .45); --os-glass: rgba(30, 30, 36, .55); --os-glass-strong: rgba(36, 36, 42, .9); --os-glass-line: rgba(255, 255, 255, .12); --os-bar: rgba(28, 28, 32, .7); --os-line: rgba(255, 255, 255, .1); --os-hover: rgba(255, 255, 255, .1); --os-tile: rgba(255, 255, 255, .07); --os-folder-bg: rgba(40, 36, 64, .72); --os-accent: #8f92ff; --os-warn: #ffb340; --os-danger: #ff6b6b; --os-window-bg: #161616; --os-shadow: 0 12px 40px rgba(0, 0, 0, .4); --os-veil: rgba(0, 0, 0, .1); --os-shadow-window: 0 0 0 1px rgba(255, 255, 255, .14), 0 2px 6px rgba(0, 0, 0, .3), 0 28px 80px rgba(0, 0, 0, .65); --os-shadow-window-back: 0 0 0 1px rgba(255, 255, 255, .09), 0 10px 30px rgba(0, 0, 0, .45); --os-bar-solid: #232326; --os-light-off: rgba(255, 255, 255, .2); --os-shine: rgba(255, 255, 255, .1); --os-snap: rgba(143, 146, 255, .18); --os-snap-line: rgba(143, 146, 255, .6); --os-tint: rgba(143, 146, 255, .22); --os-ok: #4ade80; --os-dot-ok: #32d74b; --os-badge-ring: rgba(30, 30, 36, .9); --os-scrim: rgba(0, 0, 0, .38); --os-folder-title: #ffffff; --os-shadow-lift: 0 18px 44px rgba(0, 0, 0, .5); --os-tip: rgba(245, 245, 247, .92); --os-tip-fg: #1d1d1f; --os-chrome: #1c1c20; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .os { --os-fg: #f5f5f7; --os-fg-soft: rgba(245, 245, 247, .66); --os-label: #ffffff; --os-label-shadow: 0 1px 2px rgba(0, 0, 0, .7), 0 1px 12px rgba(0, 0, 0, .45); --os-glass: rgba(30, 30, 36, .55); --os-glass-strong: rgba(36, 36, 42, .9); --os-glass-line: rgba(255, 255, 255, .12); --os-bar: rgba(28, 28, 32, .7); --os-line: rgba(255, 255, 255, .1); --os-hover: rgba(255, 255, 255, .1); --os-tile: rgba(255, 255, 255, .07); --os-folder-bg: rgba(40, 36, 64, .72); --os-accent: #8f92ff; --os-warn: #ffb340; --os-danger: #ff6b6b; --os-window-bg: #161616; --os-shadow: 0 12px 40px rgba(0, 0, 0, .4); --os-veil: rgba(0, 0, 0, .1); --os-shadow-window: 0 0 0 1px rgba(255, 255, 255, .14), 0 2px 6px rgba(0, 0, 0, .3), 0 28px 80px rgba(0, 0, 0, .65); --os-shadow-window-back: 0 0 0 1px rgba(255, 255, 255, .09), 0 10px 30px rgba(0, 0, 0, .45); --os-bar-solid: #232326; --os-light-off: rgba(255, 255, 255, .2); --os-shine: rgba(255, 255, 255, .1); --os-snap: rgba(143, 146, 255, .18); --os-snap-line: rgba(143, 146, 255, .6); --os-tint: rgba(143, 146, 255, .22); --os-ok: #4ade80; --os-dot-ok: #32d74b; --os-badge-ring: rgba(30, 30, 36, .9); --os-scrim: rgba(0, 0, 0, .38); --os-folder-title: #ffffff; --os-shadow-lift: 0 18px 44px rgba(0, 0, 0, .5); --os-tip: rgba(245, 245, 247, .92); --os-tip-fg: #1d1d1f; }
+  :root:not([data-theme]) .os { --os-fg: #f5f5f7; --os-fg-soft: rgba(245, 245, 247, .66); --os-label: #ffffff; --os-label-shadow: 0 1px 2px rgba(0, 0, 0, .7), 0 1px 12px rgba(0, 0, 0, .45); --os-glass: rgba(30, 30, 36, .55); --os-glass-strong: rgba(36, 36, 42, .9); --os-glass-line: rgba(255, 255, 255, .12); --os-bar: rgba(28, 28, 32, .7); --os-line: rgba(255, 255, 255, .1); --os-hover: rgba(255, 255, 255, .1); --os-tile: rgba(255, 255, 255, .07); --os-folder-bg: rgba(40, 36, 64, .72); --os-accent: #8f92ff; --os-warn: #ffb340; --os-danger: #ff6b6b; --os-window-bg: #161616; --os-shadow: 0 12px 40px rgba(0, 0, 0, .4); --os-veil: rgba(0, 0, 0, .1); --os-shadow-window: 0 0 0 1px rgba(255, 255, 255, .14), 0 2px 6px rgba(0, 0, 0, .3), 0 28px 80px rgba(0, 0, 0, .65); --os-shadow-window-back: 0 0 0 1px rgba(255, 255, 255, .09), 0 10px 30px rgba(0, 0, 0, .45); --os-bar-solid: #232326; --os-light-off: rgba(255, 255, 255, .2); --os-shine: rgba(255, 255, 255, .1); --os-snap: rgba(143, 146, 255, .18); --os-snap-line: rgba(143, 146, 255, .6); --os-tint: rgba(143, 146, 255, .22); --os-ok: #4ade80; --os-dot-ok: #32d74b; --os-badge-ring: rgba(30, 30, 36, .9); --os-scrim: rgba(0, 0, 0, .38); --os-folder-title: #ffffff; --os-shadow-lift: 0 18px 44px rgba(0, 0, 0, .5); --os-tip: rgba(245, 245, 247, .92); --os-tip-fg: #1d1d1f; --os-chrome: #1c1c20; }
 }
 /* A dark picture in the light theme: white labels like on a phone, the widgets stay light glass. */
 :root:not([data-theme="dark"]) .os-desktop--dark-wall { --os-label: #ffffff; --os-label-shadow: 0 1px 2px rgba(0, 0, 0, .7), 0 1px 12px rgba(0, 0, 0, .45); --os-scrim: rgba(0, 0, 0, .3); --os-folder-title: #ffffff; }
+/* Fitted again (js/os.js refit()): a rule only so that the class asks for the styles of the page anew, and the insets of the device are read again. */
+.os.os-refit { --os-refit: 1; }
 .os :focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
 .os button { font: inherit; color: inherit; }
 
@@ -111,7 +120,7 @@
   position: relative; z-index: 60; flex: none;
   display: flex; align-items: center; gap: 6px;
   height: var(--os-status-h);
-  padding: env(safe-area-inset-top) 10px 0 14px;
+  padding: var(--os-safe-top) max(10px, env(safe-area-inset-right, 0px)) 0 max(14px, env(safe-area-inset-left, 0px));
   background: var(--os-bar);
   -webkit-backdrop-filter: var(--os-blur); backdrop-filter: var(--os-blur);
   border-bottom: 1px solid var(--os-line);
@@ -306,6 +315,14 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-ico--users { background: linear-gradient(165deg, #5ee9d0, #0b8f86); }
 .os-ico--account { background: linear-gradient(165deg, #d0b6ff, #7c3aed); }
 .os-ico--builder { background: linear-gradient(165deg, #ff9bd2, #b5179e); }
+/* MatOS itself (Launcher.MatOSKey): the planet on a deep sky. Only where there is no status bar (a phone): on a larger screen the status bar has all of it. */
+.os-ico--matos { background: radial-gradient(circle at 30% 20%, #4b3d9a, #17113a 70%); }
+.os-ico--matos img { width: 72%; height: 72%; display: block; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .35)); }
+.os-app--matos { border: 0; background: none; cursor: pointer; font: inherit; }
+.os-dock__app--matos { border: 0; padding: 0; background: none; cursor: pointer; }
+@media (min-width: 701px) {
+  [data-home-key="s:matos"], [data-dock-key="s:matos"] { display: none !important; }
+}
 
 /* ---- Search and dock at the bottom ---- */
 .os-bottom { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 0 calc(14px + env(safe-area-inset-bottom)); }
@@ -492,21 +509,18 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 }
 .os-has-window { overflow: hidden; }
 
-/* ---- A phone: the status bar of a phone, four apps in a row, the window fills the screen, a bar at the bottom to go home ---- */
+/* ---- A phone: no status bar (the phone shows its own clock: the owner's wish of 2026-11-30, "two clocks on top of each other"), the app MatOS has what
+   it held; four apps in a row, the window fills the screen, a bar at the bottom to go home. What keeps clear of the bar keeps clear of the top of the
+   device only (--os-status-h is the inset: a notch, the clock of a phone drawn over the page). ---- */
 @media (max-width: 700px) {
-  .os { --os-status-h: 44px; }
-  .os-status { background: none; border-bottom: 0; -webkit-backdrop-filter: none; backdrop-filter: none; padding: env(safe-area-inset-top) 12px 0 24px; font-size: 15px; color: var(--os-label); text-shadow: var(--os-label-shadow); }
-  .os-has-window .os-status { background: var(--os-window-bg); color: var(--os-fg); text-shadow: none; }
-  .os-status__date { display: none; }
-  /* the logo opens the menu of MatOS here too: the planet alone, left of the clock (the name would crowd the bar) */
-  .os-status__brand { order: -2; margin: 0 4px 0 -10px; padding: 0 6px; height: 32px; }
-  .os-status__brand img { width: 20px; height: 20px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .25)); }
-  .os-status__brand > span:not(.os-status__mark) { display: none; }
-  .os-status__mark { top: 5px; left: 21px; }
+  .os { --os-status-h: var(--os-safe-top); }
+  /* a window fills the screen: the bar of the browser takes its colour (stronger than the dark theme's --os-chrome) */
+  :root body.os.os-has-window { --os-chrome: var(--os-window-bg); }
+  .os-status { display: none; }
+  /* the strip of the device's own bar above a window that fills the screen: the colour of the window */
+  .os-has-window .os-windows::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: var(--os-safe-top); background: var(--os-window-bg); }
   .os-menu--brand { left: 8px; right: 8px; max-width: none; }
-  .os-status__end { margin-left: 0; flex: 1 1 auto; }
-  .os-status__clock { order: -1; margin-right: auto; padding: 0; font-size: 15px; }
-  .os-home { padding: 14px 18px 0; gap: 18px; }
+  .os-home { padding: calc(14px + var(--os-safe-top)) 18px 0; gap: 18px; }
   .os-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 98px; gap: 14px 10px; }
   .os-app { padding-top: 4px; gap: 6px; }
   .os-app__icon { width: 60px; height: 60px; }
@@ -1059,4 +1073,60 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 @media (max-width: 700px) {
   .os-appmenu { display: none; }
   .os-menu--window { max-height: calc(100vh - var(--os-status-h) - 24px); overflow-y: auto; }
+}
+
+/* ---- The panel MatOS (the app MatOS, the planet: everything of the status bar where there is none, js/os.js "the panel MatOS") ----
+   A sheet of glass like the drawer: the person, the notifications and what runs as tiles, the theme as three buttons, then the entries of the menu of
+   MatOS, of the settings and of the account as a list (copied from the menus). On a phone it comes up from the bottom; on a larger screen it is a card. */
+.os-center {
+  position: fixed; inset: 0; z-index: 58; display: grid; place-items: center; padding: calc(var(--os-status-h) + 14px) 20px 20px;
+  background: var(--os-scrim); -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3);
+  animation: os-fade .2s ease both;
+}
+.os-center[hidden] { display: none; }
+.os-center__sheet {
+  display: flex; flex-direction: column; gap: 12px; width: min(440px, 100%); max-height: calc(100dvh - var(--os-status-h) - 34px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 16px 14px 18px; border: 1px solid var(--os-glass-line); border-radius: 26px;
+  background: var(--os-folder-bg); color: var(--os-fg); box-shadow: var(--os-shadow-lift);
+  -webkit-backdrop-filter: var(--os-blur); backdrop-filter: var(--os-blur);
+  animation: os-drawer-up .32s var(--os-ease) both;
+}
+.os-center__head { display: flex; align-items: center; gap: 12px; padding: 0 4px; }
+.os-center__logo { width: 40px; height: 40px; flex: none; }
+.os-center__title { flex: 1 1 auto; min-width: 0; }
+.os-center__title h2 { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.2; }
+.os-center__title small { color: var(--os-fg-soft); font-size: 12px; }
+.os-center__close { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--os-hover); cursor: pointer; }
+.os-center__close .mat-icon { font-size: 16px; }
+.os-center__person {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; background: var(--os-tile); color: inherit; text-decoration: none;
+}
+.os-center__person:hover { background: var(--os-hover); text-decoration: none; }
+.os-center__person .os-avatar { width: 36px; height: 36px; font-size: 14px; flex: none; }
+.os-center__person > span:not(.os-avatar) { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.os-center__person small { color: var(--os-fg-soft); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-center__person > .mat-icon { color: var(--os-fg-soft); }
+.os-center__tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.os-center__tile {
+  display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 14px; border-radius: 16px; background: var(--os-tile);
+  color: inherit; font-weight: 600; font-size: 14px; text-decoration: none;
+}
+.os-center__tile:hover { background: var(--os-hover); text-decoration: none; }
+.os-center__tile > .mat-icon { font-size: 18px; color: var(--os-accent); }
+.os-center__tile > span:not(.os-bell__count) { flex: 1 1 auto; min-width: 0; }
+.os-center__theme { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--os-tile); }
+.os-center__theme button {
+  display: flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border: 0; border-radius: 10px; background: none; cursor: pointer; font-weight: 600; font-size: 13px;
+}
+.os-center__theme button[aria-pressed="true"] { background: var(--os-tint); color: var(--os-accent); }
+.os-center__theme .mat-icon { font-size: 15px; }
+.os-center__list { display: flex; flex-direction: column; gap: 1px; }
+.os-center__list .os-menu__item { min-height: 44px; font-size: 15px; }
+.os-center__list form { margin: 0; }
+@media (max-width: 700px) {
+  .os-center { place-items: end stretch; padding: calc(var(--os-status-h) + 8px) 0 0; }
+  .os-center__sheet { width: 100%; max-height: calc(100dvh - var(--os-status-h) - 8px); padding: 10px 14px calc(16px + env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; border-bottom: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .os-center, .os-center__sheet { animation: none; }
 }

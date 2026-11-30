@@ -22,6 +22,11 @@
     };
 
     // What every thing of the home screen carries for js/os.js: its key in the person's layout, its name (the menu "Show again"), and for a widget its sizes.
+    // The icon of MatOS itself: the planet on glass, and the number of unread notifications (js/os.js keeps it current with the bell).
+    IHtmlContent MatOSIcon() => new HtmlString(
+        "<span class=\"os-ico os-ico--matos\" aria-hidden=\"true\"><img src=\"/img/logo.svg\" alt=\"\" width=\"40\" height=\"40\" /></span>" +
+        "<span class=\"os-count\" data-os-bell-count hidden></span>");
+
     IHtmlContent Home(IndexModel.HomeItem item)
     {
         var html = $" data-home-key=\"{Ui.Encode(item.Key)}\" data-home-name=\"{Ui.Encode(item.Name)}\"";
@@ -282,6 +287,15 @@
             case Kind.SystemApp:
                 {
                     var app = (SystemApp)item.Data!;
+                    if (app.Key == Launcher.MatOSKey)
+                    {
+                        @* MatOS itself (Launcher.MatOSKey): the planet opens the panel MatOS (_Launcher, os-center); it cannot leave the home screen (data-os-fixed). *@
+                        <button type="button" class="os-app os-app--matos" data-os-center aria-haspopup="dialog" aria-controls="os-center" data-os-fixed data-title="@app.Name" data-name="@app.Name.ToLowerInvariant() settings menu account notifications" @Home(item)>
+                            <span class="os-app__icon">@MatOSIcon()</span>
+                            <span class="os-app__label">@app.Name</span>
+                        </button>
+                        break;
+                    }
                     <a class="os-app" href="@app.Href" data-window="@app.Href" data-title="@app.Name" data-name="@app.Name.ToLowerInvariant()" @Home(item)>
                         <span class="os-app__icon">
                             <span class="os-ico @app.Look" aria-hidden="true">@Ui.Icon(app.Icon)</span>
@@ -327,6 +341,12 @@
     // An app in the dock: a part of MatOS, an installed app or one of its launchers; it opens like its icon on the screen and has the same menu (data-*).
     async Task DockApp(IndexModel.DockItem d)
     {
+        if (d.Data is SystemApp { Key: Launcher.MatOSKey } matos)
+        {
+            <button type="button" class="os-dock__app os-dock__app--matos" data-os-center aria-haspopup="dialog" aria-controls="os-center" data-os-fixed data-title="@matos.Name" data-dock-key="@d.Key" data-tip="@matos.Name" aria-label="@matos.Name">@MatOSIcon()</button>
+            return;
+        }
+
         if (d.Data is SystemApp app)
         {
             <a class="os-dock__app" href="@app.Href" data-window="@app.Href" data-title="@app.Name" data-dock-key="@d.Key" data-tip="@app.Name" aria-label="@(app.Count is null ? app.Name : $"{app.Name}, {app.CountLabel}")">

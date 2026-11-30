@@ -87,6 +87,39 @@ public partial class WebUiTests
     }
 
     [Fact]
+    public void The_bar_of_the_browser_on_the_home_screen_has_the_colour_of_its_status_bar()
+    {
+        // Ui.Chrome is the first colour (_Head), --os-chrome in os.css the one js/os.js keeps current: light, and dark in both places the dark theme is written.
+        var ui = Read("Support", "Ui.cs");
+        var light = Regex.Match(ui, @"Light = ""(#[0-9a-f]{6})""").Groups[1].Value;
+        var dark = Regex.Match(ui, @"Dark = ""(#[0-9a-f]{6})""").Groups[1].Value;
+        var css = Read("wwwroot", "css", "os.css");
+        Assert.NotEmpty(light);
+        Assert.NotEmpty(dark);
+        Assert.Equal([light], Regex.Matches(css, @"^\s*--os-chrome:\s*(#[0-9a-f]{6});", RegexOptions.Multiline).Select(m => m.Groups[1].Value));
+        Assert.Equal([dark, dark], Regex.Matches(css, @"--os-chrome:\s*(#[0-9a-f]{6});\s*\}").Select(m => m.Groups[1].Value));
+        Assert.Equal(light, Regex.Match(Read("wwwroot", "manifest.webmanifest"), @"""theme_color"":\s*""(#[0-9a-f]{6})""").Groups[1].Value);
+        // The status bar keeps clear of what the device keeps at the top (a notch): its height includes the inset. A phone has no status bar (the app MatOS
+        // has what it held): what keeps clear of it keeps clear of the inset alone.
+        Assert.Contains("--os-status-h: calc(34px + var(--os-safe-top));", css, StringComparison.Ordinal);
+        Assert.Contains("--os-status-h: var(--os-safe-top);", css, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MatOS_itself_is_first_in_the_dock_and_cannot_leave_the_home_screen()
+    {
+        // first in the dock as it comes, for an administrator and a user; kept there (HomeLayout.Keeping, its own test) unless it is on a page
+        var launcher = Read("Support", "Launcher.cs");
+        Assert.Equal(2, Regex.Matches(launcher, @"\[\s*MatOS,").Count);
+        Assert.Contains("MatOSKey = \"s:matos\"", launcher, StringComparison.Ordinal);
+        Assert.Contains("Launcher.KeepMatOS(", Read("Pages", "Index.cshtml.cs"), StringComparison.Ordinal);
+        // the page and the dock draw it as fixed (no minus, no Remove: js/os.js fixed()), and it opens the panel MatOS
+        var index = Read("Pages", "Index.cshtml");
+        Assert.Equal(2, Regex.Matches(index, @"data-os-center[^>]*data-os-fixed").Count);
+        Assert.Contains("id=\"os-center\"", Read("Pages", "Shared", "_Launcher.cshtml"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Every_icon_the_pages_name_is_in_the_sprite()
     {
         var sprite = Sprite();

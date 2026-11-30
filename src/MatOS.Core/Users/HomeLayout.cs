@@ -228,6 +228,13 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
         => (Dock ?? asItComes).Where(dockable.Contains).Distinct(StringComparer.Ordinal).ToList();
 
     /// <summary>
+    /// A dock that keeps <paramref name="key"/> (MatOS itself, which cannot leave the home screen): as it is when the key is there or on a page or in a folder
+    /// (<paramref name="placed"/>), else with the key first (a dock the person arranged before it existed gets it too).
+    /// </summary>
+    public static IReadOnlyList<string> Keeping(IReadOnlyList<string> dock, string key, bool placed)
+        => placed || dock.Contains(key, StringComparer.Ordinal) ? dock : [key, .. dock];
+
+    /// <summary>
     /// The layout as it is, or, for a person who never placed anything (no pages), the home screen as it comes: <paramref name="pages"/>, with the sizes, the dock,
     /// the folders and what they took off the screen kept. The person's own arrangement is never replaced.
     /// </summary>

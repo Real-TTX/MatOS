@@ -456,8 +456,10 @@ public class IndexModel : PageModel
         }
 
         Pages = arranged.Pages.Select(p => (IReadOnlyList<HomeItem>)p.Select(Sized).ToList()).ToList();
-        HiddenItems = arranged.Hidden.Select(Sized).ToList();
-        SpareItems = arranged.Spare.Select(Sized).ToList();
+        // MatOS itself is never off the screen (Launcher.MatOSKey): taken off it all the same (an older version), it waits with what was never placed.
+        HiddenItems = arranged.Hidden.Where(k => k != Launcher.MatOSKey).Select(Sized).ToList();
+        SpareItems = arranged.Spare.Concat(arranged.Hidden.Where(k => k == Launcher.MatOSKey)).Select(Sized).ToList();
+        var matosPlaced = arranged.Pages.Any(p => p.Contains(Launcher.MatOSKey)) || arranged.Folders.Any(f => f.Items.Contains(Launcher.MatOSKey));
 
         // The widget gallery: every widget there is, on the screen or not (what the person removed waits there), grouped by where it comes from.
         Gallery = HomeGallery.Groups(byKey.Values.Where(i => i.Sizes is { Count: > 0 }).Select(i => i.Data is AppWidgetView w
@@ -478,7 +480,7 @@ public class IndexModel : PageModel
         }
 
         DockCustom = layout.Dock is not null;
-        var inDock = layout.DockOr(DockAsItComes.Select(a => a.Key).ToList(), dockable.Keys);
+        var inDock = Launcher.KeepMatOS(layout.DockOr(DockAsItComes.Select(a => a.Key).ToList(), dockable.Keys), matosPlaced);
         Dock = inDock.Select(k => dockable[k]).ToList();
         DockSpare = dockable.Values.Where(d => !inDock.Contains(d.Key)).ToList();
     }

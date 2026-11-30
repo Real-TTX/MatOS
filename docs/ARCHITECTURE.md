@@ -884,7 +884,39 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     browser's Back shows the desktop. An address in the hash is a path of this MatOS only.
   - **The home screen refreshes itself in place** (`refresh()` in `js/os.js`: the things are fetched and exchanged; the rate is `data-autorefresh` while something
     runs, and a page that loads in a window asks for it once): a reload would take the windows with it.
-  - **On a phone** a window fills the screen, with a bar at the bottom to go home; the windows are switched with the dock.
+  - **On a phone** a window fills the screen, with a bar at the bottom to go home; the windows are switched with the dock. There is no status bar there: the app
+    MatOS has what it holds (below, "Installed as an app").
+- **Installed as an app** (the manifest `wwwroot/manifest.webmanifest`, `display: standalone`; the owner's report of 2026-11-30: "opened as a PWA the bar at the clock is
+  wrong until I open and close an app, and the theme does not refresh properly"):
+  - **The status bar keeps clear of the top of the device** (a notch, an app drawn edge to edge under the device's own bar): `--os-safe-top` is
+    `env(safe-area-inset-top)`, and `--os-status-h` (34 px) *includes* it. Before, the inset was padding inside a bar of a fixed height
+    (`box-sizing: border-box`), so the logo stayed at the top while the bell and the clock were pushed below the bar into the page and the windows. Everything
+    that keeps clear of the bar (the windows, the menus, the drawer, the gallery, the panel MatOS) uses `--os-status-h`, and `area()` measures the bar. The
+    insets left and right are kept too.
+  - **A phone has no status bar** (the owner, 2026-11-30: "as a PWA I have two clocks on top of each other; take the bar with the clock away on mobile, my iPhone
+    has one already; a MatOS app that cannot be removed, where I find everything of that bar"). At the width of a phone (700 px, the same rule as the rest of the
+    home screen, also in a standalone app) `.os-status` is not drawn and `--os-status-h` is the inset alone: nothing hides under the notch, a window starts right
+    below it, and the strip above a window has its colour. Instead **the app MatOS** (the planet, `Launcher.MatOSKey`, `s:matos`) is first in the dock as it comes.
+    It cannot leave the home screen (`data-os-fixed`, `fixed()` in `js/os.js`): no minus while editing, no *Remove* in its menus, dragged out of the dock it glides
+    back, it never goes into a folder, and the server puts it first into a dock that lacks it unless it is on a page (`HomeLayout.Keeping`, `Launcher.KeepMatOS`;
+    taken off the screen by an older version, it waits with what was never placed). It may be moved and put on a page; the drawer lists it. A larger screen does
+    not show it: its status bar has all of it. It opens **the panel MatOS** (`#os-center` in `_Launcher`, "the panel MatOS" in `js/os.js`), a sheet of glass like
+    the drawer: the person (to the account), the notifications (the unread number, also on the planet, kept by `bell()`), what runs, the theme (System, Light,
+    Dark, saved like the button), then the entries of the menu of MatOS, its settings and the account, copied from those menus each time it opens (one place
+    where they are written; *About*, *Show the desktop*, *Edit the home screen*, *Sign out* work as there). An entry that opens something closes it; Escape, its
+    button, a click beside it and Back close it, the focus stays in it. The menus of the window in front stay behind the menu button of its bar, as before.
+  - **Fitted again** (`refit()` in `js/os.js`): an installed app does not always know its insets and its height when it paints first (started from the home screen
+    of a phone, brought back), and a browser may keep what it measured then until the style of the page changes (that was why opening and closing a window put it
+    right). On `pageshow`, a turn, coming back into view, a new size of the visual viewport, a change of `display-mode` and once the fonts are there, the class
+    `os-refit` asks for the styles anew, the windows take their places again and the bar of the browser its colour.
+  - **The bar of the browser is the colour of the status bar** (the owner's PWA rule: the status bar and the background of the app read as one): `--os-chrome` in
+    `os.css` (light, dark; on a phone the colour of the window that fills the screen), written first by `_Head` (`Ui.Chrome`: one `<meta name="theme-color">` per
+    scheme while the theme is System) and kept current by `paintChrome()` (the theme, the scheme of the device, a window in front); the manifest's `theme_color` is
+    the light one, so no accent flashes at the start. A unit test holds `Ui.Chrome`, `os.css` and the manifest together. The pages outside the home screen keep the accent.
+  - **The theme changes in place, everywhere in this browser**: the theme button (and a theme chosen in a window or in another tab: `js/matos.js` takes the
+    `storage` event of `mat-theme` and applies it with `MatUi.theme`) changes `data-theme`; the colours of the shell, the dark wallpaper of Orbit and the widgets
+    follow through CSS, the windows of MatOS through `syncTheme()`, the bar of the browser through `paintChrome()`; with the theme System, a device turning dark
+    changes all of it through `prefers-color-scheme`. The windows of installed apps (another address) keep their own theme: the platform has no message for it yet.
 - **Pages that belong to the whole tab** (sign-in, a shared link, an error: `_Bare`, `<html data-top-level>`) leave the window; a link to `/` inside it puts the window away, and a page that
   lands on the home screen closes it. Opened directly (a new tab), every page still has the shell of the toolkit with its menu.
 - **Everything is an app.** The parts of MatOS (`Support/Launcher.cs`): Activity and Users on the screen, Store, Apps, Backups and Settings in the dock as it comes (a user gets
