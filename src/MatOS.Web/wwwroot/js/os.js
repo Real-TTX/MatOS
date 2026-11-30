@@ -360,6 +360,7 @@
     });
     body.classList.toggle('os-has-window', !!top);
     if (activeName) { activeName.textContent = top ? top.title : ''; }
+    renderBar();
     markRunning(top);
     address(top, push);
     persist();
@@ -409,6 +410,8 @@
 
     // Every page that loads in the window: its title, whether Back has somewhere to go, the address, the theme.
     w.frame.addEventListener('load', function () {
+      // its menus in the status bar: forgotten, and the new page asked (an app of another origin too)
+      askMenus(w);
       var path = pathOf(w);
       if (!path) { return; }
       var s = w.stack;
@@ -534,6 +537,11 @@
     else if (b.hasAttribute('data-win-back')) { goBack(w); }
     else if (b.hasAttribute('data-win-reload')) { reloadWindow(w); }
     else if (b.hasAttribute('data-win-tab')) { windowInTab(w); }
+    else if (b.hasAttribute('data-win-menu')) {
+      // the menus of the window on a phone: the click must not reach the document, which closes the menus
+      e.stopPropagation();
+      if (barOpen && barOpen.w === w && barOpen.index < 0) { closeMenus(); } else { closeMenus(); openWindowMenu(w, b); }
+    }
   });
   layer.addEventListener('dblclick', function (e) {
     var bar = e.target.closest('.os-window__bar');
@@ -2043,7 +2051,10 @@
   var appMenu = null;
   function closeMenus() {
     $$('.os-menu').forEach(function (m) { if (m !== appMenu) { m.hidden = true; } });
-    $$('[data-os-menu], [data-os-sub]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+    $$('[data-os-menu], [data-os-sub], [data-os-bar], [data-win-menu]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+    // the submenus of the menus of a window (the status bar) are made for each opening
+    $$('[data-os-barsub]').forEach(function (m) { m.remove(); });
+    barOpen = null;
     if (appMenu) { appMenu.remove(); appMenu = null; }
   }
   // The button of a menu of the status bar (for a submenu, the one of the menu it belongs to): a window opened from it grows out of there.
@@ -2946,6 +2957,283 @@
   }
   tick();
   setInterval(tick, 10000);
+
+  // ------------------------------------------------------------------ the menus of the window in front, in the status bar (like the menu bar of a Mac)
+
+  // MatDesign docs/PLATFORM.md "The menus of the window in front": a page in a window declares its menus (<template data-app-menu>, the tag helper app-menu, MatUi).
+  // When its frame has loaded a page, the home screen forgets the menus of the page before and says hello (mat-shell-hello) to the origin it opened there; the page
+  // answers with its menus (mat-app-menu), taken only from the frame of that window and from that origin, and cleaned by the rules below (the same as
+  // Core/Integrations/AppMenus, a test holds the numbers together). While that window is in front they stand in the status bar beside the logo, the first one in bold
+  // (the app's own); the desktop in front has none. An item opens a path of the app in its window or sends its command back into the frame (mat-app-command).
+  // On a phone there is no room in the status bar: a menu button in the bar of the window opens all of them as one list.
+  var MAX_MENUS = 8, MAX_ITEMS = 40, MAX_SUB = 20, MAX_MENU_LABEL = 40, MAX_ITEM_LABEL = 60, MAX_SHORTCUT = 20, MAX_HREF = 512;
+  var MENU_COMMAND = /^[A-Za-z0-9._:-]{1,64}$/;
+  var barEl = null;
+  var barOpen = null;
+  var barSeq = 0;
+
+  // The origin a window opened: this MatOS for its own pages, else the address the window was given (the one Matcad serves for the app).
+  function frameOrigin(w) {
+    try { return new URL(w.url, location.href).origin; } catch (err) { return null; }
+  }
+
+  // The menus a frame sent, as the home screen draws them: labels as text, folded and cut; a link only a path of the frame's origin (resolved there, kept only
+  // when it stays there: the path for this MatOS, the whole address for an app); a command only of MENU_COMMAND; one level of submenus; lines only between entries;
+  // hidden entries and empty menus left out, the numbers limited. What is wrong is left out, never shown.
+  function cleanMenus(menus, origin) {
+    var text = function (v, max) {
+      if (typeof v !== 'string') { return null; }
+      var t = v.replace(/\s+/g, ' ').trim();
+      return t ? t.slice(0, max).trim() : null;
+    };
+    var link = function (path) {
+      if (typeof path !== 'string' || path.length > MAX_HREF || path.charAt(0) !== '/' || path.charAt(1) === '/' || /[\u0000-\u001F\u007F\\]/.test(path)) { return null; }
+      var u;
+      try { u = new URL(path, origin + '/'); } catch (err) { return null; }
+      if (u.origin !== origin) { return null; }
+      return origin === location.origin ? u.pathname + u.search + u.hash : u.href;
+    };
+    var items = function (list, max, deeper) {
+      var out = [];
+      (Array.isArray(list) ? list : []).forEach(function (it) {
+        if (out.length >= max || !it || typeof it !== 'object' || it.hidden === true) { return; }
+        if (it.separator === true) {
+          if (out.length && !out[out.length - 1].separator) { out.push({ separator: true }); }
+          return;
+        }
+        var label = text(it.label, MAX_ITEM_LABEL);
+        if (!label) { return; }
+        var clean = { label: label, disabled: it.disabled === true, checked: typeof it.checked === 'boolean' ? it.checked : null, shortcut: text(it.shortcut, MAX_SHORTCUT) };
+        if (it.href !== undefined && it.href !== null) {
+          clean.href = link(it.href);
+          if (!clean.href) { return; }
+        } else if (it.command !== undefined && it.command !== null) {
+          if (typeof it.command !== 'string' || !MENU_COMMAND.test(it.command)) { return; }
+          clean.command = it.command;
+        } else if (Array.isArray(it.items) && deeper) {
+          clean.items = items(it.items, MAX_SUB, false);
+          clean.checked = null;
+          clean.shortcut = null;
+          if (!clean.items.length) { return; }
+        } else { return; }
+        out.push(clean);
+      });
+      while (out.length && out[out.length - 1].separator) { out.pop(); }
+      return out;
+    };
+    var result = [];
+    (Array.isArray(menus) ? menus : []).forEach(function (m) {
+      if (result.length >= MAX_MENUS || !m || typeof m !== 'object') { return; }
+      var label = text(m.label, MAX_MENU_LABEL);
+      var list = label ? items(m.items, MAX_ITEMS, true) : [];
+      if (list.length) { result.push({ label: label, items: list }); }
+    });
+    return result;
+  }
+
+  // A page loaded in the window: its menus are the old page's no more, and the new one is asked (to the origin the window opened: a page elsewhere never hears it).
+  function askMenus(w) {
+    w.menus = null;
+    w.menuBtn = w.menuBtn || $('[data-win-menu]', w.el);
+    if (w.menuBtn) { w.menuBtn.hidden = true; }
+    if (w === active() || (barOpen && barOpen.w === w)) { renderBar(); }
+    var origin = frameOrigin(w);
+    try { if (origin && w.frame.contentWindow) { w.frame.contentWindow.postMessage({ type: 'mat-shell-hello', version: 1 }, origin); } } catch (err) { /* the frame went away */ }
+  }
+
+  window.addEventListener('message', function (e) {
+    if (!e.data || typeof e.data !== 'object' || e.data.type !== 'mat-app-menu') { return; }
+    var w = wins.filter(function (o) { return !o.leaving && o.frame.contentWindow === e.source && e.origin === frameOrigin(o); })[0];
+    if (!w) { return; }
+    w.menus = cleanMenus(e.data.menus, e.origin);
+    w.menuOrigin = e.origin;
+    w.menuBtn = w.menuBtn || $('[data-win-menu]', w.el);
+    if (w.menuBtn) { w.menuBtn.hidden = !w.menus.length; }
+    if (w === active()) { renderBar(); }
+  });
+
+  // What an item does: a link opens in the window, a command goes back into the frame (to the origin the menus came from); then the window has the focus.
+  function choose(w, it) {
+    if (!w || w.leaving || !it || it.disabled) { return; }
+    closeMenus();
+    if (it.href) { w.frame.setAttribute('src', it.href); }
+    else if (it.command && w.menuOrigin) {
+      try { w.frame.contentWindow.postMessage({ type: 'mat-app-command', version: 1, command: it.command }, w.menuOrigin); } catch (err) { /* the frame went away */ }
+    }
+    try { w.frame.focus({ preventScroll: true }); } catch (err) { /* no focus */ }
+  }
+
+  // The entries of one menu (into a menu of the home screen): a check item says so (aria-checked, the tick of .os-menu__item), a disabled one is aria-disabled
+  // (it keeps the focus moving through the menu), a shortcut stands at the right, a submenu opens beside its entry like Settings in the menu of MatOS.
+  function fillMenu(menu, w, list) {
+    list.forEach(function (it) {
+      if (it.separator) { sep(menu); return; }
+      var b;
+      if (it.items) {
+        var sub = newMenu(null);
+        sub.id = 'os-bar-sub-' + (++barSeq);
+        sub.classList.add('os-menu--sub');
+        sub.setAttribute('aria-label', it.label);
+        sub.setAttribute('data-os-parent', menu.id);
+        sub.setAttribute('data-os-barsub', '');
+        sub.hidden = true;
+        fillMenu(sub, w, it.items);
+        body.appendChild(sub);
+        b = item(null, it.label, { 'data-os-sub': sub.id, 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
+        b.lastChild.className = 'os-menu__text';
+        var more = document.createElement('span');
+        more.className = 'os-menu__more';
+        more.innerHTML = icon('chevron-right');
+        b.appendChild(more);
+      } else {
+        b = item(null, it.label, { check: it.checked, run: it.disabled ? null : function () { choose(w, it); } });
+        if (it.shortcut) {
+          b.lastChild.className = 'os-menu__text';
+          var key = document.createElement('kbd');
+          key.className = 'os-menu__key';
+          key.textContent = it.shortcut;
+          b.appendChild(key);
+        }
+      }
+      if (it.disabled) { b.setAttribute('aria-disabled', 'true'); }
+      menu.appendChild(b);
+    });
+    var last = menu.lastElementChild;
+    if (last && last.classList.contains('os-menu__sep')) { last.remove(); }
+  }
+
+  // The menus in the status bar: after the logo, in place of the name of the window in front.
+  function renderBar() {
+    if (!statusBar || !activeName) { return; }
+    if (!barEl) {
+      barEl = document.createElement('nav');
+      barEl.className = 'os-appmenu';
+      barEl.setAttribute('data-os-appmenu', '');
+      barEl.setAttribute('aria-label', 'Menus of the window');
+      barEl.hidden = true;
+      activeName.parentNode.insertBefore(barEl, activeName.nextSibling);
+      barEl.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('[data-os-bar]') : null;
+        if (!b) { return; }
+        e.stopPropagation();
+        var i = parseInt(b.getAttribute('data-os-bar'), 10);
+        if (barOpen && barOpen.index === i) { closeMenus(); } else { openBar(i, true); }
+      });
+      // the pointer moving to another menu while one is open opens that one, as on a Mac
+      barEl.addEventListener('pointerover', function (e) {
+        var b = e.target.closest ? e.target.closest('[data-os-bar]') : null;
+        if (b && barOpen && barOpen.index !== parseInt(b.getAttribute('data-os-bar'), 10) && e.pointerType === 'mouse') { openBar(parseInt(b.getAttribute('data-os-bar'), 10), false); }
+      });
+      barEl.addEventListener('keydown', function (e) {
+        var b = e.target.closest ? e.target.closest('[data-os-bar]') : null;
+        if (!b) { return; }
+        var all = $$('[data-os-bar]', barEl);
+        var i = all.indexOf(b);
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          e.stopPropagation();
+          all[(i + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length].focus();
+        } else if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          openBar(i, true);
+        }
+      });
+    }
+    var top = active();
+    var menus = top && top.menus && top.menus.length ? top.menus : null;
+    if (barOpen && (!menus || barOpen.w !== top)) { closeMenus(); }
+    var open = barOpen ? barOpen.index : -1;
+    var had = document.activeElement && barEl.contains(document.activeElement) ? $$('[data-os-bar]', barEl).indexOf(document.activeElement) : -1;
+    barEl.innerHTML = '';
+    barEl.hidden = !menus;
+    activeName.hidden = !!menus;
+    if (!menus) { return; }
+    menus.forEach(function (m, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'os-appmenu__btn' + (i === 0 ? ' os-appmenu__btn--app' : '');
+      b.setAttribute('data-os-bar', String(i));
+      b.setAttribute('aria-haspopup', 'menu');
+      b.setAttribute('aria-expanded', 'false');
+      b.textContent = m.label;
+      barEl.appendChild(b);
+    });
+    var buttons = $$('[data-os-bar]', barEl);
+    if (had >= 0 && buttons[Math.min(had, buttons.length - 1)]) { buttons[Math.min(had, buttons.length - 1)].focus(); }
+    // a menu that was open is drawn again in place (the page changed its menus: a Save that is offered now)
+    if (open >= 0 && buttons[open]) { openBar(open, !!(document.activeElement && document.activeElement.closest && document.activeElement.closest('.os-menu'))); }
+  }
+
+  function openBar(i, focus) {
+    var top = active();
+    var buttons = $$('[data-os-bar]', barEl);
+    if (!top || !top.menus || !top.menus[i] || !buttons[i]) { return; }
+    closeMenus();
+    var menu = newMenu(null);
+    menu.id = 'os-bar-menu';
+    menu.classList.add('os-menu--bar');
+    menu.setAttribute('aria-label', top.menus[i].label);
+    fillMenu(menu, top, top.menus[i].items);
+    var r = buttons[i].getBoundingClientRect();
+    body.appendChild(menu);
+    appMenu = menu;
+    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = (r.bottom + 4) + 'px';
+    buttons[i].setAttribute('aria-expanded', 'true');
+    barOpen = { w: top, index: i, btn: buttons[i] };
+    if (focus) { var first = $('.os-menu__item', menu); if (first) { first.focus(); } }
+  }
+
+  // On a phone: the menu button of the window opens all of its menus as one list, each under its name (a submenu as its entries under its own name).
+  function openWindowMenu(w, btn) {
+    if (!w.menus || !w.menus.length) { return; }
+    var menu = newMenu(null);
+    menu.id = 'os-bar-menu';
+    menu.classList.add('os-menu--bar', 'os-menu--window');
+    menu.setAttribute('aria-label', w.title || 'Menu');
+    w.menus.forEach(function (m) {
+      sep(menu);
+      heading(menu, m.label);
+      var run = [];
+      var flush = function () { fillMenu(menu, w, run); run = []; };
+      m.items.forEach(function (it) {
+        if (!it.items) { run.push(it); return; }
+        flush();
+        heading(menu, it.label);
+        fillMenu(menu, w, it.items);
+      });
+      flush();
+    });
+    var r = btn.getBoundingClientRect();
+    body.appendChild(menu);
+    appMenu = menu;
+    menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - menu.offsetHeight - 8)) + 'px';
+    btn.setAttribute('aria-expanded', 'true');
+    barOpen = { w: w, index: -1, btn: btn };
+    var first = $('.os-menu__item', menu);
+    if (first) { first.focus(); }
+  }
+
+  // The keys inside a menu of the bar: left and right go to the menu beside it (not on the entry of a submenu or inside one: that is the submenu's), Escape
+  // gives the focus back to the menu's name in the bar.
+  document.addEventListener('keydown', function (e) {
+    if (!barOpen) { return; }
+    var t = e.target;
+    var inBar = t && t.closest && t.closest('#os-bar-menu');
+    if (e.key === 'Escape') {
+      var back = barOpen.btn;
+      if (!(t && t.closest && t.closest('.os-menu--sub'))) { e.stopPropagation(); closeMenus(); if (back && body.contains(back)) { back.focus(); } }
+      return;
+    }
+    if (!inBar || barOpen.index < 0 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) { return; }
+    if (t.closest('.os-menu--sub') || (e.key === 'ArrowRight' && t.hasAttribute('data-os-sub'))) { return; }
+    var count = $$('[data-os-bar]', barEl).length;
+    e.preventDefault();
+    e.stopPropagation();
+    openBar((barOpen.index + (e.key === 'ArrowRight' ? 1 : count - 1)) % count, true);
+  }, true);
 
   // ------------------------------------------------------------------ the bell: the number of unread notifications
 

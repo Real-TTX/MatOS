@@ -22,7 +22,8 @@
 // another, in and out, renamed, deleted), a stopped app's widget at its place, the widget gallery (add, remove, restore by a click or a drag), the size handle, a
 // widget moved to another page, and All apps (searched, the keys, apps dragged back onto the desktop and into the dock, its menu, closed by Escape, a click and Back;
 // a swipe up, a long press and a swipe down on a phone through CDP touch events), and the taskbar (a window filling the screen turns the dock into a bar on the
-// bottom edge and reaches it; restored, the dock floats). MATOS_E2E_ONLY=home runs only that section.
+// bottom edge and reaches it; restored, the dock floats), and the menus of the window in front in the status bar (the settings: View, a link, a command,
+// the keys, none for the desktop, the menu button of a window on a phone). MATOS_E2E_ONLY=home runs only that section.
 // The backup plans: MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:none|explicit|implicit]" (a throwaway FTP server in the shared network) and
 // MATOS_E2E_BACKUP_APP=<slug of an installed app> make an FTP target, a volume and a plan for the app and the volume, run it, restore the volume as a copy and
 // remove all of it again. MATOS_E2E_ONLY=backups runs only that section.
@@ -146,6 +147,8 @@ const pages = [
     } else if (process.env.MATOS_E2E_ONLY === 'home') {
       console.log('The menu of MatOS, the dock and the folders');
       await homeMenuDockFolders(page, signedIn);
+      console.log('The menus of the window in front');
+      await homeAppMenus(page, signedIn);
     } else if (process.env.MATOS_E2E_ONLY === 'notifications') {
       console.log('Notifications');
       await notifications(signedIn, modes);
@@ -575,6 +578,8 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   });
   console.log('The menu of MatOS, the dock and the folders');
   await homeMenuDockFolders(page, signedIn);
+  console.log('The menus of the window in front');
+  await homeAppMenus(page, signedIn);
   await check('the wallpaper is chosen on the account and drawn on the home screen', async () => {
     const choose = async (id) => {
       await page.goto(BASE + '/Account/Profile?tab=home');
@@ -3183,6 +3188,117 @@ async function homeMenuDockFolders(page, signedIn) {
 // The Mattiverse account (docs/SERVICES.md "Linking a MatOS"): against a local dotnet run of MatOS Services on MATOS_E2E_CLOUD_PORT, which the MatOS under test
 // reaches as http://host.docker.internal:<port>. An account is made and confirmed in the portal, MatOS signs in with it (the code, confirmed in the portal: MatOS
 // never sees the password), gets a free address of the account, the portal shows both, MatOS unlinks, and the account is deleted (its address goes with it).
+// The menus of the window in front in the status bar, like the menu bar of a Mac (MatDesign docs/PLATFORM.md "The menus of the window in front"): the settings
+// declare theirs (<template data-app-menu>); in front, they stand beside the logo; View checks the part shown and opens another in the window; a command runs in
+// the page (Save, offered once the form changed: its send is caught here, nothing is saved); the keys; the desktop in front has none; on a phone the window's
+// menu button opens them as one list.
+async function homeAppMenus(page, signedIn) {
+  const bar = () => page.locator('[data-os-appmenu]:not([hidden]) [data-os-bar]');
+  const labels = () => bar().evaluateAll(els => els.map(e => e.textContent));
+  const barMenu = page.locator('#os-bar-menu');
+  const focused = () => page.evaluate(() => (document.activeElement && document.activeElement.textContent || '').trim());
+  const settingsFrame = path => page.frames().find(f => { try { return new URL(f.url()).pathname === path; } catch (e) { return false; } });
+
+  await check('the menus of the window in front stand in the status bar: View checks the part shown and opens another, a command runs in the page, the keys, none for the desktop', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    await page.reload({ waitUntil: 'networkidle' });
+    expectEqual(await bar().count(), 0, 'no menus without a window');
+
+    await page.click('.os-status__brand');
+    await page.hover('#os-brand-menu [data-os-sub]');
+    await page.locator('#os-settings-menu').waitFor({ state: 'visible' });
+    await page.locator('#os-settings-menu [data-window="/Settings"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length > 0, null, { timeout: 15000 });
+    expectEqual(await labels(), ['Settings', 'File', 'View', 'Help'], 'the menus of General');
+    expectTrue(await bar().first().evaluate(b => b.classList.contains('os-appmenu__btn--app')), 'the first one, the app\'s own, in bold');
+    expectTrue(await page.locator('[data-os-active]').isHidden(), 'in place of the name of the window');
+
+    // View: the part shown is checked; another one opens in the window
+    await bar().filter({ hasText: 'View' }).click();
+    expectTrue(await barMenu.isVisible(), 'View opens under its name');
+    expectEqual(await barMenu.locator('[aria-checked="true"]').innerText(), 'General', 'View checks General');
+    expectEqual(await barMenu.locator('[role=menuitemcheckbox]').count(), 6, 'the six parts of the settings');
+    await barMenu.locator('.os-menu__item', { hasText: 'Address' }).click();
+    await page.waitForFunction(() => location.hash === '#/Settings/Address');
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]')].map(b => b.textContent).join() === 'Settings,View,Help', null, { timeout: 15000 });
+    await bar().filter({ hasText: 'View' }).click();
+    expectEqual(await barMenu.locator('[aria-checked="true"]').innerText(), 'Address', 'now View checks Address');
+
+    // the keys: Escape gives the focus back to the name of the menu; the arrows open, go down and go to the menu beside
+    await page.keyboard.press('Escape');
+    expectTrue(!(await barMenu.isVisible()), 'Escape closes it');
+    expectEqual(await focused(), 'View', 'and the focus is back on View');
+    await page.keyboard.press('ArrowLeft');
+    expectEqual(await focused(), 'Settings', 'the left arrow goes to the menu beside');
+    await page.keyboard.press('ArrowDown');
+    expectTrue(await barMenu.isVisible(), 'the down arrow opens it');
+    expectEqual(await focused(), 'About MatOS', 'on its first entry');
+    await page.keyboard.press('ArrowDown');
+    expectEqual(await focused(), 'Check for updates…', 'the down arrow goes down; a line is passed over');
+    await page.keyboard.press('ArrowRight');
+    expectEqual(await focused(), 'General', 'the right arrow opens View, the next menu');
+    await page.keyboard.press('Escape');
+
+    // a command of the page: Save is offered once the form changed, and runs in the page (its send is caught: nothing is saved)
+    await bar().filter({ hasText: 'View' }).click();
+    await barMenu.locator('.os-menu__item', { hasText: 'General' }).click();
+    await page.waitForFunction(() => location.hash === '#/Settings');
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]')].map(b => b.textContent).join() === 'Settings,File,View,Help', null, { timeout: 15000 });
+    const frame = settingsFrame('/Settings');
+    expectTrue(!!frame, 'the frame of General');
+    await bar().filter({ hasText: 'File' }).click();
+    expectEqual(await barMenu.locator('.os-menu__item', { hasText: 'Save' }).getAttribute('aria-disabled'), 'true', 'Save waits for a change');
+    await page.keyboard.press('Escape');
+    await frame.evaluate(() => {
+      window.e2eHeard = [];
+      document.addEventListener('mat:app-command', e => window.e2eHeard.push(e.detail.command));
+      window.addEventListener('submit', e => { e.preventDefault(); e.stopImmediatePropagation(); window.e2eHeard.push('submit'); }, true);
+    });
+    const name = frame.locator('#Input_InstanceName');
+    await name.fill(await name.inputValue());
+    await page.waitForFunction(() => {
+      const b = [...document.querySelectorAll('[data-os-bar]')].find(x => x.textContent === 'File');
+      return !!b;
+    });
+    await bar().filter({ hasText: 'File' }).click();
+    await page.waitForFunction(() => { const s = [...document.querySelectorAll('#os-bar-menu .os-menu__item')].find(i => i.textContent.trim() === 'Save'); return s && s.getAttribute('aria-disabled') !== 'true'; }, null, { timeout: 5000 });
+    await barMenu.locator('.os-menu__item', { hasText: 'Save' }).click();
+    await frame.waitForFunction(() => window.e2eHeard.length >= 2, null, { timeout: 5000 });
+    expectEqual(await frame.evaluate(() => window.e2eHeard), ['save', 'submit'], 'the page heard the command and its button sent the form');
+
+    // the desktop in front: no menus; the window back in front: its menus again
+    await page.click('.os-status__brand');
+    await page.click('#os-brand-menu [data-os-do="desktop"]');
+    await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length === 0);
+    expectTrue(await page.locator('[data-os-appmenu]').isHidden(), 'the desktop in front has no menus');
+    await page.locator('.os-dock [data-win-id], .os-dock [data-window="/Settings"]').first().click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length === 4);
+    await page.click('.os-status__brand');
+    await page.click('#os-brand-menu [data-os-do="close-all"]');
+    await page.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+    expectEqual(await bar().count(), 0, 'no menus once the windows are closed');
+  });
+
+  await check('phone: no menus in the status bar; the menu button of the window opens them as one list, and an entry opens its part', async () => {
+    const { ctx, page: p } = await signedIn({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await p.goto(BASE + '/#/Settings/Nodes', { waitUntil: 'networkidle' });
+    const btn = p.locator('.os-window.is-active [data-win-menu]');
+    await btn.waitFor({ state: 'visible', timeout: 15000 });
+    expectTrue(await p.locator('[data-os-appmenu]').isHidden(), 'no menus in the status bar of a phone');
+    await btn.tap();
+    const list = p.locator('#os-bar-menu');
+    expectTrue(await list.isVisible(), 'the menu button opens the list');
+    const heads = await list.locator('.os-menu__label').allInnerTexts();
+    expectEqual(heads.map(h => h.toLowerCase()), ['settings', 'node', 'view', 'help'], 'each menu under its name');
+    const box = await list.boundingBox();
+    expectTrue(box.x >= 0 && box.x + box.width <= 390, 'the list fits the phone');
+    await list.locator('.os-menu__item', { hasText: 'System' }).tap();
+    await p.waitForFunction(() => location.hash === '#/Settings/System');
+    await ctx.close();
+  });
+}
+
 async function cloud(browser, page) {
   const port = Number(process.env.MATOS_E2E_CLOUD_PORT || 0);
   if (!port) {
