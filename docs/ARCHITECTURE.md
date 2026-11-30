@@ -1035,7 +1035,9 @@ it into an image and installs it like an app of the store, and the person keeps 
 - **Installed like any app.** The entry `made-<slug>` (`x-matos.madeHere: true`) is written to `/data/builder/catalog`, the third source of the catalog, which the
   store does not list. Before the first install the person sees what will be installed (the entry, the compose file, the image, the volumes, the capabilities) and
   installs it from there: `AppService` as for the store (the route through Matcad, the bindings, the data volume, the backup plans). A new version of an installed app
-  is applied as an update of it (`AppJobs.Update`): only the image changes. *Use this version* takes an earlier one back (its image, or a build from its zip).
+  is applied as an update of it (`AppJobs.Update`): only the image changes, and compose skips the pull of an image that is only on this machine. *Use this version*
+  takes an earlier one back (its image, or a build from its zip). On a machine whose address pools are used up `MatOS__BuilderSubnets` gives each built app a /24
+  of its own.
 - **Two lanes.** The jobs run one after the other because Docker work on one host must not overlap; the AI may write for minutes, so a build job runs in a lane
   of its own (`JobLane.Builder`), and what it deploys is queued in the main lane.
 - **Mattiverse on request**, per app: the look of MatUi (the toolkit's files beside the source, its rulebook in the instructions), the sign-in through MatIdentity
@@ -1043,6 +1045,11 @@ it into an image and installs it like an app of the store, and the person keeps 
   widgets on the home screen). Without a switch the app is a plain app that does all of it itself.
 - **Safety**: administrators only; the generated code runs in its build containers and in its own container with nothing but its bindings; the icon is an SVG that
   `SvgIcon` checks (no script, no events, no outside references) and MatOS serves it with a sandboxing policy.
+
+- **What was checked** (2026-11-30): the whole of stage 1 in the browser against the dev stack with a stub of MatAi (`tests/e2e/builder-stub`: it provides
+  `ai.openai` like MatAi and streams canned answers; the first answer lacks its icon, so the refusal and the fix run too), and the .NET template of the instructions
+  (Program.cs with the sign-in, mail, data protection and the headers, the Dockerfile with MatUi's files) built and run in Docker. Not yet with a real model.
+- The App Builder gives an app MatOS's own copy of MatUi (`wwwroot/matui`, `scripts/update-matui.ps1`), so a built app is as new as the toolkit of MatOS.
 
 **Stages.** 1 (built): describe, write, build, review, install, open, prompt again with versions, the diff and undo, back up, remove; the switches; the
 instructions. 2: take a built app back from its volume after a restore on another MatOS (`builder.json`), download the source, old images pruned, the model chosen
