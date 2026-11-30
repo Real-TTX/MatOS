@@ -1,13 +1,30 @@
 @model string
 @*
     The <head> of every page: the toolkit (the boot script applies the saved theme before the first paint, so the page does not flash in the wrong colours),
-    the few styles of this app (mv-*) and the details of an installable app (manifest, icons, colour of the browser bar).
+    the few styles of this app (mv-*) and the details of an installable app (manifest, icons, colour of the browser bar: the accent, on the home screen the colour of its status bar).
 *@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="@Ui.App.Accent" />
+    @if (ViewData["Os"] is true)
+    {
+        @* The home screen: the bar of the browser (the title bar of the installed app) in the colour of its status bar, light or dark; js/os.js follows the theme from here. *@
+        var osTheme = Context.User.GetTheme();
+        if (osTheme is "light" or "dark")
+        {
+            <meta name="theme-color" content="@(osTheme == "dark" ? Ui.Chrome.Dark : Ui.Chrome.Light)" />
+        }
+        else
+        {
+            <meta name="theme-color" media="(prefers-color-scheme: light)" content="@Ui.Chrome.Light" />
+            <meta name="theme-color" media="(prefers-color-scheme: dark)" content="@Ui.Chrome.Dark" />
+        }
+    }
+    else
+    {
+        <meta name="theme-color" content="@Ui.App.Accent" />
+    }
     <title>@Model</title>
     <link rel="icon" href="~/img/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="~/img/apple-touch-icon.png" />

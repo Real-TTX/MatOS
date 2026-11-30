@@ -24,7 +24,9 @@
 // a swipe up, a long press and a swipe down on a phone through CDP touch events), and the taskbar (a window filling the screen turns the dock into a bar on the
 // bottom edge and reaches it; restored, the dock floats), and the menus of the window in front in the status bar (the settings: View, a link, a command,
 // the keys, none for the desktop, the menu button of a window on a phone; with MATOS_E2E_MENU_APP=<id> an installed app's own menus through its window, run against
-// the host name of the app's site with MATOS_SSO=1). MATOS_E2E_ONLY=home runs only that section.
+// the host name of the app's site with MATOS_SSO=1), and MatOS installed as an app (the status bar below the inset at the top from the first paint, CDP;
+// on a phone no status bar, the app MatOS first in the dock, never removed, its panel; the theme changed in place by the button, the device and another tab:
+// the windows and the theme-color follow, no reload). MATOS_E2E_ONLY=home runs only that section.
 // The backup plans: MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:none|explicit|implicit]" (a throwaway FTP server in the shared network) and
 // MATOS_E2E_BACKUP_APP=<slug of an installed app> make an FTP target, a volume and a plan for the app and the volume, run it, restore the volume as a copy and
 // remove all of it again. MATOS_E2E_ONLY=backups runs only that section.
@@ -155,6 +157,8 @@ const pages = [
       await homeMenuDockFolders(page, signedIn);
       console.log('The menus of the window in front');
       await homeAppMenus(page, signedIn);
+      console.log('Installed as an app: the status bar and the theme');
+      await homeInstalled(signedIn);
     } else if (process.env.MATOS_E2E_ONLY === 'notifications') {
       console.log('Notifications');
       await notifications(signedIn, modes);
@@ -2856,29 +2860,42 @@ async function homeMenuDockFolders(page, signedIn) {
       await p.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: t }, data: { pages: [['f:e2e', 's:jobs']], dock: ['s:apps', 's:people'], folders: [{ key: 'f:e2e', name: 'E2E', items: ['s:tasks', 's:volumes'] }] } });
       await p.reload({ waitUntil: 'networkidle' });
       if (mode === 'dark') { await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark')); }
-      expectEqual(await p.locator('[data-os-dock] > [data-dock-key]').count(), 2, mode + ': the dock of the person');
+      // (a phone: the app MatOS first, put there because the dock of the person lacks it)
+      const phone = mode === 'phone';
+      expectEqual(await p.locator('[data-os-dock] > [data-dock-key]').evaluateAll(l => l.map(e => e.getAttribute('data-dock-key'))), ['s:matos', 's:apps', 's:people'], mode + ': the dock of the person, MatOS first');
+      expectEqual(await p.locator('[data-os-dock] > [data-dock-key]:visible').count(), phone ? 3 : 2, mode + ': MatOS seen only on a phone');
       expectEqual(await p.locator('.os-page .os-folderbtn[data-home-key="f:e2e"] .os-folderbtn__icon > *').count(), 2, mode + ': the folder with its icons');
       await p.locator('.os-page .os-folderbtn[data-home-key="f:e2e"]').click();
       expectTrue(await p.locator('#os-folder-u-e2e').isVisible(), mode + ': the folder opens');
       const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expectTrue(wide <= 0, mode + ': nothing sideways');
       await p.keyboard.press('Escape');
-      await p.click('.os-status__brand');
-      const brandMenu = p.locator('#os-brand-menu');
-      expectTrue(await brandMenu.isVisible(), mode + ': the menu of MatOS');
       const inside = async loc => { const b = await loc.boundingBox(); const v = p.viewportSize(); return b.x >= 0 && b.y >= 0 && b.x + b.width <= v.width && b.y + b.height <= v.height; };
+      // the menu of MatOS: behind the logo of the status bar, on a phone in the panel MatOS (no status bar there)
+      const panel = p.locator('#os-center');
+      const menuOfMatOS = async () => { if (phone) { await p.locator('[data-os-dock] > [data-dock-key="s:matos"]').click(); await panel.waitFor({ state: 'visible' }); } else { await p.click('.os-status__brand'); } };
+      const entry = sel => phone ? panel.locator('.os-center__list ' + sel).first() : p.locator('#os-brand-menu ' + sel);
+      await menuOfMatOS();
+      const brandMenu = phone ? panel.locator('[data-os-center-sheet]') : p.locator('#os-brand-menu');
+      expectTrue(await brandMenu.isVisible(), mode + ': the menu of MatOS');
       expectTrue(await inside(brandMenu), mode + ': the menu is on the screen');
-      await p.click('#os-brand-menu [data-os-sub]');
-      expectTrue(await p.locator('#os-settings-menu').isVisible() && await inside(p.locator('#os-settings-menu')), mode + ': the settings open on the screen');
-      await p.click('#os-settings-menu [data-window="/Settings/Engines"]');
+      if (phone) {
+        expectTrue(await panel.locator('.os-menu__label', { hasText: 'Settings' }).isVisible(), mode + ': the settings in the panel');
+        await panel.locator('.os-center__list [data-window="/Settings/Engines"]').click();
+      } else {
+        await p.click('#os-brand-menu [data-os-sub]');
+        expectTrue(await p.locator('#os-settings-menu').isVisible() && await inside(p.locator('#os-settings-menu')), mode + ': the settings open on the screen');
+        await p.click('#os-settings-menu [data-window="/Settings/Engines"]');
+      }
       await p.waitForFunction(() => location.hash === '#/Settings/Engines');
       expectTrue(!(await brandMenu.isVisible()), mode + ': a part of the settings in a window, the menu closed');
-      await p.click('.os-status__brand');
-      await p.click('#os-brand-menu [data-os-do="close-all"]');
+      if (phone) { await p.locator('.os-window.is-active .os-homebar').click(); await p.waitForFunction(() => !document.querySelector('.os-window.is-active')); }
+      await menuOfMatOS();
+      await entry('[data-os-do="close-all"]').click();
       await p.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
       // the widget gallery fits the screen
-      await p.click('.os-status__brand');
-      await p.click('#os-brand-menu [data-os-do="widgets"]');
+      await menuOfMatOS();
+      await entry('[data-os-do="widgets"]').click();
       expectTrue(await p.locator('#os-gallery').isVisible() && await inside(p.locator('#os-gallery .os-gallery__panel')), mode + ': the widget gallery on the screen');
       expectTrue(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 0, mode + ': the gallery, nothing sideways');
       await p.keyboard.press('Escape');
@@ -3194,6 +3211,240 @@ async function homeMenuDockFolders(page, signedIn) {
 // The Mattiverse account (docs/SERVICES.md "Linking a MatOS"): against a local dotnet run of MatOS Services on MATOS_E2E_CLOUD_PORT, which the MatOS under test
 // reaches as http://host.docker.internal:<port>. An account is made and confirmed in the portal, MatOS signs in with it (the code, confirmed in the portal: MatOS
 // never sees the password), gets a free address of the account, the portal shows both, MatOS unlinks, and the account is deleted (its address goes with it).
+// MatOS installed as an app (docs/ARCHITECTURE.md "The home screen", "Installed as an app"). A browser here cannot install it, so what differs is put in place:
+// the inset a device keeps at the top (a phone's clock, a notch, an app drawn edge to edge) through CDP, and the theme switched from the status bar, by the
+// device and from another tab of the same browser (the storage event). On a larger screen the status bar keeps clear of the inset from the first paint, its
+// buttons and its clock on one line, the windows below it. A phone has no status bar (it shows its own clock): nothing hides under the inset, and the app
+// MatOS (the planet, first in the dock, never removed) opens the panel with what the status bar has. The theme changes everything in place, the windows and the
+// bar of the browser (theme-color) too, without a reload.
+async function homeInstalled(signedIn) {
+  const CHROME_LIGHT = '#f6f6f8', CHROME_DARK = '#1c1c20';
+  const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+  const geometry = p => p.evaluate(() => {
+    const box = s => { const e = document.querySelector(s); if (!e || !e.offsetParent) { return null; } const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, mid: r.top + r.height / 2 }; };
+    return { bar: box('.os-status'), brand: box('.os-status__brand'), bell: box('.os-bell'), clock: box('.os-status__clock'), avatar: box('.os-status__end [data-os-menu="os-user-menu"]') };
+  });
+  const inLine = (g, inset, height, what) => {
+    expectTrue(g.bar, what + ': the status bar is shown');
+    expectEqual(Math.round(g.bar.top), 0, what + ': the bar at the top');
+    expectEqual(Math.round(g.bar.bottom), inset + height, what + ': the bar is its own height below the inset');
+    for (const part of ['brand', 'bell', 'clock', 'avatar']) {
+      expectTrue(g[part], what + ': ' + part + ' is shown');
+      expectTrue(g[part].top >= inset - 0.5, what + ': ' + part + ' is below the inset (' + Math.round(g[part].top) + ')');
+      expectTrue(g[part].bottom <= g.bar.bottom + 0.5, what + ': ' + part + ' is inside the bar (' + Math.round(g[part].bottom) + ' > ' + Math.round(g.bar.bottom) + ')');
+      expectTrue(Math.abs(g[part].mid - (inset + height / 2)) <= 2, what + ': ' + part + ' is on the line of the clock (' + Math.round(g[part].mid) + ')');
+    }
+  };
+  const withInset = async (options, inset) => {
+    const s = await signedIn(options);
+    const cdp = await s.ctx.newCDPSession(s.page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: inset, bottom: inset ? 20 : 0 } });
+    await s.page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
+    await s.page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    return s;
+  };
+  const closeWindow = async (p, tap) => {
+    const x = p.locator('.os-window.is-active [data-win-close]:visible').first();
+    if (tap) { await x.tap(); } else { await x.click(); }
+    await p.waitForFunction(() => !document.querySelector('.os-window'));
+  };
+
+  await check('installed as an app, a larger screen: the status bar keeps clear of the inset at the top from the first paint, its buttons and the clock on one line, the windows below it', async () => {
+    for (const inset of [0, 32]) {
+      const { ctx, page: p } = await withInset({ viewport: { width: 1360, height: 900 } }, inset);
+      // the first paint: nothing opened or closed yet (the stylesheets block the paint, so the layout at DOMContentLoaded is the one painted)
+      inLine(await geometry(p), inset, 34, 'inset ' + inset + ', first paint');
+      await p.click('[data-os-dock] > [data-dock-key="s:store"]');
+      await p.waitForFunction(() => location.hash === '#/Store');
+      const top = await p.evaluate(() => document.querySelector('.os-window.is-active').getBoundingClientRect().top);
+      expectTrue(top >= inset + 34 - 0.5, 'inset ' + inset + ': the window is below the bar (' + Math.round(top) + ')');
+      inLine(await geometry(p), inset, 34, 'inset ' + inset + ', a window open');
+      await closeWindow(p, false);
+      inLine(await geometry(p), inset, 34, 'inset ' + inset + ', closed again');
+      // no app MatOS here: the status bar has all of it
+      expectEqual(await p.locator('[data-dock-key="s:matos"]:visible, [data-home-key="s:matos"]:visible').count(), 0, 'inset ' + inset + ': no app MatOS on a larger screen');
+      await ctx.close();
+    }
+  });
+
+  await check('installed as an app, a phone: no status bar (the phone shows its own clock), nothing under the inset from the first paint, a window right below it; the app MatOS in the dock', async () => {
+    for (const inset of [0, 32]) {
+      const { ctx, page: p } = await withInset(PHONE, inset);
+      const look = () => p.evaluate(() => {
+        const first = [...document.querySelectorAll('.os-page > [data-home-key]')].find(e => e.offsetParent);
+        const matos = document.querySelector('.os-dock [data-dock-key="s:matos"]');
+        return { bar: !!document.querySelector('.os-status').offsetParent, first: first ? first.getBoundingClientRect().top : null, matos: !!(matos && matos.offsetParent), firstInDock: (document.querySelector('[data-os-dock] > [data-dock-key]') || {}).getAttribute?.('data-dock-key') };
+      });
+      let l = await look();
+      expectEqual([l.bar, l.matos, l.firstInDock], [false, true, 's:matos'], 'inset ' + inset + ', first paint: no status bar, MatOS first in the dock');
+      expectTrue(l.first !== null && l.first >= inset + 8, 'inset ' + inset + ': the first thing is below the inset (' + Math.round(l.first) + ')');
+      await p.locator('[data-os-dock] > [data-dock-key="s:store"]').tap();
+      await p.waitForFunction(() => location.hash === '#/Store');
+      const top = await p.evaluate(() => document.querySelector('.os-window.is-active').getBoundingClientRect().top);
+      expectEqual(Math.round(top), inset, 'inset ' + inset + ': the window starts right below the inset');
+      await closeWindow(p, true);
+      l = await look();
+      expectEqual([l.bar, l.matos], [false, true], 'inset ' + inset + ', closed again');
+      await ctx.close();
+    }
+  });
+
+  await check('the app MatOS on a phone: never removed (no minus, no Remove, dragged out of the dock it stays), opens the panel with the person, the notifications, the theme and the menus of MatOS and the account; Escape and Back close it, an entry opens its window', async () => {
+    const { ctx, page: p } = await signedIn(PHONE);
+    await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await p.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    await p.reload({ waitUntil: 'networkidle' });
+    const app = p.locator('[data-os-dock] > [data-dock-key="s:matos"]');
+    // editing: every other icon of the dock has its minus, MatOS none
+    await p.evaluate(() => document.querySelector('#os-brand-menu [data-os-do="edit"]').click());
+    await p.waitForFunction(() => document.body.classList.contains('os-editing'));
+    expectEqual(await p.evaluate(() => [document.querySelectorAll('[data-dock-key="s:matos"] > .os-remove').length, document.querySelectorAll('[data-os-dock] > [data-dock-key]:not([data-dock-key="s:matos"]) > .os-remove').length > 0]), [0, true], 'editing: no minus on MatOS');
+    // dragged up out of the dock, it stays there
+    const box = await app.boundingBox();
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(box.x + box.width / 2, box.y - 30, { steps: 4 });
+    await p.mouse.move(box.x + box.width / 2, box.y - 220, { steps: 10 });
+    await p.mouse.up();
+    await p.waitForTimeout(400);
+    expectEqual(await p.evaluate(() => (document.querySelector('[data-os-dock] > [data-dock-key]') || {}).getAttribute?.('data-dock-key')), 's:matos', 'dragged out of the dock: it stays');
+    await p.locator('[data-os-done]').click();
+    await p.waitForFunction(() => !document.body.classList.contains('os-editing'));
+    // its menu has no Remove
+    await app.click({ button: 'right' });
+    const menu = p.locator('.os-menu[role=menu]:not([id])');
+    await menu.waitFor();
+    const entries = await menu.locator('.os-menu__item').allTextContents();
+    expectTrue(entries.some(t => /Open/.test(t)) && !entries.some(t => /Remove/.test(t)), 'its menu: Open, no Remove (' + entries.join(', ') + ')');
+    await p.keyboard.press('Escape');
+    // the panel
+    await app.tap();
+    const center = p.locator('#os-center');
+    await center.waitFor({ state: 'visible' });
+    const seen = await p.evaluate(() => {
+      const c = document.getElementById('os-center');
+      const text = sel => [...c.querySelectorAll(sel)].filter(e => e.offsetParent).map(e => e.textContent.replace(/\s+/g, ' ').trim());
+      return { title: c.querySelector('h2').textContent, person: !!c.querySelector('.os-center__person'), tiles: text('.os-center__tile'), theme: text('[data-theme-set]'), labels: text('.os-menu__label'), items: text('.os-center__list .os-menu__item'), focus: document.activeElement && document.activeElement.closest('#os-center') !== null };
+    });
+    expectTrue(seen.person && seen.tiles.some(t => t.startsWith('Notifications')) && seen.focus, 'the panel: the person, the notifications, the focus in it');
+    expectEqual(seen.theme, ['System', 'Light', 'Dark'], 'the panel: the theme');
+    expectTrue(seen.labels.includes('Settings') && seen.labels.includes('Account'), 'the panel: the settings and the account (' + seen.labels.join(', ') + ')');
+    for (const want of ['About MatOS', 'General', 'All apps', 'Edit the home screen', 'Wallpaper']) { expectTrue(seen.items.some(t => t.includes(want)), 'the panel has ' + want); }
+    expectEqual(seen.items.filter(t => t.startsWith('Sign out')).length, 1, 'the panel: Sign out once');
+    await p.keyboard.press('Escape');
+    await center.waitFor({ state: 'hidden' });
+    // Back closes it, and stays on the home screen
+    await app.tap();
+    await center.waitFor({ state: 'visible' });
+    await p.goBack();
+    await center.waitFor({ state: 'hidden' });
+    expectEqual(new URL(p.url()).pathname, '/', 'Back: still the home screen');
+    // the theme from the panel, kept by the account (put back afterwards)
+    await app.tap();
+    await center.waitFor({ state: 'visible' });
+    const before = await p.evaluate(() => window.MatUi.theme.get());
+    const other = before === 'dark' ? 'light' : 'dark';
+    let saved = p.waitForResponse(r => r.url().endsWith('/api/theme'));
+    await center.locator(`[data-theme-set="${other}"]`).tap();
+    await saved;
+    expectEqual(await p.evaluate(() => [document.documentElement.getAttribute('data-theme'), document.querySelector('#os-center [data-theme-set="' + document.documentElement.getAttribute('data-theme') + '"]').getAttribute('aria-pressed')]), [other, 'true'], 'the theme from the panel');
+    saved = p.waitForResponse(r => r.url().endsWith('/api/theme'));
+    await center.locator(`[data-theme-set="${before}"]`).tap();
+    await saved;
+    // an entry opens its window and closes the panel
+    await center.locator('.os-center__tile', { hasText: 'Notifications' }).tap();
+    await p.waitForFunction(() => location.hash === '#/Notifications');
+    expectEqual(await center.isHidden(), true, 'an entry closes the panel');
+    await closeWindow(p, true);
+    await ctx.close();
+  });
+
+  await check('the theme changes in place: the status bar, the windows and the bar of the browser follow the button, the device and another tab, without a reload', async () => {
+    const { ctx, page: p } = await signedIn({ viewport: { width: 1360, height: 900 }, colorScheme: 'light' });
+    await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await p.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    await p.reload({ waitUntil: 'networkidle' });
+    const before = await p.evaluate(() => window.MatUi.theme.get());
+    const look = () => p.evaluate(() => {
+      const metas = [...document.querySelectorAll('meta[name="theme-color"]')];
+      const frame = document.querySelector('.os-window.is-active iframe');
+      return {
+        theme: document.documentElement.getAttribute('data-theme') || 'system',
+        button: document.querySelector('.os-theme').getAttribute('data-theme-state'),
+        metas: metas.map(m => (m.getAttribute('media') ? m.getAttribute('media') + ' ' : '') + m.getAttribute('content')),
+        bar: getComputedStyle(document.querySelector('.os-status')).color,
+        frame: frame ? (frame.contentDocument.documentElement.getAttribute('data-theme') || 'system') : null,
+        kept: window.__matosKept === 1,
+      };
+    });
+    const cycleTo = async want => {
+      for (let i = 0; i < 3 && (await look()).button !== want; i++) {
+        const saved = p.waitForResponse(r => r.url().endsWith('/api/theme'));
+        await p.click('.os-theme');
+        await saved;
+      }
+      expectEqual((await look()).button, want, 'the theme button');
+    };
+    try {
+      await cycleTo('system');
+      await p.click('[data-os-dock] > [data-dock-key="s:store"]');
+      await p.waitForFunction(() => location.hash === '#/Store');
+      await p.waitForFunction(() => { const f = document.querySelector('.os-window.is-active iframe'); return f && f.contentDocument && f.contentDocument.readyState === 'complete'; });
+      await p.evaluate(() => { window.__matosKept = 1; });
+      let l = await look();
+      expectEqual(l.metas, [CHROME_LIGHT], 'system on a light device: one theme-color, the light bar');
+      const lightBar = l.bar;
+      await cycleTo('light');
+      l = await look();
+      expectEqual([l.theme, l.frame, l.metas], ['light', 'light', [CHROME_LIGHT]], 'light');
+      await cycleTo('dark');
+      l = await look();
+      expectEqual([l.theme, l.frame, l.metas], ['dark', 'dark', [CHROME_DARK]], 'dark');
+      expectTrue(l.bar !== lightBar, 'dark: the status bar has the colours of the dark theme');
+      await cycleTo('system');
+      l = await look();
+      expectEqual([l.theme, l.frame, l.metas, l.bar], ['system', 'system', [CHROME_LIGHT], lightBar], 'system again on a light device');
+      // the device turns dark while the theme is System
+      await p.emulateMedia({ colorScheme: 'dark' });
+      await p.waitForFunction(dark => document.querySelector('meta[name="theme-color"]').getAttribute('content') === dark, CHROME_DARK);
+      l = await look();
+      expectTrue(l.bar !== lightBar, 'the device turned dark: the status bar follows');
+      const wall = await p.evaluate(() => { const d = document.querySelector('.os-desktop'); return d.getAttribute('data-wallpaper') === 'orbit' ? getComputedStyle(d).getPropertyValue('--os-wall') : 'orbit-dark'; });
+      expectTrue(wall.includes('orbit-dark'), 'the device turned dark: Orbit has its dark picture (' + wall + ')');
+      expectEqual(await p.evaluate(() => document.querySelector('.os-window.is-active iframe').contentWindow.matchMedia('(prefers-color-scheme: dark)').matches), true, 'the window follows the device too');
+      await p.emulateMedia({ colorScheme: 'light' });
+      await p.waitForFunction(light => document.querySelector('meta[name="theme-color"]').getAttribute('content') === light, CHROME_LIGHT);
+      // another tab of this browser chooses Dark (the installed app beside a tab): the home screen follows without a reload
+      const other = await ctx.newPage();
+      await other.goto(BASE + '/Apps', { waitUntil: 'domcontentloaded' });
+      await other.evaluate(() => window.MatUi.theme.set('dark'));
+      await p.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark');
+      l = await look();
+      expectEqual([l.theme, l.button, l.frame, l.metas, l.kept], ['dark', 'dark', 'dark', [CHROME_DARK], true], 'another tab chose Dark');
+      await other.evaluate(() => window.MatUi.theme.set('system'));
+      await p.waitForFunction(() => !document.documentElement.hasAttribute('data-theme'));
+      await other.close();
+      expectEqual((await look()).kept, true, 'the home screen never reloaded');
+    } finally {
+      await cycleTo(before).catch(() => {});
+      await ctx.close();
+    }
+    // on a phone the window fills the screen: the bar of the browser takes its colour, and the bar's colour again once it is closed
+    const ph = await signedIn({ ...PHONE, colorScheme: 'dark' });
+    await ph.page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    const meta = () => ph.page.evaluate(() => [...document.querySelectorAll('meta[name="theme-color"]')].map(m => m.getAttribute('content')));
+    if (before === 'system') { expectEqual(await meta(), [CHROME_DARK], 'phone, a dark device: the dark bar'); }
+    await ph.page.locator('[data-os-dock] > [data-dock-key="s:store"]').tap();
+    await ph.page.waitForFunction(() => location.hash === '#/Store');
+    const windowBg = await ph.page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--os-window-bg').trim());
+    expectEqual(await meta(), [windowBg], 'phone, a window open: the colour of the window');
+    await closeWindow(ph.page, true);
+    expectEqual((await meta()).length, 1, 'phone, closed: one theme-color');
+    expectTrue((await meta())[0] !== windowBg, 'phone, closed: the colour of the bar again');
+    await ph.ctx.close();
+  });
+}
+
 // The menus of the window in front in the status bar, like the menu bar of a Mac (MatDesign docs/PLATFORM.md "The menus of the window in front"): the settings
 // declare theirs (<template data-app-menu>); in front, they stand beside the logo; View checks the part shown and opens another in the window; a command runs in
 // the page (Save, offered once the form changed: its send is caught here, nothing is saved); the keys; the desktop in front has none; on a phone the window's

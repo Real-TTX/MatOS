@@ -358,4 +358,13 @@ public class HomeLayoutTests
         Assert.Equal(["w:today"], Assert.Single(arranged.Pages));
         Assert.Equal(["s:store"], arranged.Spare);
     }
+
+    [Fact]
+    public void Keeping_PutsTheKeyFirstOnlyWhenItIsNeitherInTheDockNorPlaced()
+    {
+        Assert.Equal(["s:matos", "s:store"], HomeLayout.Keeping(["s:store"], "s:matos", placed: false));
+        Assert.Equal(["s:matos"], HomeLayout.Keeping([], "s:matos", placed: false));
+        Assert.Equal(["s:store", "s:matos"], HomeLayout.Keeping(["s:store", "s:matos"], "s:matos", placed: false));
+        Assert.Equal(["s:store"], HomeLayout.Keeping(["s:store"], "s:matos", placed: true));
+    }
 }

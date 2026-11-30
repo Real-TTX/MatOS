@@ -7,6 +7,17 @@
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
+  // ------------------------------------------------------------------ one theme in every tab and every window of this browser
+
+  // The toolkit keeps the chosen theme in localStorage (mat-theme) and applies it to its own page only. A choice made in another tab, or in the installed
+  // app beside the browser, reaches this page through the storage event and is applied in place (the home screen never reloads): the theme button follows.
+  // Setting the same value again fires no event, so two pages never answer each other.
+  window.addEventListener('storage', function (e) {
+    if (e.key !== 'mat-theme' || !window.MatUi || !window.MatUi.theme) { return; }
+    var theme = e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : 'system';
+    if (window.MatUi.theme.get() !== theme) { window.MatUi.theme.set(theme); }
+  });
+
   // ------------------------------------------------------------------ a select that applies at once: <form data-autosubmit>
 
   $$('form[data-autosubmit]').forEach(function (form) {
