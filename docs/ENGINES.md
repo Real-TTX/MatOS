@@ -75,7 +75,10 @@ hosts exist and Caddy uses the HTTP challenge (ports 80 and 443 must reach the h
 "One certificate for a free address"). MatOS uses it only when `GET /provider-types` lists `acmedns` (`MatcadClient.HasProviderTypeAsync`: a type Matcad lists
 is a module its Caddy has); then the wildcard route `*.<name>.my.mattiverse.de` is made as above.
 
-**Routes of the engines themselves.** Matcad's own UI (role `proxy`) is not published through itself; MatDock and Matddns are.
+**Routes of the engines themselves.** MatDock and Matddns are published like every app. Matcad's own UI (role `proxy`) gets the route `matcad.<domain>` too
+(`ProxyPublisher.PublishMatcadAsync`, in `ConnectEngines`: its own Caddy to its container, `managedBy: matos`), so it opens where MatOS is reached only by the
+domain (through the tunnel of a free address its port is not reachable), and it **keeps its port** beside it (`AppAddresses.For`: the route first, then the port),
+the way in when its routes are broken. Its MatIdentity client gets both addresses as redirect addresses (the binding `identity.oidc` takes all of them).
 
 **Response headers (0.13.0, capability `responseHeaders` in `GET /status`).** `POST /routes` takes `responseHeaders: [{name, value}]` on a route: a value is
 set on every answer and replaces the upstream's header as a whole (Caddy's deferred `set`), an empty value removes the header; the field missing keeps what the

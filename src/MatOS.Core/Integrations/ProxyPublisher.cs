@@ -55,6 +55,12 @@ public sealed class ProxyPublisher
     public static string HostFor(string slug, string baseDomain) => $"{slug}.{baseDomain.Trim().Trim('.')}";
 
     /// <summary>
+    /// True for Matcad itself: its own UI gets a route <c>matcad.&lt;domain&gt;</c> from its own Caddy (<see cref="PublishAllAsync"/>), beside its port. Another proxy of
+    /// the store (role proxy too) gets none: MatOS does not route through it.
+    /// </summary>
+    public static bool HasOwnRoute(InstalledApp app) => app.Role == AppRoles.Proxy && app.CatalogId == EngineIds.Matcad && app.UiService is not null && app.UiPort is not null;
+
+    /// <summary>
     /// MatOS's own host below the base domain. Mattiverse was <c>mattiverse.&lt;domain&gt;</c> (<see cref="FormerSelfHost"/>): that route carries the
     /// mark of Mattiverse, which is MatOS's own (<see cref="Owner"/>), so the next publication removes it like any route MatOS does not want any more.
     /// </summary>
@@ -171,6 +177,7 @@ public sealed class ProxyPublisher
                 }
             }
 
+            await SetOwnUrlAsync(null, ct);
             log("No reverse proxy with a base domain: nothing to publish.");
             return;
         }
@@ -191,6 +198,11 @@ public sealed class ProxyPublisher
         if (await PublishSelfAsync(baseDomain, log, ct))
         {
             wanted.Add(SelfHost(baseDomain));
+        }
+
+        if (await PublishMatcadAsync(baseDomain, log, ct) is { } matcadHost)
+        {
+            wanted.Add(matcadHost);
         }
 
         var apps = await _db.InstalledApps.AsNoTracking()
@@ -348,6 +360,48 @@ public sealed class ProxyPublisher
         {
             log($"Could not publish MatOS: {ex.Message}");
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Matcad's own UI under the domain (<c>matcad.&lt;domain&gt;</c>, its own Caddy to its container), so it opens wherever MatOS is reached by the domain: through
+    /// the tunnel of a free address its port is not reachable at all. Its port stays (<see cref="AppAddresses.For"/>). Returns the host, or <c>null</c> when
+    /// there is no Matcad of the catalog or Matcad refused the route; the address of the app follows (<see cref="InstalledApp.PublicUrl"/>).
+    /// </summary>
+    private async Task<string?> PublishMatcadAsync(string baseDomain, Action<string> log, CancellationToken ct)
+    {
+        var app = await _db.InstalledApps.FirstOrDefaultAsync(a => a.CatalogId == EngineIds.Matcad && a.Lifecycle == AppLifecycle.Installed, ct);
+        if (app is null || !HasOwnRoute(app))
+        {
+            return null;
+        }
+
+        var host = HostFor(app.Slug, baseDomain);
+        var upstream = AppAddresses.InternalUrlOf(app, _files.UiHost(app)) ?? $"http://{_files.UiHost(app)}:{app.UiPort}";
+        try
+        {
+            await _matcad.UpsertRouteAsync(host, upstream, app.Name, ct);
+        }
+        catch (InvalidOperationException ex)
+        {
+            log($"Could not publish {app.Name} on {host}: {ex.Message}");
+            await SetOwnUrlAsync(null, ct);
+            return null;
+        }
+
+        await SetOwnUrlAsync(UrlFor(host), ct);
+        log($"Published {app.Name} at {UrlFor(host)}");
+        return host;
+    }
+
+    /// <summary>The address Matcad opens at (<see cref="InstalledApp.PublicUrl"/>): its own route, or none (then its port).</summary>
+    private async Task SetOwnUrlAsync(string? url, CancellationToken ct)
+    {
+        var app = await _db.InstalledApps.FirstOrDefaultAsync(a => a.CatalogId == EngineIds.Matcad && a.Lifecycle == AppLifecycle.Installed, ct);
+        if (app is not null && app.PublicUrl != url)
+        {
+            app.PublicUrl = url;
+            await _db.SaveChangesAsync(ct);
         }
     }
 

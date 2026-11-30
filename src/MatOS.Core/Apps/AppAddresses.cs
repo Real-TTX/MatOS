@@ -33,20 +33,31 @@ public sealed class AppAddresses
     public async Task<IReadOnlyList<string>> AddressesAsync(InstalledApp app, CancellationToken ct)
     {
         var config = await _config.GetAsync(ct);
+        return For(app, config.BaseDomain, await _proxy.IsActiveAsync(ct), config.PublicHost);
+    }
+
+    /// <summary>
+    /// The addresses of <see cref="AddressesAsync"/> from the settings: under a domain (<paramref name="proxyActive"/>: a base domain and a Matcad that answers) the
+    /// route <c>slug.domain</c>, and the app publishes no port of its own. Matcad itself has its route there too (<see cref="ProxyPublisher.HasOwnRoute"/>: its own
+    /// Caddy serves it, so it opens where MatOS is reached only by the domain, as through the tunnel of a free address) and keeps its port beside it, the way in
+    /// when its routes are broken. Without a domain: this host (the address of the settings, else <c>localhost</c>) and the app's port.
+    /// </summary>
+    public static IReadOnlyList<string> For(InstalledApp app, string? baseDomain, bool proxyActive, string? publicHost)
+    {
         var result = new List<string>();
-        // Under a domain the proxy routes the app there, and the app publishes no port of its own (the proxy itself keeps its port).
-        var underDomain = !string.IsNullOrWhiteSpace(config.BaseDomain) && app.Role != AppRoles.Proxy && await _proxy.IsActiveAsync(ct);
-        if (underDomain)
+        var domain = proxyActive && !string.IsNullOrWhiteSpace(baseDomain);
+        var routed = domain && (app.Role != AppRoles.Proxy || ProxyPublisher.HasOwnRoute(app));
+        if (routed)
         {
-            result.Add(ProxyPublisher.UrlFor(ProxyPublisher.HostFor(app.Slug, config.BaseDomain!)));
+            result.Add(ProxyPublisher.UrlFor(ProxyPublisher.HostFor(app.Slug, baseDomain!)));
         }
 
-        if (app.HostPort is { } port && !underDomain)
+        if (app.HostPort is { } port && (!routed || app.Role == AppRoles.Proxy))
         {
             // An app on another node is served on this machine by the proxy's port route when there is a proxy, else only at the node itself.
-            var host = app.NodeAddress is { Length: > 0 } node && (app.Role == AppRoles.Proxy || !await _proxy.IsActiveAsync(ct))
+            var host = app.NodeAddress is { Length: > 0 } node && (app.Role == AppRoles.Proxy || !proxyActive)
                 ? node
-                : string.IsNullOrWhiteSpace(config.PublicHost) ? "localhost" : config.PublicHost.Trim();
+                : string.IsNullOrWhiteSpace(publicHost) ? "localhost" : publicHost.Trim();
             result.Add(HttpUrl(host, port));
         }
 
