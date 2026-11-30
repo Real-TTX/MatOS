@@ -310,4 +310,52 @@ public class HomeLayoutTests
     [InlineData("a:mat drive", false)]
     [InlineData("a:\"x\"", false)]
     public void IsKey(string key, bool expected) => Assert.Equal(expected, HomeLayout.IsKey(key));
+
+    // What starts off the screen (the parts of MatOS of the dock, the engines): in the drawer All apps until the person puts it somewhere.
+    private static readonly string[] OffScreen = ["s:store", "a:matdock"];
+    private static readonly string[] WithSpare = ["w:today", "a:matdo", "s:jobs", "s:store", "a:matdock"];
+
+    [Fact]
+    public void Arrange_KeepsWhatStartsOffTheScreen_Aside_ForTheHomeScreenAsItComesAndAnOwnOne()
+    {
+        IReadOnlyList<IReadOnlyList<string>> asItComes = [["w:today", "a:matdo", "s:jobs"]];
+
+        var fresh = HomeLayout.Empty.OrDefault(asItComes).Arrange(WithSpare, OffScreen);
+        Assert.Equal(asItComes, fresh.Pages);
+        Assert.Equal(["s:store", "a:matdock"], fresh.Spare);
+        Assert.Empty(fresh.Hidden);
+
+        // an arrangement of before the drawer never knew them: they wait aside too, and the person's pages are as they were
+        var own = Layout("""{"pages":[["a:matdo","w:today"]]}""").Arrange(WithSpare, OffScreen);
+        Assert.Equal(["a:matdo", "w:today", "s:jobs"], Assert.Single(own.Pages));
+        Assert.Equal(["s:store", "a:matdock"], own.Spare);
+
+        // without the rule everything new joins the first page, as before
+        Assert.Empty(HomeLayout.Empty.Arrange(WithSpare).Spare);
+    }
+
+    [Fact]
+    public void Arrange_WhatStartsOffTheScreen_IsThePersonsOncePlaced_OnAPageOffTheScreenOrInAFolder()
+    {
+        var layout = Layout("""{"pages":[["s:store","w:today"]],"hidden":["a:matdock"]}""");
+
+        var arranged = layout.Arrange(WithSpare, OffScreen);
+
+        Assert.Equal(["s:store", "w:today", "a:matdo", "s:jobs"], Assert.Single(arranged.Pages));
+        Assert.Equal(["a:matdock"], arranged.Hidden);
+        Assert.Empty(arranged.Spare);
+
+        var folded = Layout("""{"pages":[["f:k3x9"]],"folders":[{"key":"f:k3x9","name":"Tools","items":["a:matdock"]}]}""").Arrange(WithSpare, OffScreen);
+        Assert.Equal(["a:matdock"], Assert.Single(folded.Folders).Items);
+        Assert.Equal(["s:store"], folded.Spare);
+    }
+
+    [Fact]
+    public void Arrange_WhatStartsOffTheScreenAndIsGone_IsNowhere()
+    {
+        var arranged = Layout("""{"pages":[["a:matdock","w:today"]]}""").Arrange(["w:today", "s:store"], OffScreen);
+
+        Assert.Equal(["w:today"], Assert.Single(arranged.Pages));
+        Assert.Equal(["s:store"], arranged.Spare);
+    }
 }

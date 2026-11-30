@@ -19,8 +19,10 @@
 // The notifications: a test raised through the API in the bell and the center (light, dark, phone), the rules, notify without a token, and with MatSMTP a
 // test mail MatSMTP accepts. MATOS_E2E_ONLY=notifications runs only that section.
 // The home screen: the menu of MatOS behind the logo, the dock the person keeps (by its menu and by dragging), the folders of the person (an app dropped on
-// another, in and out, renamed, deleted), a stopped app's widget at its place, the widget gallery (add, remove, restore by a click or a drag), the size handle and a
-// widget moved to another page. MATOS_E2E_ONLY=home runs only that section.
+// another, in and out, renamed, deleted), a stopped app's widget at its place, the widget gallery (add, remove, restore by a click or a drag), the size handle, a
+// widget moved to another page, and All apps (searched, the keys, apps dragged back onto the desktop and into the dock, its menu, closed by Escape, a click and Back;
+// a swipe up, a long press and a swipe down on a phone through CDP touch events), and the taskbar (a window filling the screen turns the dock into a bar on the
+// bottom edge and reaches it; restored, the dock floats). MATOS_E2E_ONLY=home runs only that section.
 // The backup plans: MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:none|explicit|implicit]" (a throwaway FTP server in the shared network) and
 // MATOS_E2E_BACKUP_APP=<slug of an installed app> make an FTP target, a volume and a plan for the app and the volume, run it, restore the volume as a copy and
 // remove all of it again. MATOS_E2E_ONLY=backups runs only that section.
@@ -451,16 +453,19 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.click('.os-window.is-active .os-lights [data-win-close]');
     await noWindows();
   });
-  await check('the search: / focuses it, it narrows the apps and the widgets step aside', async () => {
+  await check('the search above the dock: / focuses it, and what is typed opens All apps searching for it', async () => {
     await page.goto(BASE + '/');
-    const all = await page.locator('.os-grid .os-app:visible').count();
     await page.keyboard.press('/');
     expectEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), 'home-find', 'the search has the focus');
     await page.keyboard.type('people');
-    expectEqual(await page.locator('.os-grid .os-app:visible').count(), 1, 'only People is left');
-    expectEqual(await page.locator('.os-grid [data-widget]:visible').count(), 0, 'the widgets step aside');
-    await page.fill('#home-find', '');
-    expectEqual(await page.locator('.os-grid .os-app:visible').count(), all, 'all apps again');
+    const drawer = page.locator('#os-drawer');
+    expectTrue(await drawer.isVisible(), 'All apps opens');
+    expectEqual(await page.inputValue('[data-os-drawer-find]'), 'people', 'with what was typed');
+    expectEqual(await drawer.locator('.os-drawer__grid > .os-app:visible').count(), 1, 'only People is left');
+    expectEqual(await page.inputValue('#home-find'), '', 'the search above the dock is empty again');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
   });
   await check('the person in the status bar: account, wallpaper, sign-out and the version; an app has a menu', async () => {
     await page.goto(BASE + '/');
@@ -2812,7 +2817,10 @@ async function homeMenuDockFolders(page, signedIn) {
     await apps.locator('> .os-resize').click({ force: true }); // it wiggles
     await put;
     expectEqual(await apps.getAttribute('data-size'), 'small', 'a click: the next size');
+    // (Done saves too: waited for, so that the saves below are their own)
+    put = saved();
     await page.locator('[data-os-done]').click();
+    await put;
     await apps.click({ button: 'right', position: { x: 20, y: 20 } });
     put = saved();
     await entry('Medium').click();
@@ -2866,6 +2874,309 @@ async function homeMenuDockFolders(page, signedIn) {
       await p.request.delete(BASE + '/api/home', { headers: { RequestVerificationToken: t } });
       await ctx.close();
     }
+  });
+
+  // ---- All apps: the drawer
+  const drawer = page.locator('#os-drawer');
+  const inDrawer = () => drawer.locator('.os-drawer__grid > [data-home-key]:visible').evaluateAll(els => els.map(e => e.getAttribute('data-home-key')));
+  // (it slides up: what is measured waits until it is there)
+  const settled = p => p.waitForFunction(() => document.querySelector('.os-drawer__sheet').getAnimations().every(a => a.playState === 'finished'));
+  const openDrawer = async () => { await page.click('.os-dock__all'); await drawer.waitFor({ state: 'visible' }); await settled(page); };
+  const closed = () => drawer.waitFor({ state: 'hidden' });
+  const activeKey = () => page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-home-key'));
+
+  await check('All apps: the button in the dock opens it; every app A to Z wherever it is (a page, a folder, off the screen, the engines); its search and keys; Escape, a click beside the apps and Back close it', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: await token() }, data: { pages: [['w:today', 'f:e2e', 's:jobs']], hidden: ['s:people'], folders: [{ key: 'f:e2e', name: 'E2E', items: ['s:tasks'] }] } })).status(), 204, 'People off the screen, Task Manager in a folder');
+    await page.reload({ waitUntil: 'networkidle' });
+    expectEqual(await page.locator('.os-dock__all').count(), 1, 'the button in the dock');
+    await openDrawer();
+    expectEqual(await page.getAttribute('.os-dock__all', 'aria-expanded'), 'true', 'aria-expanded');
+    expectEqual(await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-os-drawer-find')), true, 'the focus is in its search');
+    const keys = await inDrawer();
+    expectEqual(new Set(keys).size, keys.length, 'every app once');
+    for (const key of ['s:jobs', 's:tasks', 's:people', 's:store', 's:settings', 's:volumes']) { expectTrue(keys.includes(key), key + ' is in it'); }
+    const engines = await page.locator('#os-folder-system .os-app[href^="/Engines?id="]').count();
+    expectEqual(await drawer.locator('.os-drawer__grid > .os-app[href^="/Engines?id="]').count(), engines, 'the engines of System');
+    const all = await page.evaluate(() => [...document.querySelectorAll('.os-page > [data-home-key], [data-folder-grid] > [data-home-key], [data-os-hidden] > [data-home-key], [data-os-spare] > [data-home-key]')]
+      .filter(e => /^[as]:/.test(e.getAttribute('data-home-key')) && e.matches('.os-app[data-window]')).length);
+    expectEqual(keys.length, all, 'as many as the home screen has apps');
+    const titles = await drawer.locator('.os-drawer__grid > [data-home-key]').evaluateAll(els => els.map(e => e.getAttribute('data-title') || ''));
+    expectEqual(titles, [...titles].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })), 'A to Z');
+    expectEqual(await page.locator('#os-drawer [style], .os-drawer__grid .os-remove').count(), 0, 'no inline style, no minus');
+
+    // the search, then Escape clears it first
+    await page.keyboard.type('peop');
+    expectEqual(await inDrawer(), ['s:people'], 'the search: only People');
+    await page.keyboard.type('xyz');
+    expectTrue(await drawer.locator('[data-os-drawer-none]').isVisible(), 'no app: it says so');
+    await page.keyboard.press('Escape');
+    expectTrue(await drawer.isVisible() && (await inDrawer()).length === keys.length, 'Escape clears the search first');
+
+    // the keys: down into the grid, along a row and a row down; Tab stays in the drawer
+    await page.keyboard.press('ArrowDown');
+    expectEqual(await activeKey(), keys[0], 'down: the first app');
+    await page.keyboard.press('ArrowRight');
+    expectEqual(await activeKey(), keys[1], 'right: the second');
+    const cols = await page.evaluate(() => getComputedStyle(document.querySelector('[data-os-drawer-grid]')).gridTemplateColumns.split(' ').length);
+    await page.keyboard.press('ArrowDown');
+    expectEqual(await activeKey(), keys[Math.min(1 + cols, keys.length - 1)], 'down: a row further');
+    expectEqual(await drawer.locator('.os-drawer__grid > [tabindex="0"]').count(), 1, 'one app takes the Tab');
+    for (let i = 0; i < 7; i++) {
+      await page.keyboard.press(i % 3 === 2 ? 'Shift+Tab' : 'Tab');
+      expectTrue(await page.evaluate(() => !!document.activeElement.closest('#os-drawer')), 'Tab stays in the drawer (' + i + ')');
+    }
+    await page.keyboard.press('Escape');
+    await closed();
+    expectEqual(await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('os-dock__all')), true, 'the focus is back on the button');
+    await page.waitForFunction(() => !(history.state && history.state.osDrawer));
+
+    // a click beside the apps (the veil above the sheet), and Back
+    await openDrawer();
+    const sheet = await drawer.locator('.os-drawer__sheet').boundingBox();
+    await page.mouse.click(sheet.x + sheet.width / 2, sheet.y - 5);
+    await closed();
+    await openDrawer();
+    await page.goBack();
+    await closed();
+    expectEqual(await page.evaluate(() => location.pathname + location.hash), '/', 'Back closed it and the address is the home screen');
+
+    // the menus of MatOS and of the screen open it too; an app opens by a click, in a window, and the drawer goes
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await page.click('.os-status__brand');
+    await page.click('#os-brand-menu [data-os-do="apps"]');
+    await drawer.waitFor({ state: 'visible' });
+    await page.keyboard.press('Escape');
+    await closed();
+    await page.mouse.click(1300, 800, { button: 'right' });
+    await entry('All apps').click();
+    await drawer.waitFor({ state: 'visible' });
+    await drawer.locator('.os-drawer__grid > [data-home-key="s:people"]').click();
+    await page.waitForFunction(() => location.hash === '#/People');
+    expectTrue(!(await drawer.isVisible()), 'opening an app closed the drawer');
+    await page.click('.os-status__brand');
+    await page.click('#os-brand-menu [data-os-do="close-all"]');
+    await page.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+    await reset();
+  });
+
+  await check('All apps: an app dragged out onto the desktop and into the dock, its menu adds one to the home screen and keeps one in the dock; the account keeps it', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    await reset();
+    expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: await token() }, data: { hidden: ['s:people'] } })).status(), 204, 'People off the screen');
+    await page.reload({ waitUntil: 'networkidle' });
+    expectEqual(await page.locator('.os-page [data-home-key="s:store"], .os-page [data-home-key="s:people"]').count(), 0, 'Store (only in the dock as it comes) and People are on no page');
+
+    // People out of the drawer onto the desktop, before the widget Apps
+    await openDrawer();
+    let put = saved();
+    await dragTo(() => center('#os-drawer [data-home-key="s:people"] .os-app__icon'), () => center('.os-page [data-home-key="w:apps"]', 'left'));
+    expectTrue(!(await drawer.isVisible()), 'the drawer goes when an app is dragged out');
+    await page.mouse.up();
+    let body = (await put).request().postDataJSON();
+    expectTrue(!body.hidden.includes('s:people') && body.pages.flat().includes('s:people'), 'People is on the page: ' + JSON.stringify(body.pages));
+    const first = await page.locator('.os-page').first().locator(':scope > [data-home-key]').evaluateAll(els => els.map(e => e.getAttribute('data-home-key')));
+    expectEqual(first.indexOf('s:people'), first.indexOf('w:apps') - 1, 'right before Apps');
+    expectEqual(await page.locator('.os-window').count(), 0, 'the drag opened nothing');
+
+    // Backups out of the dock, then dragged out of the drawer into the dock: kept there, and (never on the home screen) still only in the drawer
+    await page.locator('[data-os-dock] > [data-dock-key="s:backups"]').click({ button: 'right' });
+    put = saved();
+    await entry('Remove from Dock').click();
+    await put;
+    await openDrawer();
+    put = saved();
+    await dragTo(() => center('#os-drawer [data-home-key="s:backups"] .os-app__icon'), () => center('[data-os-dock] > [data-dock-key="s:apps"]', 'left'));
+    expectEqual(await page.locator('.os-dock__slot').count(), 1, 'a gap opens in the dock');
+    await page.mouse.up();
+    body = (await put).request().postDataJSON();
+    expectEqual(await dockKeys(), ['s:store', 's:backups', 's:apps', 's:settings'], 'Backups kept before Apps');
+    expectTrue(!body.pages.flat().includes('s:backups') && !body.hidden.includes('s:backups'), 'and not on the home screen');
+    expectEqual(await page.locator('[data-os-spare] > [data-home-key="s:backups"]').count(), 1, 'it waits for the drawer as before');
+
+    // Store by its menu: Add to home screen
+    await openDrawer();
+    await drawer.locator('[data-home-key="s:store"]').click({ button: 'right' });
+    const text = await menu().innerText();
+    for (const what of ['Add to home screen', 'Keep in Dock', 'Open', 'Open in a new tab']) { expectTrue(text.includes(what), 'its menu has ' + what); }
+    expectEqual(await entry('Keep in Dock').getAttribute('aria-checked'), 'true', 'Store is kept in the dock');
+    put = saved();
+    await entry('Add to home screen').click();
+    body = (await put).request().postDataJSON();
+    expectTrue(body.pages.flat().includes('s:store'), 'Store on the home screen');
+    expectTrue(!(await drawer.isVisible()), 'the drawer closed');
+    expectEqual(await page.locator('.os-page [data-home-key="s:store"]').count(), 1, 'Store is on the page');
+
+    // an engine by its menu: Keep in Dock
+    const engines = page.locator('[data-os-spare] > .os-app[href^="/Engines?id="]');
+    const engine = await engines.count() ? await engines.first().getAttribute('data-home-key') : null;
+    if (engine) {
+      await openDrawer();
+      await drawer.locator(`[data-home-key="${engine}"]`).click({ button: 'right' });
+      expectEqual(await entry('Keep in Dock').getAttribute('aria-checked'), 'false', 'the engine is not in the dock');
+      put = saved();
+      await entry('Keep in Dock').click();
+      await put;
+      expectTrue((await dockKeys()).includes(engine), engine + ' in the dock');
+    }
+
+    // the account keeps all of it; an app on the home screen is shown there from the drawer
+    await page.reload({ waitUntil: 'networkidle' });
+    expectEqual(await page.locator('.os-page [data-home-key="s:people"], .os-page [data-home-key="s:store"]').count(), 2, 'People and Store on the home screen after a reload');
+    const dock = await dockKeys();
+    expectTrue(dock.includes('s:backups') && (!engine || dock.includes(engine)), 'the dock after a reload: ' + dock.join(' '));
+    await openDrawer();
+    await drawer.locator('[data-home-key="s:people"]').click({ button: 'right' });
+    expectTrue(!(await menu().innerText()).includes('Add to home screen'), 'People is on the home screen: no Add');
+    await entry('Show on the home screen').click();
+    await closed();
+    expectEqual(await activeKey(), 's:people', 'the focus is on People, on its page');
+    await reset();
+  });
+
+  await check('All apps in light, dark and on a phone (the button, a swipe up, a long press, a swipe down); without motion it is there at once', async () => {
+    for (const [mode, options] of [['light', { viewport: { width: 1360, height: 900 }, colorScheme: 'light' }], ['dark', { viewport: { width: 1360, height: 900 }, colorScheme: 'dark' }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
+      const { ctx, page: p } = await signedIn(options);
+      await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+      if (mode === 'dark') { await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark')); }
+      const d = p.locator('#os-drawer');
+      const inside = async loc => { const b = await loc.boundingBox(); const v = p.viewportSize(); return b.x >= -1 && b.y >= 0 && b.x + b.width <= v.width + 1 && b.y + b.height <= v.height + 1; };
+      if (mode === 'phone') {
+        // a swipe up on the home screen opens it; the keyboard of the phone stays down (the focus is on the first app)
+        const cdp = await ctx.newCDPSession(p);
+        const touch = async (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+        await touch('touchStart', 195, 620);
+        for (let y = 600; y >= 380; y -= 20) { await touch('touchMove', 197, y); }
+        await touch('touchEnd');
+        await d.waitFor({ state: 'visible' });
+        await settled(p);
+        expectEqual(await p.evaluate(() => !!document.activeElement.closest('.os-drawer__grid')), true, 'phone: the focus on an app, not the search');
+        expectEqual(await p.evaluate(() => getComputedStyle(document.querySelector('[data-os-drawer-grid]')).gridTemplateColumns.split(' ').length), 4, 'phone: four apps in a row');
+        // a long press on an app: its menu
+        const app = await d.locator('.os-drawer__grid > [data-home-key]').first().boundingBox();
+        await touch('touchStart', app.x + app.width / 2, app.y + 30);
+        await p.waitForTimeout(650);
+        await touch('touchEnd');
+        expectTrue(await p.locator('.os-menu[role=menu]:not([id])').isVisible(), 'phone: a long press shows the menu of the app');
+        expectTrue((await p.locator('.os-menu[role=menu]:not([id])').innerText()).includes('Keep in Dock'), 'phone: with Keep in Dock');
+        expectTrue(await d.isVisible(), 'phone: the drawer stays open under it');
+        await p.keyboard.press('Escape');
+        expectTrue(await inside(d.locator('.os-drawer__sheet')), mode + ': the sheet is on the screen');
+        expectTrue(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 0, mode + ': nothing sideways');
+        // a swipe down on its head closes it
+        const head = await d.locator('.os-drawer__grip').boundingBox();
+        await touch('touchStart', head.x + head.width / 2, head.y + 4);
+        for (let y = head.y + 20; y <= head.y + 260; y += 20) { await touch('touchMove', head.x + head.width / 2, y); }
+        await touch('touchEnd');
+        await d.waitFor({ state: 'hidden' });
+        // the button of the dock, by a tap
+        await p.locator('.os-dock__all').tap();
+        await d.waitFor({ state: 'visible' });
+        await d.locator('[data-os-drawer-close]').tap();
+        await d.waitFor({ state: 'hidden' });
+      } else {
+        await p.click('.os-dock__all');
+        await d.waitFor({ state: 'visible' });
+        await settled(p);
+        expectTrue(await inside(d.locator('.os-drawer__sheet')), mode + ': the sheet is on the screen');
+        expectTrue(await d.locator('.os-drawer__grid > [data-home-key]').count() > 5, mode + ': the apps');
+        expectTrue(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 0, mode + ': nothing sideways');
+        const look = await p.evaluate(() => { const s = getComputedStyle(document.querySelector('.os-drawer__sheet')); return s.backdropFilter + ' ' + s.backgroundColor; });
+        expectTrue(/blur/.test(look), mode + ': glass: ' + look);
+        await d.locator('[data-os-drawer-close]').click();
+        await d.waitFor({ state: 'hidden' });
+      }
+      await ctx.close();
+    }
+    const { ctx, page: p } = await signedIn({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' });
+    await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await p.click('.os-dock__all');
+    expectEqual(await p.evaluate(() => document.querySelector('.os-drawer__sheet').getAnimations().length), 0, 'no motion: it does not slide');
+    await p.keyboard.press('Escape');
+    expectTrue(!(await p.locator('#os-drawer').isVisible()), 'no motion: it is gone at once');
+    await ctx.close();
+  });
+
+  // ---- The taskbar: the dock while the window in front fills the screen
+  const still = p => p.waitForFunction(() => document.querySelector('.os-dock').getAnimations({ subtree: true }).every(a => a.playState === 'finished') && !document.querySelector('.os-window.is-settling'));
+  const glassOf = p => p.evaluate(() => {
+    const d = document.querySelector('.os-dock');
+    const r = d.getBoundingClientRect();
+    const s = getComputedStyle(d, '::before');
+    return { left: r.left + parseFloat(s.left), right: r.right - parseFloat(s.right), top: r.top, bottom: r.bottom, radius: s.borderTopLeftRadius };
+  });
+
+  await check('the taskbar: a window that fills the screen turns the dock into a flat bar along the bottom edge and reaches down to it; the drawer and the menus work there; restored, put away or closed, the dock floats again', async () => {
+    for (const [mode, options] of [['light', { viewport: { width: 1360, height: 900 }, colorScheme: 'light' }], ['dark', { viewport: { width: 1360, height: 900 }, colorScheme: 'dark' }]]) {
+      const { ctx, page: p } = await signedIn(options);
+      await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+      await p.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+      await p.reload({ waitUntil: 'networkidle' });
+      if (mode === 'dark') { await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark')); }
+      const vp = p.viewportSize();
+      const floating = await p.locator('.os-dock').boundingBox();
+      const floatingGlass = await glassOf(p);
+      expectTrue(floatingGlass.left > 40 && floatingGlass.radius !== '0px', mode + ': the dock floats as it comes');
+      await p.click('[data-os-dock] > [data-dock-key="s:store"]');
+      await p.waitForFunction(() => location.hash === '#/Store');
+      expectEqual(await p.evaluate(() => document.body.classList.contains('os-taskbar')), false, mode + ': a window of its own size: no taskbar');
+
+      await p.locator('.os-window.is-active .os-lights [data-win-max]').click();
+      await p.waitForFunction(() => document.body.classList.contains('os-taskbar'));
+      await still(p);
+      const bar = await p.locator('.os-dock').boundingBox();
+      const glass = await glassOf(p);
+      expectTrue(Math.abs(bar.y + bar.height - vp.height) <= 1, mode + ': the bar is on the bottom edge: ' + JSON.stringify(bar));
+      expectTrue(bar.height < floating.height && bar.y + bar.height > floating.y + floating.height, mode + ': lower than the dock and below where it floated');
+      expectTrue(glass.left <= 0.5 && glass.right >= vp.width - 0.5 && glass.radius === '0px', mode + ': its glass the whole width, square: ' + JSON.stringify(glass));
+      const win = await p.locator('.os-window.is-active').boundingBox();
+      expectTrue(Math.abs(win.y + win.height - bar.y) <= 1 && win.x <= 0.5 && win.width >= vp.width - 0.5, mode + ': the window reaches the bar: ' + JSON.stringify(win));
+      const icons = await p.locator('.os-dock .os-dock__all, .os-dock .os-dock__app').evaluateAll(els => els.filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect()).map(r => ({ l: r.left, r: r.right, h: r.height })));
+      const mid = (Math.min(...icons.map(i => i.l)) + Math.max(...icons.map(i => i.r))) / 2;
+      expectTrue(Math.abs(mid - vp.width / 2) <= 2, mode + ': the icons in the middle');
+      expectTrue(icons.every(i => i.h < 48), mode + ': smaller icons');
+      expectEqual(await p.locator('[data-os-dock] > [data-dock-key="s:store"].is-front').count(), 1, mode + ': the window in front is marked under its app');
+      // the drawer and the menu of the dock in the bar
+      await p.click('.os-dock__all');
+      await p.locator('#os-drawer').waitFor({ state: 'visible' });
+      await p.keyboard.press('Escape');
+      await p.locator('#os-drawer').waitFor({ state: 'hidden' });
+      await p.locator('[data-os-dock] > [data-dock-key="s:apps"]').click({ button: 'right' });
+      expectTrue((await p.locator('.os-menu[role=menu]:not([id])').innerText()).includes('Remove from Dock'), mode + ': the menu of an app in the bar');
+      await p.keyboard.press('Escape');
+
+      // restored: the dock floats again where it was
+      await p.locator('.os-window.is-active .os-lights [data-win-max]').click();
+      await p.waitForFunction(() => !document.body.classList.contains('os-taskbar'));
+      await still(p);
+      const back = await p.locator('.os-dock').boundingBox();
+      expectTrue(Math.abs(back.y - floating.y) <= 1 && Math.abs(back.height - floating.height) <= 1, mode + ': the dock floats again: ' + JSON.stringify(back));
+      // filled again, put away, brought back by the dock (still filling the screen: the bar again), closed
+      await p.locator('.os-window.is-active .os-lights [data-win-max]').click();
+      await p.waitForFunction(() => document.body.classList.contains('os-taskbar'));
+      await p.locator('.os-window.is-active .os-lights [data-win-min]').click();
+      await p.waitForFunction(() => !document.body.classList.contains('os-taskbar'));
+      await p.click('[data-os-dock] > [data-dock-key="s:store"]');
+      await p.waitForFunction(() => document.body.classList.contains('os-taskbar'));
+      await p.locator('.os-window.is-active .os-lights [data-win-close]').click();
+      await p.waitForFunction(() => !document.body.classList.contains('os-taskbar'));
+      await ctx.close();
+    }
+    // on a phone every window fills the screen over the dock: no taskbar
+    const { ctx, page: p } = await signedIn({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await p.locator('[data-os-dock] > [data-dock-key="s:store"]').tap();
+    await p.waitForFunction(() => location.hash === '#/Store');
+    expectEqual(await p.evaluate(() => document.body.classList.contains('os-taskbar')), false, 'phone: no taskbar');
+    await ctx.close();
+    // without motion the change has no transition
+    const r = await signedIn({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' });
+    await r.page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    // (the toolkit leaves a duration of a hundredth of a millisecond)
+    expectEqual(await r.page.evaluate(() => { const s = getComputedStyle(document.querySelector('.os-dock')); return s.transitionProperty === 'none' || s.transitionDuration.split(',').every(t => parseFloat(t) < 0.001); }), true, 'no motion: no transition');
+    await r.ctx.close();
   });
 }
 

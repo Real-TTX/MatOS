@@ -131,7 +131,7 @@ public class IndexModel : PageModel
     /// <summary>The parts of MatOS the dock has as it comes (<see cref="Launcher.Dock"/>): the person may change the dock (<see cref="HomeLayout.Dock"/>).</summary>
     public IReadOnlyList<SystemApp> DockAsItComes { get; private set; } = [];
 
-    /// <summary>Something that can be in the dock: a part of MatOS, an app, a launcher of an app. <paramref name="Data"/> is a <see cref="SystemApp"/>, a <see cref="Tile"/> or a launcher with its tile.</summary>
+    /// <summary>Something that can be in the dock: a part of MatOS, an app, a launcher of an app, an engine. <paramref name="Data"/> is a <see cref="SystemApp"/>, a <see cref="Tile"/>, a launcher with its tile or an <see cref="EngineTile"/>.</summary>
     public sealed record DockItem(string Key, string Name, object Data);
 
     /// <summary>The dock as the person keeps it (or as it comes), in order.</summary>
@@ -181,6 +181,7 @@ public class IndexModel : PageModel
         SystemApp,
         Folder,
         UserFolder,
+        EngineApp,
     }
 
     /// <summary>
@@ -199,6 +200,15 @@ public class IndexModel : PageModel
 
     /// <summary>What the person took off the home screen: drawn out of sight, so that it can come back without a reload.</summary>
     public IReadOnlyList<HomeItem> HiddenItems { get; private set; } = [];
+
+    /// <summary>
+    /// What starts off the home screen and was never placed (<see cref="ArrangedHome.Spare"/>): the parts of MatOS of the dock and the engines. Drawn out of sight
+    /// like <see cref="HiddenItems"/>, so that the drawer All apps lists them and puts them on a page or into the dock without a reload.
+    /// </summary>
+    public IReadOnlyList<HomeItem> SpareItems { get; private set; } = [];
+
+    /// <summary>The key of an engine as an app of the home screen (the drawer, a page, the dock): <c>a:</c> and its slug, or its catalog id while it is not installed.</summary>
+    public static string EngineKey(EngineTile en) => "a:" + (en.Row.App?.Slug ?? en.Row.Catalog.Id);
 
     /// <summary>The widget gallery (<see cref="HomeGallery"/>): MatOS's widgets, then those of each app.</summary>
     public IReadOnlyList<GalleryGroup> Gallery { get; private set; } = [];
@@ -369,6 +379,21 @@ public class IndexModel : PageModel
 
         items.AddRange(SystemApps.Select(app => new HomeItem(app.Key, HomeKind.SystemApp, app.Name, app)));
 
+        // What the drawer All apps has besides: the parts of MatOS of the dock and the engines (the folder System has them too). They start off the screen
+        // (HomeLayout.Arrange, offScreen) until the person puts them on a page.
+        var offScreen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var app in DockAsItComes)
+        {
+            items.Add(new HomeItem(app.Key, HomeKind.SystemApp, app.Name, app));
+            offScreen.Add(app.Key);
+        }
+
+        foreach (var en in Engines)
+        {
+            items.Add(new HomeItem(EngineKey(en), HomeKind.EngineApp, en.Row.Catalog.Name, en));
+            offScreen.Add(EngineKey(en));
+        }
+
         foreach (var w in Additions.Widgets)
         {
             var own = w.Widget.Size is { } s && HomeLayout.SizeNames.Contains(s) ? s : "small";
@@ -411,7 +436,7 @@ public class IndexModel : PageModel
         }
 
         var keys = byKey.Keys.ToList();
-        var asItComes = new List<IReadOnlyList<string>> { keys.Where(k => !MachineKeys.Contains(k)).ToList(), MachineKeys.Where(byKey.ContainsKey).ToList() }
+        var asItComes = new List<IReadOnlyList<string>> { keys.Where(k => !MachineKeys.Contains(k) && !offScreen.Contains(k)).ToList(), MachineKeys.Where(byKey.ContainsKey).ToList() }
             .Where(p => p.Count > 0)
             .ToList();
         HomeItem Sized(string key)
@@ -421,7 +446,7 @@ public class IndexModel : PageModel
         }
 
         AsItComes = layout.Pages.Count == 0;
-        var arranged = layout.OrDefault(asItComes).Arrange(keys);
+        var arranged = layout.OrDefault(asItComes).Arrange(keys, offScreen);
 
         // The person's folders: a thing of a page like an app, with the apps in it (HomeLayout.Arrange keeps them out of the pages).
         Folders = arranged.Folders.Select(f => new FolderView(f.Key, FolderId(f.Key), f.Name, f.Items.Select(Sized).ToList())).ToList();
@@ -432,6 +457,7 @@ public class IndexModel : PageModel
 
         Pages = arranged.Pages.Select(p => (IReadOnlyList<HomeItem>)p.Select(Sized).ToList()).ToList();
         HiddenItems = arranged.Hidden.Select(Sized).ToList();
+        SpareItems = arranged.Spare.Select(Sized).ToList();
 
         // The widget gallery: every widget there is, on the screen or not (what the person removed waits there), grouped by where it comes from.
         Gallery = HomeGallery.Groups(byKey.Values.Where(i => i.Sizes is { Count: > 0 }).Select(i => i.Data is AppWidgetView w
@@ -446,7 +472,7 @@ public class IndexModel : PageModel
             dockable.TryAdd(app.Key, new DockItem(app.Key, app.Name, app));
         }
 
-        foreach (var item in items.Where(i => i.Kind is HomeKind.SystemApp or HomeKind.AppTile or HomeKind.Launcher && HomeLayout.IsAppKey(i.Key)))
+        foreach (var item in items.Where(i => i.Kind is HomeKind.SystemApp or HomeKind.AppTile or HomeKind.Launcher or HomeKind.EngineApp && HomeLayout.IsAppKey(i.Key)))
         {
             dockable.TryAdd(item.Key, new DockItem(item.Key, item.Name, item.Data!));
         }
