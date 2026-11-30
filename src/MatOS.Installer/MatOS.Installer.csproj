@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Windows installer of MatOS (docs/WINDOWS.md): one exe that installs WSL 2, a Docker Engine of its own in the WSL distribution MatOS (or uses the Docker that is
+       there) and MatOS from the release compose, and later is MatOS.exe in C:\Program Files\MatOS: the start task (- -service), the Start menu entry (- -open) and the
+       uninstall. The window is MatDesktop's setup window (MatDesktop/, a copy from MatDesign: never edited here). The decisions and the commands are
+       MatOS.Installer.Core; this project is what touches Windows.
+       dotnet publish src/MatOS.Installer -c Release -r win-x64: one self-contained file (CI names it MatOS-Setup-<version>.exe). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- built and tested on Linux too (CI), run only on Windows: there without an apphost (only Windows can put the icon into one, NETSDK1074) -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseAppHost Condition="'$(OS)' != 'Windows_NT'">false</UseAppHost>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>MatOS.Installer</AssemblyName>
+    <RootNamespace>MatOS.Installer</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\matos.ico</ApplicationIcon>
+    <Product>MatOS Setup</Product>
+    <AssemblyTitle>MatOS Setup</AssemblyTitle>
+    <AvaloniaVersion>11.3.22</AvaloniaVersion>
+    <!-- The windows are built in code; bindings in MatDesktop's templates resolve as its own project compiles them. -->
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <!-- dotnet publish -r win-x64: one self-contained file, which is what the setup copies to C:\Program Files\MatOS\MatOS.exe. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+    <!-- "MatOS.Installer.exe - -snapshot <folder>" draws the setup window without a screen (the pictures of docs/WINDOWS.md). -->
+    <PackageReference Include="Avalonia.Headless" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="System.Management" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MatOS.Installer.Core\MatOS.Installer.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- the planet logo (img/logo.svg) drawn at 256 px by scripts/installer-icon.js, for the header of the window -->
+    <EmbeddedResource Include="Assets\logo-256.png" LogicalName="logo-256.png" />
+  </ItemGroup>
+
+</Project>

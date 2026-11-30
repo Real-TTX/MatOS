@@ -162,3 +162,86 @@ jobs:
           tags: ${{ steps.tags.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # The Windows installer (docs/WINDOWS.md): MatOS-Setup-<version>.exe, built on Windows after the images, checked (a dry run, the pictures of its
+  # window), kept as an artifact of every run and attached to the GitHub release of a build of main (the release v<version> is made when it is missing).
+  installer:
+    runs-on: windows-latest
+    needs: build
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Determine version metadata
+        id: ver
+        shell: bash
+        run: |
+          case "${GITHUB_REF_NAME}" in
+            main) channel=release ;;
+            dev)  channel=nightly ;;
+            *)    channel=local ;;
+          esac
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then channel=local; fi
+          props="-p:Channel=$channel -p:BuildNumber=${GITHUB_RUN_NUMBER} -p:BuildDate=$(date -u +%Y%m%d)"
+          version=$(dotnet msbuild src/MatOS.Installer/MatOS.Installer.csproj -getProperty:InformationalVersion $props | tr -d '[:space:]')
+          {
+            echo "channel=$channel"
+            echo "props=$props"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+          echo "Installer version: $version"
+
+      - name: Test the installer's decisions
+        run: dotnet test tests/MatOS.Installer.Tests -c Release --verbosity normal --logger GitHubActions
+
+      - name: Publish (one self-contained exe)
+        shell: bash
+        run: |
+          dotnet publish src/MatOS.Installer -c Release -r win-x64 -o publish ${{ steps.ver.outputs.props }}
+          mkdir -p dist
+          cp publish/MatOS.Installer.exe "dist/MatOS-Setup-${{ steps.ver.outputs.version }}.exe"
+          (cd dist && sha256sum "MatOS-Setup-${{ steps.ver.outputs.version }}.exe" > "MatOS-Setup-${{ steps.ver.outputs.version }}.exe.sha256")
+          cat dist/*.sha256
+
+      # The runner is Windows Server, which the setup refuses (exit code 2, with the reason); what counts is that the exe starts, reads the computer and says so.
+      - name: Dry run
+        shell: pwsh
+        run: |
+          $exe = "dist/MatOS-Setup-${{ steps.ver.outputs.version }}.exe"
+          $p = Start-Process $exe -ArgumentList '--dry-run','--quiet' -RedirectStandardOutput dry-run.txt -RedirectStandardError dry-run-errors.txt -NoNewWindow -PassThru -Wait
+          Get-Content dry-run.txt, dry-run-errors.txt
+          if ($p.ExitCode -notin 0, 2) { throw "The dry run ended with exit code $($p.ExitCode)" }
+          if (-not (Select-String -Path dry-run.txt -Pattern 'dry run' -Quiet)) { throw 'The dry run said nothing' }
+
+      - name: Pictures of the setup window
+        shell: pwsh
+        run: |
+          $exe = "dist/MatOS-Setup-${{ steps.ver.outputs.version }}.exe"
+          $p = Start-Process $exe -ArgumentList '--snapshot','snapshots' -RedirectStandardOutput snapshots.txt -NoNewWindow -PassThru -Wait
+          Get-Content snapshots.txt
+          if ($p.ExitCode -ne 0) { throw "The pictures failed with exit code $($p.ExitCode)" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MatOS-Setup-${{ steps.ver.outputs.version }}
+          path: |
+            dist/
+            snapshots/
+
+      - name: Attach to the GitHub release
+        if: steps.ver.outputs.channel == 'release' && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="v${{ steps.ver.outputs.version }}"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "MatOS ${{ steps.ver.outputs.version }}" --generate-notes
+          fi
+          gh release upload "$tag" dist/MatOS-Setup-*.exe dist/MatOS-Setup-*.exe.sha256 --clobber

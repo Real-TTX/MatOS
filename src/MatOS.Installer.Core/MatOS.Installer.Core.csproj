@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Windows installer of MatOS without Windows (docs/WINDOWS.md): the checks, the order of the work, the commands it runs, the script inside the WSL distribution,
+       the texts. Plain .NET, so that its tests run anywhere; what touches Windows (WMI, the registry, processes, shortcuts) is src/MatOS.Installer. -->
+  <PropertyGroup>
+    <RootNamespace>MatOS.Installer</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The release stack as it is in the repository: the installer deploys exactly this file. -->
+    <EmbeddedResource Include="..\..\docker-compose.yml" LogicalName="docker-compose.yml" />
+    <EmbeddedResource Include="Resources\matos.sh" LogicalName="matos.sh" />
+  </ItemGroup>
+
+</Project>

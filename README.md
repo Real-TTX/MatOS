@@ -277,6 +277,22 @@ volumes:
   matos-data:
 ```
 
+### Install on Windows
+
+On a Windows 10 (2004 or newer) or Windows 11 PC one program does it all: download **`MatOS-Setup-<version>.exe`** from the
+[latest release](https://github.com/Real-TTX/MatOS/releases/latest) and run it. It checks the computer (and says in plain words what to fix), switches on
+WSL 2 (one restart of Windows, after which it goes on by itself), installs a Docker Engine of its own in a WSL distribution named `MatOS` (no Docker Desktop,
+free for everyone; a Docker that is already there is used instead), starts MatOS from the compose file below, makes Docker start with Windows, adds
+*MatOS* to the Start menu and opens **http://localhost:8030**. *Installed apps* removes it again; the data and Docker stay unless you tick them.
+
+![The Windows installer](docs/images/windows-setup-progress.png)
+
+Unattended: `Start-Process .\MatOS-Setup.exe -ArgumentList '--quiet' -Wait`; to see what it would do without changing anything: `--dry-run`. The exe is
+not signed yet, so SmartScreen asks once (*More info* → *Run anyway*); the `.sha256` next to it in the release checks the download. Everything about it,
+including what it changes and where: [docs/WINDOWS.md](docs/WINDOWS.md).
+
+### The first start
+
 Open **http://localhost:8030** and the assistant of the first start takes over, in plain words:
 
 1. **Welcome**: it checks that this computer is ready (and says the one line to add when the Docker socket is missing).
@@ -524,6 +540,7 @@ dotnet test                           # unit tests (catalog, installer files, ba
 (cd tests/e2e && npm install && node run.js)   # the pages and the home screen in a real browser against the dev stack
 ./scripts/update-matui.ps1            # bring a newer MatUi from a running MatDesign into wwwroot/matui
 node scripts/wallpapers/render.js     # draw the wallpapers again
+dotnet publish src/MatOS.Installer -c Release -r win-x64 -o publish   # the Windows installer (docs/WINDOWS.md)
 ```
 
 The dev stack is the app plus a SQLite web viewer (the SQLite counterpart of pgAdmin) on
