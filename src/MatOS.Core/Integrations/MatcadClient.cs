@@ -241,6 +241,11 @@ public sealed class MatcadClient : EngineClient
 
     // ------------------------------------------------------------------ DNS providers (for the certificates)
 
+    /// <summary>Whether Matcad knows the provider type <paramref name="type"/> (<c>GET provider-types</c>): a type it lists is a module its Caddy has.</summary>
+    public async Task<bool> HasProviderTypeAsync(string type, CancellationToken ct = default)
+        => (await GetAsync("provider-types", ct) as JsonArray ?? []).OfType<JsonObject>()
+            .Any(t => string.Equals(t["id"]?.GetValue<string>(), type, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// The provider named <paramref name="name"/>; without one, the provider MatOS made under <paramref name="formerName"/> (its name while MatOS was
     /// called Mattiverse; only one that carries the mark of MatOS, <see cref="Owner"/>).

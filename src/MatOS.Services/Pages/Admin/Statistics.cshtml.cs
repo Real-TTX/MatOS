@@ -119,6 +119,7 @@ public sealed class StatisticsModel(ServicesDbContext db, UsageStats stats, Time
             GiveBacks = api.Sum(a => a.Totals.GiveBacks),
             PortChecks = api.Sum(a => a.Totals.PortChecks),
             NameChecks = api.Sum(a => a.Totals.NameChecks),
+            CertificateChallenges = api.Sum(a => a.Totals.CertificateChallenges),
             RateLimited = api.Sum(a => a.Totals.RateLimited),
         };
     }

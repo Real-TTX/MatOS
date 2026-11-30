@@ -69,6 +69,7 @@ public static class StatsCharts
                 new("Port checks", buckets.Select(b => b.PortChecks).ToList(), AdminFormat.Number),
                 new("Registrations", buckets.Select(b => b.Registrations).ToList(), AdminFormat.Number),
                 new("Give-backs", buckets.Select(b => b.GiveBacks).ToList(), AdminFormat.Number),
+                new("DNS challenges", buckets.Select(b => b.CertificateChallenges).ToList(), AdminFormat.Number),
                 new("Refused by a rate limit", buckets.Select(b => b.RateLimited).ToList(), AdminFormat.Number, Plot: false),
             ],
         };

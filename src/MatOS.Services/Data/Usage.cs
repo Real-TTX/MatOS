@@ -111,6 +111,9 @@ public sealed class ApiDay : AuditableEntity
 
     public long NameChecks { get; set; }
 
+    /// <summary>TXT values of the DNS challenge set by the installations (<c>/acme-dns/update</c>).</summary>
+    public long CertificateChallenges { get; set; }
+
     /// <summary>Requests refused by a rate limit (the API, the tunnel's connects, the port checks); the admin area is not counted.</summary>
     public long RateLimited { get; set; }
 }

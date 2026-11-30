@@ -64,6 +64,7 @@ public static class ServicesHost
         ConfigureRateLimits(builder.Services);
 
         builder.Services.AddSingleton<InstanceDirectory>();
+        builder.Services.AddSingleton<AcmeChallenges>();
         builder.Services.AddSingleton<InstanceActivity>();
         builder.Services.AddSingleton<RegistrationLock>();
         builder.Services.AddSingleton<TunnelLimits>(_ => new TunnelLimits());
@@ -119,6 +120,7 @@ public static class ServicesHost
         app.MapDynDns();
         app.MapPortsApi();
         app.MapDomainsApi();
+        app.MapAcmeDnsApi();
         app.MapTunnel();
         app.MapRazorPages();
         app.MapAdminApi();
