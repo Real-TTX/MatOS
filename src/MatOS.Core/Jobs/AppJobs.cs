@@ -16,7 +16,7 @@ public static class AppJobs
         => ctx => ctx.Services.GetRequiredService<AppService>().RunInstallAsync(appId, ctx.Log, ctx.Cancellation);
 
     public static Func<JobContext, Task> Update(long appId, bool backupFirst)
-        => ctx => ctx.Services.GetRequiredService<AppService>().RunUpdateAsync(appId, backupFirst, ctx.Log, ctx.Cancellation);
+        => Updates.AppUpdateService.UpdateJob([appId], backupFirst);
 
     public static Func<JobContext, Task> Uninstall(long appId, bool deleteData, bool backupFirst)
         => ctx => ctx.Services.GetRequiredService<AppService>().RunUninstallAsync(appId, deleteData, backupFirst, ctx.Log, ctx.Cancellation);

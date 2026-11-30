@@ -132,6 +132,61 @@ public class DetailsModel : PageModel
     }
 
     public bool CanOpen => App.Lifecycle == AppLifecycle.Installed && App.UiService is not null;
+    /// <summary>What was last found about the updates of this app (an administrator's), its own choice and what applies (docs/ARCHITECTURE.md "The updates of the apps").</summary>
+    public MatOS.Core.Updates.AppUpdateState? UpdateState { get; private set; }
+
+    public string UpdatePolicy { get; private set; } = MatOS.Core.Updates.AppUpdatePolicy.Default;
+
+    public string UpdateEffective { get; private set; } = MatOS.Core.Updates.AppUpdatePolicy.Notify;
+
+    /// <summary>The automatic updates of MatOS (off, apps, all): what the default choice of an app follows.</summary>
+    public string AutomaticMode { get; private set; } = MatOS.Core.Updates.UpdateMode.Off;
+
+    /// <summary>The choice posted by the form of the automatic updates of this app.</summary>
+    [BindProperty]
+    public string? Policy { get; set; }
+
+    /// <summary>Looks for updates of this app now (a job of the app: the page follows it and shows what was found).</summary>
+    public async Task<IActionResult> OnPostCheckUpdatesAsync()
+    {
+        if (!User.IsAdmin())
+        {
+            return Forbid();
+        }
+
+        var app = await _apps.GetAsync(Id, HttpContext.RequestAborted);
+        if (app is null || app.Lifecycle != AppLifecycle.Installed)
+        {
+            return NotFound();
+        }
+
+        if (await _jobs.GetActiveAsync(app.Id, HttpContext.RequestAborted) is null)
+        {
+            await _jobs.EnqueueAsync(JobKind.Update, MatOS.Core.Updates.AppUpdateService.CheckJobTitle, app,
+                MatOS.Core.Updates.AppUpdateService.CheckJob([app.Id]), HttpContext.RequestAborted);
+        }
+
+        return RedirectToPage(null, null, new { id = app.Id }, "app-updates");
+    }
+
+    /// <summary>Saves what the automatic updates do with this app.</summary>
+    public async Task<IActionResult> OnPostUpdatePolicyAsync([FromServices] MatOS.Core.Updates.AppUpdateService updates)
+    {
+        if (!User.IsAdmin())
+        {
+            return Forbid();
+        }
+
+        if (await _apps.GetAsync(Id, HttpContext.RequestAborted) is not { } app)
+        {
+            return NotFound();
+        }
+
+        await updates.SetPolicyAsync(app.Id, Policy, HttpContext.RequestAborted);
+        StatusMessage = $"Automatic updates of {app.Name}: {MatOS.Core.Updates.AppUpdatePolicy.Label(Policy)}.";
+        return RedirectToPage(null, null, new { id = app.Id }, "app-updates");
+    }
+
     public bool IsBusy => App.Lifecycle is AppLifecycle.Installing or AppLifecycle.Removing || ActiveJob is not null;
 
     public async Task<IActionResult> OnGetAsync()
@@ -261,6 +316,11 @@ public class DetailsModel : PageModel
         ActiveJob = await _jobs.GetActiveAsync(app.Id, ct);
         if (User.IsAdmin())
         {
+            var updates = (await _config.GetAsync(ct)).Updates;
+            UpdateState = updates.Apps.GetValueOrDefault(MatOS.Core.Updates.AppUpdatePolicy.Key(app.Id));
+            UpdatePolicy = MatOS.Core.Updates.AppUpdatePolicy.Normalize(updates.AppPolicies.GetValueOrDefault(MatOS.Core.Updates.AppUpdatePolicy.Key(app.Id)));
+            UpdateEffective = MatOS.Core.Updates.AppUpdatePolicy.Effective(updates, app.Id);
+            AutomaticMode = updates.EffectiveMode;
             EngineLinks = await FindEngineLinksAsync(app, ct);
         }
 

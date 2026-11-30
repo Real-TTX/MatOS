@@ -30,6 +30,9 @@
 // addresses, service-run.js) for a MatOS whose MatOS__ServicesUrl is http://host.docker.internal:<port> (a second MatOS, never the shared dev stack): an
 // account is created there (the link of its mail), MatOS signs in with it in Settings, Address (the code confirmed in the portal), gets a free address of the
 // account, the portal lists the MatOS and the address, MatOS unlinks, and the account is deleted. MATOS_E2E_ONLY=cloud runs only that section.
+// The update screen: simulated updates of this computer and of MatOS (Development only) lock the home screen, a window and a second tab, light, dark and on a
+// phone; a failure offers what happened; a MatOS that does not answer for a while is waited for. MATOS_E2E_ONLY=updates runs only that section
+// (MATOS_E2E_SHOTS=<folder> keeps pictures).
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
 
@@ -128,8 +131,13 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud'].includes(process.env.MATOS_E2E_ONLY)) {
-    if (process.env.MATOS_E2E_ONLY === 'backups') {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'updates') {
+      console.log('The update screen');
+      await updateScreen(signedIn, modes);
+      console.log('The updates of the apps');
+      await appUpdates(signedIn, modes);
+    } else if (process.env.MATOS_E2E_ONLY === 'backups') {
       console.log('Backup plans');
       await backupPlans(page);
     } else if (process.env.MATOS_E2E_ONLY === 'cloud') {
@@ -913,6 +921,11 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
 
   console.log('Notifications');
   await notifications(signedIn, modes);
+
+  console.log('The update screen');
+  await updateScreen(signedIn, modes);
+      console.log('The updates of the apps');
+      await appUpdates(signedIn, modes);
 
   await check('no script errors on any page', async () => { expectEqual(errors, [], 'errors'); });
 
@@ -2214,6 +2227,218 @@ async function notifications(signedIn, modes) {
     });
   }
   await ctx.close();
+}
+
+// The updates of the apps (docs/ARCHITECTURE.md "The updates of the apps"): Check now on Settings, Updates really asks MatDock (read only) and every app gets
+// its state; a simulated update of three apps (Development only, nothing is touched) shows its progress there, light, dark and on a phone; the page of an
+// app shows its updates and keeps its own choice (put back as it was).
+async function appUpdates(signedIn, modes) {
+  const shots = process.env.MATOS_E2E_SHOTS || '';
+  const shot = async (page, name) => { if (shots) { await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); } };
+  const theme = async (page, mode) => page.evaluate(t => document.documentElement.setAttribute('data-theme', t), mode === 'dark' ? 'dark' : 'light');
+  const token = page => page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+  const idle = async page => {
+    for (let i = 0; i < 90; i++) {
+      const v = await page.request.get(BASE + '/api/updates/screen').then(r => r.json());
+      const jobs = await page.request.get(BASE + '/Settings/Updates').then(r => r.text());
+      if (!v.active && !/data-apps-progress|data-apps-checking/.test(jobs)) { return; }
+      await page.waitForTimeout(2000);
+    }
+    throw new Error('an update still runs');
+  };
+
+  for (const [mode, options] of modes) {
+    const { ctx, page } = await signedIn(options);
+    if (mode === 'light') {
+      await check('updates of the apps: Check now asks MatDock and every app gets its state in plain words', async () => {
+        await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+        await idle(page);
+        await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+        const section = page.locator('[data-app-updates]');
+        expectTrue(await section.isVisible(), 'the section of the apps is there');
+        await Promise.all([page.waitForNavigation(), page.locator('form[action*="handler=AppsCheck"] button').click()]);
+        // the look runs as a job; the section follows it and ends with the time it looked
+        await page.waitForFunction(() => !document.querySelector('[data-apps-checking]') && /Looked for/.test(document.querySelector('[data-apps-summary]').textContent), null, { timeout: 300000, polling: 2000 });
+        const rows = page.locator('[data-app-updates] [data-app-update]');
+        expectTrue(await rows.count() > 0, 'the installed apps and engines are listed');
+        const pills = await page.locator('[data-app-updates] [data-app-update] .mat-pill').allInnerTexts();
+        expectTrue(pills.every(p => /^(Up to date|Could not check|Off|\d+ updates?)$/.test(p.trim())), 'each app says where it is: ' + pills.join(' | '));
+        await shot(page, 'apps-checked-light');
+      });
+    }
+
+    await check(`updates of the apps (${mode}): an update of several apps shows how far it is and ends`, async () => {
+      await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+      await idle(page);
+      const r = await page.request.post(BASE + '/api/updates/screen/simulate?kind=apps&delay=1500', { headers: { RequestVerificationToken: await token(page) } });
+      expectEqual(r.status(), 200, 'the simulation starts (Development only)');
+      await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+      await theme(page, mode);
+      const progress = page.locator('[data-apps-progress]');
+      await progress.waitFor({ timeout: 15000 });
+      await page.waitForFunction(() => /of 3 done/.test(document.querySelector('[data-apps-progress]')?.textContent || ''), null, { timeout: 15000 });
+      expectTrue(/Updating 3 apps: \d of 3 done/.test(await progress.innerText()), 'it says how far: ' + (await progress.innerText()).split('\n')[0]);
+      expectTrue(/Now: .*simulated/i.test(await progress.innerText()), 'and the app now');
+      expectTrue(await progress.locator('[role=progressbar]').getAttribute('aria-valuenow') !== null, 'the meter has a value');
+      expectEqual(await page.locator('dialog[data-update-screen][open]').count(), 0, 'an update of apps does not lock the screen');
+      await progress.locator('a[href^="/Jobs/Details"]').first().scrollIntoViewIfNeeded();
+      await page.locator('#upd-apps').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: shots ? `${shots}/apps-progress-${mode}.png` : undefined });
+      await progress.waitFor({ state: 'detached', timeout: 30000 });
+    });
+
+    if (mode !== 'dark') {
+      await check(`updates of the apps (${mode}): the page of an app shows its updates and keeps its own choice`, async () => {
+        await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+        const link = page.locator('[data-app-updates] a.mat-item__main[href^="/Apps/Details"]').first();
+        const href = await link.getAttribute('href');
+        await page.goto(BASE + href, { waitUntil: 'networkidle' });
+        const section = page.locator('#app-updates');
+        expectTrue(await section.isVisible(), 'the app page has its updates');
+        expectTrue(await section.locator('form[action*="handler=CheckUpdates"] button').isVisible(), 'Check now');
+        const select = section.locator('select[name="Policy"]');
+        const before = await select.inputValue();
+        await select.selectOption('notify');
+        await Promise.all([page.waitForNavigation(), section.locator('form[action*="handler=UpdatePolicy"] button[type=submit]').click()]);
+        expectEqual(await page.locator('#app-updates select[name="Policy"]').inputValue(), 'notify', 'the choice is kept');
+        await page.locator('#app-updates').scrollIntoViewIfNeeded();
+        await shot(page, `app-updates-${mode}`);
+        await page.locator('#app-updates select[name="Policy"]').selectOption(before);
+        await Promise.all([page.waitForNavigation(), page.locator('#app-updates form[action*="handler=UpdatePolicy"] button[type=submit]').click()]);
+        expectEqual(await page.locator('#app-updates select[name="Policy"]').inputValue(), before, 'put back as it was');
+      });
+    }
+    await ctx.close();
+  }
+}
+
+// The update screen (docs/ARCHITECTURE.md "The update screen"): simulated updates (POST /api/updates/screen/simulate, Development only: a job with the title
+// and the log lines of the real one that installs nothing) lock the home screen, a window on it and a second tab on a page of the toolkit; the steps, the
+// bar and the words move; the end unlocks. Then a MatOS update that fails offers what happened, and one whose MatOS does not answer for a while (the endpoint
+// cut off, as during a restart) says it waits and reloads into the new version at the end. Pictures go to MATOS_E2E_SHOTS when it names a folder.
+async function updateScreen(signedIn, modes) {
+  const shots = process.env.MATOS_E2E_SHOTS || '';
+  const simulate = async (page, query) => {
+    const token = await page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+    const r = await page.request.post(BASE + '/api/updates/screen/simulate?' + query, { headers: { RequestVerificationToken: token } });
+    expectEqual(r.status(), 200, 'the simulation starts (Development only)');
+    return (await r.json()).job;
+  };
+  const screen = page => page.locator('dialog[data-update-screen][open]');
+  const unlocked = page => page.waitForFunction(() => !document.querySelector('dialog[data-update-screen]').open, null, { timeout: 20000 });
+  const theme = async (page, mode) => page.evaluate(t => document.documentElement.setAttribute('data-theme', t), mode === 'dark' ? 'dark' : 'light');
+  const shot = async (page, name) => { if (shots) { await page.screenshot({ path: `${shots}/${name}.png` }); } };
+  const waitIdle = async page => {
+    // no update of an earlier check still runs
+    for (let i = 0; i < 60; i++) {
+      const v = await page.request.get(BASE + '/api/updates/screen').then(r => r.json());
+      if (!v.active) { return; }
+      await page.waitForTimeout(1000);
+    }
+    throw new Error('an update still runs');
+  };
+
+  for (const [mode, options] of modes) {
+    const { ctx, page } = await signedIn(options);
+    await check(`update screen (${mode}): an update of this computer locks the home screen, its windows and every tab, shows its steps and unlocks at the end`, async () => {
+      await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+      await waitIdle(page);
+      await theme(page, mode);
+      // a window on the home screen (on a phone it fills the screen) and a second tab with a page of the toolkit outside it
+      await page.evaluate(() => { const a = document.createElement('a'); a.setAttribute('data-window', '/Jobs'); a.setAttribute('data-title', 'Activity'); a.href = '/Jobs'; document.body.appendChild(a); a.click(); a.remove(); });
+      const frame = page.frameLocator('.os-window iframe').first();
+      await frame.locator('h1').first().waitFor({ state: 'attached', timeout: 15000 });
+      const tab = await ctx.newPage();
+      await tab.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+      await theme(tab, mode);
+
+      await simulate(page, 'kind=host&delay=1500');
+      // the home screen looks at once, as a tab that is seen again does; the second tab waits for its next look (every 15 seconds)
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await screen(page).waitFor({ timeout: 20000 });
+      await screen(tab).waitFor({ timeout: 20000 });
+      expectEqual(await page.locator('dialog.os-update[open]').count(), 1, 'the home screen draws it in its own look');
+      expectEqual(await tab.locator('dialog.mat-dialog.mv-update[open]').count(), 1, 'a page of the toolkit draws it with the toolkit');
+      expectEqual(await frame.locator('dialog[data-update-screen][open]').count(), 0, 'a page in a window draws none of its own');
+      expectTrue(/^Updating this computer/.test(await page.locator('[data-us-title]').innerText()), 'it says what is updated');
+      expectEqual(await page.locator('[data-us-steps] li').count(), 5, 'the five steps of an update of this computer');
+
+      // nothing underneath can be used, and Escape does not take it away
+      await page.keyboard.press('Escape');
+      expectEqual(await screen(page).count(), 1, 'Escape leaves it');
+      const blocked = await page.locator('.os-status__brand').click({ timeout: 1500, trial: true }).then(() => false, () => true);
+      expectTrue(blocked, 'the status bar underneath cannot be clicked');
+
+      // the bar and the words move with the log
+      const seen = new Set();
+      const values = [];
+      for (let i = 0; i < 50 && await screen(page).count(); i++) {
+        seen.add(await page.locator('[data-us-step]').innerText());
+        const now = await page.locator('[data-us-bar]').getAttribute('aria-valuenow');
+        if (now !== null) { values.push(Number(now)); }
+        if (i === 6) { await shot(page, `update-host-${mode}`); await shot(tab, `update-host-toolkit-${mode}`); }
+        if (await page.locator('dialog[data-update-screen][data-state="ok"]').count()) { break; }
+        await page.waitForTimeout(700);
+      }
+      expectTrue([...seen].some(s => /^(Downloading|Installing|Setting up) /.test(s)), 'the current step in plain words: ' + [...seen].join(' | '));
+      expectTrue(values.length > 2 && values[values.length - 1] > values[0], 'the bar grows: ' + values.join(', '));
+      expectTrue(values.every((v, i) => i === 0 || v >= values[i - 1]), 'and never goes back: ' + values.join(', '));
+
+      // the end: said, then unlocked by itself
+      await page.locator('dialog[data-update-screen][data-state="ok"]').waitFor({ timeout: 30000 });
+      expectEqual(await page.locator('[data-us-title]').innerText(), 'This computer is up to date', 'the end is told');
+      await unlocked(page);
+      await unlocked(tab);
+      expectTrue(await page.locator('.os-window').count() > 0, 'the window is still there');
+      await tab.close();
+    });
+
+    if (mode === 'light') {
+      await check('update screen: a MatOS update that fails says why, offers what happened (in a window) and unlocks', async () => {
+        await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+        await waitIdle(page);
+        const job = await simulate(page, 'kind=matos&fail=1&delay=1000');
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        await screen(page).waitFor({ timeout: 20000 });
+        expectTrue(/^Updating MatOS/.test(await page.locator('[data-us-title]').innerText()), 'MatOS is named');
+        await page.locator('dialog[data-update-screen][data-state="error"]').waitFor({ timeout: 30000 });
+        expectEqual(await page.locator('[data-us-title]').innerText(), 'MatOS could not be updated', 'the failure is told');
+        expectTrue(/could not be downloaded/.test(await page.locator('[data-us-step]').innerText()), 'with its reason');
+        await shot(page, 'update-failed-light');
+        const link = page.locator('[data-us-link]');
+        expectTrue(await link.isVisible(), 'what happened is offered');
+        expectEqual(await link.getAttribute('data-window'), `/Jobs/Details?id=${job}`, 'the log of the job, in a window');
+        await link.click();
+        await unlocked(page);
+        await page.frameLocator('.os-window iframe').last().locator('h1').first().waitFor({ state: 'attached', timeout: 15000 });
+
+        // the end is told once: the next looks keep the screen free
+        await page.waitForTimeout(3000);
+        expectEqual(await screen(page).count(), 0, 'it stays unlocked');
+      });
+
+      await check('update screen: while MatOS does not answer (a restart) the screen waits, then the page loads into the new MatOS', async () => {
+        await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+        await waitIdle(page);
+        await simulate(page, 'kind=matos&delay=1500');
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        await screen(page).waitFor({ timeout: 20000 });
+        await page.evaluate(() => { window.__beforeReload = true; });
+        // MatOS away, as during its restart: the requests fail on purpose, and the browser reports each one (not an error of a page)
+        page.removeAllListeners('console');
+        await page.route('**/api/updates/screen', route => route.abort());
+        await page.locator('dialog[data-update-screen][data-state="away"]').waitFor({ timeout: 15000 });
+        expectTrue(/MatOS is restarting/.test(await page.locator('[data-us-step]').innerText()), 'it says it waits for MatOS');
+        await shot(page, 'update-away-light');
+        await page.unroute('**/api/updates/screen');
+        await page.locator('dialog[data-update-screen][data-state="ok"]').waitFor({ timeout: 40000 });
+        await page.waitForFunction(() => !window.__beforeReload, null, { timeout: 15000 });
+        await page.waitForLoadState('networkidle');
+        expectEqual(await screen(page).count(), 0, 'the new page is free');
+      });
+    }
+    await ctx.close();
+  }
 }
 
 // The menu of MatOS behind the logo, the dock the person keeps, the folders of the person (docs/ARCHITECTURE.md "The home screen"). It puts the home screen

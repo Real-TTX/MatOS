@@ -230,8 +230,10 @@
         <div data-toast="@flash" data-tone="success" hidden></div>
     }
 
+    <partial name="_UpdateScreen" model="@("mat")" />
     <script src="~/matui/matui.js" asp-append-version="true"></script>
     <script src="~/js/matos.js" asp-append-version="true"></script>
+    <script src="~/js/update-screen.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

@@ -273,6 +273,92 @@
                 </section>
             }
 
+            @* The updates of this app (an administrator's; docs/ARCHITECTURE.md "The updates of the apps"): what the last look found, Check now, Update, and what the
+               automatic updates do with it. The same state as Settings, Updates. *@
+            @if (isAdmin && app.Lifecycle == AppLifecycle.Installed)
+            {
+                var upd = Model.UpdateState;
+                var off = Model.UpdateEffective == MatOS.Core.Updates.AppUpdatePolicy.Off;
+                <section class="mat-stack mat-stack--sm" aria-labelledby="app-updates-title" id="app-updates" data-app-updates-of="@app.Slug">
+                    <h2 class="mat-itemlist__header" id="app-updates-title">Updates</h2>
+                    <ul class="mat-itemlist mat-itemlist--inset mv-facts" aria-label="Updates">
+                        <li class="mat-item mat-item--wrap">
+                            <div class="mat-item__main">
+                                <span class="mat-item__body">
+                                    <span class="mat-item__title">State</span>
+                                    @foreach (var item in upd?.Items ?? [])
+                                    {
+                                        <span class="mat-item__text">@item.Text</span>
+                                    }
+                                    @foreach (var problem in upd?.Problems ?? [])
+                                    {
+                                        <span class="mat-item__text">@problem</span>
+                                    }
+                                </span>
+                                <span class="mat-item__end">
+                                    @if (upd is { Pending: true })
+                                    {
+                                        <span class="mat-pill mat-pill--accent">@upd.Summary</span>
+                                    }
+                                    else if (upd?.CheckedAt is null)
+                                    {
+                                        <span class="mat-pill">Not looked for</span>
+                                    }
+                                    else if (upd.Problems.Count > 0)
+                                    {
+                                        <span class="mat-pill mat-pill--warn">Could not check</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="mat-pill mat-pill--ok">Up to date</span>
+                                    }
+                                </span>
+                            </div>
+                        </li>
+                        @if (upd?.CheckedAt is { } looked)
+                        {
+                            <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Looked for</span></span><span class="mat-item__end"><span>@Format.Ago(looked)@(upd.Source == "registry" ? " (by MatOS)" : string.Empty)</span></span></div></li>
+                        }
+                        @if (upd is { UpdatedAt: { } tried })
+                        {
+                            <li class="mat-item mat-item--wrap">
+                                <div class="mat-item__main">
+                                    <span class="mat-item__body"><span class="mat-item__title">Last update</span><span class="mat-item__text">@Format.Ago(tried): @upd.UpdateMessage</span></span>
+                                    <span class="mat-item__end"><span class="mat-pill mat-pill--@(upd.UpdateOk == true ? "ok" : "error")">@(upd.UpdateOk == true ? "Done" : "Failed")</span></span>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                    <div class="mat-actions">
+                        @if (upd is { Pending: true })
+                        {
+                            <a href="/Apps/Update?id=@app.Id" class="mat-btn mat-btn--primary @(Model.IsBusy ? "is-disabled" : "")" aria-disabled="@(Model.IsBusy ? "true" : null)" data-app-update-now><icon name="download" /><span>Update now</span></a>
+                        }
+                        <form method="post" asp-page-handler="CheckUpdates" asp-route-id="@app.Id">
+                            <button type="submit" class="mat-btn mat-btn--ghost" disabled="@Model.IsBusy"><icon name="refresh" /><span>Check now</span></button>
+                        </form>
+                    </div>
+                    <form method="post" class="mat-form" asp-page-handler="UpdatePolicy" asp-route-id="@app.Id" novalidate>
+                        <div class="mat-field">
+                            <label class="mat-label" for="app-update-policy">Automatic updates of @app.Name</label>
+                            <select class="mat-select" id="app-update-policy" name="Policy">
+                                @foreach (var choice in MatOS.Core.Updates.AppUpdatePolicy.Choices)
+                                {
+                                    <option value="@choice" selected="@(choice == Model.UpdatePolicy)">@(choice == MatOS.Core.Updates.AppUpdatePolicy.Default
+                                        ? $"As the automatic updates say ({(Model.AutomaticMode == MatOS.Core.Updates.UpdateMode.Off ? "only tell me" : "install automatically")})"
+                                        : MatOS.Core.Updates.AppUpdatePolicy.Label(choice))</option>
+                                }
+                            </select>
+                            <span class="mat-hint">@(off ? "Its updates are not looked for; Update still works." : "Install automatically: in the night's window (Settings, Updates), with a backup first. Only tell me: a mark and a notification.")</span>
+                            <span class="mat-error"></span>
+                        </div>
+                        <div class="mat-btn-row">
+                            <button type="submit" class="mat-btn mat-btn--secondary"><icon name="save" /><span>Save</span></button>
+                        </div>
+                    </form>
+                </section>
+            }
+
             <section class="mat-stack mat-stack--sm" aria-labelledby="app-about">
                 <h2 class="mat-itemlist__header" id="app-about">About this app</h2>
                 <ul class="mat-itemlist mat-itemlist--inset mv-facts" aria-labelledby="app-about">

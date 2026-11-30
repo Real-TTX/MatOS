@@ -40,14 +40,41 @@ public sealed class LocalComposeEngine : IStackEngine
 
     public async Task<bool> UpdateAsync(InstalledApp app, StackSpec? spec, Action<string> log, CancellationToken ct = default)
     {
+        StackSpec? previous = null;
         var composeChanged = false;
         if (spec is not null)
         {
-            var previous = await _files.ReadAsync(app.Slug, app.ProjectName, ct);
+            previous = await _files.ReadAsync(app.Slug, app.ProjectName, ct);
             composeChanged = previous is null || ComposeHash.Of(previous.Compose) != ComposeHash.Of(spec.Compose) || previous.Env.Trim() != spec.Env.Trim();
             await _files.WriteAsync(spec, ct);
         }
 
+        try
+        {
+            return await PullAndUpAsync(app, composeChanged, log, ct);
+        }
+        catch (InvalidOperationException ex) when (composeChanged && previous is not null)
+        {
+            // Never half updated: the new files beside the old containers would look like a stack the person changed, and no newer entry would be applied again.
+            log($"The update did not work ({ex.Message.TrimEnd('.')}). Putting the app back as it was ...");
+            try
+            {
+                await _files.WriteAsync(previous, ct);
+                await ComposeSteps.RunAsync(_compose, app.Slug, ["up", "-d", "--remove-orphans"], "The app could not be started", log, ct);
+                log("The app runs as before the update.");
+            }
+            catch (InvalidOperationException restore)
+            {
+                log($"The app could not be put back by itself: {restore.Message}");
+            }
+
+            throw new InvalidOperationException($"The update did not work and was put back: {ex.Message.TrimEnd('.')}.", ex);
+        }
+    }
+
+    /// <summary>Pulls the images and re-creates the containers when an image or the definition changed (or the app does not run); whether anything changed.</summary>
+    private async Task<bool> PullAndUpAsync(InstalledApp app, bool composeChanged, Action<string> log, CancellationToken ct)
+    {
         var images = await _compose.GetImagesAsync(app.Slug, ct);
         var before = await ImageIdsAsync(images, ct);
 

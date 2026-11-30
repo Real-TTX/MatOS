@@ -5,6 +5,7 @@
    - The home screen itself never draws inside the window: when a page lands on it (a redirect to /), the window closes instead.
    - A link to the home screen inside the window puts the window away (the page stays as it is).
    - A link with data-window asks the home screen for a window of its own (the message mv-open), beside this one.
+   - A page that loads asks the home screen to look at the update screen now (the message mv-update-check, js/update-screen.js).
    - Tabs that do not fit show the current one and fade out where more of them wait. */
 (function () {
   'use strict';
@@ -83,6 +84,10 @@
     window.top.postMessage({ type: 'mv-wallpaper', id: el.getAttribute('data-os-wallpaper'), dark: el.getAttribute('data-os-wallpaper-dark') === 'true' }, location.origin);
   }
 
-  function ready() { tabs(); wallpaper(); }
+  // A page that loads in a window (Update MatOS or Install updates was just clicked there) asks the home screen to look at the update screen now
+  // (the message mv-update-check, js/update-screen.js), not at its next look.
+  function updates() { window.top.postMessage({ type: 'mv-update-check' }, location.origin); }
+
+  function ready() { tabs(); wallpaper(); updates(); }
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', ready); } else { ready(); }
 })();

@@ -260,6 +260,144 @@
     }
 </section>
 
+@{
+    var appsJob = Model.AppsJob;
+    var updatingApps = appsJob?.Title == AppUpdateService.UpdateJobTitle;
+    var waiting = Model.Waiting;
+    var checkedAt = Model.Settings.AppsCheckedAt;
+}
+@* The apps and the engines (docs/ARCHITECTURE.md "The updates of the apps"): what MatDock's last look found per app, Check now, Update the chosen, Update all.
+   While a look or an update runs the section reads itself again (data-live) and shows how far the update is; an app's update never locks the screen. *@
+<section class="mat-stack mat-stack--sm" aria-labelledby="upd-apps" id="upd-apps-section" data-live="@(appsJob is not null ? "3000" : null)" data-app-updates>
+    <h2 class="mat-itemlist__header" id="upd-apps">Apps and engines</h2>
+    @if (updatingApps)
+    {
+        var (done, total, current) = Model.AppsProgress;
+        var percent = total == 0 ? 0 : done * 100 / total;
+        <div class="mat-alert mat-alert--info" role="status" data-apps-progress>
+            <icon name="download" />
+            <div class="mat-alert__body mat-stack mat-stack--sm">
+                <strong>@(total == 0 ? "Updating the apps ..." : $"Updating {(total == 1 ? "1 app" : $"{total} apps")}: {done} of {total} done")</strong>
+                <div class="mat-meter mat-meter--striped mat-meter--animated" role="progressbar" aria-label="Updating the apps" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@percent"><div class="mat-meter__fill" data-value="@percent"></div></div>
+                <p class="mat-small">@(current is null ? "Starting ..." : $"Now: {current}. Each app is backed up first when it has something new, then checked that it starts; one that does not is put back.") <a href="/Jobs/Details?id=@appsJob!.Id">Show the log</a></p>
+            </div>
+        </div>
+    }
+    else if (appsJob is not null)
+    {
+        <div class="mat-alert mat-alert--info" role="status" data-apps-checking>
+            <span class="mat-spinner mat-spinner--sm" aria-hidden="true"></span>
+            <div class="mat-alert__body">
+                <strong>Looking for updates of the apps ...</strong>
+                <p class="mat-small">MatDock asks the registries; this can take a minute. <a href="/Jobs/Details?id=@appsJob.Id">Show the log</a></p>
+            </div>
+        </div>
+    }
+
+    <p class="mat-small mat-muted" data-apps-summary>
+        @(waiting.Count switch { 0 => checkedAt is null ? "Not looked for yet." : "Every app is up to date.", 1 => "1 app has an update.", var n => $"{n} apps have updates." })
+        @if (checkedAt is { } at)
+        {
+            @:Looked for @Format.Ago(at).
+        }
+    </p>
+
+    @if (waiting.Count > 0)
+    {
+        <form method="post" asp-page-handler="AppsUpdate" id="upd-apps-chosen">
+            <fieldset class="mat-fieldset">
+                <legend class="mat-sr-only">The apps to update</legend>
+                <ul class="mat-itemlist mat-itemlist--inset mat-itemlist--choices mat-itemlist--lines-inset">
+                    @foreach (var row in waiting)
+                    {
+                        var state = row.State!;
+                        <li class="mat-item mat-item--wrap" data-app-update="@row.App.Slug">
+                            <label class="mat-item__main" for="upd-app-@row.App.Id">
+                                <span class="mat-item__lead"><input class="mat-item__check" type="checkbox" id="upd-app-@row.App.Id" name="Chosen" value="@row.App.Id" checked disabled="@(appsJob is not null)" /></span>
+                                <span class="mat-item__body">
+                                    <span class="mat-item__title">@row.App.Name</span>
+                                    @foreach (var item in state.Items)
+                                    {
+                                        <span class="mat-item__text">@item.Text</span>
+                                    }
+                                    @foreach (var problem in state.Problems)
+                                    {
+                                        <span class="mat-item__text mat-muted">@problem</span>
+                                    }
+                                </span>
+                                <span class="mat-item__end"><span class="mat-pill mat-pill--accent">@state.Summary</span></span>
+                            </label>
+                        </li>
+                    }
+                </ul>
+            </fieldset>
+            <div class="mat-actions">
+                <button type="submit" class="mat-btn mat-btn--primary" disabled="@(appsJob is not null)" data-confirm="Update the chosen apps now? Each one is backed up first@(Model.Settings.BackupFirst ? string.Empty : " (unless you turned that off below)") and is away for a moment while it restarts." data-confirm-ok="Update"><icon name="download" /><span>Update the chosen</span></button>
+            </div>
+        </form>
+    }
+
+    <ul class="mat-itemlist mat-itemlist--inset mat-itemlist--lines-inset mv-facts" aria-label="The other apps and engines">
+        @foreach (var row in Model.Apps.Where(a => !a.Pending))
+        {
+            var state = row.State;
+            <li class="mat-item mat-item--wrap" data-app-update="@row.App.Slug">
+                <a class="mat-item__main" href="/Apps/Details?id=@row.App.Id">
+                    <span class="mat-item__lead"><app-icon name="@row.App.Name" icon="@row.Icon" /></span>
+                    <span class="mat-item__body">
+                        <span class="mat-item__title">@row.App.Name</span>
+                        @if (row.Effective == AppUpdatePolicy.Off)
+                        {
+                            <span class="mat-item__text">Not looked for: its updates are off.</span>
+                        }
+                        else
+                        {
+                            @foreach (var problem in state?.Problems ?? [])
+                            {
+                                <span class="mat-item__text">@problem</span>
+                            }
+                        }
+                        @if (state is { UpdateOk: false, UpdateMessage: { } failed })
+                        {
+                            <span class="mat-item__text">The last update did not work: @failed</span>
+                        }
+                    </span>
+                    <span class="mat-item__end">
+                        @if (row.Effective == AppUpdatePolicy.Off)
+                        {
+                            <span class="mat-pill">Off</span>
+                        }
+                        else if (state is null || state.CheckedAt is null)
+                        {
+                            <span class="mat-pill">Not looked for</span>
+                        }
+                        else if (state.Problems.Count > 0)
+                        {
+                            <span class="mat-pill mat-pill--warn">Could not check</span>
+                        }
+                        else
+                        {
+                            <span class="mat-pill mat-pill--ok">Up to date</span>
+                        }
+                    </span>
+                </a>
+            </li>
+        }
+    </ul>
+
+    <div class="mat-actions">
+        @if (waiting.Count > 0)
+        {
+            <form method="post" asp-page-handler="AppsUpdate" asp-route-all="true">
+                <button type="submit" class="mat-btn mat-btn--secondary" disabled="@(appsJob is not null)" data-confirm="Update all @(waiting.Count == 1 ? "1 app" : $"{waiting.Count} apps") that have something new? Each one is backed up first and is away for a moment while it restarts." data-confirm-ok="Update all"><icon name="download" /><span>Update all (@waiting.Count)</span></button>
+            </form>
+        }
+        <form method="post" asp-page-handler="AppsCheck">
+            <button type="submit" class="mat-btn mat-btn--ghost" disabled="@(appsJob is not null)"><icon name="refresh" /><span>Check now</span></button>
+        </form>
+    </div>
+</section>
+
 <form method="post" class="mat-form" novalidate>
     <partial name="_ValidationSummary" />
 
@@ -323,6 +461,7 @@
                         <span class="mat-hint">Off unless you choose it. A restart stops every app for a few minutes.</span>
                     </div>
                 </div>
+                <p class="mat-small mat-muted">An app can choose for itself on its page (Install automatically, Only tell me, Off); an app with updates that are not installed by themselves is told with a mark and a notification.</p>
                 @if (Model.Settings.EffectiveMode != UpdateMode.Off)
                 {
                     <p class="mat-small mat-muted">Next time: @Model.NextWindow.ToString("g").</p>

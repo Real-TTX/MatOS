@@ -38,7 +38,7 @@
     IHtmlContent EngineApp(IndexModel.EngineTile en, IndexModel.HomeItem? item = null)
     {
         var row = en.Row;
-        var state = en.Status?.Text ?? "Not installed";
+        var state = (en.Status?.Text ?? "Not installed") + (Model.HasUpdate(row.App) ? ", an update is waiting" : string.Empty);
         var badge = en.Status is null ? "plus" : BadgeIcon(en.Status.Css);
         var badgeCss = en.Status is null ? "os-badge" : "os-badge os-badge--" + en.Status.Css;
         var details = row.App is null ? string.Empty : $" data-details=\"/Apps/Details?id={row.App.Id}\"";
@@ -48,6 +48,7 @@
             $"<a class=\"os-app{(row.App is null ? " os-app--absent" : string.Empty)}\" href=\"{row.Window}\" data-window=\"{row.Window}\"{tab}{details} data-title=\"{Ui.Encode(row.Catalog.Name)}\" data-name=\"{Ui.Encode(row.Catalog.Name.ToLowerInvariant())}\" title=\"{Ui.Encode(row.Catalog.Name)} · {Ui.Encode(state)}\"{(item is null ? string.Empty : Home(item).ToString())}>" +
             $"<span class=\"os-app__icon\"><span class=\"mv-appicon\" aria-hidden=\"true\">{icon}</span>" +
             (badge is null ? string.Empty : $"<span class=\"{badgeCss}\">{Ui.Icon(badge)}</span>") +
+            (Model.HasUpdate(row.App) ? "<span class=\"os-appupdate\" data-app-update-mark aria-hidden=\"true\"></span>" : string.Empty) +
             $"</span><span class=\"os-app__label\">{Ui.Encode(row.Catalog.Name)}</span><span class=\"mat-sr-only\">{Ui.Encode(state)}</span></a>");
     }
 
@@ -84,7 +85,7 @@
                             @foreach (var en in Model.Engines)
                             {
                                 var css = en.Status?.Css ?? "absent";
-                                var state = en.Status?.Text ?? "Not installed";
+                                var state = (en.Status?.Text ?? "Not installed") + (Model.HasUpdate(en.Row.App) ? ", an update is waiting" : string.Empty);
                                 <a class="os-engine" href="@en.Row.Window" data-window="@en.Row.Window" data-title="@en.Row.Catalog.Name">
                                     <app-icon name="@en.Row.Catalog.Name" icon="@en.Row.Catalog.Icon" size="sm" />
                                     <span class="os-engine__name">@en.Row.Catalog.Name</span>
@@ -267,9 +268,13 @@
                             {
                                 <span class="os-badge os-badge--@tile.Status.Css">@Ui.Icon(badge)</span>
                             }
+                            @if (Model.HasUpdate(tile.App))
+                            {
+                                <span class="os-appupdate" data-app-update-mark aria-hidden="true"></span>
+                            }
                         </span>
                         <span class="os-app__label">@tile.App.Name</span>
-                        <span class="mat-sr-only">@tile.Status.Text</span>
+                        <span class="mat-sr-only">@tile.Status.Text@(Model.HasUpdate(tile.App) ? ", an update is waiting" : string.Empty)</span>
                     </a>
                     break;
                 }

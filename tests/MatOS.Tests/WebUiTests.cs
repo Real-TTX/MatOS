@@ -286,6 +286,27 @@ public partial class WebUiTests
         Assert.Contains("onboarding.css", Read("Pages", "Shared", "_Head.cshtml"), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The update screen covers the home screen (in its own look) and every page of the toolkit outside it; a page in a window draws none (the home screen
+    /// behind it covers the window), and nothing underneath can be used (a modal dialog that Escape does not close while an update runs).
+    /// </summary>
+    [Fact]
+    public void The_update_screen_is_on_the_home_screen_and_on_the_pages_outside_it()
+    {
+        var launcher = Read("Pages", "Shared", "_Launcher.cshtml");
+        var layout = Read("Pages", "Shared", "_Layout.cshtml");
+        Assert.Contains("<partial name=\"_UpdateScreen\" model=\"@(\"os\")\" />", launcher, StringComparison.Ordinal);
+        Assert.Contains("<partial name=\"_UpdateScreen\" model=\"@(\"mat\")\" />", layout, StringComparison.Ordinal);
+        Assert.Contains("js/update-screen.js", launcher, StringComparison.Ordinal);
+        Assert.Contains("js/update-screen.js", layout, StringComparison.Ordinal);
+
+        var script = Read("wwwroot", "js", "update-screen.js");
+        Assert.Contains("window.top !== window.self", script, StringComparison.Ordinal);
+        Assert.Contains("showModal()", script, StringComparison.Ordinal);
+        Assert.Contains("addEventListener('cancel'", script, StringComparison.Ordinal);
+        Assert.Contains("/api/updates/screen", script, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_tour_of_the_home_screen_is_loaded_only_when_it_is_due()
     {
