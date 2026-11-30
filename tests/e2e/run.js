@@ -133,6 +133,8 @@ const pages = [
     if (process.env.MATOS_E2E_ONLY === 'updates') {
       console.log('The update screen');
       await updateScreen(signedIn, modes);
+      console.log('The updates of the apps');
+      await appUpdates(signedIn, modes);
     } else if (process.env.MATOS_E2E_ONLY === 'backups') {
       console.log('Backup plans');
       await backupPlans(page);
@@ -917,6 +919,8 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
 
   console.log('The update screen');
   await updateScreen(signedIn, modes);
+      console.log('The updates of the apps');
+      await appUpdates(signedIn, modes);
 
   await check('no script errors on any page', async () => { expectEqual(errors, [], 'errors'); });
 
@@ -2218,6 +2222,89 @@ async function notifications(signedIn, modes) {
     });
   }
   await ctx.close();
+}
+
+// The updates of the apps (docs/ARCHITECTURE.md "The updates of the apps"): Check now on Settings, Updates really asks MatDock (read only) and every app gets
+// its state; a simulated update of three apps (Development only, nothing is touched) shows its progress there, light, dark and on a phone; the page of an
+// app shows its updates and keeps its own choice (put back as it was).
+async function appUpdates(signedIn, modes) {
+  const shots = process.env.MATOS_E2E_SHOTS || '';
+  const shot = async (page, name) => { if (shots) { await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); } };
+  const theme = async (page, mode) => page.evaluate(t => document.documentElement.setAttribute('data-theme', t), mode === 'dark' ? 'dark' : 'light');
+  const token = page => page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+  const idle = async page => {
+    for (let i = 0; i < 90; i++) {
+      const v = await page.request.get(BASE + '/api/updates/screen').then(r => r.json());
+      const jobs = await page.request.get(BASE + '/Settings/Updates').then(r => r.text());
+      if (!v.active && !/data-apps-progress|data-apps-checking/.test(jobs)) { return; }
+      await page.waitForTimeout(2000);
+    }
+    throw new Error('an update still runs');
+  };
+
+  for (const [mode, options] of modes) {
+    const { ctx, page } = await signedIn(options);
+    if (mode === 'light') {
+      await check('updates of the apps: Check now asks MatDock and every app gets its state in plain words', async () => {
+        await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+        await idle(page);
+        await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+        const section = page.locator('[data-app-updates]');
+        expectTrue(await section.isVisible(), 'the section of the apps is there');
+        await Promise.all([page.waitForNavigation(), page.locator('form[action*="handler=AppsCheck"] button').click()]);
+        // the look runs as a job; the section follows it and ends with the time it looked
+        await page.waitForFunction(() => !document.querySelector('[data-apps-checking]') && /Looked for/.test(document.querySelector('[data-apps-summary]').textContent), null, { timeout: 300000, polling: 2000 });
+        const rows = page.locator('[data-app-updates] [data-app-update]');
+        expectTrue(await rows.count() > 0, 'the installed apps and engines are listed');
+        const pills = await page.locator('[data-app-updates] [data-app-update] .mat-pill').allInnerTexts();
+        expectTrue(pills.every(p => /^(Up to date|Could not check|Off|\d+ updates?)$/.test(p.trim())), 'each app says where it is: ' + pills.join(' | '));
+        await shot(page, 'apps-checked-light');
+      });
+    }
+
+    await check(`updates of the apps (${mode}): an update of several apps shows how far it is and ends`, async () => {
+      await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+      await idle(page);
+      const r = await page.request.post(BASE + '/api/updates/screen/simulate?kind=apps&delay=1500', { headers: { RequestVerificationToken: await token(page) } });
+      expectEqual(r.status(), 200, 'the simulation starts (Development only)');
+      await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+      await theme(page, mode);
+      const progress = page.locator('[data-apps-progress]');
+      await progress.waitFor({ timeout: 15000 });
+      await page.waitForFunction(() => /of 3 done/.test(document.querySelector('[data-apps-progress]')?.textContent || ''), null, { timeout: 15000 });
+      expectTrue(/Updating 3 apps: \d of 3 done/.test(await progress.innerText()), 'it says how far: ' + (await progress.innerText()).split('\n')[0]);
+      expectTrue(/Now: .*simulated/i.test(await progress.innerText()), 'and the app now');
+      expectTrue(await progress.locator('[role=progressbar]').getAttribute('aria-valuenow') !== null, 'the meter has a value');
+      expectEqual(await page.locator('dialog[data-update-screen][open]').count(), 0, 'an update of apps does not lock the screen');
+      await progress.locator('a[href^="/Jobs/Details"]').first().scrollIntoViewIfNeeded();
+      await page.locator('#upd-apps').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: shots ? `${shots}/apps-progress-${mode}.png` : undefined });
+      await progress.waitFor({ state: 'detached', timeout: 30000 });
+    });
+
+    if (mode !== 'dark') {
+      await check(`updates of the apps (${mode}): the page of an app shows its updates and keeps its own choice`, async () => {
+        await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+        const link = page.locator('[data-app-updates] a.mat-item__main[href^="/Apps/Details"]').first();
+        const href = await link.getAttribute('href');
+        await page.goto(BASE + href, { waitUntil: 'networkidle' });
+        const section = page.locator('#app-updates');
+        expectTrue(await section.isVisible(), 'the app page has its updates');
+        expectTrue(await section.locator('form[action*="handler=CheckUpdates"] button').isVisible(), 'Check now');
+        const select = section.locator('select[name="Policy"]');
+        const before = await select.inputValue();
+        await select.selectOption('notify');
+        await Promise.all([page.waitForNavigation(), section.locator('form[action*="handler=UpdatePolicy"] button[type=submit]').click()]);
+        expectEqual(await page.locator('#app-updates select[name="Policy"]').inputValue(), 'notify', 'the choice is kept');
+        await page.locator('#app-updates').scrollIntoViewIfNeeded();
+        await shot(page, `app-updates-${mode}`);
+        await page.locator('#app-updates select[name="Policy"]').selectOption(before);
+        await Promise.all([page.waitForNavigation(), page.locator('#app-updates form[action*="handler=UpdatePolicy"] button[type=submit]').click()]);
+        expectEqual(await page.locator('#app-updates select[name="Policy"]').inputValue(), before, 'put back as it was');
+      });
+    }
+    await ctx.close();
+  }
 }
 
 // The update screen (docs/ARCHITECTURE.md "The update screen"): simulated updates (POST /api/updates/screen/simulate, Development only: a job with the title

@@ -63,6 +63,11 @@ public class IndexModel : PageModel
 
     public string? IconOf(InstalledApp app) => _catalog.IconOf(app.CatalogId);
 
+    /// <summary>The apps and engines with an update that waits (an administrator's home screen only): their icon has a mark (docs/ARCHITECTURE.md "The updates of the apps").</summary>
+    public HashSet<long> UpdatesWaiting { get; private set; } = [];
+
+    public bool HasUpdate(InstalledApp? app) => app is not null && UpdatesWaiting.Contains(app.Id);
+
     public SystemConfig Config { get; private set; } = new();
     public List<Tile> Tiles { get; private set; } = new();
     public DockerEngineInfo Engine { get; private set; } = new(false, null, string.Empty, string.Empty, 0, 0, 0, 0, 0);
@@ -258,6 +263,12 @@ public class IndexModel : PageModel
         var ct = HttpContext.RequestAborted;
         var isAdmin = User.IsAdmin();
         Config = await _config.GetAsync(ct);
+        if (isAdmin)
+        {
+            UpdatesWaiting = Config.Updates.Apps.Keys.Select(k => long.TryParse(k, out var id) ? id : 0)
+                .Where(id => id > 0 && MatOS.Core.Updates.AppUpdateRules.Waiting(Config.Updates, [id]).Count > 0).ToHashSet();
+        }
+
         Engine = await _docker.GetEngineInfoAsync(ct);
 
         // What MatIdentity says the person may use (null: it says nothing, a local account or no MatIdentity): an app they may not use has no icon and no widget.

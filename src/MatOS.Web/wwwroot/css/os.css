@@ -284,6 +284,8 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-badge--offline { background: var(--os-dot-bad); }
 .os-badge--busy { background: var(--os-dot-busy); }
 .os-badge--busy .mat-icon { animation: os-spin 1.6s linear infinite; }
+/* an update waits (an administrator's home screen; docs/ARCHITECTURE.md "The updates of the apps"): a dot of the accent at the other corner than the badge */
+.os-appupdate { position: absolute; top: -4px; left: -4px; z-index: 2; width: 12px; height: 12px; border-radius: 50%; background: var(--os-accent); box-shadow: 0 0 0 2px var(--os-badge-ring); }
 .os-count { position: absolute; top: -7px; right: -9px; min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center; border-radius: 11px; background: var(--os-dot-bad); color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 0 0 2px var(--os-badge-ring); }
 /* an app that has a window (on the screen or put away): a dot under it; in the dock the window in front has a longer one */
 .os-app.is-running::after { content: ""; position: absolute; top: 79px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--os-label); box-shadow: var(--os-label-shadow); }

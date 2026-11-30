@@ -58,9 +58,12 @@ public static class UpdateEndpoints
 
                 var pause = TimeSpan.FromMilliseconds(Math.Clamp(delay ?? 700, 50, 5000));
                 var failed = fail == 1;
-                var id = kind == UpdateScreenKind.Host
-                    ? await jobs.EnqueueAsync(JobKind.Update, HostUpdateService.InstallJobTitle, null, SimulateHost(pause, failed), ct)
-                    : await jobs.EnqueueAsync(JobKind.Update, AutoUpdate.SelfJobTitle, null, SimulateSelf(pause, failed), ct);
+                var id = kind switch
+                {
+                    UpdateScreenKind.Host => await jobs.EnqueueAsync(JobKind.Update, HostUpdateService.InstallJobTitle, null, SimulateHost(pause, failed), ct),
+                    "apps" => await jobs.EnqueueAsync(JobKind.Update, AppUpdateService.UpdateJobTitle, null, SimulateApps(pause, failed), ct),
+                    _ => await jobs.EnqueueAsync(JobKind.Update, AutoUpdate.SelfJobTitle, null, SimulateSelf(pause, failed), ct),
+                };
                 screen.Invalidate();
                 return Results.Json(new { job = id });
             }).RequireAuthorization("AdminOnly");
@@ -98,6 +101,29 @@ public static class UpdateEndpoints
         ctx.Log($"{SelfUpdateService.DataArchivedLine} /data/self-update/simulated.tar.gz.");
         await Task.Delay(pause, ct);
         ctx.Log($"Simulated: MatOS does not restart. {SelfUpdateService.UpToDateLine}.");
+    };
+
+    /// <summary>An update of three apps with the lines of the real one (the count, <c>--- name</c> per app): Settings, Updates follows it; nothing is touched or kept.</summary>
+    private static Func<JobContext, Task> SimulateApps(TimeSpan pause, bool fail) => async ctx =>
+    {
+        var ct = ctx.Cancellation;
+        string[] apps = ["Simulated engine", "Simulated app", "Another simulated app"];
+        ctx.Log("Simulated (Development): no app is updated.");
+        ctx.Log($"{AppUpdateService.CountLine} {apps.Length}.");
+        foreach (var app in apps)
+        {
+            ctx.Log(AppUpdateService.AppMark + app);
+            ctx.Log("Backing up before the update ...");
+            await Task.Delay(pause, ct);
+            ctx.Log("MatDock downloads the images and starts the new definition.");
+            await Task.Delay(pause, ct);
+            ctx.Log($"{app} is up to date.");
+        }
+
+        if (fail)
+        {
+            throw new InvalidOperationException("Not updated: Another simulated app.");
+        }
     };
 
     private static Func<JobContext, Task> SimulateHost(TimeSpan pause, bool fail) => async ctx =>

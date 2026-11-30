@@ -55,26 +55,48 @@ public sealed class MatDockEngine : IStackEngine
 
     public async Task<bool> UpdateAsync(InstalledApp app, StackSpec? spec, Action<string> log, CancellationToken ct = default)
     {
-        // A changed definition (a newer catalog entry) has to be applied even when no image is newer: that is a redeploy, not an update.
+        // A changed definition (a newer catalog entry) has to be applied even when no image is newer. MatDock's `update` pulls and runs `up -d` (which
+        // re-creates what the definition changed) and, by its rule, checks that the containers come up healthy and puts the old images back when not.
+        StackSpec? previous = null;
         var composeChanged = false;
         if (spec is not null)
         {
-            var current = await _client.GetStackAsync(app.ProjectName, app.Slug, ct, app.NodeId);
-            composeChanged = current is null || ComposeHash.Of(current.Compose) != ComposeHash.Of(spec.Compose) || current.Env.Trim() != spec.Env.Trim();
-            await _client.UpsertStackAsync(spec, deploy: false, pull: false, ct);
+            previous = await _client.GetStackAsync(app.ProjectName, app.Slug, ct, app.NodeId);
+            composeChanged = previous is null || ComposeHash.Of(previous.Compose) != ComposeHash.Of(spec.Compose) || previous.Env.Trim() != spec.Env.Trim();
+            if (composeChanged)
+            {
+                await _client.UpsertStackAsync(spec, deploy: false, pull: false, ct);
+                log("The app's definition changed: MatDock downloads the images and starts the new definition.");
+            }
         }
 
-        if (composeChanged)
+        try
         {
-            // A redeploy is only `up -d`: without a pull first it would start the new definition on the old images, and the update would bring no
-            // newer version at all.
-            log("The app's definition changed: MatDock pulls the images and redeploys the stack.");
-            await _client.WaitOperationAsync(await _client.StartActionAsync(app.ProjectName, "pull", ct, app.NodeId), log, ct);
+            var result = await _client.WaitOperationAsync(await _client.StartActionAsync(app.ProjectName, "update", ct, app.NodeId), log, ct);
+            return composeChanged || (result?["changed"]?.GetValue<bool>() ?? true);
         }
+        catch (InvalidOperationException ex) when (composeChanged && previous is not null)
+        {
+            // Never half updated: MatDock would keep the new definition beside the old containers, and MatOS would take that for a stack the person changed and
+            // never apply a newer entry again. The old definition goes back and runs.
+            log($"The update did not work ({ex.Message.TrimEnd('.')}). Putting the app back as it was ...");
+            try
+            {
+                var back = await _client.UpsertStackAsync(previous, deploy: true, pull: false, ct);
+                if (back is not null)
+                {
+                    await _client.WaitOperationAsync(back, log, ct);
+                }
 
-        var operation = await _client.StartActionAsync(app.ProjectName, composeChanged ? "redeploy" : "update", ct, app.NodeId);
-        var result = await _client.WaitOperationAsync(operation, log, ct);
-        return composeChanged || (result?["changed"]?.GetValue<bool>() ?? true);
+                log("The app runs as before the update.");
+            }
+            catch (InvalidOperationException restore)
+            {
+                log($"The app could not be put back by itself: {restore.Message}");
+            }
+
+            throw new InvalidOperationException($"The update did not work and was put back: {ex.Message.TrimEnd('.')}.", ex);
+        }
     }
 
     public async Task ControlAsync(InstalledApp app, StackAction action, Action<string> log, CancellationToken ct = default)

@@ -130,6 +130,28 @@ public sealed class SystemSignals
             await _hub.ResolveAsync(NotificationHub.Self, "update.host", ct);
         }
 
+        // The apps and engines with something new that are looked for (docs/ARCHITECTURE.md "The updates of the apps"): one notification for what waits now,
+        // told again only when that changes (the key names the apps and their targets); resolved once nothing waits.
+        var installed = await _db.InstalledApps.AsNoTracking().Select(a => new { a.Id, a.Name }).ToListAsync(ct);
+        var waiting = installed.Where(a => Updates.AppUpdateRules.Waiting(updates, [a.Id]).Count > 0).ToList();
+        var openApps = await _hub.OpenKeysAsync(NotificationHub.Self, "update.apps:", ct);
+        if (waiting.Count > 0)
+        {
+            var key = "update.apps:" + Updates.AppUpdateRules.WaitingKey(updates, waiting.Select(a => a.Id));
+            var names = string.Join(", ", waiting.Select(a => a.Name));
+            var night = waiting.Any(a => Updates.AppUpdatePolicy.Effective(updates, a.Id) == Updates.AppUpdatePolicy.Auto);
+            await _hub.RaiseAsync(new NotificationInput(NotificationKinds.UpdateAvailable, NotificationSeverity.Info,
+                waiting.Count == 1 ? $"An update for {names}" : $"Updates for {waiting.Count} apps",
+                (waiting.Count == 1 ? string.Empty : names + ". ") + (night ? "The automatic updates install them in the night; Settings, Updates does it now." : "Settings, Updates installs them."),
+                "/Settings/Updates", key), ct);
+            openApps.Remove(key);
+        }
+
+        foreach (var stale in openApps)
+        {
+            await _hub.ResolveAsync(NotificationHub.Self, stale, ct);
+        }
+
         // MatOS updated itself (the report of the helper after the restart): told once per update.
         if (updates.Last is { } last && DateTime.UtcNow - last.At < TimeSpan.FromDays(2))
         {

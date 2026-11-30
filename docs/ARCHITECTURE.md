@@ -62,7 +62,8 @@ before MatDock is installed, while it does not answer, and inside a job (the run
 
 **The user may change the stack in MatDock.** MatOS stores a semantic hash of the compose it deployed (`ComposeSha`: parsed YAML, key order
 and formatting do not matter). An update compares it with the stack as MatDock has it now; if they differ the update **keeps the user's version**
-(pull and re-create, no rewrite) and says so in the log. In the Files tab the app shows the stack as its engine has it.
+(pull and re-create, no rewrite) and says so in the log. In the Files tab the app shows the stack as its engine has it. An update that does not work is never
+left half done: the definition it brought is put back ("The updates of the apps").
 
 **Without an engine API** (an older released image, or MatDock not installed yet) everything keeps working through the local runner; the
 Engines tab in the settings says which engine is connected.
@@ -178,6 +179,43 @@ quasi das Update sehe"). The updates of apps and engines do not lock it: they ar
   happened* to an administrator: the job's log, or Settings, Updates with the helper's log; on the home screen in a window.
 - **Checked** with simulated updates: in Development `POST /api/updates/screen/simulate?kind=matos|host&fail=1&delay=<ms>` queues a job with the title and the
   log lines of the real one that installs nothing (`tests/e2e/run.js`, `MATOS_E2E_ONLY=updates`).
+
+## The updates of the apps
+
+The owner, 2026-11-30: "Die Updates sollten besser funktionieren und besser integriert sein. Ich möchte auch Forcen einen Update Checks der Apps und die dann auch
+Updaten können". Settings, *Updates* is the one place for every update: MatOS itself, this computer, and **the apps and engines** (`Core/Updates/AppUpdates.cs`, pure,
+`AppUpdateTests`; `AppUpdateService`).
+
+- **Looking** (`AppUpdateService.CheckAsync`): MatDock owns the stacks and checks the registries (its update overview, docs/ENGINES.md "MatDock"): MatOS starts
+  `POST /updates/check` (apiVersion 12: `?stacks=` with the stacks of MatOS only, not every compose project of the host) and reads `GET /updates`: per stack the
+  services with a newer image (`kind: digest`, a moved tag) or a newer version its rule takes, the error of the look, and (apiVersion 12) every image with its digests and
+  a `note` why it could not be compared. An app MatDock does not run (the local engine), or every app when MatDock does not answer, is looked at by MatOS itself: each
+  container's image against its registry (`SelfUpdateService.CheckContainerAsync`, `RegistryClient`; an app of a node only through MatDock). **A newer catalog entry**
+  that names another image for a service (`postgres:17` → `postgres:18`) is an update MatDock cannot know: the images of the catalog's compose against those of the
+  deployed stack (`AppUpdateRules.ImagesOf`, `DefinitionChanges`; not for a stack the person changed in the engine, the update keeps their version). So is a container
+  that runs an older image than its tag has on this machine (a newer one was downloaded and never started: the registry says nothing new, MatDock's look misses it;
+  `AppUpdateRules.Downloaded`). Every problem
+  is said in plain words (`AppUpdateRules.Plain`: the registry did not answer, a private image, a rate limit, an unknown tag, an image built on this machine); before,
+  an app whose registry did not answer looked up to date.
+- **What is kept** (`SystemConfig.Updates.Apps`, by the id of the app): when it was looked for, by whom, the items (service, current, target, kind), the problems, and how
+  the last update ended. MatDock keeps its look in memory only; MatOS's copy survives its restarts. A removed app is forgotten.
+- **When**: *Check now* on Settings, Updates (all) and on the app's page (that app), both jobs; every six hours by itself (`AutoUpdateService`, for the marks); and the
+  night looks first before it installs.
+- **Updating** (`AppUpdateService.UpdateManyAsync`): one app (*Update* on its page, `AppJobs.Update`), the chosen ones or *Update all* (the apps with something new) as
+  one job, one after the other (the engines first), each as `AppService.RunUpdateAsync` does it (a backup first when it has something new), one that fails does not
+  stop the others, the outcome is kept per app. Settings, Updates follows the job: *Updating 3 apps: 1 of 3 done*, a meter, the app now (`AppUpdateRules.Progress`
+  reads the job's log: `Apps to update: n.` and `--- <name>` per app). An app's update never locks the screen (that is for MatOS and this computer, "The update screen").
+- **Never half updated** (fixed 2026-11-30): a newer catalog entry used to be written to MatDock (or the local files) before the pull; when the pull or the start
+  failed the engine kept the new definition beside the old containers, MatOS took that for a stack the person had changed and never applied a newer entry again. Now
+  MatDock's `update` action brings a new definition (pull, `up -d`, and by its rule the health check that puts the old images back) instead of a bare pull and
+  redeploy, and when it fails the old definition goes back and runs (`MatDockEngine.UpdateAsync`, `LocalComposeEngine.UpdateAsync`); the job says "put back".
+- **What the night does with each app** (`AppUpdatePolicy`, `SystemConfig.Updates.AppPolicies`, on the app's page): *as the automatic updates say* (installed at night
+  when they are on, else only told), *install automatically*, *only tell me*, *off* (not looked for, not told; *Update* still works). The night (`AutoUpdate.Run`)
+  looks at every app first and installs those set to install that have something new or whose look was unsure (`AppUpdateRules.NightApps`); the night runs when an
+  app is set to install by itself although the automatic updates are off (`AppUpdateRules.NightRuns`). Its summary names the apps that wait for a click.
+- **Told**: a mark on Settings (`UpdateSettings.Notice`: "updates of 3 apps", after a newer MatOS and the computer), a dot of the accent on the app's icon on an
+  administrator's home screen (`IndexModel.UpdatesWaiting`, `os-appupdate`), the app's page (*Updates*: what changes, when looked, the last update, *Update now*,
+  *Check now*, its choice), and one notification (`NotificationWatcher`, kind `update.available`, raised again only when what waits changes: `AppUpdateRules.WaitingKey`).
 
 ## The first start
 

@@ -74,7 +74,8 @@
           var fresh = new DOMParser().parseFromString(html, 'text/html');
           live.forEach(function (el) {
             var next = fresh.getElementById(el.id);
-            if (next && next.innerHTML !== el.innerHTML) { el.innerHTML = next.innerHTML; }
+            // (the toolkit fills what came new: a meter, a dependent field)
+            if (next && next.innerHTML !== el.innerHTML) { el.innerHTML = next.innerHTML; if (window.MatUi && MatUi.refresh) { MatUi.refresh(el); } }
           });
         })
         .catch(function () { /* the next round asks again */ })
