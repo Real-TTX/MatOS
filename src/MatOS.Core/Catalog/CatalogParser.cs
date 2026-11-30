@@ -109,7 +109,8 @@ public static partial class CatalogParser
         foreach (var consumed in app.Consumes)
         {
             consumed.Params ??= new Dictionary<string, string>();
-            if (!CapabilityRegex().IsMatch(consumed.Capability ?? string.Empty) || consumed.Version < 1)
+            // area.verb (mail.smtp), or notify: MatOS's own, one word (docs/CATALOG.md "The platform contract and what an app uses").
+            if (!(CapabilityRegex().IsMatch(consumed.Capability ?? string.Empty) || consumed.Capability == Capabilities.Notify) || consumed.Version < 1)
             {
                 throw new FormatException($"{source}: consumes: \"{consumed.Capability}\" version {consumed.Version} is not a capability like mail.smtp with a version from 1.");
             }

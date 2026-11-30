@@ -305,6 +305,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-ico--files { background: linear-gradient(165deg, #6fc3ff, #1a73e8); }
 .os-ico--users { background: linear-gradient(165deg, #5ee9d0, #0b8f86); }
 .os-ico--account { background: linear-gradient(165deg, #d0b6ff, #7c3aed); }
+.os-ico--builder { background: linear-gradient(165deg, #ff9bd2, #b5179e); }
 
 /* ---- Search and dock at the bottom ---- */
 .os-bottom { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 0 calc(14px + env(safe-area-inset-bottom)); }

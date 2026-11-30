@@ -1,0 +1,70 @@
+@page
+@model MatOS.Web.Pages.Builder.NewModel
+@using MatOS.Core.Builder
+@{
+    ViewData["Title"] = "Describe an app";
+    ViewData["PageSub"] = "Say what the app is for, what it keeps and what you do with it. The more you say, the closer the first version comes.";
+    ViewData["Crumbs"] = Crumbs.Of(("App Builder", "/Builder"), ("Describe an app", null));
+    ViewData["Width"] = "narrow";
+}
+
+@if (Model.Problem is not null)
+{
+    <div class="mat-alert mat-alert--warning" role="status"><icon name="alert" /><div class="mat-alert__body">@Model.Problem</div></div>
+}
+else if (!Model.HasAi)
+{
+    <div class="mat-alert mat-alert--info" role="status">
+        <icon name="info" />
+        <div class="mat-alert__body">MatAi is not installed: the app is recorded, but it is written only once MatAi gives the builder its AI. <a href="/Store?q=MatAi">Find MatAi in the store</a></div>
+    </div>
+}
+
+<form method="post" class="mat-form" novalidate data-builder-new>
+    <partial name="_ValidationSummary" />
+
+    <div class="mat-card">
+        <div class="mat-card__body">
+            <div class="mat-form__grid">
+                <mat-field label="What the app should do" asp-for="Input.Description" required="true" full="true"
+                           hint="For example: “A recipe box for the family: recipes with ingredients, steps, a photo link and tags. Search by name and tag, and a list of what we cooked this week.”">
+                    <textarea asp-for="Input.Description" class="mat-textarea mv-builder-prompt" rows="8" required minlength="@BuilderRules.MinDescription" maxlength="@BuilderRules.MaxDescription"
+                              data-msg-required="Describe the app." data-msg-minlength="A few more words, please."></textarea>
+                </mat-field>
+                <mat-field label="Name" asp-for="Input.Name" hint="Optional: the AI finds one otherwise.">
+                    <input asp-for="Input.Name" class="mat-input" maxlength="@BuilderRules.MaxName" autocomplete="off" placeholder="Recipe Box" />
+                </mat-field>
+                <mat-field label="Stack" asp-for="Input.Stack" hint=".NET for an app with data and people; Node or a static page for something small.">
+                    <select asp-for="Input.Stack" class="mat-select">
+                        @foreach (var stack in BuilderStacks.All)
+                        {
+                            <option value="@stack">@BuilderStacks.Label(stack)</option>
+                        }
+                    </select>
+                </mat-field>
+            </div>
+        </div>
+    </div>
+
+    <fieldset class="mat-card mat-fieldset">
+        <legend class="mat-legend mat-card__head">What it uses of Mattiverse</legend>
+        <div class="mat-card__body">
+            <p class="mat-hint">Switch on what the app should share with the other apps of this MatOS. Without a switch it is a plain app that does all of it itself.</p>
+            <div class="mat-checks">
+                <label class="mat-check"><input asp-for="Input.MatUi" type="checkbox" /><span class="mat-check__text"><strong>The look of MatUi</strong>: it looks like the apps of the family (light and dark, phone)</span></label>
+                <label class="mat-check"><input asp-for="Input.Identity" type="checkbox" /><span class="mat-check__text"><strong>Sign-in with MatIdentity</strong>: the people of this MatOS sign in with their one account</span></label>
+                <label class="mat-check"><input asp-for="Input.Ai" type="checkbox" /><span class="mat-check__text"><strong>AI through MatAi</strong>: for summaries, suggestions or a chat in the app</span></label>
+                <label class="mat-check"><input asp-for="Input.Mail" type="checkbox" /><span class="mat-check__text"><strong>Mail through MatSMTP</strong>: the app sends mail</span></label>
+                <label class="mat-check"><input asp-for="Input.Notify" type="checkbox" /><span class="mat-check__text"><strong>Notifications</strong>: the app tells you through MatOS's bell and push</span></label>
+                <label class="mat-check"><input asp-for="Input.Platform" type="checkbox" /><span class="mat-check__text"><strong>Home screen and /api</strong>: a widget and a quick action on the home screen, its state on its page</span></label>
+            </div>
+        </div>
+    </fieldset>
+
+    <p class="mat-hint">The AI writes the first version now; it takes a few minutes. You see what will be installed before anything is installed.</p>
+
+    <div class="mat-btn-row">
+        <button type="submit" class="mat-btn mat-btn--primary"><icon name="sparkles" /><span>Write the app</span></button>
+        <a href="/Builder" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+    </div>
+</form>

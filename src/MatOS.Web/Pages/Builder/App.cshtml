@@ -1,0 +1,183 @@
+@page
+@model MatOS.Web.Pages.Builder.AppModel
+@using MatOS.Core.Builder
+@{
+    var app = Model.App;
+    var manifest = Model.Manifest;
+    ViewData["Title"] = app.Name;
+    ViewData["OwnHead"] = true;
+    ViewData["Crumbs"] = Crumbs.Of(("App Builder", "/Builder"), (app.Name, null));
+    var installed = Model.Installed;
+    var working = Model.Working;
+    var built = app.CurrentVersion > 0;
+    var current = app.Versions.FirstOrDefault(v => v.Number == app.CurrentVersion);
+    var icon = app.IconSvg is null ? null : BuiltEntry.IconUrl(app.Slug, app.CurrentVersion);
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+}
+
+<div class="mat-stack" @((working is null && Model.AppJob is not null) || working is { JobId: null } ? "data-autorefresh=3000" : "")>
+    <div class="mat-page__head">
+        <div class="mv-apphead">
+            <app-icon name="@app.Name" icon="@icon" size="lg" />
+            <div class="mv-apphead__text">
+                <h1>@app.Name</h1>
+                <div class="mv-apphead__sub">
+                    @if (built)
+                    {
+                        <span class="mat-pill mat-pill--info">Version @app.CurrentVersion.ToString(inv)</span>
+                    }
+                    <span class="mat-pill @(installed is null ? "" : "mat-pill--ok")">@(installed is null ? "Not installed" : "Installed")</span>
+                    <span>@(manifest?.Tagline is { Length: > 0 } tagline ? tagline : "Made with the App Builder")</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (working is not null && working.JobId is { } jobId)
+    {
+        @* The version being written or built: its log, live; the page is read again when it ends (js/builder.js). *@
+        <section class="mat-card" data-job data-builder-live aria-labelledby="live-title">
+            <div class="mat-card__head mv-cellgroup">
+                <h2 id="live-title" class="mat-card__title">Version @working.Number</h2>
+                <span class="mat-pill mat-pill--busy" data-job-status>Running</span>
+            </div>
+            <div class="mat-card__body mat-stack">
+                <p class="mv-builder-asked">@working.Prompt</p>
+                <p class="mat-hint">The AI writes the files, then Docker builds the image. This takes a few minutes; you may close the window, it goes on.</p>
+                <pre class="mat-code mv-log" data-job-log data-job-id="@jobId" aria-live="polite" aria-label="The log of version @working.Number"></pre>
+                <div class="mat-alert mat-alert--danger" role="alert" data-job-error hidden><icon name="x-circle" /><div class="mat-alert__body"></div></div>
+            </div>
+        </section>
+    }
+    else if (working is not null)
+    {
+        <div class="mat-alert mat-alert--info" role="status"><icon name="clock" /><div class="mat-alert__body">Version @working.Number waits for its turn: the builder writes one version at a time.</div></div>
+    }
+    else if (Model.AppJob is { } appJob)
+    {
+        <div class="mat-alert mat-alert--info" role="status"><icon name="activity" /><div class="mat-alert__body">@appJob.Title is in progress. <a href="/Jobs/Details?id=@appJob.Id">Show the log</a></div></div>
+    }
+
+    <div class="mat-btn-row mat-btn-row--plain">
+        @if (installed is not null && installed.Lifecycle == AppLifecycle.Installed)
+        {
+            <a href="/Apps/Open?id=@installed.Id" class="mat-btn mat-btn--primary"><icon name="external" /><span>Open</span></a>
+            <a href="/Apps/Details?id=@installed.Id" class="mat-btn mat-btn--secondary"><icon name="info" /><span>The app's page</span></a>
+        }
+        else if (built && installed is null && working is null)
+        {
+            <a href="/Builder/Review?id=@app.Id" class="mat-btn mat-btn--primary"><icon name="rocket" /><span>Review and install</span></a>
+        }
+        @if (built)
+        {
+            <form method="post" asp-page-handler="Backup" asp-route-id="@app.Id" class="mv-inline-form">
+                <button type="submit" class="mat-btn mat-btn--secondary"><icon name="save" /><span>Back up</span></button>
+            </form>
+        }
+        <a href="/Builder" class="mat-btn mat-btn--secondary mv-page-only"><icon name="back" /><span>Back</span></a>
+        <span class="mat-btn-row__spacer"></span>
+        <form method="post" asp-page-handler="Remove" asp-route-id="@app.Id" class="mv-inline-form">
+            <button type="submit" class="mat-btn mat-btn--danger" data-confirm-danger data-confirm-ok="Remove"
+                    data-confirm="Remove @app.Name with its data, its source and every version? Back it up first if you may want it again. This cannot be undone."><icon name="trash" /><span>Remove</span></button>
+        </form>
+    </div>
+
+    @if (working is null)
+    {
+        @* Built: a change of the version in use. Nothing built yet (the first version failed): the description again, maybe in other words. *@
+        <form method="post" asp-page-handler="Prompt" asp-route-id="@app.Id" class="mat-form" novalidate data-builder-prompt>
+            <partial name="_ValidationSummary" />
+            <div class="mat-card">
+                <div class="mat-card__body">
+                    <mat-field label="@(built ? "Change the app" : "Try again")" asp-for="Prompt" full="true"
+                               hint="@(!built ? "Nothing was built yet. Describe the app again (the description is filled in), maybe in other words." : installed is null ? "A new version is written and built from the one you see." : "A new version is written and built, then the installed app is updated to it.")">
+                        <textarea asp-for="Prompt" class="mat-textarea mv-builder-prompt" rows="@(built ? 3 : 6)" required minlength="3" maxlength="@BuilderRules.MaxPrompt"
+                                  placeholder="Add a field for the cooking time, make the list sortable by name …" data-msg-required="Say what should change."></textarea>
+                    </mat-field>
+                </div>
+                <div class="mat-card__foot">
+                    <button type="submit" class="mat-btn mat-btn--primary"><icon name="sparkles" /><span>@(built ? "Ask for the change" : "Write it again")</span></button>
+                </div>
+            </div>
+        </form>
+    }
+
+    <section aria-labelledby="history-title" class="mat-stack">
+        <h2 id="history-title" class="mat-itemlist__header">Versions</h2>
+        <ol class="mv-builder-history">
+            @foreach (var version in Model.Versions)
+            {
+                var (state, pill) = MatOS.Web.Pages.Builder.AppModel.StateOf(version);
+                var isCurrent = version.Number == app.CurrentVersion && version.State == BuildState.Built;
+                <li class="mat-card mv-builder-version @(isCurrent ? "is-current" : "")" data-version="@version.Number">
+                    <div class="mat-card__body mat-stack">
+                        <div class="mv-cellgroup">
+                            <strong>Version @version.Number.ToString(inv)</strong>
+                            <span class="mat-pill @pill">@state</span>
+                            @if (isCurrent)
+                            {
+                                <span class="mat-pill mat-pill--info">In use</span>
+                            }
+                            <span class="mat-muted">@Format.Ago(version.CreateDate)</span>
+                        </div>
+                        <div class="mv-builder-asked">
+                            <span class="mat-sr-only">You asked: </span>@version.Prompt
+                        </div>
+                        @if (version.Summary is { Length: > 0 } summary)
+                        {
+                            <div class="mv-builder-answer"><icon name="sparkles" /><p>@summary</p></div>
+                        }
+                        @if (version.Error is { Length: > 0 } error)
+                        {
+                            <div class="mat-alert mat-alert--danger" role="status"><icon name="x-circle" /><div class="mat-alert__body">@error</div></div>
+                        }
+                        <div class="mv-cellgroup mat-muted">
+                            @if (version.State == BuildState.Built)
+                            {
+                                <span>@version.FileCount files, @version.ChangedCount changed</span>
+                            }
+                            @if (version.Tokens > 0)
+                            {
+                                <span>@version.Tokens.ToString("N0", inv) tokens</span>
+                            }
+                        </div>
+                        <div class="mat-btn-row mat-btn-row--plain">
+                            @if (version.State == BuildState.Built)
+                            {
+                                <a class="mat-btn mat-btn--secondary mat-btn--sm" href="/Builder/Version?id=@app.Id&amp;n=@version.Number"><icon name="code" /><span>Changes</span></a>
+                                @if (!isCurrent && working is null)
+                                {
+                                    <form method="post" asp-page-handler="Use" asp-route-id="@app.Id" asp-route-number="@version.Number" class="mv-inline-form">
+                                        <button type="submit" class="mat-btn mat-btn--ghost mat-btn--sm"
+                                                data-confirm="@(installed is null ? $"Use version {version.Number} again?" : $"Use version {version.Number} again? {installed.Name} is updated to it; its data stays.")" data-confirm-ok="Use it"><icon name="restore" /><span>Use this version</span></button>
+                                    </form>
+                                }
+                            }
+                            @if (version.JobId is { } job)
+                            {
+                                <a class="mat-btn mat-btn--ghost mat-btn--sm" href="/Jobs/Details?id=@job"><icon name="file-text" /><span>Log</span></a>
+                            }
+                        </div>
+                    </div>
+                </li>
+            }
+        </ol>
+    </section>
+
+    @if (current is not null)
+    {
+        <details class="mat-collapse mv-details">
+            <summary><span>About this app</span><span class="mat-accordion__chev" aria-hidden="true"><icon name="chevron-down" /></span></summary>
+            <div class="mat-accordion__body">
+                <dl class="mat-kv">
+                    <dt>Described as</dt><dd>@app.Description</dd>
+                    <dt>Stack</dt><dd>@BuilderStacks.Label(manifest?.Stack is { Length: > 0 } s ? s : app.Stack)</dd>
+                    <dt>Uses</dt><dd>@(app.Switches.Labels().Count == 0 ? "Nothing of Mattiverse: a plain app" : string.Join(", ", app.Switches.Labels()))</dd>
+                    <dt>Image</dt><dd class="mat-mono">@current.Image</dd>
+                    <dt>Source</dt><dd>The volume <a class="mat-mono" href="/Files?volume=@Uri.EscapeDataString(app.SourceVolume)">@app.SourceVolume</a>: every version as a zip, and builder.json</dd>
+                </dl>
+            </div>
+        </details>
+    }
+</div>
+<script src="~/js/builder.js" asp-append-version="true"></script>

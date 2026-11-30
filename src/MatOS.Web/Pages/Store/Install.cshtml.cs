@@ -158,7 +158,7 @@ public class InstallModel : PageModel
         PortConflicts = await _ports.FindConflictsAsync(app, defaults, ownProject: "\0", ct);
 
         More = _catalog.GetAll()
-            .Where(a => !a.Core && a.Id != app.Id && a.Category.Equals(app.Category, StringComparison.OrdinalIgnoreCase))
+            .Where(a => !a.Core && !a.MadeHere && a.Id != app.Id && a.Category.Equals(app.Category, StringComparison.OrdinalIgnoreCase))
             .OrderBy(a => AppStates.Rank(a.State)).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
             .Take(MoreCount)
             .ToList();

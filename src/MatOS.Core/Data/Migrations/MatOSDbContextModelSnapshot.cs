@@ -267,6 +267,166 @@ namespace MatOS.Core.Data.Migrations
                     b.ToTable("BackupSchedule", (string)null);
                 });
 
+            modelBuilder.Entity("MatOS.Core.Entities.BuiltApp", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("CreateUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CurrentVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IconSvg")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("InstalledAppId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ManifestJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceVolume")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Stack")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdateDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UpdateState")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("UpdateUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("UseAi")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("UseIdentity")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("UseMail")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("UseMatUi")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("UseNotify")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("UsePlatform")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("BuiltApp", (string)null);
+                });
+
+            modelBuilder.Entity("MatOS.Core.Entities.BuiltVersion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("BasedOn")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("BuiltAppId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ChangedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("CreateUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("FileCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Image")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("JobId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ManifestJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Prompt")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("RestoredFrom")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("State")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Summary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Tokens")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdateDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UpdateState")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("UpdateUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuiltAppId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("BuiltVersion", (string)null);
+                });
+
             modelBuilder.Entity("MatOS.Core.Entities.InstalledApp", b =>
                 {
                     b.Property<long>("Id")
@@ -830,6 +990,17 @@ namespace MatOS.Core.Data.Migrations
                     b.Navigation("ProviderApp");
                 });
 
+            modelBuilder.Entity("MatOS.Core.Entities.BuiltVersion", b =>
+                {
+                    b.HasOne("MatOS.Core.Entities.BuiltApp", "BuiltApp")
+                        .WithMany("Versions")
+                        .HasForeignKey("BuiltAppId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BuiltApp");
+                });
+
             modelBuilder.Entity("MatOS.Core.Entities.Notification", b =>
                 {
                     b.HasOne("MatOS.Core.Entities.User", "User")
@@ -872,6 +1043,11 @@ namespace MatOS.Core.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MatOS.Core.Entities.BuiltApp", b =>
+                {
+                    b.Navigation("Versions");
                 });
 
             modelBuilder.Entity("MatOS.Core.Entities.User", b =>

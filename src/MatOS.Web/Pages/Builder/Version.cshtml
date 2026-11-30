@@ -1,0 +1,76 @@
+@page
+@model MatOS.Web.Pages.Builder.VersionModel
+@using MatOS.Core.Builder
+@{
+    var app = Model.App;
+    var version = Model.Version;
+    ViewData["Title"] = $"Version {version.Number} of {app.Name}";
+    ViewData["PageSub"] = Model.Before is { } before ? $"What changed since version {before}." : "The first version: every file is new.";
+    ViewData["Crumbs"] = Crumbs.Of(("App Builder", "/Builder"), (app.Name, $"/Builder/App?id={app.Id}"), ($"Version {version.Number}", null));
+    var added = Model.Changes.Count(c => c.Kind == FileChangeKind.Added);
+    var removed = Model.Changes.Count(c => c.Kind == FileChangeKind.Removed);
+    var changed = Model.Changes.Count(c => c.Kind == FileChangeKind.Changed);
+}
+
+<div class="mat-stack">
+    <div class="mv-builder-asked"><span class="mat-sr-only">You asked: </span>@version.Prompt</div>
+    @if (version.Summary is { Length: > 0 } summary)
+    {
+        <div class="mv-builder-answer"><icon name="sparkles" /><p>@summary</p></div>
+    }
+
+    @if (Model.Problem is not null)
+    {
+        <div class="mat-alert mat-alert--danger" role="alert"><icon name="x-circle" /><div class="mat-alert__body">@Model.Problem</div></div>
+    }
+    else if (Model.Changes.Count == 0)
+    {
+        <div class="mat-empty"><span class="mat-empty__icon"><icon name="check-circle" /></span><div class="mat-empty__title">No file changed</div><p>This version has the same source as the one before.</p></div>
+    }
+    else
+    {
+        <p class="mat-muted">@added added, @changed changed, @removed removed.</p>
+        @foreach (var change in Model.Changes)
+        {
+            var (word, pill) = change.Kind switch
+            {
+                FileChangeKind.Added => ("Added", "mat-pill--ok"),
+                FileChangeKind.Removed => ("Removed", "mat-pill--error"),
+                _ => ("Changed", "mat-pill--info"),
+            };
+            <details class="mat-collapse mv-details" open="@(Model.Changes.Count <= 8 && change.Kind == FileChangeKind.Changed)">
+                <summary>
+                    <span class="mv-cellgroup"><span class="mat-mono">@change.Path</span><span class="mat-pill @pill">@word</span><span class="mat-muted">+@change.Added −@change.Removed</span></span>
+                    <span class="mat-accordion__chev" aria-hidden="true"><icon name="chevron-down" /></span>
+                </summary>
+                <div class="mat-accordion__body">
+                    @if (change.TooBig)
+                    {
+                        <p class="mat-hint">Too big to compare line by line: every line counts as replaced.</p>
+                    }
+                    <div class="mat-code mv-diff" role="table" aria-label="Changes of @change.Path">
+                        @foreach (var hunk in change.Hunks)
+                        {
+                            <div class="mv-diff__hunk" role="rowgroup">
+                                @foreach (var line in hunk.Lines)
+                                {
+                                    var css = line.Kind switch { '+' => "mv-diff__line--add", '-' => "mv-diff__line--del", _ => "" };
+                                    <div class="mv-diff__line @css" role="row">
+                                        <span class="mv-diff__no" role="cell">@line.OldNumber</span>
+                                        <span class="mv-diff__no" role="cell">@line.NewNumber</span>
+                                        <span class="mv-diff__mark" role="cell" aria-label="@(line.Kind == '+' ? "added" : line.Kind == '-' ? "removed" : "the same")">@(line.Kind == ' ' ? "" : line.Kind.ToString())</span>
+                                        <span role="cell">@line.Text</span>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </details>
+        }
+    }
+
+    <div class="mat-btn-row mat-btn-row--plain">
+        <a href="/Builder/App?id=@app.Id" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back to @app.Name</span></a>
+    </div>
+</div>

@@ -1,0 +1,89 @@
+@page
+@model MatOS.Web.Pages.Builder.IndexModel
+@{
+    ViewData["Title"] = "App Builder";
+    ViewData["PageSub"] = "Describe an app in your words: the AI writes it, MatOS builds and installs it, and you keep asking for changes.";
+    ViewData["Crumbs"] = Crumbs.Of(("App Builder", null));
+    var list = Model.List;
+}
+
+@if (Model.Problem is not null)
+{
+    <div class="mat-alert mat-alert--warning" role="status"><icon name="alert" /><div class="mat-alert__body">@Model.Problem</div></div>
+}
+else if (Model.AiProvider is null)
+{
+    <div class="mat-alert mat-alert--info" role="status" data-builder-noai>
+        <icon name="info" />
+        <div class="mat-alert__body">
+            The App Builder writes with the AI of <strong>MatAi</strong>, and MatAi is not installed. Install it from the store and give it a model (your ChatGPT account, an API key
+            or a local model); then come back. <a href="/Store?q=MatAi">Find MatAi in the store</a>
+        </div>
+    </div>
+}
+
+<div class="mat-list" @(Model.Busy ? "data-autorefresh=5000" : "")>
+    <partial name="_Toolbar" model="list.Toolbar" />
+
+    @if (list.Items.Count == 0)
+    {
+        <div class="mat-empty mat-empty--first">
+            <span class="mat-empty__icon"><icon name="sparkles" /></span>
+            @if (list.Filtered)
+            {
+                <div class="mat-empty__title">Nothing matches</div>
+                <p>Change the search.</p>
+                <a class="mat-btn mat-btn--secondary" href="/Builder">Reset the search</a>
+            }
+            else
+            {
+                <div class="mat-empty__title">No app built yet</div>
+                <p>Describe the app you wish you had: a recipe box, a list of the family's appointments, a tracker for the car. The AI writes it, you look at it, and it is installed like an app of the store.</p>
+                <a class="mat-btn mat-btn--primary" href="/Builder/New"><icon name="sparkles" /><span>Describe an app</span></a>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="mat-table-wrap">
+            <table class="mat-table">
+                <caption class="mat-sr-only">Built apps</caption>
+                <thead>
+                    <tr><th scope="col">App</th><th scope="col">State</th><th scope="col" class="mat-hide-sm">Version</th><th scope="col" class="mat-hide-sm">Changed</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var app in list.Items)
+                    {
+                        var installed = app.InstalledAppId is { } iid && Model.Installed.Contains(iid);
+                        var (state, pill) = MatOS.Web.Pages.Builder.IndexModel.StateOf(app, installed);
+                        <tr>
+                            <td data-label="App">
+                                <div class="mv-cellgroup">
+                                    <app-icon name="@app.Name" icon="@(app.IconSvg is null ? null : MatOS.Core.Builder.BuiltEntry.IconUrl(app.Slug, app.CurrentVersion))" size="sm" />
+                                    <div class="mat-table__name"><a href="/Builder/App?id=@app.Id">@app.Name</a></div>
+                                </div>
+                            </td>
+                            <td data-label="State" class="mv-statuscell"><span class="mat-pill @pill">@state</span></td>
+                            <td data-label="Version" class="mat-hide-sm mat-mono">@(app.CurrentVersion > 0 ? app.CurrentVersion.ToString(System.Globalization.CultureInfo.InvariantCulture) : "–")</td>
+                            <td data-label="Changed" class="mat-hide-sm mat-muted mat-nowrap">@Format.Ago(app.UpdateDate)</td>
+                            <td class="mat-table__cell-actions">
+                                <div class="mat-table__actions">
+                                    <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Builder/App?id=@app.Id" aria-label="Open @app.Name in the builder" data-tip="Open in the builder"><icon name="chevron-right" /></a>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <partial name="_Pager" model="list.Pager" />
+
+    @if (list.Items.Count > 0)
+    {
+        <div class="mat-actions">
+            <a class="mat-btn mat-btn--primary" href="/Builder/New"><icon name="sparkles" /><span>Describe an app</span></a>
+        </div>
+    }
+</div>

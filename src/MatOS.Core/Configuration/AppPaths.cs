@@ -22,6 +22,8 @@ public sealed class AppPaths
         BackupsPath = Path.Combine(dataPath, "backups");
         AppsPath = Path.Combine(dataPath, "apps");
         CatalogPath = Path.Combine(dataPath, "catalog");
+        BuilderPath = Path.Combine(dataPath, "builder");
+        BuilderCatalogPath = Path.Combine(BuilderPath, "catalog");
         DatabasePath = Path.Combine(dataPath, "matos.db");
     }
 
@@ -42,6 +44,12 @@ public sealed class AppPaths
 
     /// <summary>Optional user-provided catalog files (<c>*.yml</c>) next to the built-in catalog.</summary>
     public string CatalogPath { get; }
+
+    /// <summary>The App Builder's own folder: <c>catalog/</c> with the entries of the built apps, <c>work/</c> for the builds (emptied after each).</summary>
+    public string BuilderPath { get; }
+
+    /// <summary>The catalog entries of the apps built here (<c>made-&lt;slug&gt;.yml</c>), the third source of the catalog.</summary>
+    public string BuilderCatalogPath { get; }
 
     public string DatabasePath { get; }
 

@@ -6,20 +6,33 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MatOS.Core.Jobs;
 
-/// <summary>The queue behind <see cref="JobService"/>: job ids waiting for the worker, and the work to do for each.</summary>
+/// <summary>
+/// Where a job waits. The jobs of one lane run one after the other; the lanes run side by side. <see cref="Main"/> is every job that works with Docker's stacks (they
+/// must not overlap); <see cref="Builder"/> is the App Builder's work, which waits minutes for the AI and builds an image, and queues what it deploys in the main lane
+/// (docs/ARCHITECTURE.md "The App Builder").
+/// </summary>
+public enum JobLane
+{
+    Main = 0,
+    Builder = 1,
+}
+
+/// <summary>The queue behind <see cref="JobService"/>: job ids waiting for the worker, per lane, and the work to do for each.</summary>
 public sealed class JobQueue
 {
     private readonly Channel<long> _channel = Channel.CreateUnbounded<long>();
+    private readonly Channel<long> _builder = Channel.CreateUnbounded<long>();
 
     public ConcurrentDictionary<long, Func<JobContext, Task>> Work { get; } = new();
 
-    public void Enqueue(long id, Func<JobContext, Task> work)
+    public void Enqueue(long id, Func<JobContext, Task> work, JobLane lane = JobLane.Main)
     {
         Work[id] = work;
-        _channel.Writer.TryWrite(id);
+        (lane == JobLane.Builder ? _builder : _channel).Writer.TryWrite(id);
     }
 
-    public IAsyncEnumerable<long> ReadAllAsync(CancellationToken ct) => _channel.Reader.ReadAllAsync(ct);
+    public IAsyncEnumerable<long> ReadAllAsync(CancellationToken ct, JobLane lane = JobLane.Main)
+        => (lane == JobLane.Builder ? _builder : _channel).Reader.ReadAllAsync(ct);
 }
 
 /// <summary>A snapshot of a job's log for the UI.</summary>
@@ -40,7 +53,7 @@ public sealed class JobService
     }
 
     /// <summary>Records the job and hands the work to the background worker. Returns the job id.</summary>
-    public async Task<long> EnqueueAsync(JobKind kind, string title, InstalledApp? app, Func<JobContext, Task> work, CancellationToken ct = default)
+    public async Task<long> EnqueueAsync(JobKind kind, string title, InstalledApp? app, Func<JobContext, Task> work, CancellationToken ct = default, JobLane lane = JobLane.Main)
     {
         var job = new Job
         {
@@ -54,7 +67,7 @@ public sealed class JobService
         await _db.SaveChangesAsync(ct);
 
         _logs.Start(job.Id);
-        _queue.Enqueue(job.Id, work);
+        _queue.Enqueue(job.Id, work, lane);
         return job.Id;
     }
 

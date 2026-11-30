@@ -71,14 +71,29 @@ public sealed class CatalogService
             }
         }
 
+        // The apps built here (docs/ARCHITECTURE.md "The App Builder"): their ids are made-<slug>, so they never replace an entry of the store.
+        if (Directory.Exists(_paths.BuilderCatalogPath))
+        {
+            foreach (var file in Directory.EnumerateFiles(_paths.BuilderCatalogPath, "*.yml").Order())
+            {
+                TryAdd(apps, File.ReadAllText(file), file, builtIn: false, madeHere: true);
+            }
+        }
+
         return apps.Values.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    private void TryAdd(Dictionary<string, CatalogApp> apps, string yaml, string source, bool builtIn)
+    private void TryAdd(Dictionary<string, CatalogApp> apps, string yaml, string source, bool builtIn, bool madeHere = false)
     {
         try
         {
             var app = CatalogParser.Parse(yaml, source);
+            if (!Builder.BuiltEntry.Belongs(app, madeHere))
+            {
+                _logger.LogError("Catalog entry skipped: {Source} is {What}.", source, madeHere ? "not an entry of the App Builder" : "marked madeHere outside the App Builder's folder");
+                return;
+            }
+
             app.BuiltIn = builtIn;
             apps[app.Id] = app;
         }

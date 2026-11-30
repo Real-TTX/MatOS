@@ -66,7 +66,7 @@ public class IndexModel : PageModel
     public async Task OnGetAsync()
     {
         // The engines are the parts MatOS runs on, not apps to pick: they live in the folder System of the home screen and in the settings (both link to their page here).
-        var all = _catalog.GetAll().Where(a => !a.Core).ToList();
+        var all = _catalog.GetAll().Where(a => !a.Core && !a.MadeHere).ToList();
         var categories = all.Select(a => a.Category).Distinct().Order().ToList();
         Categories = categories;
         Installed = (await _db.InstalledApps.OrderBy(a => a.Id).Select(a => new StoreInstall(a.Id, a.CatalogId, a.Lifecycle, a.UiService != null)).ToListAsync(HttpContext.RequestAborted))

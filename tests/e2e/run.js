@@ -34,6 +34,8 @@
 // The update screen: simulated updates of this computer and of MatOS (Development only) lock the home screen, a window and a second tab, light, dark and on a
 // phone; a failure offers what happened; a MatOS that does not answer for a while is waited for. MATOS_E2E_ONLY=updates runs only that section
 // (MATOS_E2E_SHOTS=<folder> keeps pictures).
+// The App Builder: its pages, its tile, and with MATOS_E2E_AI_STUB=aistub (tests/e2e/builder-stub, playing MatAi) an app written, built, installed, changed, taken
+// back, backed up and removed. MATOS_E2E_ONLY=builder runs only that section.
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
 
@@ -70,7 +72,7 @@ function expectEqual(actual, expected, what) {
 const pages = [
   '/', '/Apps', '/Store', '/Store/Install?id=matfile', '/Backups', '/Backups/Create', '/Backups/Plan', '/Backups/Targets', '/Backups/TargetEdit', '/Volumes', '/Volumes/Edit', '/Jobs', '/Tasks',
   '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Updates', '/Settings/System', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
-  '/Notifications',
+  '/Notifications', '/Builder', '/Builder/New',
   '/Start',
 ];
 
@@ -132,8 +134,11 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates'].includes(process.env.MATOS_E2E_ONLY)) {
-    if (process.env.MATOS_E2E_ONLY === 'updates') {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'builder') {
+      console.log('The App Builder');
+      await builder(page, signedIn, modes);
+    } else if (process.env.MATOS_E2E_ONLY === 'updates') {
       console.log('The update screen');
       await updateScreen(signedIn, modes);
       console.log('The updates of the apps');
@@ -3388,5 +3393,170 @@ async function cloud(browser, page) {
   } finally {
     await portal.close();
     await service.stop();
+  }
+}
+
+// The App Builder (docs/ARCHITECTURE.md "The App Builder"): its pages light, dark and on a phone, the tile in the folder System; with MATOS_E2E_AI_STUB (the catalog
+// id of the stub of builder-stub/, which plays MatAi) an app described, written (a refused answer fixed by the AI), built, reviewed, installed and answering, changed
+// into version 2 with its diff and the update, version 1 taken back, backed up and removed, then the stub removed. MATOS_E2E_ONLY=builder runs only that section.
+async function builder(page, signedIn, modes) {
+  for (const [mode, options] of modes) {
+    const { ctx, page: p } = await signedIn(options);
+    await check(`builder: the list and the form load (${mode}), one h1, no sideways scroll`, async () => {
+      for (const url of ['/Builder', '/Builder/New']) {
+        const response = await p.goto(BASE + url, { waitUntil: 'networkidle' });
+        expectEqual(response.status(), 200, url + ' status');
+        expectEqual(await p.locator('h1').count(), 1, url + ' h1');
+        const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expectTrue(wide <= 1, `${url} scrolls sideways by ${wide}px`);
+        expectEqual(await p.locator('[style]').count(), 0, url + ' inline styles');
+      }
+    });
+    await ctx.close();
+  }
+
+  await check('builder: the App Builder is in the folder System of the home screen and in the menu', async () => {
+    await page.goto(BASE + '/');
+    expectEqual(await page.locator('#os-folder-system a[href="/Builder"]').count(), 1, 'the tile in the folder System');
+    await page.goto(BASE + '/Jobs');
+    expectTrue(await page.locator('.mat-nav a[href="/Builder"]').count() >= 1, 'the item of the menu');
+  });
+
+  const stub = process.env.MATOS_E2E_AI_STUB;
+  if (!stub) {
+    console.log('  (MATOS_E2E_AI_STUB=aistub builds an app for real: tests/e2e/builder-stub)');
+    return;
+  }
+
+  const container = slug => execFileSync('docker', ['ps', '--filter', `label=matos.instance=${slug}`, '--format', '{{.Names}}']).toString().trim().split('\n').filter(Boolean)[0];
+  const answer = slug => { const c = container(slug); return c ? execFileSync('docker', ['exec', c, 'wget', '-qO-', 'http://127.0.0.1:8080/']).toString() : ''; };
+  const until = async (what, test, minutes = 4) => {
+    const deadline = Date.now() + minutes * 60000;
+    for (;;) {
+      try { if (await test()) { return; } } catch { /* not yet */ }
+      if (Date.now() > deadline) { throw new Error(what + ' did not happen in ' + minutes + ' minutes'); }
+      await page.waitForTimeout(3000);
+    }
+  };
+  const liveJob = async () => {
+    const pre = page.locator('[data-builder-live] [data-job-log]');
+    await pre.waitFor({ timeout: 20000 });
+    const id = await pre.getAttribute('data-job-id');
+    const deadline = Date.now() + 15 * 60000;
+    for (;;) {
+      const job = await page.evaluate(async i => (await fetch('/api/jobs/' + i + '/log', { headers: { Accept: 'application/json' } })).json(), id);
+      if (job.finished) {
+        if (job.status !== 'Succeeded') { throw new Error(`the build ${job.status}: ${job.error || ''} ${job.text.split('\n').filter(Boolean).slice(-4).join(' | ')}`); }
+        return job.text;
+      }
+      if (Date.now() > deadline) { throw new Error('the build did not end'); }
+      await page.waitForTimeout(2000);
+    }
+  };
+
+  let stubId = null;
+  let appUrl = null;
+  let slug = null;
+  try {
+    await check(`builder: the stub of MatAi (${stub}) is installed`, async () => {
+      await page.goto(`${BASE}/Store/Install?id=${stub}`);
+      await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('form.mat-form button[type=submit].mat-btn--primary').first().click()]);
+      await jobEnds(page, 6);
+      await page.goto(BASE + '/Apps');
+      const href = await page.locator('a[href*="/Apps/Details?id="]', { hasText: 'AI stub' }).first().getAttribute('href');
+      stubId = new URL(BASE + href).searchParams.get('id');
+    });
+
+    await check('builder: an app is described, the AI writes it, MatOS refuses the answer without an icon, the AI fixes it, and the image is built', async () => {
+      await page.goto(BASE + '/Builder/New');
+      await page.fill('#Input_Description', 'A single page for the checks that says which version it is.');
+      await page.fill('#Input_Name', 'E2E Page');
+      await page.selectOption('#Input_Stack', 'static');
+      await page.uncheck('#Input_MatUi');
+      await page.uncheck('#Input_Identity');
+      await Promise.all([page.waitForURL(/\/Builder\/App\?id=/), page.click('form.mat-form button[type=submit]')]);
+      appUrl = page.url();
+      const log = await liveJob();
+      expectTrue(log.includes('Refused: There is no icon.svg'), 'the first answer was refused for its icon');
+      expectTrue(log.includes('The AI fixes it (attempt 1'), 'and went back to the AI');
+      expectTrue(log.includes('Version 1 of') && log.includes('is built'), 'then it was built: ' + log.split('\n').filter(Boolean).slice(-3).join(' | '));
+      await page.goto(appUrl);
+      const version = page.locator('[data-version="1"]');
+      expectTrue((await version.innerText()).includes('Built'), 'version 1 is built');
+      expectTrue((await version.innerText()).includes('Version one'), 'with the summary of the AI');
+      expectEqual(await page.locator('.mv-apphead img').count(), 1, 'the icon the AI drew is shown');
+      const icon = await page.locator('.mv-apphead img').getAttribute('src');
+      const response = await page.request.get(BASE + icon);
+      expectEqual(response.headers()['content-type'], 'image/svg+xml; charset=utf-8', 'the icon is a picture');
+      expectTrue((response.headers()['content-security-policy'] || '').includes('sandbox'), 'served sandboxed');
+      slug = new URL(BASE + icon).pathname.split('/').pop();
+    });
+
+    await check('builder: the review shows what will be installed, then it is installed and answers', async () => {
+      await page.goto(appUrl);
+      await Promise.all([page.waitForURL(/\/Builder\/Review/), page.locator('a[href*="/Builder/Review"]').click()]);
+      const entry = await page.locator('[data-builder-entry]').textContent();
+      expectTrue(entry.includes(`matos-made/${slug}:1`) && entry.includes('pull_policy: never') && entry.includes('/source:ro'), 'the entry names the local image and the source read-only');
+      await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.click('form.mat-form button[type=submit]')]);
+      await jobEnds(page, 6);
+      await until('the app answers "Version one"', async () => answer(slug).includes('Version one'), 2);
+      await page.goto(appUrl);
+      expectEqual(await page.locator('a[href*="/Apps/Open"]').count(), 1, 'Open is offered');
+    });
+
+    await check('builder: a change is version 2, its diff shows it, and the installed app is updated to it', async () => {
+      await page.goto(appUrl);
+      await page.fill('#Prompt', 'Make the page say Version two.');
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl.split('?')[0])), page.click('form[data-builder-prompt] button[type=submit]')]);
+      const log = await liveJob();
+      expectTrue(log.includes('to version 2 by job'), 'the update was queued: ' + log.split('\n').filter(Boolean).slice(-3).join(' | '));
+      await until('the app answers "Version two"', async () => answer(slug).includes('Version two'), 5);
+      await page.goto(appUrl.replace('/Builder/App', '/Builder/Version') + '&n=2');
+      const diff = await page.locator('.mv-diff').first().innerText();
+      expectTrue(diff.includes('Version two') && diff.includes('Version one'), 'the diff has the old and the new line');
+      expectTrue(await page.locator('.mv-diff__line--add').count() >= 1 && await page.locator('.mv-diff__line--del').count() >= 1, 'marked added and removed');
+    });
+
+    await check('builder: version 1 is taken back (undo) and the app answers it again', async () => {
+      await page.goto(appUrl);
+      await page.locator('[data-version="1"] button', { hasText: 'Use this version' }).click();
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl.split('?')[0])), page.locator('dialog.mat-dialog[open] button[value=ok]').click()]);
+      await until('the app answers "Version one" again', async () => answer(slug).includes('Version one'), 5);
+      await page.goto(appUrl);
+      expectTrue((await page.locator('[data-version="1"]').innerText()).includes('In use'), 'version 1 is in use');
+    });
+
+    await check('builder: Back up runs a backup of the app with its source', async () => {
+      await page.goto(appUrl);
+      await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('button', { hasText: 'Back up' }).click()]);
+      await jobEnds(page, 6);
+      const mounts = execFileSync('docker', ['inspect', container(slug), '--format', '{{range .Mounts}}{{.Name}}:{{.Destination}}:{{.RW}} {{end}}']).toString();
+      expectTrue(mounts.includes('-source:/source:false'), 'the source volume is mounted read-only, so the bundle has it: ' + mounts);
+    });
+
+    await check('builder: Remove takes the app, its data, its source and its images', async () => {
+      await page.goto(appUrl);
+      await page.locator('button.mat-btn--danger', { hasText: 'Remove' }).click();
+      await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      await jobEnds(page, 6);
+      expectTrue(!container(slug), 'the container is gone');
+      const volumes = execFileSync('docker', ['volume', 'ls', '--format', '{{.Name}}']).toString();
+      expectTrue(!volumes.split('\n').some(v => v.endsWith(`${slug}-source`)), 'the source volume is gone');
+      const images = execFileSync('docker', ['images', `matos-made/${slug}`, '--format', '{{.Tag}}']).toString().trim();
+      expectEqual(images, '', 'the images are gone');
+      await page.goto(BASE + '/Builder');
+      expectEqual(await page.locator('a', { hasText: 'E2E Page' }).count(), 0, 'it is no longer listed');
+    });
+  } finally {
+    if (stubId) {
+      await check('builder: the stub of MatAi is removed again', async () => {
+        await page.goto(`${BASE}/Apps/Uninstall?id=${stubId}`);
+        await page.check('#DeleteData');
+        if (await page.locator('#BackupFirst').count() > 0) { await page.uncheck('#BackupFirst'); }
+        await page.click('form button.mat-btn--danger');
+        await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+        await jobEnds(page, 6);
+      });
+    }
   }
 }

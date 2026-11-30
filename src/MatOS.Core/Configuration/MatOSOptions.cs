@@ -24,6 +24,12 @@ public sealed class MatOSOptions
     /// </summary>
     public string? NetworkSubnet { get; set; }
 
+    /// <summary>
+    /// Optional range (CIDR, /16 to /24) the App Builder takes the network of each app it built from, one /24 per app (<c>10.253.240.0/20</c>). Empty lets Docker
+    /// choose, as for every app; set it on a machine whose default address pools are used up (docs/ARCHITECTURE.md "The App Builder").
+    /// </summary>
+    public string? BuilderSubnets { get; set; }
+
     /// <summary>Prefix of every compose project and container MatOS creates (<c>matos-&lt;app&gt;</c>).</summary>
     public string ProjectPrefix { get; set; } = "matos";
 

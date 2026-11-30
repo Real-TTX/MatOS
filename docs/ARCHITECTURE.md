@@ -1051,6 +1051,56 @@ class for every capability and no code that knows an app (`Core/Integrations/Bin
   needs nothing of its own: it provides `ai.openai` through its `/api` like any provider, and a binding is a client of its gateway (MatAi docs/ARCHITECTURE.md
   "Bindings"; the branch `feature/matai` with `ai: {}` and `AiLink` is superseded). An app that wants AI names `consumes: - capability: ai.openai`.
 
+## The App Builder
+
+A system app (the folder *System* of the home screen, `/Builder`, administrators only): a person describes an app in plain words, the AI writes it, MatOS builds
+it into an image and installs it like an app of the store, and the person keeps prompting on it ("add a field", "make the list sortable"). Every prompt is a new
+**version** with its diff, and any earlier version can be taken back. The pieces and who does what:
+
+- **All AI goes through MatAi.** MatOS consumes `ai.openai` itself, as the consumer `matos`, like it consumes `mail.smtp` for its mail (`Builder/BuilderAi`:
+  `PUT /api/bindings/ai.openai/matos` at the installed app that provides it, the values `MATAI_URL`, `MATAI_KEY`, `MATAI_MODEL` kept protected in `system.json`).
+  MatOS never calls a provider of a model; without an app that provides `ai.openai` the builder says to install MatAi. Which model and provider (an API key, the
+  ChatGPT account, Ollama) is MatAi's business: its routing policies see the requests with the tag `app-builder`.
+- **The instructions are files** (`src/MatOS.Core/Builder/Instructions/*.md`, embedded, versioned with MatOS, `BuilderInstructionsTests`): the role and the answer
+  format, the stacks, the structure, security, the container, the screens, MatUi's rulebook, the logo and the icon, one file per capability of the family, how
+  to answer a change and how to fix a failed build. `BuilderInstructions` puts together what an app's switches ask for; nothing else is sent.
+- **The answer is text, not a compose file.** The AI answers a small manifest (name, tagline, category, accent, the port inside the container, where it keeps its
+  data, its health path, a summary) and the files (`<<<FILE path` ... `FILE>>>`, `<<<DELETE path>>>`); `BuilderOutput` reads it and `BuilderChecks` refuses a path
+  out of the tree, a file too big, a secret, a Dockerfile that asks for more than a build (privileged, the host's network, the Docker socket). **The compose file
+  and the catalog entry are MatOS's** (`BuiltEntry`): one service from the image, its data on a volume, the capabilities the person switched on. The AI never
+  chooses ports on the host, mounts or privileges.
+- **Source and versions live in a volume of the app** (`<prefix>-<slug>-source`, made through MatDock, `managedBy: matos`): every version is a zip
+  (`versions/<n>.zip`, the whole tree) and `builder.json` holds the prompts and the versions. The app's container mounts it read-only at `/source`, so a backup of
+  the app (a bundle of its volumes, the backup plans) holds the source with the data, and a restore brings both back. MatOS keeps the list in its database
+  (`BuiltApp`, `BuiltVersion`: prompt, summary, files, state, job). The diff of two versions is read from their zips (`TextDiff`).
+- **The build runs in Docker, never in MatOS.** A job writes the files of a version into a temporary folder, adds what MatOS gives (MatUi's files when the look is
+  MatUi) and runs `docker build` (MatOS speaks to Docker directly inside a job, as it pulls images before an install: MatDock has no build yet). The image
+  `matos-made/<slug>:<n>` stays on this machine (`pull_policy: never`), so a built app runs on this machine only. A build that fails goes back to the AI with the
+  errors, at most twice; then the version is *failed* and the app stays on the one before.
+- **Installed like any app.** The entry `made-<slug>` (`x-matos.madeHere: true`) is written to `/data/builder/catalog`, the third source of the catalog, which the
+  store does not list. Before the first install the person sees what will be installed (the entry, the compose file, the image, the volumes, the capabilities) and
+  installs it from there: `AppService` as for the store (the route through Matcad, the bindings, the data volume, the backup plans). A new version of an installed app
+  is applied as an update of it (`AppJobs.Update`): only the image changes, and compose skips the pull of an image that is only on this machine. *Use this version*
+  takes an earlier one back (its image, or a build from its zip). On a machine whose address pools are used up `MatOS__BuilderSubnets` gives each built app a /24
+  of its own.
+- **Two lanes.** The jobs run one after the other because Docker work on one host must not overlap; the AI may write for minutes, so a build job runs in a lane
+  of its own (`JobLane.Builder`), and what it deploys is queued in the main lane.
+- **Mattiverse on request**, per app: the look of MatUi (the toolkit's files beside the source, its rulebook in the instructions), the sign-in through MatIdentity
+  (`identity.oidc`), MatAi (`ai.openai`), mail through MatSMTP (`mail.smtp`), notifications (`notify`) and the platform contract (`platform: true`: `/api`, launchers and
+  widgets on the home screen). Without a switch the app is a plain app that does all of it itself.
+- **Safety**: administrators only; the generated code runs in its build containers and in its own container with nothing but its bindings; the icon is an SVG that
+  `SvgIcon` checks (no script, no events, no outside references) and MatOS serves it with a sandboxing policy.
+
+- **What was checked** (2026-11-30): the whole of stage 1 in the browser against the dev stack with a stub of MatAi (`tests/e2e/builder-stub`: it provides
+  `ai.openai` like MatAi and streams canned answers; the first answer lacks its icon, so the refusal and the fix run too), and the .NET template of the instructions
+  (Program.cs with the sign-in, mail, data protection and the headers, the Dockerfile with MatUi's files) built and run in Docker. Not yet with a real model.
+- The App Builder gives an app MatOS's own copy of MatUi (`wwwroot/matui`, `scripts/update-matui.ps1`), so a built app is as new as the toolkit of MatOS.
+
+**Stages.** 1 (built): describe, write, build, review, install, open, prompt again with versions, the diff and undo, back up, remove; the switches; the
+instructions. 2: take a built app back from its volume after a restore on another MatOS (`builder.json`), download the source, old images pruned, the model chosen
+per app. 3: a mirror of every app as a repository in MatGit, the build through MatDock (and so on the nodes), agents with tools (the AI reads the log of a running app
+to fix what fails at run time), a preview container before a version is applied.
+
 ## What is deliberately not here
 
 - **No `mssql-server` / `pgadmin` service.** The project template names them; with SQLite neither is needed. The release

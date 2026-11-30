@@ -70,6 +70,8 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 
 builder.Services.AddMatOSCore();
 builder.Services.AddMatOSWorkers();
+// The App Builder gives an app whose look is MatUi the toolkit MatOS has (wwwroot/matui, a copy of MatDesign's).
+builder.Services.AddSingleton(new MatOS.Core.Builder.BuilderToolkit(Path.Combine(builder.Environment.WebRootPath, "matui")));
 // The look of MatOS's sign-in at MatIdentity: the accent, the planet and the default wallpaper (Core/Integrations/SelfBrand.cs).
 builder.Services.AddSingleton(new MatOS.Core.Integrations.SelfBrandAssets(
     MatOS.Web.Support.Ui.App.Accent,
@@ -138,7 +140,7 @@ builder.Services.AddRazorPages(options =>
     options.Conventions.AllowAnonymousToPage("/Share/View");
 
     // Roles: Admin manages everything; User opens apps and looks at them; Anonymous only sees a shared link.
-    foreach (var folder in new[] { "/Store", "/Backups", "/Volumes", "/Files", "/Jobs", "/Tasks", "/Users", "/People", "/Settings", "/Wizard", "/Engines", "/Setup", "/Start" })
+    foreach (var folder in new[] { "/Store", "/Backups", "/Volumes", "/Files", "/Jobs", "/Tasks", "/Users", "/People", "/Settings", "/Wizard", "/Engines", "/Setup", "/Start", "/Builder" })
     {
         options.Conventions.AuthorizeFolder(folder, "AdminOnly");
     }
@@ -200,6 +202,7 @@ app.MapReachApi();
 app.MapNotificationApi();
 app.MapUpdateApi();
 app.MapFilesApi();
+app.MapBuilderApi();
 // MatIdentity ends the sessions of a person who signed out there (server to server).
 app.MapBackchannelLogout();
 // The Model Context Protocol for AI clients, signed in by an access token of the account.

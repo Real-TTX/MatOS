@@ -24,6 +24,8 @@
   <ItemGroup>
     <!-- The built-in app catalog: plain compose files with an x-matos block (data, not code). -->
     <EmbeddedResource Include="Catalog\apps\*.yml" LogicalName="catalog/%(Filename)%(Extension)" />
+    <!-- The instructions of the App Builder (Builder/BuilderInstructions.cs): versioned and tested with MatOS. -->
+    <EmbeddedResource Include="Builder\Instructions\*.md" LogicalName="builder/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

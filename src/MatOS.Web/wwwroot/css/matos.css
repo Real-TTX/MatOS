@@ -295,3 +295,21 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 .mv-volumes__item, .mv-volumes__mount { display: block; padding: var(--mat-space-3) var(--mat-space-4); }
 .mv-volumes__more { margin: var(--mat-space-4) 0 0; }
 .mv-volumes__ro { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--mat-space-2); align-self: end; min-height: var(--mat-control-h); }
+
+/* ---- The App Builder (Pages/Builder, js/builder.js): the versions as a conversation, the prompt, the diff of a version ---- */
+.mv-builder-prompt { min-height: 6rem; resize: vertical; }
+.mv-builder-history { display: flex; flex-direction: column; gap: var(--mat-space-3); margin: 0; padding: 0; list-style: none; }
+.mv-builder-version.is-current { box-shadow: inset 0 0 0 2px var(--mat-accent-soft-strong); }
+.mv-builder-version .mv-cellgroup { justify-content: flex-start; }
+.mv-builder-asked { margin: 0; padding: var(--mat-space-3) var(--mat-space-4); border-radius: var(--mat-radius-lg); background: var(--mat-accent-soft); color: var(--mat-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mv-builder-answer { display: flex; gap: var(--mat-space-3); align-items: flex-start; }
+.mv-builder-answer .mat-icon { flex: none; margin-top: 3px; color: var(--mat-accent-text); }
+.mv-builder-answer p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mv-diff { margin: 0; overflow-x: auto; font-family: var(--mat-mono); font-size: var(--mat-fs-sm); line-height: 1.5; }
+.mv-diff__hunk + .mv-diff__hunk { border-top: 1px dashed var(--mat-border); }
+.mv-diff__line { display: grid; grid-template-columns: 3.5em 3.5em 1.5em minmax(0, 1fr); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mv-diff__no { padding-inline: var(--mat-space-1); color: var(--mat-text-muted); text-align: right; user-select: none; }
+.mv-diff__mark { text-align: center; user-select: none; }
+.mv-diff__line--add { background: var(--mat-success-bg); color: var(--mat-success-text); }
+.mv-diff__line--del { background: var(--mat-danger-bg); color: var(--mat-danger-text); }
+.mv-builder-entry { max-height: 60vh; margin: 0; overflow: auto; white-space: pre; }

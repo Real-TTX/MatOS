@@ -6,6 +6,9 @@ An app in the store is a normal **`docker compose` file** with one extra top-lev
 Built-in entries live in [`src/MatOS.Core/Catalog/apps`](../src/MatOS.Core/Catalog/apps) and are embedded in the
 image. Your own entries go to **`/data/catalog/*.yml`** (the data volume); use **Store → Reload catalog** to pick them up.
 A file with the same `id` as a built-in entry **replaces** it, and a file that cannot be parsed is skipped and logged.
+The apps of the **App Builder** are a third source, `/data/builder/catalog/made-<slug>.yml`, written by MatOS (docs/ARCHITECTURE.md "The App Builder"): their entries
+are marked `madeHere: true` and their ids start with `made-`; an entry so marked anywhere else, or one without the mark in that folder, is skipped. The store does not
+list them: they are installed and changed from the builder.
 
 ## Example
 
