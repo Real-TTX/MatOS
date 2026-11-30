@@ -1078,6 +1078,9 @@ it into an image and installs it like an app of the store, and the person keeps 
   (`versions/<n>.zip`, the whole tree) and `builder.json` holds the prompts and the versions. The app's container mounts it read-only at `/source`, so a backup of
   the app (a bundle of its volumes, the backup plans) holds the source with the data, and a restore brings both back. MatOS keeps the list in its database
   (`BuiltApp`, `BuiltVersion`: prompt, summary, files, state, job). The diff of two versions is read from their zips (`TextDiff`).
+  **Decided by the owner (2026-11-30): "Own volume, MatGit later".** The volume stays the source of truth, because it works without anything else installed and is
+  backed up with the app. A later stage mirrors every app into a repository of MatGit, one commit per version, when MatGit is installed. MatGit is never required,
+  and the mirror never replaces the volume.
 - **The build runs in Docker, never in MatOS.** A job writes the files of a version into a temporary folder, adds what MatOS gives (MatUi's files when the look is
   MatUi) and runs `docker build` (MatOS speaks to Docker directly inside a job, as it pulls images before an install: MatDock has no build yet). The image
   `matos-made/<slug>:<n>` stays on this machine (`pull_policy: never`), so a built app runs on this machine only. A build that fails goes back to the AI with the
@@ -1103,7 +1106,8 @@ it into an image and installs it like an app of the store, and the person keeps 
 
 **Stages.** 1 (built): describe, write, build, review, install, open, prompt again with versions, the diff and undo, back up, remove; the switches; the
 instructions. 2: take a built app back from its volume after a restore on another MatOS (`builder.json`), download the source, old images pruned, the model chosen
-per app. 3: a mirror of every app as a repository in MatGit, the build through MatDock (and so on the nodes), agents with tools (the AI reads the log of a running app
+per app. 3: the mirror in MatGit when it is installed (a repository per app, a commit per version with the prompt as its message; the volume stays the source of
+truth), the build through MatDock (and so on the nodes), agents with tools (the AI reads the log of a running app
 to fix what fails at run time), a preview container before a version is applied.
 
 ## What is deliberately not here
