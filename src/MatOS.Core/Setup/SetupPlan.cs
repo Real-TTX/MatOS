@@ -329,7 +329,7 @@ public static partial class SetupPlan
         EngineIds.Matddns => "Keeps your addresses pointing at this computer when your internet address changes.",
         EngineIds.MatIdentity => "One account for you and the people you invite, in every app.",
         EngineIds.MatSmtp => "Lets your apps send mail, like invitations and password resets.",
-        MatAi => "One place for the AI of your apps. You add your AI account (OpenAI, Anthropic, your own Ollama) in MatAi later.",
+        MatAi => "One place for the AI of your apps. You add your AI account (OpenAI, Anthropic, your ChatGPT account, your own Ollama) in MatAi later.",
         _ => string.Empty,
     };
 

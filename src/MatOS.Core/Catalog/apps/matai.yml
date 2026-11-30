@@ -4,7 +4,7 @@ x-matos:
   id: matai
   name: MatAi
   tagline: Chat with AI and build assistants
-  description: One place for the AI of your apps - an OpenAI-compatible gateway in front of OpenAI, Anthropic, Gemini, Mistral, Azure OpenAI and your own Ollama, with routing policies, fallbacks, instructions, limits and costs, a chat for the people of this MatOS and public assistants for websites. Every app that wants AI gets its own key here by itself.
+  description: One place for the AI of your apps - an OpenAI-compatible gateway in front of OpenAI, Anthropic, Gemini, Mistral, Azure OpenAI, your ChatGPT account and your own Ollama, with routing policies, fallbacks, instructions, limits and costs, a chat for the people of this MatOS and public assistants for websites. Every app that wants AI gets its own key here by itself.
   category: Productivity
   role: app
   state: beta
@@ -46,7 +46,7 @@ x-matos:
       generate: true
       hidden: true
   notes:
-    - MatAi brings no model of its own. Add a provider under Profiles (an API key of OpenAI, Anthropic, Gemini, Mistral, or your Ollama) and give the virtual model default a route before the chat and the apps get answers.
+    - MatAi brings no model of its own. Add a provider under Profiles (an API key of OpenAI, Anthropic, Gemini, Mistral, your ChatGPT account signed in with a code, or your Ollama) and give the virtual model default a route before the chat and the apps get answers.
     - The volume matai-data holds the database and the keys that encrypt the provider keys; back it up like a password safe.
   credentials:
     - label: Username (without MatIdentity)
