@@ -886,6 +886,29 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     runs, and a page that loads in a window asks for it once): a reload would take the windows with it.
   - **On a phone** a window fills the screen, with a bar at the bottom to go home; the windows are switched with the dock. There is no status bar there: the app
     MatOS has what it holds (below, "Installed as an app").
+- **Cells: things stay where the person puts them** (free positioning, the owner's wish of 2026-11-30: "freie Positionierung von Apps!"). A page is a grid of
+  cells (8 columns on a large screen, 6 in between, 4 on a phone; as many rows as the person likes, the screen shows the rows that fit and the rest continues on
+  the next screen, `data-continues`). An app or a folder takes one cell, a widget two by one, two by two or four by two; nothing reaches over the edge of a
+  screen. The rules are `js/home-grid.js` (pure, `window.MatOSGrid`, tested with `node --test tests/js/home-grid.test.js`, also in CI): `place()` gives every
+  thing its cell, `drop()` lets one go at a cell.
+  - **Kept per number of columns** (`HomeLayout.Cells`, `"cells": {"8": {"a:matdo": [2, 0]}, "4": {...}}`, the row counted over all the screens of the page;
+    checked on the server: a known number of columns, inside them, below `HomeLayout.MaxRows`). A phone and a large screen each keep their own arrangement; the
+    pages (which thing is on which page), the dock, the folders and the sizes stay shared. Chosen so that another size of the screen never breaks an
+    arrangement: a page that has no cells at this number of columns flows as it always did, in the reading order of the arrangement of the nearest other
+    number of columns (so a phone keeps the order chosen on a large screen), and a kept cell that no longer fits (a shorter screen, a grown widget) moves to the
+    nearest free cell without being stored there.
+  - **Nobody's home screen jumps** (the migration): a layout of before has no cells, and a page without cells flows exactly as before (`place()` without cells
+    is the old flow: one after the other, an earlier thing never moves for a later one, a widget after icons on the next row when its start is free, else on
+    the next pair of columns; the home screen as it comes fills what is left of a screen first). Cells are written only when the person moves something: from
+    then on every thing of that page keeps its cell (`pin()`), so a gap stays a gap.
+  - **Dragging** (`moveDrag()`, `dropAt()`): the thing takes the cell its top left is nearest to; what it covers moves aside to the nearest free cell (on the same
+    screen while it has room, the fewest steps, then the first in reading order: predictable, never a swap of different sizes). A free cell is taken at once,
+    one with something on it after the pointer rests there a quarter of a second (or when it is let go there), so a thing on the way does not flee before the
+    pointer reaches its middle: held over the middle of another app it still makes a folder (the folder takes the cell of that app). The page under the pointer
+    is found by where the pages are, not by what is drawn there (a thing gliding to another screen). Escape puts every cell back. **The arrow keys** move the thing that has the focus one cell while editing (`nudge()`); *One place
+    back/on* in its menu takes the cell of the thing before or after it in reading order.
+  - **What is new takes the first free cell**: an app installed later, *Add to home screen* of the drawer, a widget of the gallery, *Show again*, an app out of a
+    folder; *To page N* too. Taken off the screen, a thing leaves a gap.
 - **Installed as an app** (the manifest `wwwroot/manifest.webmanifest`, `display: standalone`; the owner's report of 2026-11-30: "opened as a PWA the bar at the clock is
   wrong until I open and close an app, and the theme does not refresh properly"):
   - **The status bar keeps clear of the top of the device** (a notch, an app drawn edge to edge under the device's own bar): `--os-safe-top` is

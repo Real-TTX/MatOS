@@ -244,6 +244,12 @@ public class IndexModel : PageModel
     /// </summary>
     public bool AsItComes { get; private set; }
 
+    /// <summary>
+    /// Where the person put each thing, per number of columns (<see cref="HomeLayout.Cells"/>, <c>data-os-cells</c>): js/os.js places the things there
+    /// (js/home-grid.js) and sends them back with every save. <c>{}</c> while nothing was put anywhere: the pages flow as they always did.
+    /// </summary>
+    public string CellsJson { get; private set; } = "{}";
+
     /// <summary>The widget Today, which has the page's heading, is off the screen: the heading is there for a screen reader alone.</summary>
     public bool TodayHidden => HiddenItems.Any(i => i.Kind == HomeKind.Today);
 
@@ -446,6 +452,7 @@ public class IndexModel : PageModel
         }
 
         AsItComes = layout.Pages.Count == 0;
+        CellsJson = System.Text.Json.JsonSerializer.Serialize(layout.CellsJson());
         var arranged = layout.OrDefault(asItComes).Arrange(keys, offScreen);
 
         // The person's folders: a thing of a page like an app, with the apps in it (HomeLayout.Arrange keeps them out of the pages).

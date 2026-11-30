@@ -940,16 +940,17 @@
     renderDots();
     return page;
   }
-  // ------------------------------------------------------------------ a page holds what fits on the screen
+  // ------------------------------------------------------------------ a page holds what fits on the screen: cells, where the person puts things
 
-  // The home screen never scrolls. The person's pages are as long as they like; the screen shows of each what fits, and the rest continues on a page of
-  // its own right after it (data-continues), as a phone does. The places of the grid are taken in order (an earlier thing never moves for a later one),
-  // so the first thing that reaches below the page and all after it continue. What is kept is the person's pages (layout()), so the same arrangement
-  // fits a phone and a large screen. Moving, sizing, hiding a thing and a new size of the window let the pages flow again.
+  // The home screen never scrolls. A page is a grid of cells (js/home-grid.js: 8, 6 or 4 columns, as many rows as the person likes); the screen shows the
+  // rows that fit, and the rest continues on a page of its own right after it (data-continues), as a phone does. A thing the person put somewhere has its
+  // cell (free positioning, the owner's wish of 2026-11-30: gaps stay, nothing moves up to fill them), kept per number of columns (cells, the account keeps
+  // them: HomeLayout.Cells), so a phone and a large screen each keep their own arrangement. A page the person never arranged at this number of columns flows
+  // as it always did: one thing after the other, in the order of the page (or the reading order of the arrangement of a larger screen), an earlier one never
+  // moving for a later one. A new thing on an arranged page takes the first free cell.
   //
   // The home screen as it comes (data-os-default: the person never arranged it) keeps the order of the server, and a screen that has room left at its end
   // takes the later things that fit there before the next page begins (so a phone shows the apps on the first page and no empty band above the dots).
-  // An arrangement of the person's own is never reordered.
   function asItComes() { return !!pagesEl && pagesEl.hasAttribute('data-os-default'); }
   var order = new WeakMap();
   function keepOrder() {
@@ -959,56 +960,88 @@
   // The person changed something: from now on the home screen is theirs, as it is on the screen.
   function mine() { if (pagesEl) { pagesEl.removeAttribute('data-os-default'); } }
 
-  // A widget that follows icons begins a row of its own at the left, when nothing reaches into that place; else at least on a pair of columns
-  // (os-at-N), so that widgets line up as on a phone and do not sit half a column off. The grid itself places everything in order.
-  var atClasses = ['os-at-1', 'os-at-3', 'os-at-5', 'os-at-7'];
-  function align(page) {
-    var list = things(page);
-    list.forEach(function (t) { t.classList.remove.apply(t.classList, atClasses); });
-    var g = null;
-    for (var i = 1; i < list.length; i++) {
-      var el = list[i];
-      var prev = list[i - 1];
-      if (!el.classList.contains('os-widget') || prev.classList.contains('os-widget')) { continue; }
-      if (!g) {
-        var cs = getComputedStyle(page);
-        var cols = cs.gridTemplateColumns.split(' ').length;
-        var gapX = parseFloat(cs.columnGap) || 0;
-        var box = page.getBoundingClientRect();
-        g = { cols: cols, box: box, step: (box.width - gapX * (cols - 1)) / cols + gapX, rowStep: (parseFloat(cs.gridAutoRows) || 0) + (parseFloat(cs.rowGap) || 0) };
+  var Grid = window.MatOSGrid;
+  // The cells the person chose, per number of columns: { "8": { "a:matdo": [2, 0] } } (data-os-cells, sent back with every save).
+  var cellsAll = {};
+  try { cellsAll = JSON.parse((pagesEl && pagesEl.getAttribute('data-os-cells')) || '{}') || {}; } catch (e) { cellsAll = {}; }
+  function cellsFor(cols) { if (!cellsAll[cols]) { cellsAll[cols] = {}; } return cellsAll[cols]; }
+  // A thing without a cell anywhere goes to the first free cell (moved to another page, back on the screen, added from the drawer or the gallery).
+  function forget(key) { Object.keys(cellsAll).forEach(function (cols) { delete cellsAll[cols][key]; }); }
+
+  // The grid of the pages now: its columns, the rows a screen shows, the size of a step across and down.
+  function measure() {
+    var page = pages()[0];
+    if (!page) { return null; }
+    var cs = getComputedStyle(page);
+    // (--os-cols of css/os.css: the tracks the browser reports include the columns a thing reaches into, so they cannot say it)
+    var cols = parseInt(cs.getPropertyValue('--os-cols'), 10) || 8;
+    var gapX = parseFloat(cs.columnGap) || 0;
+    var gapY = parseFloat(cs.rowGap) || 0;
+    var rowH = parseFloat(cs.gridAutoRows) || 100;
+    var width = page.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    var height = page.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+    // (at most 20 rows a screen: the classes os-row-N of css/os.css)
+    var rows = height > rowH ? Math.min(20, Math.max(2, Math.floor((height + gapY) / (rowH + gapY)))) : Infinity;
+    return { cols: cols, rows: rows, colStep: (width - gapX * (cols - 1)) / cols + gapX, rowStep: rowH + gapY };
+  }
+  // A thing in cells: as css/os.css spans it on this screen (a widget by its size; on a phone the widget System takes the whole width), else one.
+  function spanOf(el) {
+    var cs = getComputedStyle(el);
+    var span = function (v) { var m = /span\s+(\d+)/.exec(v || ''); return m ? parseInt(m[1], 10) : 1; };
+    var w = span(cs.gridColumnEnd);
+    var h = span(cs.gridRowEnd);
+    if (w === 1 && el.classList.contains('os-w4x2')) { w = 4; } else if (w === 1 && (el.classList.contains('os-w2x2') || el.classList.contains('os-w2'))) { w = 2; }
+    if (h === 1 && (el.classList.contains('os-w4x2') || el.classList.contains('os-w2x2'))) { h = 2; }
+    return { w: w, h: h };
+  }
+  // The person's page a screen belongs to, and which screen of it it is (0 the page itself).
+  function ownerOf(page) {
+    var k = 0;
+    while (page && page.hasAttribute('data-continues') && page.previousElementSibling) { page = page.previousElementSibling; k++; }
+    return { page: page, screen: k };
+  }
+  function screensOf(owner) {
+    var list = [owner];
+    for (var p = owner.nextElementSibling; p && p.hasAttribute('data-continues'); p = p.nextElementSibling) { list.push(p); }
+    return list;
+  }
+  function allThings(owner) { return screensOf(owner).reduce(function (all, p) { return all.concat(things(p)); }, []); }
+  // The things of a person's page for the rules: in the order of the page; a page never arranged at these columns takes the reading order of the arrangement
+  // of the nearest other number of columns that has one, so a phone keeps the order the person chose on a large screen.
+  function itemsOf(owner, cols) {
+    var kept = cellsAll[cols] || {};
+    var list = allThings(owner);
+    if (asItComes()) { list.sort(function (a, b) { return (order.has(a) ? order.get(a) : 1e6) - (order.has(b) ? order.get(b) : 1e6); }); }
+    var arranged = list.some(function (t) { return !!kept[keyOf(t)]; });
+    if (!arranged) {
+      var other = Object.keys(cellsAll).map(Number).filter(function (n) { return n !== cols && list.some(function (t) { return !!cellsAll[n][keyOf(t)]; }); })
+        .sort(function (a, b) { return Math.abs(a - cols) - Math.abs(b - cols); })[0];
+      if (other) {
+        var ref = cellsAll[other];
+        var at = function (t) { var c = ref[keyOf(t)]; return c ? c[1] * 100 + c[0] : 1e6 + list.indexOf(t); };
+        list.sort(function (a, b) { return at(a) - at(b); });
       }
-      var pr = prev.getBoundingClientRect();
-      var x = g.box.left + 4;
-      var y = pr.top + g.rowStep + 4;
-      var taken = list.slice(0, i).some(function (o) { var r = o.getBoundingClientRect(); return r.left <= x && r.right >= x && r.top <= y && r.bottom >= y; });
-      var at = 1;
-      if (taken) {
-        var span = Math.max(1, Math.round(el.getBoundingClientRect().width / g.step));
-        var next = Math.round((pr.left - g.box.left) / g.step) + 2;
-        at = next % 2 === 0 ? next + 1 : next;
-        if (at + span - 1 > g.cols) { at = 1; }
-      }
-      if (at <= 7) { el.classList.add('os-at-' + at); }
     }
+    return list.map(function (t) {
+      var s = spanOf(t);
+      return { key: keyOf(t), w: s.w, h: s.h, widget: t.classList.contains('os-widget'), cell: kept[keyOf(t)] || null, el: t };
+    });
   }
 
-  // The later things that fit in what is left of a full screen move up before the first that does not (the home screen as it comes only).
-  function fillUp(page, stop, bottom) {
-    var list = things(page);
-    for (var j = list.indexOf(stop) + 1; j < list.length; j++) {
-      var el = list[j];
-      var back = el.nextSibling;
-      page.insertBefore(el, stop);
-      align(page);
-      if (el.getBoundingClientRect().bottom > bottom) {
-        page.insertBefore(el, back);
-        align(page);
-      }
-    }
+  // The cell of a thing on its screen as classes (os-at-N, os-row-N: css/os.css; the pages have no style of their own); null takes them away.
+  var cellClass = /^os-(at|row)-\d+$/;
+  function setCell(el, c, r) {
+    Array.prototype.slice.call(el.classList).forEach(function (n) { if (cellClass.test(n)) { el.classList.remove(n); } });
+    if (c !== null && c !== undefined) { el.classList.add('os-at-' + (c + 1), 'os-row-' + (r + 1)); }
   }
 
+  var lastGrid = null;
   function flow() {
     if (!pagesEl) { return; }
+    var g = measure();
+    if (!g || !Grid) { return; }
+    lastGrid = g;
+    // the screens of a page come back to it, then each thing goes to the screen of its cell
     var owner = null;
     pages().forEach(function (page) {
       if (page.hasAttribute('data-continues') && owner) {
@@ -1018,49 +1051,89 @@
         owner = page;
       }
     });
-    if (asItComes()) {
-      pages().forEach(function (page) {
-        things(page).sort(function (a, b) { return (order.has(a) ? order.get(a) : 1e6) - (order.has(b) ? order.get(b) : 1e6); })
-          .forEach(function (t) { page.appendChild(t); });
-      });
-    }
-    for (var page = pages()[0]; page; page = page.nextElementSibling) {
-      align(page);
-      var list = things(page);
-      var bottom = page.getBoundingClientRect().bottom + 1;
-      var cut = -1;
-      for (var i = 0; i < list.length; i++) {
-        if (list[i].getBoundingClientRect().bottom > bottom) { cut = i; break; }
-      }
-      if (cut > 0 && asItComes()) {
-        var stop = list[cut];
-        fillUp(page, stop, bottom);
-        list = things(page);
-        cut = list.indexOf(stop);
-      }
-      // A thing taller than the screen stays alone on its page.
-      if (cut === 0) { cut = list.length > 1 ? 1 : -1; }
-      if (cut > 0) {
-        var next = document.createElement('div');
-        next.className = 'os-grid os-page';
-        next.setAttribute('data-page', '');
-        next.setAttribute('data-continues', '');
-        next.setAttribute('role', 'group');
-        pagesEl.insertBefore(next, page.nextElementSibling);
-        list.slice(cut).forEach(function (t) { next.appendChild(t); });
-      }
-    }
+    pages().forEach(function (page) {
+      var items = itemsOf(page, g.cols);
+      var at = Grid.place(items, g.cols, g.rows, { fillUp: asItComes() });
+      var screens = [page];
+      var last = page;
+      items.filter(function (i) { return at[i.key]; })
+        .sort(function (a, b) { return at[a.key].r - at[b.key].r || at[a.key].c - at[b.key].c; })
+        .forEach(function (i) {
+          var p = at[i.key];
+          var s = Grid.screenOf(p.r, g.rows);
+          while (screens.length <= s) {
+            var next = document.createElement('div');
+            next.className = 'os-grid os-page';
+            next.setAttribute('data-page', '');
+            next.setAttribute('data-continues', '');
+            next.setAttribute('role', 'group');
+            pagesEl.insertBefore(next, last.nextElementSibling);
+            screens.push(next);
+            last = next;
+          }
+          var r = s === 0 ? p.r : p.r - s * g.rows;
+          screens[s].appendChild(i.el);
+          setCell(i.el, p.c, r);
+          i.el._cell = [p.c, p.r];
+        });
+    });
+    // what is no longer on a page (a folder, off the screen, the dock) has no cell there
+    $$('[data-home-key]').forEach(function (t) { if (t._cell && !t.closest('.os-page')) { setCell(t, null); t._cell = null; } });
     labelPages();
     markEmpty();
     renderDots();
   }
 
-  // Empty pages go (while editing they stay, so that something can be put there); one page always stays.
+  // The person put something on a page: every thing of it keeps its cell from now on (at this number of columns), so nothing moves up into a gap.
+  function pin(owner) {
+    if (!lastGrid || !owner) { return; }
+    var kept = cellsFor(lastGrid.cols);
+    allThings(owner).forEach(function (t) { if (t._cell) { kept[keyOf(t)] = t._cell.slice(); } });
+  }
+  // Something new on a page the person arranged (a free cell it took): it keeps it too. A page that flows goes on flowing.
+  function settle(owner) {
+    if (!lastGrid || !owner) { return; }
+    var kept = cellsAll[lastGrid.cols] || {};
+    if (allThings(owner).some(function (t) { return !!kept[keyOf(t)]; })) { pin(owner); }
+  }
+  // A thing let go at the cell (c, r) of a person's page (r over all its screens): it takes it, what it covers moves aside (js/home-grid.js drop()).
+  function dropAt(el, owner, c, r) {
+    var g = lastGrid || measure();
+    if (!g || !owner) { return; }
+    if (allThings(owner).indexOf(el) < 0) { owner.appendChild(el); }
+    mine();
+    var at = snapshot();
+    flow();
+    var cells = Grid.drop(itemsOf(owner, g.cols), g.cols, g.rows, keyOf(el), c, r);
+    var kept = cellsFor(g.cols);
+    Object.keys(cells).forEach(function (k) { kept[k] = cells[k]; });
+    flow();
+    glide(at);
+  }
+  // The cell under a point of a page (a screen of it): the nearest, inside the grid.
+  function cellAt(page, x, y) {
+    var g = lastGrid || measure();
+    if (!g || !page) { return null; }
+    var box = page.getBoundingClientRect();
+    var cs = getComputedStyle(page);
+    var left = box.left + (parseFloat(cs.paddingLeft) || 0);
+    var top = box.top + (parseFloat(cs.paddingTop) || 0);
+    var c = Math.max(0, Math.min(g.cols - 1, Math.round((x - left) / g.colStep)));
+    var r = Math.max(0, Math.round((y - top) / g.rowStep));
+    if (g.rows !== Infinity) { r = Math.min(g.rows - 1, r); }
+    var o = ownerOf(page);
+    return { owner: o.page, c: c, r: (g.rows === Infinity ? 0 : o.screen * g.rows) + r };
+  }
+
+  // Empty pages go (while editing they stay, so that something can be put there); one page always stays. A page goes with all its screens, only when
+  // all of them are empty (the person may have put things low on it, below an empty first screen).
   function pruneEmptyPages() {
     var now = currentPage();
-    pages().forEach(function (page) { if (things(page).length === 0 && pages().length > 1) { page.remove(); } });
-    labelPages();
-    renderDots();
+    pages().filter(function (p) { return !p.hasAttribute('data-continues'); }).forEach(function (owner) {
+      var screens = screensOf(owner);
+      if (screens.every(function (s) { return things(s).length === 0; }) && pages().length > screens.length) { screens.forEach(function (s) { s.remove(); }); }
+    });
+    flow();
     goToPage(Math.min(now, pages().length - 1), false);
   }
 
@@ -1128,6 +1201,18 @@
       folders: folderPanels().map(function (panel) {
         return { key: panel.getAttribute('data-folder-key'), name: folderName(panel), items: things(gridOf(panel)).map(keyOf) };
       }),
+      // where the person put things, per number of columns (only what is on a page now)
+      cells: (function () {
+        var on = {};
+        pages().forEach(function (p) { things(p).forEach(function (t) { on[keyOf(t)] = true; }); });
+        var out = {};
+        Object.keys(cellsAll).forEach(function (cols) {
+          var kept = {};
+          Object.keys(cellsAll[cols]).forEach(function (k) { if (on[k]) { kept[k] = cellsAll[cols][k]; } });
+          if (Object.keys(kept).length) { out[cols] = kept; }
+        });
+        return out;
+      })(),
     };
   }
   function token() {
@@ -1194,8 +1279,12 @@
       }
     });
   }
+  // To another page (or into one from a folder, off the screen, the drawer): it takes the first free cell there; on the same page it keeps its cell.
   function moveTo(el, page, before) {
     if (before === el || (el.parentNode === page && el.nextSibling === before)) { return; }
+    var from = el.closest('.os-page');
+    var to = ownerOf(page).page;
+    if (!from || ownerOf(from).page !== to) { forget(keyOf(el)); }
     mine();
     var at = snapshot();
     page.insertBefore(el, before || null);
@@ -1205,25 +1294,49 @@
   function moveToPage(el, index) {
     var page = index >= pages().length ? createPage() : pages()[index];
     moveTo(el, page, null);
+    pin(ownerOf(el.parentNode).page);
     goToPage(pages().indexOf(el.parentNode), true);
     if (!editing) { setTimeout(pruneEmptyPages, 450); }
     save();
   }
+  // One place back or on (its menu): the cell of the thing before or after it in reading order, which moves aside.
   function moveBy(el, step) {
-    var list = things(el.parentNode);
-    var i = list.indexOf(el) + step;
-    if (i < 0 || i >= list.length) { return; }
-    moveTo(el, el.parentNode, step < 0 ? list[i] : list[i].nextSibling);
+    var owner = ownerOf(el.parentNode).page;
+    var list = allThings(owner).filter(function (t) { return t._cell; }).sort(function (a, b) { return a._cell[1] - b._cell[1] || a._cell[0] - b._cell[0]; });
+    var other = list[list.indexOf(el) + step];
+    if (!other) { return; }
+    dropAt(el, owner, other._cell[0], other._cell[1]);
     save();
     try { el.focus(); } catch (e) { /* not focusable */ }
   }
+  // A step across or down (the arrow keys while editing): to the next cell, what is there moves aside.
+  function nudge(el, dc, dr) {
+    if (!el._cell) { return; }
+    var owner = ownerOf(el.parentNode).page;
+    var c = el._cell[0] + dc;
+    var r = el._cell[1] + dr;
+    if (c < 0 || r < 0 || (lastGrid && c + spanOf(el).w > lastGrid.cols)) { return; }
+    dropAt(el, owner, c, r);
+    goToPage(pages().indexOf(el.parentNode), true);
+    save();
+    try { el.focus({ preventScroll: true }); } catch (e) { /* not focusable */ }
+  }
 
   var sizeClass = { small: 'os-w2', medium: 'os-w2x2', wide: 'os-w4x2' };
+  // Another size: a widget keeps its cell where it can, and what it now covers moves aside.
   function setSize(el, size) {
     mine();
     var at = snapshot();
+    var page = el.closest('.os-page');
+    var cell = el._cell ? el._cell.slice() : null;
     applySize(el, size);
     labelResize(el);
+    if (page && cell) {
+      var owner = ownerOf(page).page;
+      var cells = Grid.drop(itemsOf(owner, lastGrid.cols), lastGrid.cols, lastGrid.rows, keyOf(el), cell[0], cell[1]);
+      var kept = cellsFor(lastGrid.cols);
+      Object.keys(cells).forEach(function (k) { kept[k] = cells[k]; });
+    }
     flow();
     glide(at);
     save();
@@ -1231,10 +1344,14 @@
 
   // MatOS itself (the planet, data-os-fixed: Support/Launcher.MatOSKey) cannot leave the home screen: never off it, never out of the dock, never into a folder.
   function fixed(el) { return !!el && !!el.hasAttribute && el.hasAttribute('data-os-fixed'); }
+  // Off the screen: a gap stays where it was (the others keep their cells); back on the screen it takes the first free cell.
   function hide(el) {
     if (!hiddenBox || fixed(el)) { return; }
     mine();
     var at = snapshot();
+    var page = el.closest('.os-page');
+    if (page) { pin(ownerOf(page).page); }
+    forget(keyOf(el));
     $$(':scope > .os-remove, :scope > .os-resize', el).forEach(function (b) { b.remove(); });
     var panel = el.closest('[data-folder-key]');
     hiddenBox.appendChild(el);
@@ -1249,9 +1366,12 @@
     if (!page) { return; }
     mine();
     var at = snapshot();
+    forget(keyOf(el));
     page.appendChild(el);
     if (editing) { editHandles(el); }
     flow();
+    // on an arranged page it keeps the free cell it took
+    settle(ownerOf(el.parentNode).page);
     glide(at);
     if (!reduced && el.animate) { el.animate([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2, .9, .25, 1)' }); }
     markEmpty();
@@ -1441,8 +1561,13 @@
     $('[data-folder-title]', panel).textContent = 'Folder';
     foldersBox.appendChild(panel);
     var at = snapshot();
+    // the folder takes the cell of the app it was made on; the cell the other came from stays a gap
+    var home = anchor.closest('.os-page');
+    var anchorCell = anchor._cell ? anchor._cell.slice() : null;
+    if (home && lastGrid) { pin(ownerOf(home).page); }
     anchor.parentNode.insertBefore(tile, anchor);
-    apps.forEach(function (el) { gridOf(panel).appendChild(el); if (editing) { addRemove(el); } });
+    if (home && lastGrid && anchorCell) { cellsFor(lastGrid.cols)[keyOf(tile)] = anchorCell; }
+    apps.forEach(function (el) { forget(keyOf(el)); gridOf(panel).appendChild(el); if (editing) { addRemove(el); } });
     if (editing) { addRemove(tile); }
     paintFolder(panel);
     flow();
@@ -1455,6 +1580,9 @@
   function intoFolder(el, panel) {
     mine();
     var at = snapshot();
+    var page = el.closest('.os-page');
+    if (page && lastGrid) { pin(ownerOf(page).page); }
+    forget(keyOf(el));
     gridOf(panel).appendChild(el);
     if (editing) { addRemove(el); }
     paintFolder(panel);
@@ -1480,10 +1608,12 @@
     var at = snapshot();
     var page = tile.closest('.os-page') || pages()[currentPage()] || pages()[0];
     var next = tile.parentNode === page ? tile.nextSibling : null;
-    things(gridOf(panel)).forEach(function (el) { page.insertBefore(el, next); });
+    things(gridOf(panel)).forEach(function (el) { forget(keyOf(el)); page.insertBefore(el, next); });
+    forget(keyOf(tile));
     tile.remove();
     panel.remove();
     flow();
+    settle(ownerOf(page).page);
     glide(at);
     markEmpty();
     updateEditbar();
@@ -1789,6 +1919,8 @@
     drag.panel = el.closest('[data-folder-key]');
     drag.dockBefore = drag.where === 'dock' ? dockKeys().join(' ') : null;
     drag.wasDefault = asItComes();
+    // the cells as they were: Escape puts everything back (the things moved aside on the way too)
+    drag.cellsBefore = JSON.stringify(cellsAll);
     var ghost = el.cloneNode(true);
     ghost.classList.add('os-ghost');
     ghost.removeAttribute('data-home-key');
@@ -1818,6 +1950,8 @@
   function turnTo(index, why) {
     if (drag.turn && drag.turn.why === why) { return; }
     clearTurn();
+    cancelPending();
+    drag.cell = null;
     drag.turn = {
       why: why,
       timer: setTimeout(function () {
@@ -1898,6 +2032,8 @@
     if (under && under.closest && under.closest('.os-dock') && dockableKey(drag.el)) {
       setOnto(null);
       clearTurn();
+      cancelPending();
+      drag.cell = null;
       showDockSlot(x);
       return;
     }
@@ -1921,33 +2057,42 @@
     var now = currentPage();
     if (x < left) { turnTo(now - 1, 'left' + now); } else if (x > right) { turnTo(now + 1, 'right' + now); } else { clearTurn(); }
 
-    var page = under && under.closest ? under.closest('.os-page') : null;
-    if (!page || !pagesEl.contains(page)) { setOnto(null); return; }
-    var target = under.closest(thing);
-    if (target === drag.el) { setOnto(null); return; }
-    setOnto(ontoTarget(target, x, y));
-    if (drag.onto) { return; }
-    if (!target) {
-      // The empty part of a page: the thing goes to its end, when the pointer is past the last one.
-      var list = things(page);
-      var last = list[list.length - 1];
-      // A full page has no room at its end (the thing would continue on the next page): then nothing happens until the pointer is over a thing.
-      if (last !== drag.el && drag.full !== page) {
-        var lr = last ? last.getBoundingClientRect() : null;
-        if (!lr || y > lr.bottom || (y >= lr.top && x > lr.right)) {
-          moveTo(drag.el, page, null);
-          drag.last = null;
-          drag.full = drag.el.parentNode === page ? null : page;
-        }
-      }
-      return;
-    }
-    drag.full = null;
-    var tr = target.getBoundingClientRect();
-    var after = x > tr.left + tr.width / 2;
-    if (drag.last && drag.last.target === target && drag.last.after === after) { return; }
-    drag.last = { target: target, after: after };
-    moveTo(drag.el, page, after ? target.nextSibling : target);
+    // the page under the pointer by where the pages are (a thing that glides to another screen may still be drawn here, and is no hit for the page)
+    var page = pages().filter(function (p) { var b = p.getBoundingClientRect(); return x >= b.left && x < b.right && y >= b.top && y < b.bottom; })[0] || null;
+    if (!page) { setOnto(null); return; }
+    var target = under && under.closest ? under.closest(thing) : null;
+    if (target && target.parentNode !== page) { target = null; }
+    setOnto(target === drag.el ? null : ontoTarget(target, x, y));
+    if (drag.onto) { cancelPending(); drag.cell = null; return; }
+    // The cell the thing would take: the one the top left of the copy under the pointer is nearest to; gaps allowed. A free cell takes it at once; one with
+    // something on it only once the pointer rests there a moment (or it is let go there), so a thing on the way does not flee before the pointer reaches its
+    // middle (where letting go makes a folder); then what is there moves aside (dropAt).
+    var cell = cellAt(page, x - drag.dx, y - drag.dy);
+    if (!cell) { return; }
+    if (drag.cell && drag.cell.owner === cell.owner && drag.cell.c === cell.c && drag.cell.r === cell.r) { return; }
+    drag.cell = cell;
+    cancelPending();
+    if (cellFree(drag.el, cell)) { dropAt(drag.el, cell.owner, cell.c, cell.r); return; }
+    drag.pending = cell;
+    drag.pendingTimer = setTimeout(function () {
+      if (!drag || drag.pending !== cell) { return; }
+      drag.pending = null;
+      dropAt(drag.el, cell.owner, cell.c, cell.r);
+    }, 250);
+  }
+  function cancelPending() {
+    if (!drag) { return; }
+    clearTimeout(drag.pendingTimer);
+    drag.pending = null;
+  }
+  // Nothing but the thing itself on the cells it would take there.
+  function cellFree(el, cell) {
+    var s = spanOf(el);
+    return !allThings(cell.owner).some(function (t) {
+      if (t === el || !t._cell) { return false; }
+      var o = spanOf(t);
+      return t._cell[0] < cell.c + s.w && cell.c < t._cell[0] + o.w && t._cell[1] < cell.r + s.h && cell.r < t._cell[1] + o.h;
+    });
   }
 
   // Back to where the drag began (Escape, or an app that was only kept in the dock).
@@ -1955,6 +2100,7 @@
     if (!d.origin.parent.isConnected) { return; }
     // the things made room on the way: a home screen that was as it comes still is
     if (d.wasDefault && pagesEl) { pagesEl.setAttribute('data-os-default', ''); }
+    if (d.cellsBefore) { try { cellsAll = JSON.parse(d.cellsBefore) || {}; } catch (e) { /* keep what is there */ } }
     var at = snapshot();
     d.origin.parent.insertBefore(d.el, d.origin.next && d.origin.next.parentNode === d.origin.parent ? d.origin.next : null);
     if (d.panel) { paintFolder(d.panel); }
@@ -1969,6 +2115,15 @@
     if (d.turn) { clearTimeout(d.turn.timer); }
     $$('.os-dot.is-target').forEach(function (n) { n.classList.remove('is-target'); });
     if (!d.started) { hold(); return; }
+    // let go on a cell with something on it before the pointer rested there: it takes it now
+    clearTimeout(d.pendingTimer);
+    if (!cancel && d.pending && !d.onto && !(dockSlot && dockSlot.parentNode)) {
+      var waiting = d.pending;
+      d.pending = null;
+      drag = d;
+      dropAt(d.el, waiting.owner, waiting.c, waiting.r);
+      drag = null;
+    }
     if (d.onto) { d.onto.classList.remove('is-drop-target'); }
     if (d.ghost) { d.ghost.classList.remove('is-leaving-dock'); }
     var slot = dockSlot && dockSlot.parentNode ? dockSlot : null;
@@ -2582,6 +2737,13 @@
       if (nextOne && nextOne.focus) { nextOne.focus(); }
       return;
     }
+    // While editing, the arrow keys move the thing that has the focus one cell (what is there moves aside); past the bottom of a screen it goes on to the next.
+    var step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (editing && step && !e.shiftKey && t.matches && t.matches(thing)) {
+      e.preventDefault();
+      nudge(t, step[0], step[1]);
+      return;
+    }
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && pages().length > 1 && !inMenu) {
       e.preventDefault();
       goToPage(currentPage() + (e.key === 'ArrowRight' ? 1 : -1), true);
@@ -2662,7 +2824,8 @@
       $$('.os-remove, .os-resize', c).forEach(function (n) { n.remove(); });
       $$('[id]', c).forEach(function (n) { n.removeAttribute('id'); });
       ['id', 'hidden', 'style', 'aria-expanded'].forEach(function (a) { c.removeAttribute(a); });
-      c.classList.remove('is-placeholder', 'is-drop-target', 'os-at-1', 'os-at-3', 'os-at-5', 'os-at-7');
+      c.classList.remove('is-placeholder', 'is-drop-target');
+      setCell(c, null);
       c.setAttribute('tabindex', '-1');
       c.setAttribute('data-drawer-place', placeOf(el));
       drawerGrid.appendChild(c);

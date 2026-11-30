@@ -61,6 +61,10 @@ jobs:
         # The GitHubActions logger shows every failed test as an annotation of the run (and in the summary of a pull request).
         run: dotnet test MatOS.slnx -c Release --no-build --verbosity normal --logger GitHubActions
 
+      - name: Test the rules of the home screen's cells
+        # js/home-grid.js is plain JavaScript the browser runs; its rules (placing, moving aside, another number of columns) are tested with node's own runner.
+        run: node --test tests/js/home-grid.test.js
+
       - name: Resolve version string
         id: appver
         shell: bash

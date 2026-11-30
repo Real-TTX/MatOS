@@ -167,16 +167,27 @@
    up without a lonely column at the end of a row. The things take their places in their order (no back-filling of a hole by a later icon: that wedged
    icons between widgets); js/os.js starts a widget that follows icons on a row of its own, or at least on a pair of columns (os-at-N). */
 .os-home { flex: 1 1 auto; min-height: 0; width: 100%; max-width: 1120px; margin: 0 auto; padding: 30px 28px 0; display: flex; flex-direction: column; gap: 22px; }
-.os-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: 118px; gap: 20px 16px; }
-@media (max-width: 999px) { .os-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.os-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: 118px; gap: 20px 16px; --os-cols: 8; }
+@media (max-width: 999px) { .os-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); --os-cols: 6; } }
 .os-w2 { grid-column: var(--os-at, auto) / span 2; }
 .os-w2x2 { grid-column: var(--os-at, auto) / span 2; grid-row: span 2; }
 .os-w4x2 { grid-column: var(--os-at, auto) / span 4; grid-row: span 2; }
 .os-page > .os-app { grid-column-start: var(--os-at, auto); }
+/* The cell of a thing on its screen (free positioning, js/os.js flow() and js/home-grid.js): os-at-N its column, os-row-N its row (classes, never a style). */
+.os-page > [data-home-key] { grid-row-start: var(--os-row, auto); }
+.os-page > .os-w2x2, .os-page > .os-w4x2 { grid-row: var(--os-row, auto) / span 2; }
 .os-at-1 { --os-at: 1; }
+.os-at-2 { --os-at: 2; }
 .os-at-3 { --os-at: 3; }
+.os-at-4 { --os-at: 4; }
 .os-at-5 { --os-at: 5; }
+.os-at-6 { --os-at: 6; }
 .os-at-7 { --os-at: 7; }
+.os-at-8 { --os-at: 8; }
+.os-row-1 { --os-row: 1; } .os-row-2 { --os-row: 2; } .os-row-3 { --os-row: 3; } .os-row-4 { --os-row: 4; } .os-row-5 { --os-row: 5; }
+.os-row-6 { --os-row: 6; } .os-row-7 { --os-row: 7; } .os-row-8 { --os-row: 8; } .os-row-9 { --os-row: 9; } .os-row-10 { --os-row: 10; }
+.os-row-11 { --os-row: 11; } .os-row-12 { --os-row: 12; } .os-row-13 { --os-row: 13; } .os-row-14 { --os-row: 14; } .os-row-15 { --os-row: 15; }
+.os-row-16 { --os-row: 16; } .os-row-17 { --os-row: 17; } .os-row-18 { --os-row: 18; } .os-row-19 { --os-row: 19; } .os-row-20 { --os-row: 20; }
 
 /* A widget: glass on the picture, like on a phone. The same inside spacing everywhere: the heading on top, the value below it, the line at the foot. */
 .os-widget {
@@ -521,7 +532,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-has-window .os-windows::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: var(--os-safe-top); background: var(--os-window-bg); }
   .os-menu--brand { left: 8px; right: 8px; max-width: none; }
   .os-home { padding: calc(14px + var(--os-safe-top)) 18px 0; gap: 18px; }
-  .os-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 98px; gap: 14px 10px; }
+  .os-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 98px; gap: 14px 10px; --os-cols: 4; }
   .os-app { padding-top: 4px; gap: 6px; }
   .os-app__icon { width: 60px; height: 60px; }
   .os-app__label { font-size: 11.5px; }
