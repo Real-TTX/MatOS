@@ -309,7 +309,7 @@ public static partial class CatalogParser
             }
 
             var kind = CatalogFolder.Guess(mounts);
-            var folder = new CatalogFolder { Volume = volume, Name = volume, Kind = kind, Purpose = CatalogFolder.Describe(kind, mounts) };
+            var folder = new CatalogFolder { Volume = volume, Name = CatalogFolder.NameOf(volume), Kind = kind, Purpose = CatalogFolder.Describe(kind, mounts) };
             folder.Mounts.AddRange(mounts);
             app.Folders.Add(folder);
         }

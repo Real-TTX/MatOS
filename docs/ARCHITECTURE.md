@@ -540,7 +540,7 @@ list of its own, it asks `/api/v1/volumes` (MatDock apiVersion 9, branch `featur
 
 - **Every volume of an app, at install** (owner, 2026-11-30: *"I want to see which volumes an app creates when I install it, and assign others, an SMB drive for
   example"*). Every named volume of an entry's compose file that a service mounts and that is not external is a **data folder** (`CatalogParser.ReadFolders`): the
-  ones the entry names in `folders` keep its words (docs/CATALOG.md "Data folders"), every other one is found by MatOS, named as the volume and described by where it
+  ones the entry names in `folders` keep its words (docs/CATALOG.md "Data folders"), every other one is found by MatOS, named after its volume (`db-data` is *Db data*) and described by where it
   is mounted (`CatalogFolder.Guess`: a database, settings, logs, backups, media, files, a cache, data; *The database of db.*). An engine (`core`) keeps only the folders
   it names. The store page of an app has a fold **Storage** (`_DataFolders`): each volume with what it is for and where it is inside the app, on **a new volume of its
   own** (the default), **a volume of MatOS** (on this machine or a share), **another volume of this machine no app owns** (left over from an app that was removed), or

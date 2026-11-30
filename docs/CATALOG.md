@@ -104,7 +104,7 @@ volumes:
 Some apps keep files the person wants elsewhere: the photos of a photo app on the NAS, the documents of a file app on a bigger disk. **Every** named volume of the
 compose file that a service mounts (not an `external` one) is a data folder that the store page (*Storage*) and the app's page *Data folders* offer to put on a
 **volume of MatOS** (made under *Volumes*: on this machine, an SMB share or an NFS share), on a volume an app of MatOS left behind, or on a new share made right there
-(docs/ARCHITECTURE.md "Volumes and the file explorer"). Without `folders` MatOS names such a volume by its key and guesses what it holds from where it is mounted
+(docs/ARCHITECTURE.md "Volumes and the file explorer"). Without `folders` MatOS names such a volume after its key (`db-data` is *Db data*) and guesses what it holds from where it is mounted
 (*The database of db.*); `folders` gives it the words of the entry (an engine, `core: true`, offers only the folders it names):
 
 - `volume`: a key of the top-level `volumes` of the compose file, mounted by at least one service (short `wiki-files:/path` or long `{type: volume, source, target}`);

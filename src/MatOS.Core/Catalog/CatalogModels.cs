@@ -342,6 +342,13 @@ public sealed class CatalogFolder
         return FolderKind.Data;
     }
 
+    /// <summary>The name of a folder MatOS found itself, from the key of its volume: <c>db-data</c> is <c>Db data</c>.</summary>
+    public static string NameOf(string volume)
+    {
+        var words = (volume ?? string.Empty).Replace('_', ' ').Replace('-', ' ').Replace('.', ' ').Trim();
+        return words.Length == 0 ? volume ?? string.Empty : char.ToUpperInvariant(words[0]) + words[1..];
+    }
+
     /// <summary>The sentence of a folder MatOS found itself: what it holds and of which service (<c>The database of db.</c>).</summary>
     public static string Describe(FolderKind kind, IReadOnlyCollection<string> mounts)
     {

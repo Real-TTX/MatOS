@@ -72,7 +72,9 @@ public class VolumeTests
         Assert.Equal(["library", "inbox", "data"], app.Folders.Select(f => f.Volume).ToArray());
         Assert.Equal([true, true, false], app.Folders.Select(f => f.Declared).ToArray());
         var data = app.Folders[2];
-        Assert.Equal(("data", "The data of web.", FolderKind.Data, false), (data.Name, data.Purpose, data.Kind, data.ReadOnly));
+        Assert.Equal(("Data", "The data of web.", FolderKind.Data, false), (data.Name, data.Purpose, data.Kind, data.ReadOnly));
+        Assert.Equal("Db data", CatalogFolder.NameOf("db-data"));
+        Assert.Equal("Matphoto photos", CatalogFolder.NameOf("matphoto_photos"));
         Assert.Equal(["web:/data"], data.Mounts);
         var library = app.Folders[0];
         Assert.Equal(("library", "Photo library", "Where the photos are.", false), (library.Volume, library.Name, library.Purpose, library.ReadOnly));

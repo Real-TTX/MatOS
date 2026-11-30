@@ -191,9 +191,11 @@ With more nodes there is a tab per node.
 
 ### Volumes and files
 
-| Volumes | The file explorer | A preview |
+| Volumes | The file manager | A preview |
 |---|---|---|
-| ![Volumes: your own and those of the apps, with kind, app, users and size](docs/images/volumes.png) | ![The file explorer of a volume: folders and files, upload, new folder](docs/images/files.png) | ![The preview of a picture in the file explorer](docs/images/files-preview.png) |
+| ![Volumes: your own and those of the apps, with kind, who uses them and size](docs/images/volumes.png) | ![The file manager: the volumes as a tree, a folder as a list, upload, new folder, the bin](docs/images/files.png) | ![The preview of a picture in the file manager](docs/images/files-preview.png) |
+
+![The storage of an app in the store: each volume it makes, where it is inside the app, and further folders](docs/images/install-storage.png)
 
 A volume on this machine or a network share (SMB, NFS) of your NAS, tested before it is saved. Every volume of an app can go there, at the install or later, and
 an app can see further folders of yours. The file manager uploads (also whole folders, in parts), downloads (a folder as a zip), copies and moves by dragging, keeps

@@ -19,6 +19,7 @@
   var PART = parseInt(fm.getAttribute('data-part'), 10) || 16777216;
   var MAX = parseInt(fm.getAttribute('data-max'), 10) || 0;
   var lang = document.documentElement.lang || navigator.language || 'en';
+  var touch = window.matchMedia('(pointer: coarse)');
 
   var el = {
     tree: $('#fm-tree'),
@@ -1119,6 +1120,8 @@
     if (act2) { act(act2.getAttribute('data-fm-act')); return; }
     var n = e.target.closest('[data-fm-item]');
     if (!n) { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) { state.chosen.clear(); syncChosen(); } return; }
+    // A touch screen has no double click: a tap opens (its check chooses).
+    if (touch.matches && !e.ctrlKey && !e.metaKey && !e.shiftKey && state.mode !== 'bin') { open(state.entries[indexOf(n)]); return; }
     choose(indexOf(n), e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'one');
   });
 

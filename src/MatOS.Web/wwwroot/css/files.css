@@ -84,6 +84,18 @@
   .mv-fm.is-side-open .mv-fm__side .mat-tree { display: block; }
   .mv-fm__tools .mat-btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .mv-fm__search { flex-basis: 100%; }
+  /* A phone does not double-click: a tap opens, so the bar of the chosen need not keep its place. */
+  .mv-fm__bulk.is-idle { display: none; }
+}
+
+/* Under 720 px the toolkit makes a row of a table a card of label and value; a file is one line instead: its check, its icon and name, its size. */
+@media (max-width: 720px) {
+  .mv-fm__table tr.mv-fm__row { display: flex; align-items: center; gap: var(--mat-space-3); }
+  .mv-fm__table tr.mv-fm__row > td { width: auto; padding: 0; }
+  .mv-fm__table tr.mv-fm__row > td::before { content: none; }
+  .mv-fm__table tr.mv-fm__row > td.mv-fm__name { flex: 1 1 auto; min-width: 0; justify-content: flex-start; align-items: center; text-align: left; }
+  .mv-fm__table tr.mv-fm__row > td.mat-table__select { width: auto; flex: none; }
+  .mv-fm__table tr.mv-fm__row > td.mat-num { flex: none; white-space: nowrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {
