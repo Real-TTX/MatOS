@@ -346,7 +346,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-dock__app:hover { transform: scale(1.1) translateY(-3px); }
   .os-dock__app:active { transform: scale(.94); }
 }
-.os .os-dock__app[data-tip]::after {
+.os .os-dock__app[data-tip]::after, .os .os-dock__all[data-tip]::after {
   bottom: calc(100% + 14px); padding: 5px 10px; border-radius: 8px;
   background: var(--os-tip); color: var(--os-tip-fg);
   -webkit-backdrop-filter: var(--os-blur); backdrop-filter: var(--os-blur);
@@ -593,7 +593,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-engine { min-height: 28px; padding: 1px 8px; }
   .os-engine .mv-appicon { width: 22px; height: 22px; border-radius: 6px; }
   .os-engine__name { font-size: 13.5px; }
-  /* a phone: the dock alone at the bottom, like a phone; the search is the key / of a keyboard, which a phone has not */
+  /* a phone: the dock alone at the bottom, like a phone (a swipe up or the button of the dock opens All apps, which has its own search) */
   .os-search { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .os-folder, .os-folder__panel { animation: none; } }
@@ -612,12 +612,6 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 }
 .os-pages::-webkit-scrollbar { display: none; }
 .os-page { flex: 0 0 100%; min-width: 0; align-content: start; scroll-snap-align: start; }
-/* the search: the apps of all pages in one grid */
-.os-pages.is-searching { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: 118px; gap: 20px 16px; grid-auto-flow: dense; align-content: start; overflow-x: hidden; overflow-y: auto; }
-@media (max-width: 999px) { .os-pages.is-searching { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
-.os-pages.is-searching > .os-page { display: contents; }
-/* the search has its own grid: the places of the pages (os-at-N, js/os.js) do not count there */
-.os-pages.is-searching > .os-page > * { --os-at: auto; }
 /* the things of a page do not take a selection of text: a press drags them */
 .os-page > [data-home-key] { -webkit-user-select: none; user-select: none; }
 .os-hidden { display: none; }
@@ -680,7 +674,6 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 @media (max-width: 700px) {
   /* a phone: the edge of the screen is the edge of the strip (a shadow cut there is the screen's own edge) */
   .os-pages { margin: -14px -18px -56px; padding: 14px 18px 56px; scroll-padding: 0 18px; }
-  .os-pages.is-searching { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 98px; gap: 14px 10px; }
   .os-remove { left: calc(50% - 40px); }
   .os-editbar__btn { padding: 0 10px; }
 }
@@ -861,3 +854,85 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-gallery .os-gallery__size { font-size: 11px; padding: 0 2px; }
 }
 @media (prefers-reduced-motion: reduce) { .os-gallery, .os-gallery__panel { animation: none; } }
+
+/* ---- All apps: the button in the dock, and the drawer, a sheet of glass that slides up over the veiled screen (js/os.js openDrawer) ----
+   The button's glyph is the grid of dots of a phone. The sheet fills the screen below a strip of the veil, its content a column in the middle of a large screen;
+   every app in one grid, A to Z, drawn like the apps of a folder (no label shadow on the glass). */
+.os-dock__all {
+  position: relative; flex: none; display: grid; place-items: center; width: 56px; height: 56px; padding: 0;
+  border: 1px solid var(--os-glass-line); border-radius: 22.5%; background: var(--os-tile); color: var(--os-fg);
+  box-shadow: var(--os-shadow-icon); cursor: pointer;
+  transition: transform .26s var(--os-spring), background-color .15s; transform-origin: 50% 100%; -webkit-tap-highlight-color: transparent;
+}
+.os-dock__all:hover { background: var(--os-glass-strong); }
+.os-dock__all:active { transform: scale(.92); }
+.os-dock__all:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) {
+  .os-dock__all:hover { transform: scale(1.1) translateY(-3px); }
+  .os-dock__all:active { transform: scale(.94); }
+}
+.os-dock__dots { width: 26px; height: 26px; background: radial-gradient(circle, var(--os-fg) 2.3px, transparent 2.9px) 0 0 / 33.333% 33.333%; opacity: .78; }
+.os-dragging .os-dock__all:hover, .os-editing .os-dock__all:hover { transform: none; }
+.os-dock__app.os-app--absent > .mv-appicon { filter: grayscale(1); opacity: .55; }
+
+.os-drawer {
+  position: fixed; inset: 0; z-index: 58; display: flex; flex-direction: column; padding-top: calc(var(--os-status-h) + 12px);
+  background: var(--os-scrim); -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3);
+  animation: os-fade .24s ease both;
+}
+.os-drawer[hidden] { display: none; }
+.os-drawer.is-closing { animation: os-fade-out .24s ease both; pointer-events: none; }
+.os-drawer__sheet {
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 14px;
+  padding: 10px max(24px, calc((100% - 1100px) / 2)) calc(16px + env(safe-area-inset-bottom));
+  border: 1px solid var(--os-glass-line); border-bottom: 0; border-radius: 30px 30px 0 0;
+  background: var(--os-folder-bg); color: var(--os-fg);
+  -webkit-backdrop-filter: var(--os-blur); backdrop-filter: var(--os-blur); box-shadow: var(--os-shadow-lift);
+  animation: os-drawer-up .36s var(--os-ease) both;
+}
+.os-drawer.is-closing .os-drawer__sheet { animation: os-drawer-down .24s cubic-bezier(.4, 0, 1, 1) both; }
+.os-drawer__sheet.is-settling { transition: transform .22s var(--os-ease); }
+.os-drawer__grip { flex: none; width: 40px; height: 5px; border-radius: 3px; background: var(--os-fg); opacity: .28; }
+.os-drawer__head { flex: none; display: flex; align-items: center; gap: 14px; width: 100%; }
+.os-drawer__title { flex: none; margin: 0; font: 700 22px var(--os-font); letter-spacing: -.01em; color: var(--os-fg); }
+.os-drawer__search {
+  flex: 1 1 auto; display: flex; align-items: center; gap: 8px; max-width: 460px; height: 38px; margin: 0 auto; padding: 0 8px 0 14px;
+  border-radius: 19px; background: var(--os-hover); color: var(--os-fg-soft); cursor: text; transition: background-color .15s, box-shadow .15s;
+}
+.os-drawer__search:focus-within { background: var(--os-glass-strong); color: var(--os-fg); box-shadow: 0 0 0 3px var(--os-snap); }
+.os-drawer__search .mat-icon { flex: none; font-size: 15px; }
+.os-drawer__search input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--os-fg); font: 500 15px var(--os-font); }
+.os-drawer__search input::placeholder { color: var(--os-fg-soft); }
+.os-drawer__close { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--os-hover); color: var(--os-fg); cursor: pointer; }
+.os-drawer__close:hover { background: var(--os-tint); }
+.os-drawer__grid {
+  flex: 1 1 auto; min-height: 0; width: 100%; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: 112px; gap: 14px 16px; align-content: start;
+  padding: 6px 4px 12px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+@media (max-width: 999px) { .os-drawer__grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.os-drawer__grid > .os-app { color: var(--os-fg); -webkit-user-select: none; user-select: none; touch-action: pan-y; }
+.os-drawer__grid .os-app__label { text-shadow: none; }
+.os-drawer__grid > .os-app.is-running::after { background: var(--os-fg); box-shadow: none; }
+.os-drawer__none { margin: 0; padding: 24px 0; color: var(--os-fg-soft); font-size: 14px; }
+.os-drawer__none[hidden] { display: none; }
+.os-drawer__hint { flex: none; margin: 0; color: var(--os-fg-soft); font-size: 12.5px; text-align: center; }
+@keyframes os-drawer-up { from { opacity: 0; transform: translateY(38vh); } 35% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes os-drawer-down { to { opacity: 0; transform: translateY(30vh); } }
+@keyframes os-fade-out { to { opacity: 0; } }
+@media (max-width: 700px) {
+  .os-dock__all { width: 60px; height: 60px; }
+  .os-drawer { padding-top: calc(var(--os-status-h) + 6px); }
+  .os-drawer__sheet { gap: 12px; padding: 8px 14px calc(12px + env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; }
+  .os-drawer__head { flex-wrap: wrap; gap: 10px; }
+  .os-drawer__title { font-size: 20px; }
+  .os-drawer__close { margin-left: auto; }
+  .os-drawer__search { order: 3; flex: 1 1 100%; max-width: none; }
+  .os-drawer__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 100px; gap: 12px 10px; padding: 4px 0 10px; }
+  /* a finger has no right click: holding an app shows its menu and lets it be dragged */
+  .os-drawer__hint { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .os-drawer, .os-drawer.is-closing, .os-drawer__sheet, .os-drawer.is-closing .os-drawer__sheet { animation: none; }
+  .os-drawer__sheet.is-settling, .os-dock__all { transition: none; }
+  .os-dock__all:hover { transform: none; }
+}

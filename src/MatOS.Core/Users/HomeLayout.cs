@@ -8,7 +8,7 @@ namespace MatOS.Core.Users;
 /// the size they chose for a widget, the apps they keep in the dock (<see cref="Dock"/>) and the folders they made (<see cref="Folders"/>). A key names one thing of
 /// the home screen (<c>w:today</c>, <c>a:matdrive</c>, <c>a:matdrive/files</c>, <c>w:matdrive/storage</c>, <c>s:jobs</c>, <c>f:system</c>, a folder of the
 /// person's <c>f:&lt;id&gt;</c>); the home screen makes them, this class only keeps their order. What a layout does not know (an app installed since) joins the
-/// end of the first page; what is gone from the screen (an app removed) drops out of it. A layout of before the dock and the folders reads as one without them.
+/// end of the first page, unless it starts off the screen (the drawer All apps has it: <see cref="Arrange"/>); what is gone from the screen (an app removed) drops out of it. A layout of before the dock and the folders reads as one without them.
 /// </summary>
 public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pages, IReadOnlyList<string> Hidden, IReadOnlyDictionary<string, string> Sizes)
 {
@@ -184,7 +184,12 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
     /// that are still there (an app in a folder is on no page), their pages without what is no longer there and without empty pages, what is new at the end of the
     /// first page, and what they took off the screen. A folder stays when its apps are gone (the person deletes it). Always at least one page.
     /// </summary>
-    public ArrangedHome Arrange(IReadOnlyList<string> keys)
+    /// <param name="keys">Everything there is, in the order of the home screen as it comes.</param>
+    /// <param name="offScreen">
+    /// What starts off the screen (the parts of MatOS of the dock, the engines): while the person never put it anywhere it is in <see cref="ArrangedHome.Spare"/>,
+    /// in the drawer All apps, instead of joining the first page. Once placed (a page, a folder, taken off the screen) it is the person's like anything else.
+    /// </param>
+    public ArrangedHome Arrange(IReadOnlyList<string> keys, IReadOnlyCollection<string>? offScreen = null)
     {
         var present = new HashSet<string>(keys, StringComparer.Ordinal);
         var placed = new HashSet<string>(StringComparer.Ordinal);
@@ -201,6 +206,8 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
             .ToList();
 
         var added = keys.Concat(folders.Select(f => f.Key)).Where(placed.Add).ToList();
+        var spare = offScreen is null ? [] : added.Where(offScreen.Contains).ToList();
+        added.RemoveAll(spare.Contains);
         if (pages.Count == 0)
         {
             pages.Add(added);
@@ -210,7 +217,7 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
             pages[0].AddRange(added);
         }
 
-        return new ArrangedHome(pages.Select(p => (IReadOnlyList<string>)p).ToList(), hidden) { Folders = folders };
+        return new ArrangedHome(pages.Select(p => (IReadOnlyList<string>)p).ToList(), hidden) { Folders = folders, Spare = spare };
     }
 
     /// <summary>
@@ -264,8 +271,14 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
 /// <summary>A folder the person made on the home screen: its key (<c>f:&lt;id&gt;</c>, its place on a page), its name and the keys of the apps in it, in order.</summary>
 public sealed record HomeFolder(string Key, string Name, IReadOnlyList<string> Items);
 
-/// <summary>The home screen as the person arranged it: the keys of each page in order, the keys they took off the screen, and their folders with what is in them.</summary>
+/// <summary>
+/// The home screen as the person arranged it: the keys of each page in order, the keys they took off the screen, their folders with what is in them, and what
+/// waits off the screen because it starts there (<see cref="Spare"/>).
+/// </summary>
 public sealed record ArrangedHome(IReadOnlyList<IReadOnlyList<string>> Pages, IReadOnlyList<string> Hidden)
 {
     public IReadOnlyList<HomeFolder> Folders { get; init; } = [];
+
+    /// <summary>What starts off the screen and the person never placed (in the order of the keys): only in the drawer All apps (and the dock, if it is kept there).</summary>
+    public IReadOnlyList<string> Spare { get; init; } = [];
 }

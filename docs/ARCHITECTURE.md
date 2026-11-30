@@ -799,7 +799,7 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
 - **Pages that belong to the whole tab** (sign-in, a shared link, an error: `_Bare`, `<html data-top-level>`) leave the window; a link to `/` inside it puts the window away, and a page that
   lands on the home screen closes it. Opened directly (a new tab), every page still has the shell of the toolkit with its menu.
 - **Everything is an app.** The parts of MatOS (`Support/Launcher.cs`): Activity and Users on the screen, Store, Apps, Backups and Settings in the dock as it comes (a user gets
-  Apps and the account). An installed app opens in a new tab by default (its own address); its menu (a right click, a long press) opens it in the window instead
+  Apps and the account); each of them, and each engine, is in *All apps* and can be put on the screen or into the dock. An installed app opens in a new tab by default (its own address); its menu (a right click, a long press) opens it in the window instead
   (`/Apps/Open`, which falls back to a button when the app forbids a frame) and can make that its default in this browser (localStorage).
 - **The engines are part of the system**, not apps between the others: a widget with the five and their state (from Docker), and the folder *System* with them as apps.
   An engine opens its own window in MatOS (`/Engines?id=`, `Support/EngineOverview.cs`): its state and version (its API), what it keeps for MatOS and which of
@@ -824,7 +824,7 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   the answer the browser gets: the app's own headers with those of the route applied (`FrameHeaders.Through`, also *Allow embedding*), because the route's
   public address cannot be reached from inside Docker.
 - **Widgets** are cards in the grid of the apps (two cells, or two by two): today (the time, the greeting: the page's h1), the engines, apps running, the last backup
-  (amber after seven days or with none), the activity, Docker. The search above the dock narrows the apps (key `/`, Enter opens the first); the widgets step aside.
+  (amber after seven days or with none), the activity, Docker. The search above the dock is the way into *All apps*: what is typed there opens the drawer searching for it (key `/`).
 - **The wallpaper** is a picture of the account (`User.Wallpaper`, the claim `matos:wallpaper`, `Core/Users/Wallpapers.cs`, the tab *Home screen* of the account).
   The default is *Orbit*, the planet of the logo, light or dark with the theme; Earth, Jungle, Lagoon and Mountains are views from above; Dawn, Coast, Dunes, City, Forest and Aurora are scenes at eye level,
   Nebula and Marble the sky and an abstract one (the motifs of the first MatOS, drawn again: `scripts/wallpapers/scenes.js`); *None* is the plain background.
@@ -843,12 +843,12 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
 - **The person arranges it, the account keeps it** (`js/os.js`, `Core/Users/HomeLayout.cs`, `User.HomeLayout` as JSON, `PUT` / `DELETE /api/home` with the anti-forgery token
   in the header `RequestVerificationToken`). Every thing of the home screen has a key (`w:today`, `w:<slug>/<widget>`, `a:<slug>`, `a:<slug>/<launcher>`, `s:jobs`, `f:system`, a folder of the person's `f:<id>`;
   `IndexModel.ArrangeAsync`); the layout is the pages with their keys in order, the keys taken off the screen, the size chosen for a widget, the dock and the folders. The page draws it as the
-  person left it: what is new (an app installed since) joins the end of the first page, what is gone drops out, an empty page goes, and a layout that cannot be read is the
+  person left it: what is new (an app installed since) joins the end of the first page (unless it starts off the screen: the parts of MatOS of the dock and the engines, see *All apps*), what is gone drops out, an empty page goes, and a layout that cannot be read is the
   home screen as it comes. What is off the screen is drawn out of sight (`.os-hidden`), so that it comes back without a reload.
   - **A right click everywhere** (a long press on a touch screen; Shift with the right click is the browser's own menu, a field keeps the browser's menu): an app (open, its quick
     actions, details), a widget (open it or the row under the pointer, its size: small, medium, wide as far as it offers them), every thing of a page (one place back or on,
     to another page or a new one, off the screen, edit the home screen), the dock, the bar of a window and its icon in the dock (back, reload, a tab, fill the screen, a half, put away, close, close all) and the empty screen
-    (edit, add a page, show again what is off it, the wallpaper, the store and the settings for an administrator, reload, reset).
+    (edit, add a page, add a widget, All apps, show again what is off it, the wallpaper, the store and the settings for an administrator, reload, reset).
   - **Dragging**: the mouse drags a thing at once (a copy follows the pointer, the others glide out of the way); a finger drags while editing, else it swipes the pages.
     Waiting at the edge of the screen or over a dot turns the page and takes the thing along; past the last page a new one begins.
   - **The home screen never scrolls**: it is exactly the window (status bar, pages, dock). A page shows what fits on the screen; the first thing that reaches below it and all
@@ -857,7 +857,7 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     (`os-at-N`). The home screen as it comes (`data-os-default`, the person never arranged it) lets later things fill what is left of a full screen before the next page
     begins; the person's own order is never changed. The account keeps the person's pages, not the screens, so the same arrangement fits a phone and a large screen; a new size of the window lets them flow again.
   - **Pages** side by side, a sideways strip that snaps (`.os-pages`, `.os-page`): a swipe, the dots, the arrow keys. A reload (the home screen refreshes itself) comes back to
-    the same page; it waits while the person edits or drags (`os-hold`). The search shows the apps of all pages in one grid.
+    the same page; it waits while the person edits or drags (`os-hold`).
   - **Editing** ("Edit the home screen"): the things wiggle, each has a minus that takes it off the screen (Delete does it by keyboard), a widget that offers more than one
     size has a size handle at its lower right (dragged, it takes the nearest size: two columns or four, one row or two, among those it offers; a click or Enter takes the
     next one; `sizeFor()` in `js/os.js`), the bar instead of the search has *Add a page*, *Add a widget*, *Show again* (apps and folders) and *Done*; a tap beside the
@@ -890,13 +890,32 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     `folders`: `{key: "f:<id>", name, items}` (`HomeFolder`; 1 to 40 characters, no control character; at most 60); an app in a folder is on no page (`HomeLayout.Arrange`),
     an app that is gone drops out of its folder. The tile is a thing of a page (`f:<id>`, `HomeKind.UserFolder`: moved, taken off the screen, shown again like the
     others), the panel (`data-folder-key`, its id `os-folder-u-<id>`) holds the apps as things (`data-home-key`), so they keep their menu, the dock and editing (they
-    wiggle and have a minus); `paintFolder()` draws the small icons of the first nine on the tile. The search finds a folder by its name and the names of its apps.
+    wiggle and have a minus); `paintFolder()` draws the small icons of the first nine on the tile. *All apps* lists the apps of a folder as apps.
+  - **All apps** (the owner's wish of 2026-11-30: "when I take things out of the dock, I want *All apps* like on Android, which comes in animated, where I see all the
+    buttons and get them back onto the desktop or the dock"; like the app drawer of a phone): the drawer (`#os-drawer`, `openDrawer()` in `js/os.js`) has every app the
+    person may use in one grid, A to Z, with a search on top, wherever the app is: on a page, in a folder, in the dock, off the screen, or never placed. Its entries are
+    copies of the app things of the home screen (their `data-home-key`, icon, `data-window` and menu), painted when it opens, so it is always as the home screen is
+    and needs no list of its own. It opens from the button in the dock (left of the apps kept there; the grid of dots of a phone, drawn in `os.css`), a swipe up on the
+    home screen (touch), the search above the dock (what is typed goes on in the drawer's search), and *All apps* in the menu of MatOS and of the screen. It slides up as
+    a sheet of glass over the veiled screen (no motion with `prefers-reduced-motion`) and closes with Escape (a search with text is cleared first), a swipe down from
+    the top of its grid or its head, a click beside the apps (the veil, the sheet around the grid, below the last row), Back (opening it is a step of the tab's
+    history with the same address; closing it otherwise takes that step back), and when an app opens from it. The keys: down from the search into the grid, the
+    arrows in it (one app holds the Tab), up from the first row back to the search, Enter in the search opens the first app; Tab stays in the drawer.
+    A click opens an app in its window as everywhere. **Dragged out** (the mouse at once; a finger holds it first, which shows its menu, and then drags) the drawer goes
+    and the app's own thing follows the pointer over the page that is seen, as any dragged thing: let go on the page it is there (out of the folder it was in), on
+    the dock it is kept there and stays where it was, on another app it makes a folder, Escape puts it back. **Its menu** (a right click, a long press): *Add to home
+    screen* (an app that is not on the screen: at the end of the page that is seen) or *Show on the home screen* (its page, or its folder opened), *Keep in Dock*
+    (a tick), then the entries of every app (*Open*, *Open in a new tab*, its quick actions, *Details*). The parts of MatOS of the dock as it comes (Store, Apps,
+    Backups, Settings; a user's Apps and Account) and the engines (`a:<slug>`, `HomeKind.EngineApp`; the folder *System* keeps them as well) are things of the home
+    screen now that **start off the screen**: `HomeLayout.Arrange(keys, offScreen)` puts those it never saw into `ArrangedHome.Spare` instead of the first page
+    (drawn out of sight in `data-os-spare`, never sent back in `hidden`); once the person places one (a page, a folder, or takes it off the screen) it is theirs like
+    anything else, and an engine can be kept in the dock. Old layouts load as they are. *Show again* stays for what the person took off the screen.
 - **The menu of MatOS** (the owner's wish of 2026-11-29: "click the MatOS icon top left, like on macOS, and see Settings etc."): the logo and the name in the status bar
   (`.os-status__brand`, the planet of `img/logo.svg`) open a menu of the shell's own look (`#os-brand-menu`, `data-os-menu` like the person's): its head with the version,
   *About MatOS* (a small dialog: the planet, the version, the name, where the updates stand, a way to them), *Settings* with its parts in a submenu beside it (General,
   Address, Engines, Nodes, Updates, System; People, Volumes, the setup wizard; opened by the pointer resting on it, a click or the right arrow, the left arrow or Escape
   goes back), *Updates* (a red badge, and a dot on the logo, while an update waits: `UpdateSettings.Notice`), the store, Activity (the number running), the Task
-  Manager and the backups, then *Show the desktop* and *Close all windows* while there are windows, *Edit the home screen*, and *Sign out*. A user has the account
+  Manager and the backups, then *Show the desktop* and *Close all windows* while there are windows, *All apps*, *Edit the home screen*, and *Sign out*. A user has the account
   and the apps instead of the settings. Every page opens in a window (`data-window`); the arrow keys, Home and End move in it, Escape closes it. On a phone (the owner's wish of 2026-11-29) the
   planet alone stands left of the clock and opens the same menu, as wide as the screen; the settings open just below their entry there (no room beside it).
 

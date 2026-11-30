@@ -33,8 +33,9 @@
         return new HtmlString(html);
     }
 
-    // An engine as an app: it opens its own window in MatOS (the engines do not allow a frame); its own pages are in its menu (a new tab).
-    IHtmlContent EngineApp(IndexModel.EngineTile en)
+    // An engine as an app: it opens its own window in MatOS (the engines do not allow a frame); its own pages are in its menu (a new tab). In the folder System it is
+    // that folder's; as a thing of the home screen (item: a page, off the screen, the drawer All apps) it carries its key.
+    IHtmlContent EngineApp(IndexModel.EngineTile en, IndexModel.HomeItem? item = null)
     {
         var row = en.Row;
         var state = en.Status?.Text ?? "Not installed";
@@ -44,7 +45,7 @@
         var tab = row.OpenUrl is null ? string.Empty : $" data-tab=\"{Ui.Encode(row.OpenUrl)}\"";
         var icon = string.IsNullOrEmpty(row.Catalog.Icon) ? string.Empty : $"<img src=\"/img/apps/{Ui.Encode(row.Catalog.Icon)}\" alt=\"\" />";
         return new HtmlString(
-            $"<a class=\"os-app{(row.App is null ? " os-app--absent" : string.Empty)}\" href=\"{row.Window}\" data-window=\"{row.Window}\"{tab}{details} data-title=\"{Ui.Encode(row.Catalog.Name)}\" data-name=\"{Ui.Encode(row.Catalog.Name.ToLowerInvariant())}\" title=\"{Ui.Encode(row.Catalog.Name)} · {Ui.Encode(state)}\">" +
+            $"<a class=\"os-app{(row.App is null ? " os-app--absent" : string.Empty)}\" href=\"{row.Window}\" data-window=\"{row.Window}\"{tab}{details} data-title=\"{Ui.Encode(row.Catalog.Name)}\" data-name=\"{Ui.Encode(row.Catalog.Name.ToLowerInvariant())}\" title=\"{Ui.Encode(row.Catalog.Name)} · {Ui.Encode(state)}\"{(item is null ? string.Empty : Home(item).ToString())}>" +
             $"<span class=\"os-app__icon\"><span class=\"mv-appicon\" aria-hidden=\"true\">{icon}</span>" +
             (badge is null ? string.Empty : $"<span class=\"{badgeCss}\">{Ui.Icon(badge)}</span>") +
             $"</span><span class=\"os-app__label\">{Ui.Encode(row.Catalog.Name)}</span><span class=\"mat-sr-only\">{Ui.Encode(state)}</span></a>");
@@ -301,6 +302,10 @@
                 </button>
                 break;
 
+            case Kind.EngineApp:
+                @EngineApp((IndexModel.EngineTile)item.Data!, item)
+                break;
+
             case Kind.UserFolder:
                 {
                     @* A folder the person made: the small icons of its apps are drawn by js/os.js from its panel (paintFolder), which it opens like the folder System. *@
@@ -325,6 +330,17 @@
                 {
                     <span class="os-count">@count<span class="mat-sr-only"> @app.CountLabel</span></span>
                 }
+            </a>
+            return;
+        }
+
+        if (d.Data is IndexModel.EngineTile en)
+        {
+            var row = en.Row;
+            var state = en.Status?.Text ?? "Not installed";
+            <a class="os-dock__app@(row.App is null ? " os-app--absent" : null)" href="@row.Window" data-window="@row.Window" data-tab="@row.OpenUrl" data-details="@(row.App is null ? null : $"/Apps/Details?id={row.App.Id}")"
+               data-title="@row.Catalog.Name" data-sub="@state" data-dock-key="@d.Key" data-tip="@row.Catalog.Name" aria-label="@row.Catalog.Name, @state">
+                <app-icon name="@row.Catalog.Name" icon="@row.Catalog.Icon" />
             </a>
             return;
         }
@@ -458,6 +474,36 @@
     }
 </div>
 
+@* What starts off the home screen and was never placed (the parts of MatOS of the dock, the engines): out of sight too, so that the drawer All apps lists it and
+   puts it on a page without a reload. It is in no layout until the person places it (HomeLayout.Arrange, offScreen). *@
+<div class="os-hidden" data-os-spare hidden>
+    @foreach (var item in Model.SpareItems)
+    {
+        await Item(item);
+    }
+</div>
+
+@* The drawer All apps (js/os.js openDrawer), like the one of a phone: every app the person may use in one alphabetical grid, wherever it is (a page, a folder,
+   the dock, nowhere). Its entries are drawn by js/os.js from the apps of the home screen (data-home-key), so it is always as the home screen is. It slides up
+   from the button in the dock, a swipe up or a typed search; Escape, a swipe down, a click beside the apps or Back close it. An app is opened by a click,
+   dragged out onto a page or into the dock, and its menu (a right click, a long press) adds it to the home screen or keeps it in the dock. *@
+<div class="os-drawer" id="os-drawer" role="dialog" aria-modal="true" aria-labelledby="os-drawer-title" data-os-drawer hidden>
+    <div class="os-drawer__sheet" data-os-drawer-sheet>
+        <span class="os-drawer__grip" aria-hidden="true"></span>
+        <div class="os-drawer__head">
+            <h2 class="os-drawer__title" id="os-drawer-title">All apps</h2>
+            <label class="os-drawer__search">
+                @Ui.Icon("search")
+                <input type="search" placeholder="Search all apps" aria-label="Search all apps" autocomplete="off" data-os-drawer-find />
+            </label>
+            <button type="button" class="os-drawer__close" data-os-drawer-close aria-label="Close" title="Close">@Ui.Icon("x")</button>
+        </div>
+        <div class="os-drawer__grid" role="group" aria-label="Apps, A to Z" data-os-drawer-grid></div>
+        <p class="os-drawer__none" data-os-drawer-none hidden>No app is called that.</p>
+        <p class="os-drawer__hint">Drag an app onto the home screen or into the dock. A right click shows more.</p>
+    </div>
+</div>
+
 @if (Model.Engines.Count > 0)
 {
     @* The folder System: the engines as apps, like a folder of a phone. *@
@@ -562,6 +608,7 @@
         <button type="button" class="os-editbar__btn" data-os-showhidden aria-haspopup="menu">@Ui.Icon("eye")<span>Show again</span></button>
         <button type="button" class="os-editbar__btn os-editbar__btn--done" data-os-done>@Ui.Icon("check")<span>Done</span></button>
     </div>
+    @* The search is the way into the drawer All apps: what is typed here opens it, searching there (js/os.js). A plain field, no key badge. *@
     <label class="os-search">
         @Ui.Icon("search")
         <input type="search" id="home-find" placeholder="Search your apps" data-os-search aria-label="Search apps" autocomplete="off" />
@@ -569,6 +616,10 @@
     @* The dock: the person keeps apps there (a drag from the screen, "Keep in Dock"), drags them in another order or out of it, and can reset it
        (data-dock-default: the dock as it comes). js/os.js adds an icon for every window whose app is not kept here. *@
     <nav class="os-dock" aria-label="Dock" data-dock-default="@string.Join(' ', Model.DockAsItComes.Select(a => a.Key))" @(Model.DockCustom ? Html.Raw("data-dock-custom") : null)>
+        @* All apps: the drawer with every app (a swipe up on a touch screen opens it too). Its glyph is the grid of dots of a phone, drawn in os.css. *@
+        <button type="button" class="os-dock__all" data-os-drawer-open aria-haspopup="dialog" aria-expanded="false" aria-controls="os-drawer" aria-label="All apps" data-tip="All apps">
+            <span class="os-dock__dots" aria-hidden="true"></span>
+        </button>
         <div class="os-dock__kept" data-os-dock>
             @foreach (var d in Model.Dock)
             {
