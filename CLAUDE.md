@@ -90,6 +90,8 @@ src/MatOS.Core        domain, no web types
                              timeouts, kept a while), ShellRules (who sees a contribution: `audience`, and `roles` by the person's role in the app; which addresses it may open);
                              the free address (docs/SERVICES.md, docs/ARCHITECTURE.md "The free address"): ServicesClient (the address service, short timeouts, `Unreachable` instead of
                              exceptions), HostedAddressService (register, use, the mode switch with Matddns's DynDns group, give back; SyncAsync in ConnectEngines),
+                             HostedCertificates (one certificate for *.<name>.my.mattiverse.de: the credential of the DNS challenge of MatOS Services, kept protected,
+                             given to Matcad as the provider type acmedns when Matcad lists it; ProxyPublisher then makes the wildcard route),
                              TunnelClient (hosted service: the control WebSocket, the streams to Caddy via TunnelTarget) + TunnelProtocol (messages, back-off) + TunnelPipe (the bytes both ways);
                              the Mattiverse account (docs/ARCHITECTURE.md "The Mattiverse account"): CloudLinkService (the device flow, the claim of an address from before, unlink, the
                              refresh) + CloudLinkState (the link that waits) + CloudHeartbeat (every ten minutes); SystemConfig.Cloud keeps the link and its key (protected);
@@ -133,7 +135,9 @@ src/MatOS.Services         MatOS Services, the Mattiverse Cloud: the accounts, t
                              CloudAddresses, DeviceLinks, CloudApi + InstallationAuth (/api/v1/link, /api/v1/installation), PortalArea + PortalAuth (the gate and the cookie of /account),
                              Totp (the second step, its QR code), SystemMail (the owner's mail server set in /admin/mail, MailKit: STARTTLS, implicit TLS, none; the
                              password protected) + SystemMailSender + MailQueue, AccountAdmin, CloudCleanup; AccountGuard beside AdminGuard;
-                             the portal Pages/Account with the layout _Portal, docs/SERVICES.md "Mattiverse accounts"), names and keys (Instances/), the tunnel (Tunnel/), the edge that passes TLS by SNI and HTTP by Host without decrypting (Edge/),
+                             the portal Pages/Account with the layout _Portal, docs/SERVICES.md "Mattiverse accounts"), names and keys (Instances/),
+                             the DNS challenge of a free address (Api/AcmeDnsApi: the credential, POST /acme-dns/update as acme-dns has it; Instances/AcmeDns: the
+                             credential and the TXT values in memory, the last two per name; the zone answers them, docs/SERVICES.md "One certificate for a free address"), the tunnel (Tunnel/), the edge that passes TLS by SNI and HTTP by Host without decrypting (Edge/),
                              the DNS of the zone (Dns/), DynDNS2 for Matddns; every page is Razor Pages in MatUi (docs/SERVICES.md "The pages"): the public pages (Pages/Index, Pages/DynDns,
                              the layout _Public, PublicPageModel: the strict headers, no cookie, the forms guarded by FormGuard; PublicSite: /ip, /healthz, the zone's / is /dyndns; js/dyndns.js);
                              the admin area /admin (Admin/: AdminArea the gate (API host only, 404 without an account, the headers), AdminAccounts + AdminAuth (User, UserSession, the cookie), AdminGuard (the lockout),

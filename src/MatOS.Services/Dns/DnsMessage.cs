@@ -9,6 +9,7 @@ public static class DnsType
     public const ushort A = 1;
     public const ushort Ns = 2;
     public const ushort Soa = 6;
+    public const ushort Txt = 16;
     public const ushort Aaaa = 28;
 
     /// <summary>The meta types IXFR, AXFR, MAILB and MAILA (251-254): transfers, which this server does not offer.</summary>

@@ -198,6 +198,12 @@ public sealed class SystemConfigService
                 hosted.Key = _protector.Protect(key);
             }
 
+            if (hosted is null)
+            {
+                // The credential of the DNS challenge belonged to that name.
+                c.ProtectedSecrets.Remove(Integrations.HostedCertificates.SecretKey);
+            }
+
             c.Hosted = hosted;
         }, ct);
 

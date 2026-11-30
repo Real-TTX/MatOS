@@ -112,6 +112,8 @@ public sealed class ApiTotals
 
     public long NameChecks { get; set; }
 
+    public long CertificateChallenges { get; set; }
+
     public long RateLimited { get; set; }
 }
 
@@ -353,6 +355,7 @@ public sealed class UsageStats(ServicesDbContext db)
             t.GiveBacks += row.GiveBacks;
             t.PortChecks += row.PortChecks;
             t.NameChecks += row.NameChecks;
+            t.CertificateChallenges += row.CertificateChallenges;
             t.RateLimited += row.RateLimited;
         }
 

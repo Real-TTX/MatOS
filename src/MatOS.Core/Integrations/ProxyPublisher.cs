@@ -25,6 +25,7 @@ public sealed class ProxyPublisher
     private readonly DockerService _docker;
     private readonly ComposeFiles _files;
     private readonly AppManifests _manifests;
+    private readonly HostedCertificates _certificates;
     private readonly ILogger<ProxyPublisher> _logger;
 
     public ProxyPublisher(
@@ -34,9 +35,11 @@ public sealed class ProxyPublisher
         DockerService docker,
         ComposeFiles files,
         AppManifests manifests,
+        HostedCertificates certificates,
         ILogger<ProxyPublisher> logger)
     {
         _manifests = manifests;
+        _certificates = certificates;
         _db = db;
         _config = config;
         _matcad = matcad;
@@ -242,15 +245,13 @@ public sealed class ProxyPublisher
 
     /// <summary>
     /// Gives Matcad the DNS account (for certificates through the DNS challenge). Returns the id of the provider, or <c>null</c> when there is
-    /// no (complete) DNS account. The free address of the address service never has one: Matcad gets a route per host and Caddy a certificate for
-    /// each through the HTTP or TLS challenge (in tunnel mode through the tunnel).
+    /// no (complete) DNS account. The free address of the address service has the DNS challenge of MatOS Services (<see cref="EnsureHostedProviderAsync"/>).
     /// </summary>
     private async Task<long?> EnsureProviderAsync(SystemConfig config, Action<string> log, CancellationToken ct)
     {
         if (config.UsesHostedAddress)
         {
-            log($"The free address {config.BaseDomain} needs no DNS account: Caddy gets a certificate for every address itself.");
-            return null;
+            return await EnsureHostedProviderAsync(config, log, ct);
         }
 
         try
@@ -274,6 +275,39 @@ public sealed class ProxyPublisher
         catch (InvalidOperationException ex)
         {
             log($"Could not give Matcad the DNS account: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The free address: one certificate for <c>*.&lt;name&gt;.my.mattiverse.de</c> through the DNS challenge of MatOS Services (docs/ARCHITECTURE.md "The free
+    /// address"; Matcad's type <see cref="HostedCertificates.MatcadType"/> with a credential that may set only that name's challenge). When Matcad's Caddy has no
+    /// such module yet, or the service gives no credential (an older service, not reachable), <c>null</c>: Caddy gets a certificate for every address itself
+    /// through the HTTP or TLS challenge (in tunnel mode through the tunnel), as before.
+    /// </summary>
+    private async Task<long?> EnsureHostedProviderAsync(SystemConfig config, Action<string> log, CancellationToken ct)
+    {
+        try
+        {
+            if (!await _matcad.HasProviderTypeAsync(HostedCertificates.MatcadType, ct))
+            {
+                log($"Matcad cannot take the DNS challenge of MatOS Services yet (an update of Matcad brings it): Caddy gets a certificate for every address of {config.BaseDomain}.");
+                return null;
+            }
+
+            if (await _certificates.CredentialsAsync(log, ct) is not { } credentials)
+            {
+                log($"Caddy gets a certificate for every address of {config.BaseDomain} for now.");
+                return null;
+            }
+
+            var id = await _matcad.UpsertProviderAsync(ProviderName, HostedCertificates.MatcadType, credentials, Mattiverse.ProviderName, ct);
+            log($"The certificate of {config.BaseDomain} comes through the DNS challenge of MatOS Services.");
+            return id;
+        }
+        catch (InvalidOperationException ex)
+        {
+            log($"Could not give Matcad the DNS challenge of MatOS Services: {ex.Message}");
             return null;
         }
     }

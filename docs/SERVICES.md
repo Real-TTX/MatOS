@@ -141,12 +141,39 @@ The service manages both, per installation (`mode`):
 - **Tunnel** (the default; works behind every firewall and CGNAT, like Synology QuickConnect). MatOS keeps an outgoing connection to the service.
   `*.anna.my.mattiverse.de` points to server1; the service's **edge** takes a connection on 443 (or 80), reads the host name (TLS SNI, or the HTTP `Host`
   header) **without decrypting anything**, and passes the raw bytes through the tunnel to Matcad's Caddy in the installation. The certificate lives in the
-  installation (Caddy gets it by TLS-ALPN-01 or HTTP-01 through the tunnel), so server1 never sees the content. Costs: the traffic goes through server1.
+  installation (one for `*.anna.my.mattiverse.de` through the DNS challenge of the service, "One certificate for a free address"; an older Matcad gets one per
+  app name by TLS-ALPN-01 or HTTP-01 through the tunnel), so server1 never sees the content. Costs: the traffic goes through server1.
 - **Direct**. `*.anna.my.mattiverse.de` points to the public IP of the installation (kept current by Matddns through the DynDNS endpoint of the service).
   Nothing goes through server1, but the router must forward 80 and 443 to the host. Needs the zone `my.mattiverse.de` to be delegated to the service (below).
 
 The setup assistant always starts with the tunnel. *Settings → Address* shows the state and offers the switch to direct after a check that the
 installation is reachable from outside.
+
+## One certificate for a free address
+
+An installation gets **one wildcard certificate** for `*.anna.my.mattiverse.de` instead of one per app (`matos.anna...`, `matnote.anna...`, ...), through the
+**DNS challenge** (ACME DNS-01, RFC 8555 8.4) that the service answers in its own zone. It works in both modes (the challenge needs no open port, and the edge
+still passes TLS by SNI), a new app needs no new certificate, and the 50 certificates a week Let's Encrypt allows for `mattiverse.de` ("Setting it up",
+*Certificates and cookies*) go much further: one per installation, not one per app.
+
+- **The credential** (`POST /api/v1/instance/acme` with the key of the name): a user (a UUID) and a password (`mad_` + 32 random bytes) that may do **one thing
+  only**: set the TXT record `_acme-challenge.<name>.{zone}`. It is not the key of the name, so the Caddy that holds it can neither switch the mode, open a tunnel
+  nor change an address. The service keeps the SHA-256 of the password and the hash of the key of the name it was made for: a new key of the name (it was used
+  by another MatOS, "Several addresses per account") ends the credential, a blocked name too, a new credential ends the one before,
+  `DELETE /api/v1/instance/acme` removes it.
+- **The API of acme-dns** (`POST /acme-dns/update`, headers `X-Api-User` and `X-Api-Key`, body `{subdomain, txt}`): what Caddy's DNS module
+  `acmedns` (`github.com/caddy-dns/acmedns`) sends, so Matcad needs nothing of its own (its provider type *MatOS Services*). `subdomain` must be the name of the
+  credential (else `400 bad_subdomain`), `txt` a challenge value (43 characters of base64url, the SHA-256 of a key authorization; else `400 bad_txt`, so
+  nobody's text gets into the zone); a wrong or ended credential is `401 forbidden`. `200 {txt}` is the only success the client knows.
+- **The values** are kept **in memory**, the last two per name (as acme-dns does: `*.name` and `name` in one order need two at once, and the client never
+  deletes), each for an hour; a restart forgets them and Caddy tries again. The zone answers them as `TXT` at `_acme-challenge.<name>.{zone}` with a TTL of
+  10 seconds ("DNS"). Every value set counts in the statistics (*DNS challenges*); the address of the caller is never kept.
+- **It needs the zone delegated to the service** (`my NS services.mattiverse.de`, "Setting it up"): Let's Encrypt asks the name servers of the zone.
+- **MatOS** (`HostedCertificates`, `ProxyPublisher`): with a free address and a Matcad that lists the provider type `acmedns` (its Caddy has the module), it
+  asks for the credential once (kept protected with the hash of the key it was made for; a new key or another name asks again), gives it to Matcad as the
+  provider *MatOS DNS* and publishes the wildcard route `*.<name>.{zone}`, as for an own domain with a DNS account. The routes of the apps stay as they are; Caddy
+  serves them from the wildcard certificate once it is there. Without the module (an older Matcad) or without a credential (an older service, not reachable)
+  everything stays as before: a certificate per app name.
 
 ## The container
 
@@ -191,10 +218,12 @@ Configuration (environment, section `Services`):
 Data: one volume (`/data`), tables `Instance` (a name; `AccountId` and `InstallationId` since the accounts), `Registration` and `CustomDomain`, the
 accounts `Account`, `AccountSession`, `AccountToken` (the links of the mails), `Installation` (a linked MatOS), `DeviceLink` and `SignUp`, and the tables of the
 admin area and of the statistics (EF Core migrations, applied on start). Every key and token is stored as a SHA-256 hash only: the key of a name, of an
-installation, a session, a link of a mail, a device and a user code; the secret of the second step is protected with Data Protection (its keys in the volume).
+installation, a session, a link of a mail, a device and a user code, the password of the credential of the DNS challenge (`Instance.AcmeKeyHash`, with the
+hash of the key it was made for, `AcmeForKeyHash`); the secret of the second step is protected with Data Protection (its keys in the volume).
 
 Project: `src/MatOS.Services` (minimal APIs and Razor Pages; the cloud in `Cloud/`: `CloudAccounts`, `CloudAddresses`, `DeviceLinks`, `CloudApi`,
-`PortalArea`/`PortalAuth`, `Totp`, `CloudMail`/`MailQueue`, `AccountAdmin`, `CloudCleanup`; the portal in `Pages/Account`), tests `tests/MatOS.Services.Tests`, image `Dockerfile.services`, server1 setup `deploy/services/`.
+`PortalArea`/`PortalAuth`, `Totp`, `CloudMail`/`MailQueue`, `AccountAdmin`, `CloudCleanup`; the portal in `Pages/Account`; the DNS challenge in
+`Api/AcmeDnsApi` and `Instances/AcmeDns`), tests `tests/MatOS.Services.Tests`, image `Dockerfile.services`, server1 setup `deploy/services/`.
 
 ## API v1
 
@@ -217,6 +246,9 @@ without a valid key the answer is `401`. Errors are `{error}` with the code name
 | `PUT /api/v1/instance` | `{mode: "tunnel" \| "direct"}` → the same as `GET`; direct is refused (`409` `no-public-ip`) while no public IP is known; tunnel is refused for a DynDNS-only name (`409` `dyndns-only`); another mode is `400` `invalid-mode` |
 | `POST /api/v1/instance/check` | the service tries to reach the installation directly on 80 and 443 (the IP of the request if it is a public one, else the stored one): `{publicIp, http, https, detail}`; `http` is true only when the answer comes from Caddy (`Server: Caddy`), `https` when a TLS handshake for `{name}.{zone}` succeeds (`detail` says whether the certificate is valid yet). Addresses that are not public are never probed |
 | `DELETE /api/v1/instance` | `204`: gives the name back (the tunnel is closed, the records disappear) |
+| `POST /api/v1/instance/acme` | a new credential for the DNS challenge of the name ("One certificate for a free address"): `200 {serverUrl, username, password, subdomain, fulldomain}` (`serverUrl` is `<PublicUrl>/acme-dns`, `fulldomain` `_acme-challenge.{name}.{zone}`); the password comes once, an earlier credential ends. `403 blocked` |
+| `DELETE /api/v1/instance/acme` | `204`: the credential ends and its values leave the zone |
+| `POST /acme-dns/update` | the update of acme-dns: headers `X-Api-User` and `X-Api-Key` (the credential, not the key), body `{subdomain, txt}` → `200 {txt}`; `401 forbidden` (wrong, ended, blocked), `400 bad_subdomain` (not the credential's name), `400 bad_txt` (not 43 characters of base64url) |
 | `GET /nic/update?hostname=…&myip=…` | the DynDNS2 protocol for Matddns: Basic auth `name:key` (the user may also be `{name}.{zone}`); answers `good <ip>`, `nochg <ip>`, `badauth`, `nohost`, `notfqdn` (one line per host name; `numhost` for more than 10), and `dnserr` for an address that is not a public one or not an address (also one line per host name: `dnserr` for the own names, `nohost`/`notfqdn` for the others). `myip` may hold an IPv4 and an IPv6 address (comma-separated), `myipv6` is accepted too; a family that is not sent stays as it is. Without either the IP of the request. `hostname` is `{name}.{zone}` or `*.{name}.{zone}`. Without credentials `401` with a Basic challenge |
 | `GET /healthz` | anonymous `ok` |
 | `POST /api/v1/ports/check` | with the Bearer key of a name or of a linked installation (`mvi_`, the check of an own domain); anonymous only with `Services__Accounts__Required=false` (else `401 account-required`). "Check my ports" (below): optional body `{"port": 8443}` (one more port, 1–65535; else `400 invalid-port`). `200 {ipv4, ipv6, checkedAt, ports: [{port, ipv4, ipv6, web}]}`: 80 and 443 always first, then the extra port; per family `open`, `closed` (refused) or `filtered` (no answer in 3 s), `null` for the family that was not checked; `web` is `caddy`, `other` or `null`. Null fields are written (`"ipv6": null`). `422 not-public` when the caller's address is not a public one; `429 {error: "too-many-checks", retryAfter}` (seconds, also as `Retry-After`) beyond 6 checks per address (IPv6 /64) or 20 per installation in 10 minutes. With a key the result is kept as the installation's last check; a wrong key is `401` |
@@ -313,7 +345,7 @@ seconds, the peak of open connections and the distinct visitors (a visitor count
 through first: http, the redirect to https and an app are one visitor; so the visitors of an app or a way are those that came there first); the fallback to server1's proxy has rows of its own (an empty name). `TunnelSession` holds every
 tunnel that ended (connected, disconnected, why, the address it came from, the MatOS version, streams and bytes), `DnsHour` the answers of the DNS per name
 (A, AAAA, other) and the accepted `/nic/update` calls and address changes, with the NXDOMAIN answers of the zone only as a total, and `ApiDay` the
-registrations, give-backs, port checks, name checks and rate-limit refusals per day (the API and the DynDNS page of the installations: a registration
+registrations, give-backs, port checks, name checks, the values of the DNS challenge set (`CertificateChallenges`) and rate-limit refusals per day (the API and the DynDNS page of the installations: a registration
 refused by its limit counts as a rate-limit refusal; an administrator's give-back is in `AdminAction`, not here). The rows are keyed by the name; a name
 given back and registered again by somebody else keeps the earlier holder's rows for the totals, and the views of one installation read only the rows
 from its registration on (`Usage/InstanceUsage.cs`). The lists per installation (the overview, Statistics, the tunnels that dropped often) split the same
@@ -386,6 +418,8 @@ change that. The edge itself reads the PROXY protocol from a proxy in front of i
 
 The service is the name server of the zone when it is delegated: `SOA`, `NS` (the configured names), and for every installation
 `{name}.{zone}` and `*.{name}.{zone}` (`A`/`AAAA`, TTL 60): its public IP in direct mode, the edge (server1) in tunnel mode. The zone itself answers the edge.
+`TXT` only at `_acme-challenge.{name}.{zone}`: the values of the DNS challenge the installation set (TTL 10, "One certificate for a free address"); everywhere
+else a `TXT` query has no data.
 Unknown names are `NXDOMAIN`, a type without data `NOERROR` with the `SOA` (negative caching), other zones and classes `REFUSED` (no recursion),
 other opcodes `NOTIMP`, malformed queries `FORMERR`, zone transfers (`AXFR`, `IXFR`) `REFUSED`. A name server inside the zone
 (`ns1.my.mattiverse.de`) answers the edge's address. Answers over UDP are at most 512 bytes (else `TC`, the client retries over TCP). A label that
@@ -494,7 +528,9 @@ strangers and by the owner's own sites:
 
 - Let's Encrypt allows 50 new certificates per registered domain and week. One tenant can order 50 certificates for app names of its own through its
   tunnel and leave no certificate for any other installation, nor for the owner's own sites on `mattiverse.de`, for the rest of the week. The edge
-  only serves `<app>.{name}.{zone}`, no deeper names, which narrows this but does not prevent it.
+  only serves `<app>.{name}.{zone}`, no deeper names, which narrows this but does not prevent it. The wildcard certificate of the DNS challenge ("One
+  certificate for a free address") makes it one certificate per installation for a MatOS that uses it, but a tenant can still order certificates per name
+  through the tunnel.
 - Cookies: a page on `evil.my.mattiverse.de` may set a cookie for `Domain=my.mattiverse.de` or `Domain=mattiverse.de`. Every installation then receives
   it with its own requests (session fixation, a login as the attacker, or a cookie bomb that makes every installation answer `431` for that
   browser), and every cookie one of the owner's sites scopes to `.mattiverse.de` is sent to every installation.
@@ -515,7 +551,7 @@ certificate quota with strangers.
   of its own; only the free address, the tunnel and the check from outside wait for it.
 - The setup assistant: *How do you reach your apps?* — **a free address** `<name>.my.mattiverse.de` (the default; the account first, then the name, checked while
   typing), **my own domain** (with the DNS account), or **only here at home** (no address: every app gets a port of this machine). For a free address it
-  registers the name through the account (`POST /api/v1/installation/addresses`; without a link the test says *Sign in with your Mattiverse account first*), sets the base domain to `<name>.my.mattiverse.de` without a DNS account (Matcad then gets single host routes with the HTTP/TLS challenge) and starts the tunnel.
+  registers the name through the account (`POST /api/v1/installation/addresses`; without a link the test says *Sign in with your Mattiverse account first*), sets the base domain to `<name>.my.mattiverse.de` without a DNS account of the person and starts the tunnel. The certificate is one for `*.<name>.my.mattiverse.de` through the DNS challenge of the service ("One certificate for a free address"; an older Matcad or service: one per app name with the HTTP/TLS challenge).
 - `TunnelClient` (a hosted service in MatOS): keeps the control connection while `Hosted.Mode` is `tunnel` and pipes the streams to Matcad's Caddy.
 - Direct mode: a Matddns domain group of kind `DynDns` with
   `updateUrl` = `<ServicesUrl>/nic/update?hostname={hostname}&myip={ipv4}&myipv6={ipv6}` (Matddns takes the URL as a template: it fills the

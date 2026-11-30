@@ -113,11 +113,12 @@ internal sealed class DnsCounters() : CounterSet(6)
 }
 
 /// <summary>The counters of one row of <see cref="Data.ApiDay"/>.</summary>
-internal sealed class ApiCounters() : CounterSet(5)
+internal sealed class ApiCounters() : CounterSet(6)
 {
     public const int Registrations = 0;
     public const int GiveBacks = 1;
     public const int PortChecks = 2;
     public const int NameChecks = 3;
     public const int RateLimited = 4;
+    public const int CertificateChallenges = 5;
 }

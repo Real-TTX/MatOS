@@ -78,6 +78,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<MatcadClient>();
         services.AddScoped<MatddnsClient>();
         services.AddScoped<ProxyPublisher>();
+        services.AddScoped<HostedCertificates>();
         services.AddScoped<DnsPublisher>();
         services.AddScoped<IAppProvisioner, MatDockProvisioner>();
         services.AddScoped<IAppProvisioner, MatcadProvisioner>();
