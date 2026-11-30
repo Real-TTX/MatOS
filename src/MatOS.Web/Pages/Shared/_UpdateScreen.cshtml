@@ -1,0 +1,55 @@
+@model string
+@*
+    The update screen (docs/ARCHITECTURE.md "The update screen"): while MatOS or this computer updates, or the computer restarts, it covers the whole screen for
+    every signed-in person (a modal dialog: nothing underneath can be used) with what is updated, a progress bar, the steps and the current one in plain words.
+    js/update-screen.js asks GET /api/updates/screen and fills it; it waits through a restart and says how it ended. Model "os": the home screen's own look
+    (css/os.css); "mat": a page of the toolkit outside the home screen. A page in a window draws none: the home screen behind it covers the window too.
+*@
+@{
+    var os = Model == "os";
+    var version = MatOS.Core.AppVersion.Current;
+}
+@if (os)
+{
+    <dialog class="os-update" data-update-screen data-version="@version" data-static aria-labelledby="us-title" aria-describedby="us-step">
+        <div class="os-update__card">
+            <span class="os-update__mark" aria-hidden="true">
+                <img class="os-update__logo" src="/img/logo.svg" alt="" width="64" height="64" data-us-icon="run" />
+                <span class="os-update__icon os-update__icon--ok" data-us-icon="ok" hidden>@Ui.Icon("check-circle")</span>
+                <span class="os-update__icon os-update__icon--error" data-us-icon="error" hidden>@Ui.Icon("x-circle")</span>
+            </span>
+            <h2 class="os-update__title" id="us-title" data-us-title>Updating</h2>
+            <div class="os-update__bar" role="progressbar" aria-labelledby="us-title" aria-valuemin="0" aria-valuemax="100" data-us-bar data-us-unknown="os-update__bar--unknown"><div class="os-update__fill" data-us-fill></div></div>
+            <p class="os-update__step" id="us-step" aria-live="polite" data-us-step></p>
+            <ol class="os-update__steps" data-us-steps data-us-step-class="os-update__s"></ol>
+            <p class="os-update__note" data-us-note></p>
+            <div class="os-update__actions" data-us-actions hidden>
+                <a class="os-update__btn" href="/Settings/Updates" data-us-link hidden>Show what happened</a>
+                <button type="button" class="os-update__btn os-update__btn--primary" data-us-close>Close</button>
+            </div>
+        </div>
+    </dialog>
+}
+else
+{
+    <dialog class="mat-dialog mat-dialog--sm mv-update" data-update-screen data-version="@version" data-static aria-labelledby="us-title" aria-describedby="us-step">
+        <div class="mat-dialog__body mat-stack">
+            <span class="mv-update__mark" aria-hidden="true">
+                <span class="mat-spinner mat-spinner--lg" data-us-icon="run"></span>
+                <span class="mv-update__icon mv-update__icon--ok" data-us-icon="ok" hidden>@Ui.Icon("check-circle")</span>
+                <span class="mv-update__icon mv-update__icon--error" data-us-icon="error" hidden>@Ui.Icon("x-circle")</span>
+            </span>
+            <h2 class="mat-dialog__title mv-update__title" id="us-title" data-us-title>Updating</h2>
+            <div class="mat-meter mat-meter--lg mat-meter--striped mat-meter--animated" role="progressbar" aria-labelledby="us-title" aria-valuemin="0" aria-valuemax="100" data-us-bar data-us-unknown="mat-meter--indeterminate"><div class="mat-meter__fill" data-us-fill></div></div>
+            <p class="mv-update__step" id="us-step" aria-live="polite" data-us-step></p>
+            <ol class="mv-update__steps" data-us-steps data-us-step-class="mv-update__s"></ol>
+            <p class="mat-small mat-muted" data-us-note></p>
+        </div>
+        <div class="mat-dialog__foot" data-us-actions hidden>
+            <div class="mat-btn-row">
+                <button type="button" class="mat-btn mat-btn--primary" data-us-close>Close</button>
+                <a class="mat-btn mat-btn--secondary" href="/Settings/Updates" data-us-link hidden>Show what happened</a>
+            </div>
+        </div>
+    </dialog>
+}

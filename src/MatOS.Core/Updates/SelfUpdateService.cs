@@ -34,6 +34,19 @@ public sealed class SelfUpdateService
     /// <summary>How many copies of the database before an update are kept.</summary>
     public const int DatabaseCopiesKept = 3;
 
+    /// <summary>The label of an image that names the version of MatOS in it (set by the build, <c>.github/workflows/build.yml</c>).</summary>
+    public const string VersionLabel = "org.opencontainers.image.version";
+
+    // The lines of the job's log that mark its steps: the update screen reads them (UpdateScreen.SelfProgress), so they are named once, here.
+    public const string DownloadLine = "Downloading the newest";
+    public const string UpToDateLine = "MatOS is up to date";
+    public const string KeptLine = "The running image stays on this machine as";
+    public const string KeptWarningLine = "Warning: the running image could not be tagged";
+    public const string DatabaseCopiedLine = "The database was copied to";
+    public const string DataArchivedLine = "The data of MatOS (without the backups of the apps) was backed up to";
+    public const string RestartLine = "MatOS restarts on the new version";
+    public const string NewVersionLine = "The new version is";
+
     private readonly DockerService _docker;
     private readonly DockerCli _cli;
     private readonly RegistryClient _registry;
@@ -121,7 +134,7 @@ public sealed class SelfUpdateService
             : throw new InvalidOperationException($"MatOS runs {running.Reference}, which names no tag that could get newer.");
 
         log($"MatOS {AppVersion.Current} runs as {self} from {running.Reference}.");
-        log($"Downloading the newest {running.Reference} ...");
+        log($"{DownloadLine} {running.Reference} ...");
         var exit = await _cli.StreamAsync(["pull", running.Reference], log, ct: ct);
         if (exit != 0)
         {
@@ -131,7 +144,7 @@ public sealed class SelfUpdateService
         var newId = await _docker.GetImageIdAsync(running.Reference, ct);
         if (newId is null || string.Equals(newId, running.ImageId, StringComparison.OrdinalIgnoreCase))
         {
-            log("MatOS is up to date: there is no newer image.");
+            log($"{UpToDateLine}: there is no newer image.");
             await _config.UpdateAsync(c => c.Updates.Check = new SelfUpdateCheck { CheckedAt = DateTime.UtcNow, Image = running.Reference }, ct);
             return false;
         }
@@ -145,8 +158,13 @@ public sealed class SelfUpdateService
         var previousTag = reference.WithTag(PreviousTag);
         var tagged = await _cli.RunAsync(["tag", running.ImageId, previousTag], ct: ct);
         log(tagged.Success
-            ? $"The running image stays on this machine as {previousTag}."
-            : $"Warning: the running image could not be tagged {previousTag}: {tagged.Message}");
+            ? $"{KeptLine} {previousTag}."
+            : $"{KeptWarningLine} {previousTag}: {tagged.Message}");
+        var toVersion = await GetImageVersionAsync(newId, ct);
+        if (toVersion is not null)
+        {
+            log($"{NewVersionLine} {toVersion}.");
+        }
 
         var copy = await CopyDatabaseAsync(log, ct);
         await ArchiveDataAsync(log, ct);
@@ -157,6 +175,7 @@ public sealed class SelfUpdateService
         {
             StartedAt = DateTime.UtcNow,
             FromVersion = AppVersion.Current,
+            ToVersion = toVersion,
             Image = running.Reference,
             OldImageId = running.ImageId,
             NewImageId = newId,
@@ -173,8 +192,22 @@ public sealed class SelfUpdateService
             throw new InvalidOperationException($"The helper that restarts MatOS could not be started: {started.Message}");
         }
 
-        log("MatOS restarts on the new version in a few seconds. This page comes back once it is up again; if the new version does not start, the old one is put back by itself.");
+        log($"{RestartLine} in a few seconds. This page comes back once it is up again; if the new version does not start, the old one is put back by itself.");
         return true;
+    }
+
+    /// <summary>The version of MatOS an image holds (its label <see cref="VersionLabel"/>), or null for an image without it (built on this machine, or older).</summary>
+    public async Task<string?> GetImageVersionAsync(string image, CancellationToken ct = default)
+    {
+        var result = await _cli.RunAsync(["image", "inspect", "--format", "{{index .Config.Labels \"" + VersionLabel + "\"}}", image], ct: ct);
+        return result.Success ? ParseLabel(result.StdOut) : null;
+    }
+
+    /// <summary>What <c>docker image inspect --format {{index .Config.Labels "..."}}</c> printed: the value, or null for nothing (Go prints <c>&lt;no value&gt;</c>).</summary>
+    public static string? ParseLabel(string? output)
+    {
+        var value = output?.Trim();
+        return string.IsNullOrEmpty(value) || value == "<no value>" ? null : value;
     }
 
     /// <summary>An unattended update leaves out the image whose last try did not start (it was put back): a broken version is not restarted into every night.</summary>
@@ -254,7 +287,7 @@ public sealed class SelfUpdateService
             File.Delete(old);
         }
 
-        log($"The data of MatOS (without the backups of the apps) was backed up to {target}.");
+        log($"{DataArchivedLine} {target}.");
     }
 
     private async Task<string?> CopyDatabaseAsync(Action<string> log, CancellationToken ct)
@@ -279,7 +312,7 @@ public sealed class SelfUpdateService
             File.Delete(old);
         }
 
-        log($"The database was copied to {target}.");
+        log($"{DatabaseCopiedLine} {target}.");
         return target;
     }
 

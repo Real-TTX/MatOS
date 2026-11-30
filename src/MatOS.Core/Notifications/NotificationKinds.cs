@@ -26,7 +26,7 @@ public static class NotificationKinds
     public static readonly IReadOnlyList<NotificationKind> All =
     [
         new(BackupFailed, "Backups", "A backup failed.", true),
-        new(UpdateAvailable, "Updates available", "A newer MatOS, or updates of this computer.", true),
+        new(UpdateAvailable, "Updates available", "A newer MatOS, updates of this computer, or of the apps.", true),
         new(UpdateInstalled, "Updates installed", "What the automatic updates did in the night.", true),
         new(AppDown, "Apps and engines down", "An app or an engine stopped running.", true),
         new(ReachFailed, "Reached from anywhere", "The apps cannot be reached from the internet.", true),

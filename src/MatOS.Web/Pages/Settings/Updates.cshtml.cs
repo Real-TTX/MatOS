@@ -22,14 +22,20 @@ public class UpdatesModel : PageModel
     private readonly MatOSDbContext _db;
 
     private readonly HostUpdateService _host;
+    private readonly UpdateScreenCache _screen;
+    private readonly AppUpdateService _appUpdates;
+    private readonly MatOS.Core.Catalog.CatalogService _catalog;
 
-    public UpdatesModel(SystemConfigService config, SelfUpdateService self, JobService jobs, MatOSDbContext db, HostUpdateService host)
+    public UpdatesModel(SystemConfigService config, SelfUpdateService self, JobService jobs, MatOSDbContext db, HostUpdateService host, UpdateScreenCache screen, AppUpdateService appUpdates, MatOS.Core.Catalog.CatalogService catalog)
     {
         _config = config;
         _self = self;
         _jobs = jobs;
         _db = db;
         _host = host;
+        _screen = screen;
+        _appUpdates = appUpdates;
+        _catalog = catalog;
     }
 
     public sealed class InputModel
@@ -85,6 +91,57 @@ public class UpdatesModel : PageModel
     /// <summary>The last install of this computer that ended, for its log.</summary>
     public Job? LastHostInstall { get; private set; }
 
+    /// <summary>An app or engine with what was last found about its updates and what the automatic updates do with it.</summary>
+    public sealed record AppRow(InstalledApp App, AppUpdateState? State, string Policy, string Effective, string? Icon)
+    {
+        public bool Pending => State?.Pending == true && Effective != AppUpdatePolicy.Off;
+    }
+
+    /// <summary>Every installed app and engine (the engines first), with something new first.</summary>
+    public List<AppRow> Apps { get; private set; } = [];
+
+    /// <summary>The apps that have something new (they get a check in the list, and Update all takes them).</summary>
+    public List<AppRow> Waiting => Apps.Where(a => a.Pending).ToList();
+
+    /// <summary>A look for updates of the apps, or an update of apps, that waits or runs (the section reads itself again while it does).</summary>
+    public Job? AppsJob { get; private set; }
+
+    /// <summary>How far an update of apps is: done, in all, the one now (from its log).</summary>
+    public (int Done, int Total, string? Current) AppsProgress { get; private set; }
+
+    /// <summary>The apps chosen for Update the chosen.</summary>
+    [BindProperty]
+    public List<long> Chosen { get; set; } = [];
+
+    public async Task<IActionResult> OnPostAppsCheckAsync()
+    {
+        await LoadAsync();
+        if (AppsJob is null)
+        {
+            await _jobs.EnqueueAsync(JobKind.Update, AppUpdateService.CheckJobTitle, null, AppUpdateService.CheckJob(), HttpContext.RequestAborted);
+        }
+
+        return RedirectToPage(null, null, "upd-apps");
+    }
+
+    /// <summary>Updates the chosen apps, or with <paramref name="all"/> every app that has something new; one job, one after the other.</summary>
+    public async Task<IActionResult> OnPostAppsUpdateAsync(bool all)
+    {
+        await LoadAsync();
+        var ids = (all ? Waiting : Apps.Where(a => Chosen.Contains(a.App.Id))).Select(a => a.App.Id).ToList();
+        if (AppsJob is null && ids.Count > 0)
+        {
+            await _jobs.EnqueueAsync(JobKind.Update, AppUpdateService.UpdateJobTitle, null, AppUpdateService.UpdateJob(ids, Settings.BackupFirst), HttpContext.RequestAborted);
+        }
+        else if (ids.Count == 0)
+        {
+            StatusMessage = "Choose the apps to update first.";
+            TempData["IsError"] = true;
+        }
+
+        return RedirectToPage(null, null, "upd-apps");
+    }
+
     public async Task<IActionResult> OnPostHostCheckAsync()
     {
         await LoadAsync();
@@ -102,6 +159,7 @@ public class UpdatesModel : PageModel
         if (HostJob is null && !HostInstalling && !HostRestarting && Host.Manageable)
         {
             await _jobs.EnqueueAsync(JobKind.Update, HostUpdateService.InstallJobTitle, null, HostUpdateService.InstallJob(), HttpContext.RequestAborted);
+            _screen.Invalidate();
         }
 
         return RedirectToPage(null, null, "upd-host");
@@ -112,6 +170,7 @@ public class UpdatesModel : PageModel
         try
         {
             await _host.RestartAsync(HttpContext.RequestAborted);
+            _screen.Invalidate();
             StatusMessage = "This computer restarts. MatOS and your apps are away for a few minutes and come back by themselves.";
         }
         catch (InvalidOperationException ex)
@@ -194,6 +253,7 @@ public class UpdatesModel : PageModel
         if (!Restarting)
         {
             await _jobs.EnqueueAsync(JobKind.Update, AutoUpdate.SelfJobTitle, null, AutoUpdate.Self(), HttpContext.RequestAborted);
+            _screen.Invalidate();
         }
 
         return RedirectToPage();
@@ -214,6 +274,21 @@ public class UpdatesModel : PageModel
             .Where(j => (j.Title == HostUpdateService.InstallJobTitle || j.Title == HostUpdateService.CheckJobTitle)
                         && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running))
             .OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
+        var installed = await _appUpdates.InstalledAsync(ct);
+        Apps = installed
+            .Where(a => a.Lifecycle == AppLifecycle.Installed)
+            .Select(a => new AppRow(a, Settings.Apps.GetValueOrDefault(AppUpdatePolicy.Key(a.Id)),
+                AppUpdatePolicy.Normalize(Settings.AppPolicies.GetValueOrDefault(AppUpdatePolicy.Key(a.Id))), AppUpdatePolicy.Effective(Settings, a.Id), _catalog.Get(a.CatalogId)?.Icon))
+            .OrderBy(a => a.Pending ? 0 : 1)
+            .ToList();
+        AppsJob = await _db.Jobs.AsNoTracking()
+            .Where(j => (j.Title == AppUpdateService.CheckJobTitle || j.Title == AppUpdateService.UpdateJobTitle) && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running))
+            .OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
+        if (AppsJob is { Title: AppUpdateService.UpdateJobTitle } running)
+        {
+            AppsProgress = AppUpdateRules.Progress((await _jobs.ReadLogAsync(running.Id, 0, ct))?.Text ?? string.Empty);
+        }
+
         LastHostInstall = HostJob is not null ? null
             : await _db.Jobs.AsNoTracking().Where(j => j.Title == HostUpdateService.InstallJobTitle).OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
     }

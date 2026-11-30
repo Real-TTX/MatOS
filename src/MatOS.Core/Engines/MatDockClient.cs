@@ -518,6 +518,28 @@ public sealed class MatDockClient : EngineClient
 
     // ------------------------------------------------------------------ the operating system of this computer (apiVersion 7)
 
+    // ------------------------------------------------------------------ the updates of the stacks (docs/ENGINES.md "MatDock", the update overview)
+
+    /// <summary>The API version whose update overview MatOS reads (<c>/updates</c>) and whose <c>update</c> action has the health check and the rollback.</summary>
+    public const int UpdatesApiVersion = 4;
+
+    /// <summary>The API version whose overview names each image with its note (<c>images[]</c>) and whose check takes <c>?stacks=</c>.</summary>
+    public const int UpdateDetailsApiVersion = 12;
+
+    /// <summary>Every stack of every environment with what MatDock's last look found (<c>updates</c>, <c>error</c>, <c>checkedAt</c>); asks no registry.</summary>
+    public async Task<JsonArray?> ListUpdatesAsync(CancellationToken ct = default)
+        => await SendAsync(HttpMethod.Get, "updates", null, TimeSpan.FromSeconds(20), ct) as JsonArray;
+
+    /// <summary>
+    /// Looks at the registries now: an operation whose result is <c>{pending}</c>. <paramref name="stacks"/> limits it to those stacks (apiVersion 12; an older
+    /// MatDock looks at all of them).
+    /// </summary>
+    public async Task<string> StartUpdateCheckAsync(IReadOnlyCollection<string>? stacks, CancellationToken ct = default)
+    {
+        var path = stacks is { Count: > 0 } ? "updates/check?stacks=" + Uri.EscapeDataString(string.Join(',', stacks)) : "updates/check";
+        return OperationIdOf(await SendAsync(HttpMethod.Post, path, new JsonObject(), null, ct));
+    }
+
     /// <summary>The API version that has the updates of the host (<c>/host/updates</c>, <c>/host/reboot</c>).</summary>
     public const int HostUpdatesApiVersion = 7;
 

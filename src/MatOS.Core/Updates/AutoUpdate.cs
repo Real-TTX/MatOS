@@ -20,6 +20,15 @@ public static class AutoUpdate
 {
     public const string JobTitle = "Automatic updates";
 
+    /// <summary>The line of the night's log that begins the part of this computer (the update screen reads from there on).</summary>
+    public const string HostSection = "--- This computer";
+
+    /// <summary>The line of the night's log that begins the part of MatOS itself.</summary>
+    public const string SelfSection = "--- MatOS";
+
+    /// <summary>The line of the night's log before the look for updates of the apps.</summary>
+    public const string AppsSection = "--- Looking for updates of the apps";
+
     /// <summary>The order of the night: the engines first, in the order they are installed (MatDock first), then the apps.</summary>
     public static List<InstalledApp> Order(IEnumerable<InstalledApp> apps)
         => apps.Where(a => a.Lifecycle == AppLifecycle.Installed)
@@ -37,52 +46,28 @@ public static class AutoUpdate
         => async ctx =>
         {
             var services = ctx.Services;
-            var db = services.GetRequiredService<MatOSDbContext>();
-            var apps = services.GetRequiredService<AppService>();
-            var docker = services.GetRequiredService<DockerService>();
             var self = services.GetRequiredService<SelfUpdateService>();
             var config = services.GetRequiredService<SystemConfigService>();
             var ct = ctx.Cancellation;
 
+            // The apps and engines: one look at the registries for all of them (MatDock's check), then those set to install by themselves that have something new,
+            // or whose look was unsure (a registry that did not answer). The others are told (the mark, a notification).
             var failed = new List<string>();
-            var updated = 0;
-            foreach (var app in Order(await db.InstalledApps.AsNoTracking().ToListAsync(ct)))
-            {
-                ctx.Log($"--- {app.Name}");
-                try
-                {
-                    var backup = false;
-                    if (backupFirst)
-                    {
-                        // A backup only when there is something to update: a quiet night backs nothing up. Unsure (a registry that did not answer): back up.
-                        var states = new List<ImageState>();
-                        foreach (var container in await docker.ListContainersAsync(app.Slug, ct))
-                        {
-                            states.Add(await self.CheckContainerAsync(container.Name, ct));
-                        }
-
-                        backup = states.Count == 0 || states.Any(s => s.Newer || !s.Known);
-                    }
-
-                    var before = app.LastUpdatedAt;
-                    await apps.RunUpdateAsync(app.Id, backup, ctx.Log, ct);
-                    if ((await apps.GetAsync(app.Id, ct))?.LastUpdatedAt != before)
-                    {
-                        updated++;
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    ctx.Log($"{app.Name} could not be updated: {ex.Message}");
-                    failed.Add(app.Name);
-                }
-            }
+            var updates = services.GetRequiredService<AppUpdateService>();
+            ctx.Log(AppsSection);
+            var found = await updates.CheckAsync(null, ctx.Log, ct);
+            var settings = (await config.GetAsync(ct)).Updates;
+            var installed = (await updates.InstalledAsync(ct)).Where(a => a.Lifecycle == AppLifecycle.Installed).Select(a => a.Id).ToList();
+            var run = await updates.UpdateManyAsync(AppUpdateRules.NightApps(installed, found, settings), backupFirst, ctx.Log, ct);
+            failed.AddRange(run.Failed);
+            var updated = run.Updated;
+            var waiting = AppUpdateRules.Told(installed, found, settings);
 
             string? computer = null;
             var restartComputer = false;
             if (hostUpdates)
             {
-                ctx.Log("--- This computer");
+                ctx.Log(HostSection);
                 var host = services.GetRequiredService<HostUpdateService>();
                 try
                 {
@@ -109,7 +94,7 @@ public static class AutoUpdate
             var restarting = false;
             if (mode == UpdateMode.All)
             {
-                ctx.Log("--- MatOS");
+                ctx.Log(SelfSection);
                 try
                 {
                     restarting = await self.RunAsync(ctx.Log, unattended: true, ct);
@@ -135,7 +120,7 @@ public static class AutoUpdate
                 ctx.Log("This computer waits for a restart; it restarts in the next window, not while MatOS updates itself.");
             }
 
-            var status = Summary(updated, failed, restarting, computer, restartComputer);
+            var status = Summary(updated, failed, restarting, computer, restartComputer, waiting);
             ctx.Log(status);
             await config.UpdateAsync(c => c.Updates.LastStatus = status, CancellationToken.None);
             if (updated > 0 || failed.Count > 0 || computer is not null)
@@ -177,7 +162,7 @@ public static class AutoUpdate
     public static Func<JobContext, Task> Self()
         => ctx => ctx.Services.GetRequiredService<SelfUpdateService>().RunAsync(ctx.Log, unattended: false, ctx.Cancellation);
 
-    public static string Summary(int updated, IReadOnlyCollection<string> failed, bool restarting, string? computer = null, bool restartingComputer = false)
+    public static string Summary(int updated, IReadOnlyCollection<string> failed, bool restarting, string? computer = null, bool restartingComputer = false, int waiting = 0)
     {
         var text = updated switch
         {
@@ -189,6 +174,11 @@ public static class AutoUpdate
         if (computer is not null)
         {
             text += " " + computer;
+        }
+
+        if (waiting > 0)
+        {
+            text += waiting == 1 ? " 1 app has an update that waits for a click." : $" {waiting} apps have updates that wait for a click.";
         }
 
         if (restartingComputer)
@@ -291,6 +281,12 @@ public sealed class AutoUpdateService : BackgroundService
         if (updates.Host.ReadAt is not { } read || DateTime.UtcNow - read > HostReadEvery)
         {
             await scope.ServiceProvider.GetRequiredService<HostUpdateService>().ReadAsync(ct);
+        }
+
+        // The apps and engines, for the marks and the notification: MatDock looks at the registries every six hours (the night looks itself before it installs).
+        if (updates.AppsCheckedAt is not { } apps || DateTime.UtcNow - apps > CheckEvery)
+        {
+            await scope.ServiceProvider.GetRequiredService<AppUpdateService>().CheckAsync(null, line => _logger.LogDebug("{Line}", line), ct);
         }
 
         if (updates.Pending is null && UpdateWindow.IsDue(updates, DateTime.Now))

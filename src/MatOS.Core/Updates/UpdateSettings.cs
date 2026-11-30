@@ -71,9 +71,23 @@ public sealed class UpdateSettings
     /// <summary>The updates of this computer as MatOS last saw them.</summary>
     public HostUpdateState Host { get; set; } = new();
 
-    /// <summary>What the mark on Settings says for an administrator (a newer MatOS, security updates of this computer, a restart it waits for), or null.</summary>
+    /// <summary>What MatOS last found about the updates of each app and engine (docs/ARCHITECTURE.md "The updates of the apps"), by the id of the app.</summary>
+    public Dictionary<string, AppUpdateState> Apps { get; set; } = new();
+
+    /// <summary>The choice of an app that differs from the automatic updates (<see cref="AppUpdatePolicy"/>), by the id of the app.</summary>
+    public Dictionary<string, string> AppPolicies { get; set; } = new();
+
+    /// <summary>When the apps were last looked for all together (UTC): the night and every six hours.</summary>
+    public DateTime? AppsCheckedAt { get; set; }
+
+    /// <summary>The apps with something to install that are looked for.</summary>
     [JsonIgnore]
-    public string? Notice => Check is { Available: true } && Pending is null ? "new version of MatOS" : Host.Notice;
+    public int AppsWaiting => Apps.Count(a => a.Value.Pending && long.TryParse(a.Key, out var id) && AppUpdatePolicy.Effective(this, id) != AppUpdatePolicy.Off);
+
+    /// <summary>What the mark on Settings says for an administrator (a newer MatOS, security updates of this computer, a restart it waits for, apps with updates), or null.</summary>
+    [JsonIgnore]
+    public string? Notice => Check is { Available: true } && Pending is null ? "new version of MatOS"
+        : Host.Notice ?? (AppsWaiting switch { 0 => null, 1 => "an update of an app", var n => $"updates of {n} apps" });
 
     [JsonIgnore]
     public string EffectiveMode => UpdateMode.Normalize(Mode) ?? UpdateMode.Off;
@@ -112,6 +126,9 @@ public sealed class SelfUpdatePending
     public DateTime StartedAt { get; set; }
 
     public string FromVersion { get; set; } = string.Empty;
+
+    /// <summary>The version the new image holds (its label), or null when it does not say: the update screen names it.</summary>
+    public string? ToVersion { get; set; }
 
     public string Image { get; set; } = string.Empty;
 
@@ -167,7 +184,7 @@ public static class UpdateWindow
     /// <summary>Due: on, inside the window, and not run since it opened.</summary>
     public static bool IsDue(UpdateSettings settings, DateTime now)
     {
-        if (settings.EffectiveMode == UpdateMode.Off || !IsOpen(settings, now))
+        if (!AppUpdateRules.NightRuns(settings) || !IsOpen(settings, now))
         {
             return false;
         }
