@@ -143,6 +143,9 @@ public sealed class UsageRecorder(IServiceScopeFactory scopes, TunnelRegistry re
 
     public void RateLimited() => Api().Add(ApiCounters.RateLimited);
 
+    /// <summary>An installation set a TXT value of the DNS challenge.</summary>
+    public void CertificateChallenge() => Api().Add(ApiCounters.CertificateChallenges);
+
     /// <summary>A tunnel has ended: its row is written with the next flush. Once per session, whoever comes first.</summary>
     public void TunnelEnded(TunnelSession session)
     {
@@ -475,6 +478,7 @@ public sealed class UsageRecorder(IServiceScopeFactory scopes, TunnelRegistry re
             row.PortChecks += v[ApiCounters.PortChecks];
             row.NameChecks += v[ApiCounters.NameChecks];
             row.RateLimited += v[ApiCounters.RateLimited];
+            row.CertificateChallenges += v[ApiCounters.CertificateChallenges];
         }
 
         db.TunnelSessions.AddRange(sessions);
