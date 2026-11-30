@@ -191,3 +191,19 @@ Tested on 2026-11-30:
 - **Not tested yet: a whole install on a fresh Windows**, which needs a virtual machine (Hyper-V with nested virtualization and a Windows evaluation image):
   the UAC prompt, `wsl --install` and the restart with the resume, the tasks with S4U at boot, the Hyper-V firewall rule and mirrored networking from
   another device, the port forwarding of Windows 10, the registry entries, the Start menu entry and the uninstall from Installed apps.
+
+### The test in a VM
+
+`tests/windows-vm/` has what such a test needs, run in an **elevated** PowerShell on a PC with Hyper-V (a Windows 11 ISO from
+microsoft.com/software-download/windows11; it installs without a key). The VM needs about 35 GB of disk and 8 GB of fixed memory (nested virtualization
+does not work with dynamic memory): on the development PC quit Docker Desktop while it runs.
+
+```powershell
+.\tests\windows-vm\New-MatOSTestVm.ps1 -IsoPath $HOME\Downloads\<windows 11>.iso   # the VM MatOS-Test: nested virtualization, TPM, Secure Boot; install Windows in its console
+.\tests\windows-vm\Copy-MatOSSetupToVm.ps1 -Exe .\publish\MatOS.Installer.exe      # the setup onto the VM's desktop; run it there (the window, the restart, the resume)
+.\tests\windows-vm\Test-MatOSVm.ps1                                                # what the setup left, /healthz inside and from the host (the network)
+.\tests\windows-vm\Test-MatOSVm.ps1 -Reboot                                        # the VM restarts, nobody signs in: MatOS has to answer anyway
+.\tests\windows-vm\Remove-MatOSTestVm.ps1                                          # the VM and its disk
+```
+
+The checks run through PowerShell Direct with the VM's local account (asked for, kept nowhere), so they need no network to the VM.
