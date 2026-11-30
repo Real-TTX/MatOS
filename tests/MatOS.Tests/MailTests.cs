@@ -141,6 +141,9 @@ public class MailTests
     {
         Assert.Throws<FormatException>(() => CatalogParser.Parse(Minimal.Replace("  mail: {}", "  consumes:\n    - capability: mail"), "test"));
         Assert.Throws<FormatException>(() => CatalogParser.Parse(Minimal.Replace("  mail: {}", "  consumes:\n    - capability: mail.smtp\n      version: 0"), "test"));
+
+        // MatOS's own notify is one word (docs/CATALOG.md), and an entry may name it.
+        Assert.Contains(CatalogParser.Parse(Minimal.Replace("  mail: {}", "  consumes:\n    - capability: notify"), "test").Consumes, c => c.Capability == Capabilities.Notify);
     }
 
     [Fact]

@@ -56,6 +56,9 @@ public enum JobKind
 
     /// <summary>A volume copied into a new one (to give it to another app), docs/ARCHITECTURE.md "Volumes and the file explorer".</summary>
     Volume = 12,
+
+    /// <summary>The App Builder writes and builds a version of an app (docs/ARCHITECTURE.md "The App Builder"); runs in a lane of its own.</summary>
+    Build = 13,
 }
 
 public enum JobStatus

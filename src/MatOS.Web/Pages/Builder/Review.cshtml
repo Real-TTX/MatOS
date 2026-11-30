@@ -1,0 +1,45 @@
+@page
+@model MatOS.Web.Pages.Builder.ReviewModel
+@using MatOS.Core.Builder
+@{
+    var app = Model.App;
+    var m = Model.Manifest;
+    ViewData["Title"] = $"Install {app.Name}";
+    ViewData["PageSub"] = "What will be installed. Nothing runs until you install it.";
+    ViewData["Crumbs"] = Crumbs.Of(("App Builder", "/Builder"), (app.Name, $"/Builder/App?id={app.Id}"), ("Install", null));
+    ViewData["Width"] = "narrow";
+    var uses = app.Switches.Labels();
+}
+
+<form method="post" asp-route-id="@app.Id" class="mat-form" novalidate data-builder-review>
+    <div class="mat-card">
+        <div class="mat-card__body mat-stack">
+            <div class="mv-apphead">
+                <app-icon name="@app.Name" icon="@BuiltEntry.IconUrl(app.Slug, app.CurrentVersion)" size="lg" />
+                <div class="mv-apphead__text">
+                    <strong>@app.Name</strong>
+                    <div class="mv-apphead__sub"><span class="mat-pill mat-pill--info">Version @app.CurrentVersion</span><span>@m.Tagline</span></div>
+                </div>
+            </div>
+            <dl class="mat-kv">
+                <dt>What it is</dt><dd>@(m.Description.Length > 0 ? m.Description : app.Description)</dd>
+                <dt>It runs</dt><dd>One container from the image <span class="mat-mono">@BuiltEntry.ImageOf(app.Slug, app.CurrentVersion)</span>, built on this machine from the source the AI wrote (@BuilderStacks.Label(m.Stack)). It runs as an ordinary user, with no right on this machine.</dd>
+                <dt>It is reached</dt><dd>Through Matcad like every app: at its own address under your domain, or a port of this machine. It listens on port @m.Port inside its container.</dd>
+                <dt>Its data</dt><dd>A volume of its own at <span class="mat-mono">@m.DataPath</span>, backed up with the app.</dd>
+                <dt>Its source</dt><dd>The volume <span class="mat-mono">@app.SourceVolume</span>, read-only at <span class="mat-mono">@BuiltEntry.SourcePath</span>: every version, backed up with the app.</dd>
+                <dt>It uses</dt><dd>@(uses.Count == 0 ? "Nothing of Mattiverse: a plain app" : string.Join(", ", uses))</dd>
+            </dl>
+            <details class="mat-collapse mv-details">
+                <summary><span>The catalog entry MatOS wrote (the compose file)</span><span class="mat-accordion__chev" aria-hidden="true"><icon name="chevron-down" /></span></summary>
+                <div class="mat-accordion__body">
+                    <pre class="mat-code mv-builder-entry" data-builder-entry>@Model.Entry</pre>
+                </div>
+            </details>
+        </div>
+    </div>
+
+    <div class="mat-btn-row">
+        <button type="submit" class="mat-btn mat-btn--primary"><icon name="rocket" /><span>Install</span></button>
+        <a href="/Builder/App?id=@app.Id" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+    </div>
+</form>

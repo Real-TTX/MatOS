@@ -238,10 +238,20 @@ public sealed class BindingBroker
 
             variables[ManagedVariables.FrameAncestors] = string.Join(' ', await _frames.OriginsAsync(ct));
         }
-        else if (NamesPublicUrl(_catalog.Get(app.CatalogId)) && await _addresses.KnownPublicUrlAsync(app, ct) is { } publicUrl)
+        else
         {
-            // An app of another maker learns its address only when its entry asks for it (Vaultwarden's DOMAIN: ${MAT_PUBLIC_URL:-}): the others keep their environment.
-            variables[PublicUrlVariable] = publicUrl;
+            var catalog = _catalog.Get(app.CatalogId);
+            if (NamesPublicUrl(catalog) && await _addresses.KnownPublicUrlAsync(app, ct) is { } publicUrl)
+            {
+                // An app of another maker learns its address only when its entry asks for it (Vaultwarden's DOMAIN: ${MAT_PUBLIC_URL:-}): the others keep their environment.
+                variables[PublicUrlVariable] = publicUrl;
+            }
+
+            // An entry that names MAT_FRAME_ANCESTORS (an app of the App Builder) sets its own frame-ancestors from it: it gets MatOS's addresses like an app of the contract.
+            if (FrameHeaders.TakesOrigins(catalog))
+            {
+                variables[ManagedVariables.FrameAncestors] = string.Join(' ', await _frames.OriginsAsync(ct));
+            }
         }
 
         if (app.Id == 0)

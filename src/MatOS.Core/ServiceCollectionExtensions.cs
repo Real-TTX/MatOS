@@ -151,6 +151,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Notifications.SignalMemory>();
         services.AddScoped<Notifications.SystemSignals>();
 
+        // The App Builder (docs/ARCHITECTURE.md "The App Builder"): its AI through MatAi (no timeout of the client: a streamed answer ends by its own limits), the
+        // apps it wrote. Its toolkit (MatUi's files) is registered by the web project, which has them.
+        services.AddHttpClient(Builder.BuilderAi.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan);
+        services.AddScoped<Builder.BuilderAi>();
+        services.AddScoped<Builder.BuilderService>();
+
         return services;
     }
 

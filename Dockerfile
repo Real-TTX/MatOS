@@ -30,7 +30,7 @@ RUN BUILD_DATE="${BuildDate:-$(date -u +%Y%m%d)}" && \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-# Docker CLI + compose plugin: MatOS installs and manages the apps through the mounted
+# Docker CLI + compose plugin (+ buildx: the App Builder builds the images of the apps it writes): MatOS installs and manages the apps through the mounted
 # /var/run/docker.sock. Installed from Docker's apt repo (multi-arch via dpkg --print-architecture).
 # The base image is Ubuntu or Debian depending on the .NET release, so the repo is chosen from /etc/os-release.
 RUN apt-get update \
@@ -41,7 +41,7 @@ RUN apt-get update \
  && chmod a+r /etc/apt/keyrings/docker.asc \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${ID} ${VERSION_CODENAME} stable" > /etc/apt/sources.list.d/docker.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin \
+ && apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin docker-buildx-plugin \
  && apt-get purge -y curl gnupg \
  && apt-get autoremove -y \
  && apt-get clean && rm -rf /var/lib/apt/lists/*

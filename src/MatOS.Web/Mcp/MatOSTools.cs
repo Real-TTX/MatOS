@@ -182,7 +182,7 @@ public sealed class MatOSTools
         [Description("How many results (1 to 100, 25 when left out).")] int? limit = null)
     {
         Refuse(McpRules.AdminProblem(Caller));
-        IEnumerable<CatalogApp> apps = _catalog.GetAll();
+        IEnumerable<CatalogApp> apps = _catalog.GetAll().Where(a => !a.MadeHere);
         if (!string.IsNullOrWhiteSpace(category))
         {
             apps = apps.Where(a => a.Category.Equals(category.Trim(), StringComparison.OrdinalIgnoreCase));

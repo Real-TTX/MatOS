@@ -189,6 +189,12 @@ public sealed class CatalogApp
     [YamlIgnore]
     public List<CatalogPort> FixedPorts { get; set; } = new();
 
+    /// <summary>
+    /// An app written by the App Builder of this MatOS (docs/ARCHITECTURE.md "The App Builder"): its entry is in <c>/data/builder/catalog</c>, the store does not list it, it
+    /// is installed and changed from the builder.
+    /// </summary>
+    public bool MadeHere { get; set; }
+
     [YamlIgnore]
     public bool BuiltIn { get; set; } = true;
 

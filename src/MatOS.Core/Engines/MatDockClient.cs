@@ -220,6 +220,13 @@ public sealed class MatDockClient : EngineClient
     public async Task<bool> HasPlansAsync(CancellationToken ct = default)
         => await GetStatusAsync(ct) is { ApiVersion: >= PlansApiVersion };
 
+    /// <summary>Backs up one volume alone now (apiVersion 10): the id of the operation, whose result holds <c>{backupId}</c>.</summary>
+    public async Task<string> StartVolumeBackupAsync(string volume, string? note, CancellationToken ct = default)
+    {
+        var answer = await SendAsync(HttpMethod.Post, Volume(volume) + "/backups", new JsonObject { ["stopContainers"] = false, ["note"] = note }, null, ct);
+        return answer?["operationId"]?.GetValue<string>() ?? throw new InvalidOperationException("MatDock did not start the backup of the volume.");
+    }
+
     /// <summary>Starts a schedule now in the background, also a paused one or one by hand only. False when it runs already (HTTP 409).</summary>
     public async Task<bool> RunScheduleAsync(string name, CancellationToken ct = default)
     {

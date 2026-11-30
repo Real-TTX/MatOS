@@ -34,9 +34,15 @@ public sealed class JobRunnerService : BackgroundService
     {
         await RecoverInterruptedAsync(stoppingToken);
 
+        await Task.WhenAll(RunLaneAsync(JobLane.Main, stoppingToken), RunLaneAsync(JobLane.Builder, stoppingToken));
+    }
+
+    /// <summary>The jobs of one lane, one after the other (<see cref="JobLane"/>).</summary>
+    private async Task RunLaneAsync(JobLane lane, CancellationToken stoppingToken)
+    {
         try
         {
-            await foreach (var id in _queue.ReadAllAsync(stoppingToken))
+            await foreach (var id in _queue.ReadAllAsync(stoppingToken, lane))
             {
                 await RunAsync(id, stoppingToken);
             }
@@ -71,7 +77,17 @@ public sealed class JobRunnerService : BackgroundService
             app.StatusMessage = "Interrupted: MatOS was restarted during the install. Retry or remove the app.";
         }
 
-        if (interrupted.Count > 0 || stuckApps.Count > 0)
+        // A version of the App Builder that was being written or built: its job is gone, so it failed (the app stays on the version before).
+        var stuckVersions = await db.BuiltVersions
+            .Where(v => v.State == Builder.BuildState.Queued || v.State == Builder.BuildState.Writing || v.State == Builder.BuildState.Building)
+            .ToListAsync(ct);
+        foreach (var version in stuckVersions)
+        {
+            version.State = Builder.BuildState.Failed;
+            version.Error = "Interrupted: MatOS was restarted while this version was written or built. Ask again.";
+        }
+
+        if (interrupted.Count > 0 || stuckApps.Count > 0 || stuckVersions.Count > 0)
         {
             await db.SaveChangesAsync(ct);
             _logger.LogWarning("Marked {Jobs} job(s) and {Apps} app(s) as interrupted after a restart.", interrupted.Count, stuckApps.Count);

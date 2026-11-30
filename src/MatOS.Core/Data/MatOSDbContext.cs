@@ -30,6 +30,8 @@ public class MatOSDbContext : DbContext
     public DbSet<AccessToken> AccessTokens => Set<AccessToken>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<BuiltApp> BuiltApps => Set<BuiltApp>();
+    public DbSet<BuiltVersion> BuiltVersions => Set<BuiltVersion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -178,6 +180,34 @@ public class MatOSDbContext : DbContext
             e.HasIndex(x => new { x.UserId, x.LastRaisedAt });
             e.HasIndex(x => new { x.UserId, x.Source, x.DedupeKey });
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<BuiltApp>(e =>
+        {
+            e.ToTable("BuiltApp");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Slug).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(8000).IsRequired();
+            e.Property(x => x.Stack).HasMaxLength(16).IsRequired();
+            e.Property(x => x.SourceVolume).HasMaxLength(120).IsRequired();
+            e.Ignore(x => x.Switches);
+            e.HasIndex(x => x.Slug).IsUnique();
+            e.HasMany(x => x.Versions).WithOne(v => v.BuiltApp).HasForeignKey(v => v.BuiltAppId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<BuiltVersion>(e =>
+        {
+            e.ToTable("BuiltVersion");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Prompt).HasMaxLength(8000).IsRequired();
+            e.Property(x => x.State).HasConversion<int>();
+            e.Property(x => x.Summary).HasMaxLength(2000);
+            e.Property(x => x.Error).HasMaxLength(2000);
+            e.Property(x => x.Image).HasMaxLength(200);
+            e.HasIndex(x => new { x.BuiltAppId, x.Number }).IsUnique();
             e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);
         });
 
