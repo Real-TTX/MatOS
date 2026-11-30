@@ -160,5 +160,7 @@ jobs:
             BuildNumber=${{ steps.ver.outputs.build }}
             BuildDate=${{ steps.ver.outputs.date }}
           tags: ${{ steps.tags.outputs.tags }}
+          # The version of MatOS in the image: the update screen names it before MatOS restarts on it (SelfUpdateService.VersionLabel).
+          labels: org.opencontainers.image.version=${{ steps.appver.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

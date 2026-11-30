@@ -20,6 +20,12 @@ public static class AutoUpdate
 {
     public const string JobTitle = "Automatic updates";
 
+    /// <summary>The line of the night's log that begins the part of this computer (the update screen reads from there on).</summary>
+    public const string HostSection = "--- This computer";
+
+    /// <summary>The line of the night's log that begins the part of MatOS itself.</summary>
+    public const string SelfSection = "--- MatOS";
+
     /// <summary>The order of the night: the engines first, in the order they are installed (MatDock first), then the apps.</summary>
     public static List<InstalledApp> Order(IEnumerable<InstalledApp> apps)
         => apps.Where(a => a.Lifecycle == AppLifecycle.Installed)
@@ -82,7 +88,7 @@ public static class AutoUpdate
             var restartComputer = false;
             if (hostUpdates)
             {
-                ctx.Log("--- This computer");
+                ctx.Log(HostSection);
                 var host = services.GetRequiredService<HostUpdateService>();
                 try
                 {
@@ -109,7 +115,7 @@ public static class AutoUpdate
             var restarting = false;
             if (mode == UpdateMode.All)
             {
-                ctx.Log("--- MatOS");
+                ctx.Log(SelfSection);
                 try
                 {
                     restarting = await self.RunAsync(ctx.Log, unattended: true, ct);

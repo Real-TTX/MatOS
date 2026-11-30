@@ -73,6 +73,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Updates.SelfUpdateService>();
         services.AddScoped<Updates.HostUpdateService>();
 
+        // The update screen: what locks every screen while MatOS or this computer updates (docs/ARCHITECTURE.md "The update screen").
+        services.AddSingleton<Updates.UpdateScreenCache>();
+        services.AddScoped<Updates.UpdateScreenService>();
+
         // Matcad (routes, certificates) and Matddns (DNS records).
         services.AddScoped<MatcadClient>();
         services.AddScoped<MatddnsClient>();

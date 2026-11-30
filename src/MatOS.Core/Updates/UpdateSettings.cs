@@ -113,6 +113,9 @@ public sealed class SelfUpdatePending
 
     public string FromVersion { get; set; } = string.Empty;
 
+    /// <summary>The version the new image holds (its label), or null when it does not say: the update screen names it.</summary>
+    public string? ToVersion { get; set; }
+
     public string Image { get; set; } = string.Empty;
 
     public string OldImageId { get; set; } = string.Empty;

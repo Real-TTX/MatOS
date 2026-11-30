@@ -96,7 +96,9 @@ and a container cannot re-create itself: stopping it ends the process that would
   is put back (the new version may have migrated it), the old container gets its name and restart policy back and starts. The helper writes its log to
   `/data/self-update/last.log` and the outcome to `result.json`; the MatOS that runs next takes it over (`TakeOverResultAsync`: `Updates.Last`, shown on the
   page with the log; a helper that never reported within 15 minutes counts as failed). The page waits for the restart by itself (`data-await-restart` in
-  `js/matos.js`: it asks for itself and reloads once MatOS answers without the mark).
+  `js/matos.js`: it asks for itself and reloads once MatOS answers without the mark). Every screen is locked meanwhile and shows the steps, waits through
+  the restart and loads into the new version ("The update screen" below); the new image names its version in the label `org.opencontainers.image.version`
+  (`SelfUpdateService.VersionLabel`, set by `.github/workflows/build.yml`), kept in `Updates.Pending.ToVersion`.
   **Why a helper and not MatDock?** MatDock deploys compose stacks it holds; MatOS's own container is the person's compose project (or a plain `docker
   run`), whose file is on the host where neither MatOS nor MatDock can read it, and adopting it into MatDock would make MatDock able to stop the program that
   manages it, and a MatOS without MatDock (the first start, MatDock not answering) could not update at all. The helper needs nothing but Docker, works for a
@@ -133,11 +135,49 @@ upgrade to the host's systemd, MatDock's docs/UPDATE-MANAGEMENT.md sections 13 a
 - **Installing** upgrades every package (`apt-get upgrade --with-new-pkgs`: a new kernel comes along, nothing is removed, configuration files are kept). When
   Docker is among them, Docker restarts and with it every container, MatDock and MatOS too: the upgrade runs on as a systemd unit of the host. MatOS keeps the
   unit's name, so the job (MatDock's operation is gone) and, after MatOS restarted, the page read its end from the host (`/host/updates/runs/{unit}`).
+  While it runs, and while the computer restarts, every screen is locked and shows apt's steps ("The update screen" below).
 - **At night** (the automatic updates, any mode but off): *Install its updates too* adds the computer after the apps and engines, before MatOS itself;
   *Restart it when an update needs it* restarts it at the very end, but not in a night in which MatOS restarts on a new version (the helper would be cut off).
   Both are **off** until the owner chooses them: whether they become defaults (or a question of the first start) is the owner's decision, not made yet.
 - **What MatOS cannot update**: a host without apt (Docker Desktop, Alpine, ...) is named with a sentence, no buttons; a host without systemd lets the start
   of an upgrade fail with the host's message. An older MatDock (an API before 7) shows a hint to update the engines.
+
+## The update screen
+
+While MatOS updates itself, the updates of this computer are installed, or the computer restarts, **the screen is locked** for every signed-in person in every
+open tab, and shows the update (the owner, 2026-11-30: "Wenn man OS Updates macht, also Host oder MatOS, möchte ich dass der Bildschirm gesperrt wird und ich
+quasi das Update sehe"). The updates of apps and engines do not lock it: they are not the system.
+
+- **When** (`Core/Updates/UpdateScreen.cs`, pure, `UpdateScreenTests`): *Update MatOS* from its start (queued: "Waiting for the tasks before it"); an
+  update of MatOS that is pending (`Updates.Pending`: the helper restarts MatOS); *Update this computer*, and an upgrade that runs on the host without a job
+  of this MatOS (`HostUpdateState.Installing`: the night, or MatOS restarted with Docker); a restart of the computer (`HostUpdateState.Restarting`). The night
+  (*Automatic updates*) locks for MatOS only when there is something to install (a newer version was known, or the download found one) and for the
+  computer once its upgrade runs; its log is read from its part (`AutoUpdate.SelfSection`, `HostSection`). *Check now* never locks.
+- **What it shows**: what is updated (*Updating MatOS to 1.4.7*, the version from the label `org.opencontainers.image.version` of the new image, which the build
+  sets; *Updating this computer (12 updates)*; *Restarting this computer*), a bar, the steps and the current one in plain words, all from what really happened:
+  MatOS: *Download* (Docker's lines `<layer>: Pull complete` counted: "3 of 8 parts"), *Back up* (the copy of the database, the backup of the data), *Restart*
+  (the helper), *Check* (the new process waits for the helper's report: a process that started after the update began is the new one). The lines are named once,
+  in `SelfUpdateService` (`DownloadLine`, `KeptLine`, ...). The computer: apt's output as MatDock passes it on, *Prepare* (the lists), *Download* (`Get:n` of
+  the summary's `n upgraded, m newly installed`), *Install* (`Unpacking <package>`), *Set up* (`Setting up <package>`), *Finish*. A restart has no value: the
+  bar moves without one.
+- **How the pages learn of it**: `GET /api/updates/screen` (any signed-in person; `UpdateScreenService`, the answer shared for two seconds by every request in
+  `UpdateScreenCache`, MatDock asked about the host at most every five seconds) answers `{ version, active, kind, title, step, percent, steps, note, ended }`.
+  `js/update-screen.js` asks every 15 seconds, every 2 while an update runs, when the tab is seen again, and when a page loads in one of its windows (the
+  message `mv-update-check` of `js/window-mode.js`: an update may just have been started there); starting an update clears the shared answer
+  (`UpdateScreenCache.Invalidate`), so the screen locks at once. It runs on the home screen (`_Launcher`) and on
+  every page of the toolkit outside it (`_Layout`); a page in a window draws none, the home screen behind it covers its windows too.
+- **The lock** is a modal `<dialog>` (`Pages/Shared/_UpdateScreen.cshtml`): nothing underneath can be clicked or typed into, Escape does not close it (and a
+  dialog the browser closes anyway opens again). On the home screen it is the shell's own look (`os-update` in `css/os.css`: a glass card over the blurred
+  wallpaper); elsewhere the toolkit's dialog and meter (`mv-update` in `css/matos.css`).
+- **A restart in the middle**: MatOS restarting itself, Docker restarting with the updates, the whole computer restarting. The page remembers what it watched
+  (`sessionStorage`), keeps asking while nobody answers and says it waits ("MatOS is restarting. Waiting for the new version to answer"). When MatOS answers
+  again the screen goes on from what it says; a session that did not survive goes to the sign-in.
+- **The end**: `ended` is the newest end of the last 15 minutes (the helper's report `Updates.Last`, a job that ended, the host's run, the computer back);
+  only a page that watched an update of that kind tells it. A success says so and unlocks by itself (a new MatOS: the page loads again, into it; the home
+  screen brings its windows back). A failure (the job's reason, *MatOS was put back* with the helper's message) stays until *Close* and offers *Show what
+  happened* to an administrator: the job's log, or Settings, Updates with the helper's log; on the home screen in a window.
+- **Checked** with simulated updates: in Development `POST /api/updates/screen/simulate?kind=matos|host&fail=1&delay=<ms>` queues a job with the title and the
+  log lines of the real one that installs nothing (`tests/e2e/run.js`, `MATOS_E2E_ONLY=updates`).
 
 ## The first start
 

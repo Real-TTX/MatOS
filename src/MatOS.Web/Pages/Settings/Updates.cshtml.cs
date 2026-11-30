@@ -22,14 +22,16 @@ public class UpdatesModel : PageModel
     private readonly MatOSDbContext _db;
 
     private readonly HostUpdateService _host;
+    private readonly UpdateScreenCache _screen;
 
-    public UpdatesModel(SystemConfigService config, SelfUpdateService self, JobService jobs, MatOSDbContext db, HostUpdateService host)
+    public UpdatesModel(SystemConfigService config, SelfUpdateService self, JobService jobs, MatOSDbContext db, HostUpdateService host, UpdateScreenCache screen)
     {
         _config = config;
         _self = self;
         _jobs = jobs;
         _db = db;
         _host = host;
+        _screen = screen;
     }
 
     public sealed class InputModel
@@ -102,6 +104,7 @@ public class UpdatesModel : PageModel
         if (HostJob is null && !HostInstalling && !HostRestarting && Host.Manageable)
         {
             await _jobs.EnqueueAsync(JobKind.Update, HostUpdateService.InstallJobTitle, null, HostUpdateService.InstallJob(), HttpContext.RequestAborted);
+            _screen.Invalidate();
         }
 
         return RedirectToPage(null, null, "upd-host");
@@ -112,6 +115,7 @@ public class UpdatesModel : PageModel
         try
         {
             await _host.RestartAsync(HttpContext.RequestAborted);
+            _screen.Invalidate();
             StatusMessage = "This computer restarts. MatOS and your apps are away for a few minutes and come back by themselves.";
         }
         catch (InvalidOperationException ex)
@@ -194,6 +198,7 @@ public class UpdatesModel : PageModel
         if (!Restarting)
         {
             await _jobs.EnqueueAsync(JobKind.Update, AutoUpdate.SelfJobTitle, null, AutoUpdate.Self(), HttpContext.RequestAborted);
+            _screen.Invalidate();
         }
 
         return RedirectToPage();

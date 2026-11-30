@@ -25,6 +25,7 @@
   --os-warn: #b25c00;
   --os-danger: #e5383b;
   --os-on-danger: #ffffff;
+  --os-on-accent: #ffffff;
   --os-window-bg: #f5f4f1;
   --os-shadow: 0 12px 40px rgba(24, 18, 70, .22);
   --os-shadow-window: 0 0 0 1px rgba(0, 0, 0, .1), 0 2px 6px rgba(10, 8, 40, .1), 0 28px 80px rgba(10, 8, 40, .42);
@@ -862,3 +863,53 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-gallery .os-gallery__size { font-size: 11px; padding: 0 2px; }
 }
 @media (prefers-reduced-motion: reduce) { .os-gallery, .os-gallery__panel { animation: none; } }
+
+/* ---- the update screen (Pages/Shared/_UpdateScreen.cshtml "os", js/update-screen.js; docs/ARCHITECTURE.md "The update screen") ----
+   While MatOS or this computer updates, the whole screen is behind a veil of the wallpaper (blurred) with one glass card: what is updated, the bar, the
+   steps. A modal dialog, so nothing underneath (the windows included) can be used. */
+.os-update { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 16px; border: 0; background: transparent; color: var(--os-fg); font-family: var(--os-font); overflow: auto; }
+.os-update[open] { display: grid; place-items: center; }
+.os-update::backdrop { background: var(--os-scrim); -webkit-backdrop-filter: blur(26px) saturate(1.3); backdrop-filter: blur(26px) saturate(1.3); }
+.os-update__card { width: min(440px, 100%); padding: 32px 28px 26px; border-radius: 26px; background: var(--os-glass-strong); border: 1px solid var(--os-glass-line); box-shadow: var(--os-shadow); -webkit-backdrop-filter: var(--os-blur); backdrop-filter: var(--os-blur); display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; animation: os-update-in .4s var(--os-ease); }
+.os-update__mark { display: grid; place-items: center; width: 64px; height: 64px; }
+.os-update__mark [hidden] { display: none; }
+.os-update__logo { width: 64px; height: 64px; animation: os-update-breathe 2.4s ease-in-out infinite; }
+.os-update__icon { display: inline-flex; font-size: 56px; }
+.os-update__icon--ok { color: var(--os-ok); }
+.os-update__icon--error { color: var(--os-danger); }
+.os-update__title { margin: 0; font-size: 1.3rem; font-weight: 650; letter-spacing: -.01em; }
+.os-update__bar { position: relative; width: 100%; height: 8px; border-radius: 999px; background: var(--os-line); overflow: hidden; }
+/* the value comes from js/update-screen.js as --mat-meter (the same property the toolkit's meter reads) */
+.os-update__fill { height: 100%; width: var(--mat-meter, 0%); border-radius: inherit; background: var(--os-accent); transition: width .6s var(--os-ease); }
+.os-update__bar--unknown .os-update__fill { width: 35%; animation: os-update-slide 1.4s var(--os-ease) infinite; }
+.os-update[data-state="ok"] .os-update__fill { background: var(--os-ok); }
+.os-update[data-state="error"] .os-update__fill { background: var(--os-danger); }
+.os-update__step { margin: 0; min-height: 1.4em; font-size: .95rem; }
+.os-update__steps { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin: 0; padding: 0; list-style: none; font-size: .8rem; color: var(--os-fg-soft); }
+.os-update__steps:empty { display: none; }
+.os-update__s { display: inline-flex; align-items: center; gap: 6px; }
+.os-update__s::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--os-light-off); }
+.os-update__s[data-state="done"]::before { background: var(--os-dot-ok); }
+.os-update__s[data-state="running"] { color: var(--os-fg); font-weight: 600; }
+.os-update__s[data-state="running"]::before { background: var(--os-accent); box-shadow: 0 0 0 3px var(--os-tint); }
+.os-update__s[data-state="failed"] { color: var(--os-danger); font-weight: 600; }
+.os-update__s[data-state="failed"]::before { background: var(--os-danger); }
+.os-update__note { margin: 0; font-size: .8rem; color: var(--os-fg-soft); }
+.os-update__note:empty { display: none; }
+.os-update__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 4px; }
+.os-update__actions[hidden], .os-update__btn[hidden] { display: none; }
+.os-update__btn { display: inline-flex; align-items: center; padding: 8px 18px; border: 1px solid var(--os-line); border-radius: 999px; background: var(--os-tile); color: var(--os-fg); font: inherit; font-size: .9rem; font-weight: 600; text-decoration: none; cursor: pointer; }
+.os-update__btn:hover { background: var(--os-hover); }
+.os-update__btn:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+.os-update__btn--primary { border-color: transparent; background: var(--os-accent); color: var(--os-on-accent); }
+.os-update__btn--primary:hover { background: var(--os-accent); filter: brightness(1.08); }
+@keyframes os-update-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@keyframes os-update-breathe { 50% { transform: scale(.92); opacity: .8; } }
+@keyframes os-update-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (max-width: 700px) {
+  .os-update__card { padding: 26px 20px 22px; border-radius: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .os-update__card, .os-update__logo { animation: none; }
+  .os-update__bar--unknown .os-update__fill { animation-duration: 4s; }
+}
