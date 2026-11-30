@@ -26,7 +26,8 @@
 // the keys, none for the desktop, the menu button of a window on a phone; with MATOS_E2E_MENU_APP=<id> an installed app's own menus through its window, run against
 // the host name of the app's site with MATOS_SSO=1), and MatOS installed as an app (the status bar below the inset at the top from the first paint, CDP;
 // on a phone no status bar, the app MatOS first in the dock, never removed, its panel; the theme changed in place by the button, the device and another tab:
-// the windows and the theme-color follow, no reload). MATOS_E2E_ONLY=home runs only that section.
+// the windows and the theme-color follow, no reload), and free positioning (an app dragged to an empty cell with a gap before it, after a reload still there,
+// another dropped on it moves it aside, the arrow keys, a phone shows everything). MATOS_E2E_ONLY=home runs only that section.
 // The backup plans: MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:none|explicit|implicit]" (a throwaway FTP server in the shared network) and
 // MATOS_E2E_BACKUP_APP=<slug of an installed app> make an FTP target, a volume and a plan for the app and the volume, run it, restore the volume as a copy and
 // remove all of it again. MATOS_E2E_ONLY=backups runs only that section.
@@ -159,6 +160,8 @@ const pages = [
       await homeAppMenus(page, signedIn);
       console.log('Installed as an app: the status bar and the theme');
       await homeInstalled(signedIn);
+      console.log('Free positioning: the cells');
+      await homeCells(signedIn);
     } else if (process.env.MATOS_E2E_ONLY === 'notifications') {
       console.log('Notifications');
       await notifications(signedIn, modes);
@@ -3004,16 +3007,21 @@ async function homeMenuDockFolders(page, signedIn) {
     await page.reload({ waitUntil: 'networkidle' });
     expectEqual(await page.locator('.os-page [data-home-key="s:store"], .os-page [data-home-key="s:people"]').count(), 0, 'Store (only in the dock as it comes) and People are on no page');
 
-    // People out of the drawer onto the desktop, before the widget Apps
+    // People out of the drawer onto the desktop, where the widget Apps is: it takes that cell (free positioning) and Apps moves aside
+    const appsWas = await page.locator('.os-page [data-home-key="w:apps"]').boundingBox();
     await openDrawer();
     let put = saved();
-    await dragTo(() => center('#os-drawer [data-home-key="s:people"] .os-app__icon'), () => center('.os-page [data-home-key="w:apps"]', 'left'));
+    await dragTo(() => center('#os-drawer [data-home-key="s:people"] .os-app__icon'), async () => ({ x: appsWas.x + 6, y: appsWas.y + appsWas.height / 2 }));
     expectTrue(!(await drawer.isVisible()), 'the drawer goes when an app is dragged out');
     await page.mouse.up();
     let body = (await put).request().postDataJSON();
     expectTrue(!body.hidden.includes('s:people') && body.pages.flat().includes('s:people'), 'People is on the page: ' + JSON.stringify(body.pages));
-    const first = await page.locator('.os-page').first().locator(':scope > [data-home-key]').evaluateAll(els => els.map(e => e.getAttribute('data-home-key')));
-    expectEqual(first.indexOf('s:people'), first.indexOf('w:apps') - 1, 'right before Apps');
+    const peopleNow = await page.locator('.os-pages > .os-page:first-child > [data-home-key="s:people"]').boundingBox();
+    expectTrue(peopleNow && Math.abs(peopleNow.x - appsWas.x) < 2 * appsWas.width && Math.abs(peopleNow.y - appsWas.y) < appsWas.height + 40, 'on the first page, near where it was let go');
+    expectEqual(await page.evaluate(() => {
+      const boxes = [...document.querySelectorAll('.os-pages > .os-page:first-child > [data-home-key]')].map(t => t.getBoundingClientRect());
+      return boxes.filter((a, i) => boxes.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)).length;
+    }), 0, 'what was there moved aside: nothing on top of another');
     expectEqual(await page.locator('.os-window').count(), 0, 'the drag opened nothing');
 
     // Backups out of the dock, then dragged out of the drawer into the dock: kept there, and (never on the home screen) still only in the drawer
@@ -3218,6 +3226,123 @@ async function homeMenuDockFolders(page, signedIn) {
 // The Mattiverse account (docs/SERVICES.md "Linking a MatOS"): against a local dotnet run of MatOS Services on MATOS_E2E_CLOUD_PORT, which the MatOS under test
 // reaches as http://host.docker.internal:<port>. An account is made and confirmed in the portal, MatOS signs in with it (the code, confirmed in the portal: MatOS
 // never sees the password), gets a free address of the account, the portal shows both, MatOS unlinks, and the account is deleted (its address goes with it).
+// Free positioning (docs/ARCHITECTURE.md "The home screen", "Cells"): an app dragged to an empty cell with a gap before it stays there, also after a reload; one
+// dragged onto it takes its cell and it moves aside to the nearest free one; the arrow keys move a thing while editing; a phone keeps everything on the screen
+// (its own arrangement, nothing outside a page, nothing on top of another). Removes what it changed (DELETE /api/home).
+async function homeCells(signedIn) {
+  await check('free positioning: an app dragged to an empty cell keeps it with a gap before it, also after a reload; another dropped on it moves it aside; the arrow keys move it; a phone shows everything', async () => {
+    const { ctx, page: p } = await signedIn({ viewport: { width: 1360, height: 900 } });
+    const token = () => p.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+    const saved = () => { const s = p.waitForResponse(r => r.url().endsWith('/api/home') && r.request().method() === 'PUT'); s.catch(() => {}); return s; };
+    await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await p.request.delete(BASE + '/api/home', { headers: { RequestVerificationToken: await token() } });
+    try {
+      await p.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+      await p.reload({ waitUntil: 'networkidle' });
+      // the grid of the first page and a free cell with a free cell before it (a gap), and an app of it
+      const grid = () => p.evaluate(() => {
+        const page = document.querySelector('.os-page');
+        const cs = getComputedStyle(page);
+        const cols = parseInt(cs.getPropertyValue('--os-cols'), 10);
+        const gapX = parseFloat(cs.columnGap), gapY = parseFloat(cs.rowGap), rowH = parseFloat(cs.gridAutoRows);
+        const box = page.getBoundingClientRect();
+        const left = box.left + parseFloat(cs.paddingLeft), top = box.top + parseFloat(cs.paddingTop);
+        const colStep = (box.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - gapX * (cols - 1)) / cols + gapX;
+        const rows = Math.floor((page.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) + gapY) / (rowH + gapY));
+        const taken = new Set();
+        const things = [...page.querySelectorAll(':scope > [data-home-key]')].map(t => {
+          // the cell is in the classes os-at-N and os-row-N (js/os.js flow()), the span in the size of a widget
+          const num = re => { const m = [...t.classList].map(n => re.exec(n)).find(Boolean); return m ? parseInt(m[1], 10) - 1 : -1; };
+          const c = num(/^os-at-(\d+)$/), r = num(/^os-row-(\d+)$/);
+          const w = t.classList.contains('os-w4x2') ? 4 : t.classList.contains('os-w2') || t.classList.contains('os-w2x2') ? 2 : 1;
+          const h = t.classList.contains('os-w4x2') || t.classList.contains('os-w2x2') ? 2 : 1;
+          for (let y = r; y < r + h; y++) { for (let x = c; x < c + w; x++) { taken.add(x + ',' + y); } }
+          return { key: t.getAttribute('data-home-key'), app: t.classList.contains('os-app') && !t.hasAttribute('data-os-fixed'), c, r };
+        });
+        return { cols, rows, colStep, rowStep: rowH + gapY, left, top, things, taken: [...taken] };
+      });
+      let g = await grid();
+      const free = (c, r) => !g.taken.includes(c + ',' + r);
+      let target = null;
+      for (let r = g.rows - 1; r >= 0 && !target; r--) { for (let c = g.cols - 1; c >= 1; c--) { if (free(c, r) && free(c - 1, r)) { target = { c, r }; break; } } }
+      expectTrue(target, 'a free cell with a gap before it on the first page');
+      const mover = g.things.filter(t => t.app).pop();
+      expectTrue(mover, 'an app on the first page');
+      const at = (c, r) => ({ x: g.left + c * g.colStep + 6, y: g.top + r * g.rowStep + 6 });
+      const drag = async (key, to) => {
+        const b = await p.locator(`.os-page [data-home-key="${key}"]`).boundingBox();
+        await p.mouse.move(b.x + 6, b.y + 6);
+        await p.mouse.down();
+        await p.mouse.move(b.x + 20, b.y + 14, { steps: 3 });
+        await p.mouse.move(to.x, to.y, { steps: 16 });
+        await p.mouse.move(to.x + 1, to.y + 1, { steps: 2 });
+        await p.waitForTimeout(150);
+        const put = saved();
+        await p.mouse.up();
+        return (await put).request().postDataJSON();
+      };
+      const cellOf = key => p.evaluate(k => {
+        const t = document.querySelector(`.os-page [data-home-key="${k}"]`);
+        if (!t) { return null; }
+        const num = re => { const m = [...t.classList].map(n => re.exec(n)).find(Boolean); return m ? parseInt(m[1], 10) - 1 : -1; };
+        return [num(/^os-at-(\d+)$/), num(/^os-row-(\d+)$/), [...document.querySelectorAll('.os-page')].indexOf(t.parentNode)];
+      }, key);
+      let body = await drag(mover.key, at(target.c, target.r));
+      expectEqual(await cellOf(mover.key), [target.c, target.r, 0], 'dropped on the free cell');
+      expectEqual(body.cells && body.cells[String(g.cols)] && body.cells[String(g.cols)][mover.key], [target.c, target.r], 'the cell is saved');
+      const cells0 = await p.evaluate(() => [...document.querySelectorAll('.os-pages > .os-page:first-child > [data-home-key]')].map(t => {
+        const num = re => { const m = [...t.classList].map(n => re.exec(n)).find(Boolean); return m ? parseInt(m[1], 10) - 1 : -1; };
+        return num(/^os-at-(\d+)$/) + ',' + num(/^os-row-(\d+)$/);
+      }));
+      expectEqual(cells0.includes((target.c - 1) + ',' + target.r), false, 'the cell before it stays a gap');
+      await p.reload({ waitUntil: 'networkidle' });
+      expectEqual(await cellOf(mover.key), [target.c, target.r, 0], 'after a reload: still there');
+      // another app dropped on it: takes the cell, the first moves aside to the nearest free cell
+      g = await grid();
+      const other = g.things.filter(t => t.app && t.key !== mover.key)[0];
+      body = await drag(other.key, at(target.c, target.r));
+      expectEqual((await cellOf(other.key)).slice(0, 2), [target.c, target.r], 'the other takes the cell');
+      const moved = await cellOf(mover.key);
+      expectTrue(moved && Math.abs(moved[0] - target.c) + Math.abs(moved[1] - target.r) <= 2, 'the first moved aside, near (' + moved + ')');
+      expectEqual(await p.locator('.os-folderbtn[data-home-key^="f:"]:not([data-home-key="f:system"])').count(), 0, 'no folder made: it was dropped beside its middle');
+      // the arrow keys while editing
+      await p.evaluate(() => document.querySelector('#os-brand-menu [data-os-do="edit"]').click());
+      await p.waitForFunction(() => document.body.classList.contains('os-editing'));
+      const before = await cellOf(other.key);
+      await p.locator(`.os-page [data-home-key="${other.key}"]`).focus();
+      const put = saved();
+      await p.keyboard.press(before[0] > 0 ? 'ArrowLeft' : 'ArrowRight');
+      await put;
+      const after = await cellOf(other.key);
+      expectEqual([Math.abs(after[0] - before[0]), after[1]], [1, before[1]], 'one cell across');
+      await p.locator('[data-os-done]').click();
+      // a phone: its own grid, everything on a page and inside it, nothing on top of another
+      await p.setViewportSize({ width: 390, height: 844 });
+      await p.waitForTimeout(500);
+      const check = await p.evaluate(() => {
+        const out = { outside: [], overlap: 0, count: 0 };
+        const boxes = [];
+        document.querySelectorAll('.os-page > [data-home-key]').forEach(t => {
+          if (!t.offsetParent) { return; }
+          const pr = t.parentNode.getBoundingClientRect(), r = t.getBoundingClientRect();
+          out.count++;
+          if (r.left < pr.left - 1 || r.right > pr.right + 1 || r.top < pr.top - 1 || r.bottom > pr.bottom + 1) { out.outside.push(t.getAttribute('data-home-key')); }
+          boxes.forEach(b => { if (b.p === t.parentNode && r.left < b.r.right - 1 && b.r.left < r.right - 1 && r.top < b.r.bottom - 1 && b.r.top < r.bottom - 1) { out.overlap++; } });
+          boxes.push({ p: t.parentNode, r });
+        });
+        out.wide = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+        out.tall = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+        return out;
+      });
+      expectTrue(check.count > 0, 'phone: things on the pages');
+      expectEqual([check.outside, check.overlap, check.wide <= 0, check.tall <= 0], [[], 0, true, true], 'phone: everything inside its page, nothing on another, no scrolling');
+    } finally {
+      await p.request.delete(BASE + '/api/home', { headers: { RequestVerificationToken: await token() } }).catch(() => {});
+      await ctx.close();
+    }
+  });
+}
+
 // MatOS installed as an app (docs/ARCHITECTURE.md "The home screen", "Installed as an app"). A browser here cannot install it, so what differs is put in place:
 // the inset a device keeps at the top (a phone's clock, a notch, an app drawn edge to edge) through CDP, and the theme switched from the status bar, by the
 // device and from another tab of the same browser (the storage event). On a larger screen the status bar keeps clear of the inset from the first paint, its

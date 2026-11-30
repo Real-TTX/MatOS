@@ -360,6 +360,47 @@ public class HomeLayoutTests
     }
 
     [Fact]
+    public void Cells_AreKeptPerNumberOfColumns_AndComeBackTheSame()
+    {
+        var layout = Layout("""{"pages":[["a:matdo","w:today"]],"cells":{"8":{"a:matdo":[5,3],"w:today":[0,0]},"4":{"a:matdo":[1,0]}}}""");
+
+        Assert.Equal(new GridCell(5, 3), layout.Cells[8]["a:matdo"]);
+        Assert.Equal(new GridCell(1, 0), layout.Cells[4]["a:matdo"]);
+        Assert.False(layout.Cells.ContainsKey(6));
+        var again = HomeLayout.Parse(layout.ToJson());
+        Assert.Equal(new GridCell(5, 3), again.Cells[8]["a:matdo"]);
+        Assert.Equal(new GridCell(0, 0), again.Cells[8]["w:today"]);
+        Assert.Equal(new GridCell(1, 0), again.Cells[4]["a:matdo"]);
+    }
+
+    [Fact]
+    public void Cells_OfALayoutOfBefore_AreNone_AndItFlowsAsItDid()
+    {
+        // the migration: a layout of before free positioning has no cells; the pages keep their order and js/home-grid.js lets them flow as before
+        var layout = Layout("""{"pages":[["w:today","a:matdo"]]}""");
+
+        Assert.Empty(layout.Cells);
+        Assert.Contains("\"cells\":null", layout.ToJson(), StringComparison.Ordinal);
+        Assert.Empty(HomeLayout.Parse(layout.ToJson()).Cells);
+        Assert.Equal(["w:today", "a:matdo"], Assert.Single(layout.Arrange(["w:today", "a:matdo"]).Pages));
+    }
+
+    [Theory]
+    [InlineData("""{"pages":[],"cells":{"5":{"a:matdo":[0,0]}}}""")]
+    [InlineData("""{"pages":[],"cells":{"wide":{"a:matdo":[0,0]}}}""")]
+    [InlineData("""{"pages":[],"cells":{"4":{"a:matdo":[4,0]}}}""")]
+    [InlineData("""{"pages":[],"cells":{"8":{"a:matdo":[-1,0]}}}""")]
+    [InlineData("""{"pages":[],"cells":{"8":{"a:matdo":[0,400]}}}""")]
+    [InlineData("""{"pages":[],"cells":{"8":{"a:matdo":[0]}}}""")]
+    [InlineData("""{"pages":[],"cells":{"8":{"a:matdo":[0,1,2]}}}""")]
+    [InlineData("""{"pages":[],"cells":{"8":{"no key!":[0,0]}}}""")]
+    [InlineData("""{"pages":[],"cells":{"8":null}}""")]
+    public void Cells_ThatAreNoCells_AreRefused(string json)
+    {
+        Assert.Null(HomeLayout.From(System.Text.Json.JsonSerializer.Deserialize<HomeLayout.Stored>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))));
+    }
+
+    [Fact]
     public void Keeping_PutsTheKeyFirstOnlyWhenItIsNeitherInTheDockNorPlaced()
     {
         Assert.Equal(["s:matos", "s:store"], HomeLayout.Keeping(["s:store"], "s:matos", placed: false));

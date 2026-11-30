@@ -47,7 +47,20 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
     /// <summary>The folders the person made: each is a thing of a page (its key on a page or off the screen) with the apps in it, in order.</summary>
     public IReadOnlyList<HomeFolder> Folders { get; init; } = [];
 
-    public bool IsEmpty => Pages.Count == 0 && Hidden.Count == 0 && Sizes.Count == 0 && Dock is null && Folders.Count == 0;
+    /// <summary>The numbers of columns a page of the home screen has (css/os.css: a large screen, in between, a phone): the cells are kept for each.</summary>
+    public static readonly IReadOnlyList<int> GridColumns = [8, 6, 4];
+
+    /// <summary>How far down a page may reach (rows over all its screens): js/home-grid.js has the same.</summary>
+    public const int MaxRows = 400;
+
+    /// <summary>
+    /// Where the person put each thing (free positioning, js/home-grid.js): per number of columns (<see cref="GridColumns"/>), the cell of a key on its page
+    /// (column and row from 0, the row over all the screens of the page). A thing without a cell flows (a page never arranged, a new app: the first free cell).
+    /// A phone and a large screen each keep their own; none at all is the home screen of before, which flows as it did.
+    /// </summary>
+    public IReadOnlyDictionary<int, IReadOnlyDictionary<string, GridCell>> Cells { get; init; } = new Dictionary<int, IReadOnlyDictionary<string, GridCell>>();
+
+    public bool IsEmpty => Pages.Count == 0 && Hidden.Count == 0 && Sizes.Count == 0 && Dock is null && Folders.Count == 0 && Cells.Count == 0;
 
     /// <summary>A key of the home screen: letters, digits and <c>:/._-</c>, starting with a letter or digit, at most 160 characters.</summary>
     public static bool IsKey(string? key) => key is not null && KeyPattern().IsMatch(key);
@@ -154,6 +167,11 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
             return null;
         }
 
+        if (CellsFrom(stored.Cells) is not { } cells)
+        {
+            return null;
+        }
+
         // What is in a folder is there and nowhere else; a folder twice is the first.
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var seenFolders = new HashSet<string>(StringComparer.Ordinal);
@@ -167,7 +185,40 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
         {
             Dock = stored.Dock?.Distinct(StringComparer.Ordinal).ToList(),
             Folders = cleanFolders,
+            Cells = cells,
         };
+    }
+
+    /// <summary>
+    /// The cells as sent, checked: <c>null</c> when they are not cells (a number of columns the home screen does not have, a key that is no key, a cell outside the
+    /// columns or below <see cref="MaxRows"/>, more than <see cref="MaxKeys"/> for one number of columns). None is an empty map.
+    /// </summary>
+    private static Dictionary<int, IReadOnlyDictionary<string, GridCell>>? CellsFrom(Dictionary<string, Dictionary<string, int[]?>?>? stored)
+    {
+        var cells = new Dictionary<int, IReadOnlyDictionary<string, GridCell>>();
+        foreach (var (name, byKey) in stored ?? [])
+        {
+            if (!int.TryParse(name, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var cols) || !GridColumns.Contains(cols)
+                || byKey is null || byKey.Count > MaxKeys)
+            {
+                return null;
+            }
+
+            var clean = new Dictionary<string, GridCell>(StringComparer.Ordinal);
+            foreach (var (key, cell) in byKey)
+            {
+                if (!IsKey(key) || cell is not [var c, var r] || c < 0 || c >= cols || r < 0 || r >= MaxRows)
+                {
+                    return null;
+                }
+
+                clean[key] = new GridCell(c, r);
+            }
+
+            cells[cols] = clean;
+        }
+
+        return cells;
     }
 
     public string ToJson() => JsonSerializer.Serialize(new Stored
@@ -177,7 +228,13 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
         Sizes = new Dictionary<string, string>(Sizes, StringComparer.Ordinal),
         Dock = Dock?.ToList(),
         Folders = Folders.Count == 0 ? null : Folders.Select(f => (StoredFolder?)new StoredFolder { Key = f.Key, Name = f.Name, Items = f.Items.ToList() }).ToList(),
+        Cells = Cells.Count == 0 ? null : CellsJson(),
     }, Json);
+
+    /// <summary>The cells as the home screen reads them (<c>data-os-cells</c>): <c>{"8": {"a:matdo": [2, 0]}}</c>.</summary>
+    public Dictionary<string, Dictionary<string, int[]?>?> CellsJson() => Cells.ToDictionary(
+        c => c.Key.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        c => (Dictionary<string, int[]?>?)c.Value.ToDictionary(k => k.Key, k => (int[]?)[k.Value.C, k.Value.R], StringComparer.Ordinal));
 
     /// <summary>
     /// The things of the home screen now (<paramref name="keys"/>, in their own order) arranged as the person left them: the person's folders with the apps in them
@@ -262,6 +319,9 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
         public List<string>? Dock { get; set; }
 
         public List<StoredFolder?>? Folders { get; set; }
+
+        /// <summary>The cells per number of columns: <c>{"8": {"a:matdo": [2, 0]}, "4": {...}}</c>; missing is none (a layout of before free positioning).</summary>
+        public Dictionary<string, Dictionary<string, int[]?>?>? Cells { get; set; }
     }
 
     /// <summary>A folder in the JSON of a layout.</summary>
@@ -274,6 +334,9 @@ public sealed partial record HomeLayout(IReadOnlyList<IReadOnlyList<string>> Pag
         public List<string>? Items { get; set; }
     }
 }
+
+/// <summary>A cell of a page of the home screen: its column and its row from 0 (the row over all the screens of the page).</summary>
+public readonly record struct GridCell(int C, int R);
 
 /// <summary>A folder the person made on the home screen: its key (<c>f:&lt;id&gt;</c>, its place on a page), its name and the keys of the apps in it, in order.</summary>
 public sealed record HomeFolder(string Key, string Name, IReadOnlyList<string> Items);
