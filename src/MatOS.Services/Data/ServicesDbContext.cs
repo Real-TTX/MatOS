@@ -21,6 +21,20 @@ public sealed class ServicesDbContext(DbContextOptions<ServicesDbContext> option
 
     public DbSet<AdminAction> AdminActions => Set<AdminAction>();
 
+    public DbSet<Account> Accounts => Set<Account>();
+
+    public DbSet<AccountSession> AccountSessions => Set<AccountSession>();
+
+    public DbSet<AccountToken> AccountTokens => Set<AccountToken>();
+
+    public DbSet<Installation> Installations => Set<Installation>();
+
+    public DbSet<DeviceLink> DeviceLinks => Set<DeviceLink>();
+
+    public DbSet<SignUp> SignUps => Set<SignUp>();
+
+    public DbSet<MailSetting> MailSettings => Set<MailSetting>();
+
     public DbSet<UsageHour> UsageHours => Set<UsageHour>();
 
     public DbSet<UsageDay> UsageDays => Set<UsageDay>();
@@ -58,6 +72,93 @@ public sealed class ServicesDbContext(DbContextOptions<ServicesDbContext> option
             e.Property(i => i.LastPortCheck).HasMaxLength(2000);
             e.Property(i => i.BlockedReason).HasMaxLength(300);
             e.HasMany(i => i.Domains).WithOne(d => d.Instance).HasForeignKey(d => d.InstanceId).OnDelete(DeleteBehavior.Cascade);
+            // Plain keys, no foreign keys: an account is soft deleted, and the names are given back before (CloudAccounts.DeleteAsync).
+            e.HasIndex(i => i.AccountId);
+            e.HasIndex(i => i.InstallationId);
+        });
+
+        // The Mattiverse accounts (docs/SERVICES.md "Mattiverse accounts").
+        modelBuilder.Entity<Account>(e =>
+        {
+            e.ToTable("Account");
+            e.Property(a => a.Email).HasMaxLength(256).IsRequired();
+            e.HasIndex(a => a.Email).IsUnique().HasFilter("\"UpdateState\" <> 0");
+            e.Property(a => a.PasswordHash).HasMaxLength(256).IsRequired();
+            e.Property(a => a.Theme).HasMaxLength(16);
+            e.Property(a => a.BlockedReason).HasMaxLength(300);
+            e.Property(a => a.TotpSecret).HasMaxLength(512);
+            e.Property(a => a.RecoveryCodes).HasMaxLength(1024);
+            e.Ignore(a => a.HasSecondStep);
+            e.HasQueryFilter(a => a.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<AccountSession>(e =>
+        {
+            e.ToTable("AccountSession");
+            e.Property(s => s.TokenHash).HasMaxLength(64).IsRequired();
+            e.HasIndex(s => s.TokenHash).IsUnique();
+            e.Property(s => s.UserAgent).HasMaxLength(512);
+            e.Property(s => s.Network).HasMaxLength(64);
+            e.HasOne(s => s.Account).WithMany(a => a.Sessions).HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(s => s.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<AccountToken>(e =>
+        {
+            e.ToTable("AccountToken");
+            e.Property(t => t.TokenHash).HasMaxLength(64).IsRequired();
+            e.HasIndex(t => t.TokenHash).IsUnique();
+            e.Property(t => t.Purpose).HasConversion<string>().HasMaxLength(16);
+            e.Property(t => t.Value).HasMaxLength(256);
+            e.HasIndex(t => new { t.AccountId, t.Purpose });
+            e.HasQueryFilter(t => t.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<Installation>(e =>
+        {
+            e.ToTable("Installation");
+            e.Property(i => i.Label).HasMaxLength(64).IsRequired();
+            e.Property(i => i.KeyHash).HasMaxLength(64).IsRequired();
+            e.HasIndex(i => i.KeyHash).IsUnique();
+            e.Property(i => i.Version).HasMaxLength(64);
+            e.Property(i => i.LastPortCheck).HasMaxLength(2000);
+            e.HasOne(i => i.Account).WithMany(a => a.Installations).HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(i => i.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<DeviceLink>(e =>
+        {
+            e.ToTable("DeviceLink");
+            e.Property(d => d.DeviceCodeHash).HasMaxLength(64).IsRequired();
+            e.HasIndex(d => d.DeviceCodeHash).IsUnique();
+            e.Property(d => d.UserCodeHash).HasMaxLength(64).IsRequired();
+            e.HasIndex(d => d.UserCodeHash);
+            e.Property(d => d.Label).HasMaxLength(64).IsRequired();
+            e.Property(d => d.Version).HasMaxLength(64);
+            e.Property(d => d.Network).HasMaxLength(64);
+            e.Property(d => d.State).HasConversion<string>().HasMaxLength(16);
+            e.HasIndex(d => d.ExpiresAt);
+            e.HasQueryFilter(d => d.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<MailSetting>(e =>
+        {
+            e.ToTable("MailSetting");
+            e.Property(m => m.Host).HasMaxLength(253).IsRequired();
+            e.Property(m => m.Security).HasConversion<string>().HasMaxLength(16);
+            e.Property(m => m.Username).HasMaxLength(256);
+            e.Property(m => m.ProtectedPassword).HasMaxLength(2048);
+            e.Property(m => m.FromAddress).HasMaxLength(256).IsRequired();
+            e.Property(m => m.FromName).HasMaxLength(128).IsRequired();
+            e.Property(m => m.LastError).HasMaxLength(300);
+            e.HasQueryFilter(m => m.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<SignUp>(e =>
+        {
+            e.ToTable("SignUp");
+            e.Property(r => r.Ip).HasMaxLength(64).IsRequired();
+            e.HasIndex(r => new { r.Ip, r.CreateDate });
         });
 
         modelBuilder.Entity<CustomDomain>(e =>
@@ -107,6 +208,7 @@ public sealed class ServicesDbContext(DbContextOptions<ServicesDbContext> option
             e.Property(a => a.InstanceName).HasMaxLength(32).IsRequired();
             e.Property(a => a.Detail).HasMaxLength(300);
             e.HasIndex(a => new { a.InstanceName, a.CreateDate });
+            e.HasIndex(a => a.AccountId);
             e.HasQueryFilter(a => a.UpdateState != UpdateState.Deleted);
         });
 

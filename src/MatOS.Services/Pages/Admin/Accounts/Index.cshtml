@@ -1,0 +1,76 @@
+@page
+@model MatOS.Services.Pages.Admin.Accounts.IndexModel
+@{
+    ViewData["Title"] = "Accounts";
+    ViewData["PageSub"] = "The Mattiverse accounts: who signed up, what they hold, and the limits.";
+    ViewData["Crumbs"] = Crumbs.Of(("Accounts", null));
+    var list = Model.List;
+}
+
+<div class="mat-list">
+    <partial name="_Toolbar" model="list.Toolbar" />
+
+    @if (list.Items.Count == 0)
+    {
+        <div class="mat-empty">
+            <span class="mat-empty__icon"><icon name="user-circle" /></span>
+            @if (list.Filtered)
+            {
+                <div class="mat-empty__title">Nothing matches</div>
+                <p>No account matches. Change the search or the filter.</p>
+                <a class="mat-btn mat-btn--secondary" href="/admin/Accounts">Reset the tools</a>
+            }
+            else
+            {
+                <div class="mat-empty__title">No account yet</div>
+                <p>People sign up at <code>/account/signup</code>; their accounts show here.</p>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="mat-table-wrap">
+            <table class="mat-table">
+                <caption class="mat-sr-only">Accounts</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">E-mail</th>
+                        <th scope="col">State</th>
+                        <th scope="col" class="mat-num">MatOS</th>
+                        <th scope="col" class="mat-num">Addresses</th>
+                        <th scope="col" class="mat-hide-sm">Created</th>
+                        <th scope="col" class="mat-hide-sm">Last sign-in</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in list.Items)
+                    {
+                        <tr>
+                            <td data-label="E-mail"><div class="mat-table__name"><a href="/admin/Accounts/Details?id=@r.Account.Id">@r.Account.Email</a></div></td>
+                            <td data-label="State">
+                                @if (r.Account.Blocked)
+                                {
+                                    <span class="mat-pill mat-pill--error">Blocked</span>
+                                }
+                                else if (r.Account.ConfirmedAt is null)
+                                {
+                                    <span class="mat-pill mat-pill--warn">Not confirmed</span>
+                                }
+                                else
+                                {
+                                    <span class="mat-pill mat-pill--ok">Confirmed</span>
+                                }
+                            </td>
+                            <td data-label="MatOS" class="mat-num">@r.Installations</td>
+                            <td data-label="Addresses" class="mat-num">@r.Addresses / @r.Limit</td>
+                            <td data-label="Created" class="mat-hide-sm mat-muted mat-nowrap">@AdminFormat.Time(r.Account.CreateDate)</td>
+                            <td data-label="Last sign-in" class="mat-hide-sm mat-muted mat-nowrap">@AdminFormat.Time(r.Account.LastSignIn)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <partial name="_Pager" model="list.Pager" />
+</div>

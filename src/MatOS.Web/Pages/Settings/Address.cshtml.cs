@@ -22,9 +22,14 @@ public class AddressModel : PageModel
     private readonly TunnelClient _tunnel;
     private readonly JobService _jobs;
     private readonly MatOSDbContext _db;
+    private readonly CloudLinkService _cloud;
+    private readonly ServicesClient _services;
 
-    public AddressModel(SystemConfigService config, HostedAddressService hosted, TunnelClient tunnel, JobService jobs, MatOSDbContext db)
+    public AddressModel(SystemConfigService config, HostedAddressService hosted, TunnelClient tunnel, JobService jobs, MatOSDbContext db, CloudLinkService cloud,
+        ServicesClient services)
     {
+        _cloud = cloud;
+        _services = services;
         _config = config;
         _hosted = hosted;
         _tunnel = tunnel;
@@ -53,6 +58,15 @@ public class AddressModel : PageModel
     public string? Name { get; set; }
 
     public SystemConfig Config { get; private set; } = new();
+
+    /// <summary>The card of the Mattiverse account (linked, or the sign-in by a code).</summary>
+    public CloudLinkCard Cloud => new(Config.Cloud, _services.BaseUrl, CanUnlink: true);
+
+    /// <summary>This MatOS in its account, with the account's addresses (only while linked and without a free address here: the ones it could use).</summary>
+    public CloudInstallation? Account { get; private set; }
+
+    /// <summary>The addresses of the account this MatOS can use now: assigned to it, or to none, and for a MatOS.</summary>
+    public IReadOnlyList<CloudAddress> Usable => Account?.Addresses.Where(a => a.Kind == "matos" && a.Assigned is "here" or "none" && !a.Blocked).ToList() ?? [];
 
     public HostedAddress? Hosted => Config.Hosted;
 
@@ -121,6 +135,26 @@ public class AddressModel : PageModel
         }
 
         return await ConnectAsync($"Give the apps the address {result.Value!.Address}");
+    }
+
+    /// <summary>Uses an address of the Mattiverse account here (one the portal assigned to this MatOS, or to none).</summary>
+    public async Task<IActionResult> OnPostUseAccountAsync(string? address)
+    {
+        var result = await _hosted.UseAccountAddressAsync(address ?? string.Empty, HttpContext.RequestAborted);
+        if (!result.Ok)
+        {
+            StatusMessage = result.Message ?? ServicesClient.UnreachableMessage;
+            return RedirectToPage();
+        }
+
+        return await ConnectAsync($"Give the apps the address {result.Value!.Address}");
+    }
+
+    /// <summary>Ends the link to the Mattiverse account (a job: the free address leaves the apps).</summary>
+    public async Task<IActionResult> OnPostUnlinkAsync()
+    {
+        var jobId = await _jobs.EnqueueAsync(JobKind.Provision, "Unlink this MatOS from the Mattiverse account", null, AppJobs.UnlinkCloud(), HttpContext.RequestAborted);
+        return RedirectToPage("/Jobs/Details", new { id = jobId });
     }
 
     public async Task<IActionResult> OnPostUseAsync()
@@ -195,6 +229,12 @@ public class AddressModel : PageModel
         if (remote && Config.Hosted is not null)
         {
             Remote = await _hosted.GetRemoteAsync(ct);
+        }
+
+        if (remote && Config.Cloud is not null && Config.Hosted is null)
+        {
+            Account = await _cloud.RefreshAsync(ct);
+            Config = await _config.GetAsync(ct);
         }
     }
 }

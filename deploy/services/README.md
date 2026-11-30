@@ -74,6 +74,14 @@ curl -s http://127.0.0.1:8080/healthz    # ok
 (The file is in the repository `Real-TTX/MatOS` (called Mattiverse until 2026-11). Until the branch `feature/matos` is merged into
 `main`, copy the file instead.)
 
+**The Mattiverse Cloud** (docs/SERVICES.md "Mattiverse accounts"): the portal is `https://services.mattiverse.de/account` and the address MatOS shows with its
+code `https://services.mattiverse.de/link`, both behind the same route to 8080 as the API (nothing to add at the proxy). The sign-up needs the **System mail**:
+after the first start, sign in to `/admin`, open *System mail* and enter the owner's mail server (host, port, TLS mode, the submission account, the sender);
+saving checks the connection, *Send a test mail* proves the way. The values are typed there only, never into the compose file or `.env`. SPF, DKIM and DMARC
+of the sender domain are set at the mail server (docs/SERVICES.md "The System mail"). Until it is set the sign-up says so and the admin area warns. New
+names need an account from this version on (`MATOS_SERVICES_ACCOUNTS_REQUIRED=true`, the default): names registered before keep working, and a MatOS that signs
+in claims its own. Set it to `false` only to take new names without an account again for a while.
+
 The admin area is `https://services.mattiverse.de/admin`. `MATOS_SERVICES_ADMIN_EMAIL` and `MATOS_SERVICES_ADMIN_PASSWORD` go together (set both
 or neither; the service does not start with only one): they create the first administrator once, on the first start without any account. The
 e-mail must be an address and the password at least 8 characters long; otherwise no administrator is created (the log says why, the rest of the

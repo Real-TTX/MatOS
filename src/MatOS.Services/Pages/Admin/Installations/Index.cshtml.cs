@@ -24,6 +24,7 @@ public sealed class IndexModel(ServicesDbContext db, TunnelRegistry registry) : 
         var mode = Pick(ListQuery.Text(Request, "mode"), "tunnel", "direct");
         var tunnel = Pick(ListQuery.Text(Request, "tunnel"), "yes", "no");
         var blocked = Pick(ListQuery.Text(Request, "blocked"), "yes", "no");
+        var account = Pick(ListQuery.Text(Request, "account"), "yes", "no");
         var sort = ListQuery.Text(Request, "sort") is { } s && SortKeys.Contains(s) ? s : "name";
         var descending = ListQuery.Descending(Request, defaultDescending: false);
 
@@ -56,6 +57,12 @@ public sealed class IndexModel(ServicesDbContext db, TunnelRegistry registry) : 
             query = query.Where(r => r.Instance.Blocked == (blocked == "yes"));
         }
 
+        if (account is not null)
+        {
+            // Names of an account, or names from before the accounts that nobody has claimed yet.
+            query = query.Where(r => (r.Instance.AccountId is not null) == (account == "yes"));
+        }
+
         query = sort switch
         {
             "created" => descending ? query.OrderByDescending(r => r.Instance.CreateDate) : query.OrderBy(r => r.Instance.CreateDate),
@@ -80,6 +87,7 @@ public sealed class IndexModel(ServicesDbContext db, TunnelRegistry registry) : 
                 new FilterField("mode", "Mode", [new("tunnel", "Tunnel"), new("direct", "Direct")], mode),
                 new FilterField("tunnel", "Tunnel connected", [new("yes", "Yes"), new("no", "No")], tunnel),
                 new FilterField("blocked", "Blocked", [new("yes", "Yes"), new("no", "No")], blocked),
+                new FilterField("account", "Held by an account", [new("yes", "Yes"), new("no", "No, from before the accounts")], account),
             ],
             SortOptions = [new("name", "Name"), new("created", "Created"), new("seen", "Last seen")],
             Sort = sort,

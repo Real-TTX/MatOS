@@ -1,0 +1,40 @@
+@page
+@model MatOS.Services.Pages.Account.ForgotModel
+@{
+    Layout = "_Bare";
+    ViewData["Title"] = "Forgot your password";
+    ViewData["Brand"] = "Mattiverse Cloud";
+}
+
+<div class="mat-auth__card">
+    <div class="mat-auth__brand">
+        @Ui.Logo("lg")
+        <h1>Forgot your password?</h1>
+        <p class="mat-muted">We send a link to choose a new one.</p>
+    </div>
+
+    @if (Model.Closed)
+    {
+        <div class="mat-alert mat-alert--warning" role="status"><icon name="alert" /><div class="mat-alert__body">The mail of the Mattiverse Cloud is not set up yet, so no link can be sent. Please try again later.</div></div>
+    }
+    else if (Model.Sent)
+    {
+        <div class="mat-alert mat-alert--success" role="status"><icon name="mail" /><div class="mat-alert__body">If an account has this address, a link is on its way. It works for one hour.</div></div>
+        <div class="mat-btn-row mat-btn-row--plain">
+            <a class="mat-btn mat-btn--secondary mat-btn--block" href="/account/signin"><icon name="back" /><span>Back to the sign-in</span></a>
+        </div>
+    }
+    else
+    {
+        <form method="post" class="mat-form" novalidate>
+            <partial name="_ValidationSummary" />
+            <mat-field label="E-mail" asp-for="Email">
+                <input asp-for="Email" type="email" class="mat-input" autocomplete="username" autofocus required data-msg-required="Please enter your e-mail address." />
+            </mat-field>
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="submit" class="mat-btn mat-btn--primary mat-btn--block"><icon name="mail" /><span>Send the link</span></button>
+            </div>
+            <p class="mat-muted"><a href="/account/signin">Back to the sign-in</a></p>
+        </form>
+    }
+</div>

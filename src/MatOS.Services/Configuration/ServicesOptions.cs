@@ -109,6 +109,12 @@ public sealed class ServicesOptions
 
     public UsageOptions Usage { get; set; } = new();
 
+    /// <summary>The accounts of the Mattiverse Cloud (docs/SERVICES.md "Mattiverse accounts").</summary>
+    public AccountOptions Accounts { get; set; } = new();
+
+    /// <summary>Where mails go while no System mail is set up (Development and the browser checks); the System mail itself is set in the admin area.</summary>
+    public MailOptions Mail { get; set; } = new();
+
     /// <summary>Host names compare lower case and without a trailing dot everywhere, so the zone is brought into that form once.</summary>
     public void Normalize()
     {
@@ -186,6 +192,11 @@ public sealed class ServicesOptions
         if (Edge.IdleTimeoutSeconds < 1)
         {
             problems.Add("Services:Edge:IdleTimeoutSeconds must be at least 1.");
+        }
+
+        if (Accounts.AddressesPerAccount < 0 || Accounts.InstallationsPerAccount < 0 || Accounts.SignUpsPerIpPerDay < 0 || Accounts.UnconfirmedDays < 1)
+        {
+            problems.Add("Services:Accounts:AddressesPerAccount, InstallationsPerAccount and SignUpsPerIpPerDay must not be negative, UnconfirmedDays at least 1.");
         }
 
         if (Usage.HourlyDays < 1 || Usage.DailyDays < Usage.HourlyDays || Usage.TunnelSessionDays < 1)
@@ -343,4 +354,41 @@ public sealed class UsageOptions
     public int DailyDays { get; set; } = 400;
 
     public int TunnelSessionDays { get; set; } = 180;
+}
+
+/// <summary>
+/// The accounts of the Mattiverse Cloud (docs/SERVICES.md "Mattiverse accounts"): who may get what, and how long an account that was never confirmed
+/// is kept.
+/// </summary>
+public sealed class AccountOptions
+{
+    /// <summary>
+    /// New names and the port check of the API need an account (an installation linked to one): the anonymous <c>POST /api/v1/instances</c> and the
+    /// registration of the DynDNS page are refused (<c>account-required</c>), the port check of the API without a key too. Names registered before keep
+    /// working and can be claimed. False is the service of before (for a test, or a transition).
+    /// </summary>
+    public bool Required { get; set; } = true;
+
+    /// <summary>Free addresses an account may hold, unless an administrator set another limit for it.</summary>
+    public int AddressesPerAccount { get; set; } = 3;
+
+    /// <summary>MatOS installations one account may link.</summary>
+    public int InstallationsPerAccount { get; set; } = 10;
+
+    /// <summary>New accounts per address (an IPv6 address counts as its /48) in the last 24 hours.</summary>
+    public int SignUpsPerIpPerDay { get; set; } = 5;
+
+    /// <summary>An account whose address was never confirmed is removed this many days after the sign-up.</summary>
+    public int UnconfirmedDays { get; set; } = 7;
+}
+
+/// <summary>
+/// The mails of the service (docs/SERVICES.md "The System mail"): they go through the System mail an administrator sets in the admin area (the owner's own
+/// mail server), never through values of the environment. Only for Development and the tests: while no System mail is set, mails can be written as
+/// <c>.eml</c> files to <see cref="PickupDirectory"/> (in Development <c>{DataPath}/mail</c> by default).
+/// </summary>
+public sealed class MailOptions
+{
+    /// <summary>A folder the mails are written to while no System mail is set (Development and the browser checks read them there).</summary>
+    public string? PickupDirectory { get; set; }
 }

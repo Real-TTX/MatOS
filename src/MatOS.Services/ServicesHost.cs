@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 using MatOS.Services.Api;
+using MatOS.Services.Cloud;
 using MatOS.Services.Configuration;
 using MatOS.Services.Data;
 using MatOS.Services.Dns;
@@ -86,6 +87,7 @@ public static class ServicesHost
         builder.Services.AddSingleton<IDomainResolver, SystemDomainResolver>();
         builder.Services.AddSingleton<CustomDomains>();
         builder.Services.AddHostedService<DomainChecker>();
+        AddCloud(builder.Services);
         builder.Services.AddSingleton<DnsService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DnsService>());
 
@@ -102,6 +104,7 @@ public static class ServicesHost
         app.UseForwardedHeaders();
         var area = app.Services.GetRequiredService<AdminArea>();
         app.Use(area.GateAsync);
+        app.Use(app.Services.GetRequiredService<PortalArea>().GateAsync);
         app.Use(PublicSite.ZoneStartAsync);
         app.UseStaticFiles();
         app.UseRouting();
@@ -119,6 +122,8 @@ public static class ServicesHost
         app.MapTunnel();
         app.MapRazorPages();
         app.MapAdminApi();
+        app.MapCloudApi();
+        app.MapPortalApi();
         app.MapLiveTunnels();
         return app;
     }
@@ -151,13 +156,44 @@ public static class ServicesHost
         {
             o.Conventions.AuthorizeFolder("/Admin", AdminAuth.Policy);
             o.Conventions.AllowAnonymousToPage("/Admin/SignIn");
+            // The portal (Pages/Account): signed in with the account's own cookie; the pages before the sign-in are open.
+            o.Conventions.AuthorizeFolder("/Account", PortalAuth.Policy);
+            foreach (var open in PortalPages.Anonymous)
+            {
+                o.Conventions.AllowAnonymousToPage("/Account/" + open);
+            }
+
             // The sign-in has its own, tighter limit (its page model); the public pages (/, the DynDNS pages) theirs.
             o.Conventions.AddFolderApplicationModelConvention("/", model =>
                 model.EndpointMetadata.Add(new EnableRateLimitingAttribute(
-                    !model.ViewEnginePath.StartsWith("/Admin/", StringComparison.Ordinal) ? PublicSite.PagePolicy
+                    model.ViewEnginePath.StartsWith("/Account/", StringComparison.Ordinal)
+                        ? PortalPages.Guarded.Contains(model.ViewEnginePath["/Account/".Length..]) ? PortalArea.SignInPolicy : PortalArea.PagePolicy
+                    : !model.ViewEnginePath.StartsWith("/Admin/", StringComparison.Ordinal) ? PublicSite.PagePolicy
                     : model.ViewEnginePath == "/Admin/SignIn" ? AdminArea.SignInPolicy
                     : AdminArea.PagePolicy)));
         });
+    }
+
+    /// <summary>
+    /// The Mattiverse Cloud (docs/SERVICES.md "Mattiverse accounts", "Linking a MatOS", "The portal"): the accounts and their mails, the links of MatOS,
+    /// the addresses of an account, the cookie of the portal and the cleanup.
+    /// </summary>
+    private static void AddCloud(IServiceCollection services)
+    {
+        services.AddSingleton<AccountGuard>();
+        services.AddSingleton<PortalArea>();
+        services.AddSingleton<MailTls>(_ => new MailTls());
+        services.AddSingleton<SystemMail>();
+        services.AddSingleton<IMailSender, SystemMailSender>();
+        services.AddSingleton<MailQueue>();
+        services.AddHostedService(sp => sp.GetRequiredService<MailQueue>());
+        services.AddScoped<CloudAccounts>();
+        services.AddScoped<CloudAddresses>();
+        services.AddScoped<DeviceLinks>();
+        services.AddScoped<AccountAdmin>();
+        services.AddSingleton<CloudCleanup>();
+        services.AddHostedService(sp => sp.GetRequiredService<CloudCleanup>());
+        services.AddPortalAuth();
     }
 
     /// <summary>The container's health check: asks <c>/healthz</c> of the running service.</summary>
@@ -238,6 +274,11 @@ public static class ServicesHost
             o.AddPolicy(InstanceApi.ApiPolicy, context => Window(context, 60));
             o.AddPolicy(AdminArea.SignInPolicy, context => Window(context, 20, Registrar.RegistrationPrefix));
             o.AddPolicy(AdminArea.PagePolicy, context => Window(context, 300, Registrar.RegistrationPrefix));
+            // The portal: its forms with a password or a mail as tight as the admin sign-in (a budget of their own), the rest as the admin area.
+            o.AddPolicy(PortalArea.SignInPolicy, context => HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)
+                ? Window(context, 120, Registrar.RegistrationPrefix, "account-view:")
+                : Window(context, 20, Registrar.RegistrationPrefix, "account-form:"));
+            o.AddPolicy(PortalArea.PagePolicy, context => Window(context, 300, Registrar.RegistrationPrefix, "account:"));
             // The public pages: as many views as name checks, as many forms as API calls (a budget of their own each).
             o.AddPolicy(PublicSite.PagePolicy, context => HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)
                 ? Window(context, 120, keyPrefix: "view:")

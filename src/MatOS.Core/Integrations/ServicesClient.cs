@@ -26,6 +26,18 @@ public sealed record HostedInstance(
     bool TunnelConnected,
     DateTime? LastSeen);
 
+/// <summary>A link that was started (<c>POST /api/v1/link</c>): MatOS keeps the device code; the person enters the user code at the verification address.</summary>
+public sealed record CloudLinkStart(string DeviceCode, string UserCode, string VerificationUri, string VerificationUriComplete, int ExpiresIn, int Interval);
+
+/// <summary>The link was approved (<c>POST /api/v1/link/token</c>): the key of this installation comes this once.</summary>
+public sealed record CloudLinked(string Key, string Email, long InstallationId, string Label);
+
+/// <summary>An address of the account as this installation sees it; <see cref="Assigned"/> is <c>here</c>, <c>other</c> or <c>none</c>.</summary>
+public sealed record CloudAddress(string Name, string Zone, string Address, string Kind, string Mode, string Assigned, bool TunnelConnected, bool Blocked);
+
+/// <summary>This installation in the Mattiverse account (<c>GET /api/v1/installation</c>).</summary>
+public sealed record CloudInstallation(long Id, string Label, string Email, int AddressLimit, IReadOnlyList<CloudAddress> Addresses);
+
 /// <summary>What the address service found when it tried to reach the install directly (<c>POST /api/v1/instance/check</c>).</summary>
 public sealed record DirectCheck(string? PublicIp, bool Http, bool Https, string? Detail)
 {
@@ -145,6 +157,88 @@ public sealed partial class ServicesClient
             answer["zone"]?.GetValue<string>() ?? HostedAddress.DefaultZone,
             key,
             answer["mode"]?.GetValue<string>() ?? HostedAddress.Tunnel));
+    }
+
+    // ------------------------------------------------------------------ the Mattiverse account
+
+    /// <summary>Starts the link to a Mattiverse account (the device flow, docs/SERVICES.md "Linking a MatOS"): MatOS shows the user code, the person approves it.</summary>
+    public async Task<ServicesResult<CloudLinkStart>> StartLinkAsync(string? label, CancellationToken ct = default)
+    {
+        var result = await SendAsync(HttpMethod.Post, "api/v1/link", new JsonObject { ["label"] = label, ["version"] = AppVersion.Current }, null, TimeSpan.FromSeconds(10), ct);
+        if (result.Value is not JsonObject body || Text(body["deviceCode"]) is not { } device || Text(body["userCode"]) is not { } user)
+        {
+            return Fail<CloudLinkStart>(result);
+        }
+
+        return ServicesResult<CloudLinkStart>.Of(new CloudLinkStart(device, user, Text(body["verificationUri"]) ?? $"{BaseUrl}/link",
+            Text(body["verificationUriComplete"]) ?? $"{BaseUrl}/link?code={Uri.EscapeDataString(user)}",
+            body["expiresIn"]?.GetValue<int>() ?? 900, body["interval"]?.GetValue<int>() ?? 5));
+    }
+
+    /// <summary>
+    /// Asks once whether the person approved: the key, or the error <c>authorization-pending</c>, <c>slow-down</c>, <c>denied</c>, <c>expired</c> or
+    /// <c>invalid</c>.
+    /// </summary>
+    public async Task<ServicesResult<CloudLinked>> PollLinkAsync(string deviceCode, CancellationToken ct = default)
+    {
+        var result = await SendAsync(HttpMethod.Post, "api/v1/link/token", new JsonObject { ["deviceCode"] = deviceCode }, null, TimeSpan.FromSeconds(10), ct);
+        if (result.Value is not JsonObject body || Text(body["key"]) is not { } key || body["installation"] is not JsonObject installation)
+        {
+            return Fail<CloudLinked>(result);
+        }
+
+        return ServicesResult<CloudLinked>.Of(new CloudLinked(key, Text(body["email"]) ?? string.Empty,
+            installation["id"]?.GetValue<long>() ?? 0, Text(installation["label"]) ?? string.Empty));
+    }
+
+    /// <summary>This installation in its account, with the account's addresses (also how the cloud learns that it is online, and its version).</summary>
+    public async Task<ServicesResult<CloudInstallation>> GetInstallationAsync(string key, CancellationToken ct = default)
+    {
+        var result = await SendAsync(HttpMethod.Get, "api/v1/installation", null, key, TimeSpan.FromSeconds(10), ct);
+        if (result.Value is not JsonObject body)
+        {
+            return Fail<CloudInstallation>(result);
+        }
+
+        var addresses = (body["addresses"] as JsonArray)?.OfType<JsonObject>().Select(a => new CloudAddress(
+            Text(a["name"]) ?? string.Empty, Text(a["zone"]) ?? HostedAddress.DefaultZone, Text(a["address"]) ?? string.Empty, Text(a["kind"]) ?? "matos",
+            Text(a["mode"]) ?? HostedAddress.Tunnel, Text(a["assigned"]) ?? "none", a["tunnelConnected"]?.GetValue<bool>() ?? false,
+            a["blocked"]?.GetValue<bool>() ?? false)).ToList() ?? [];
+        return ServicesResult<CloudInstallation>.Of(new CloudInstallation(body["id"]?.GetValue<long>() ?? 0, Text(body["label"]) ?? string.Empty,
+            Text(body["email"]) ?? string.Empty, body["addressLimit"]?.GetValue<int>() ?? 0, addresses));
+    }
+
+    /// <summary>A new free address of the account, assigned to this installation; its key comes this once.</summary>
+    public async Task<ServicesResult<HostedRegistration>> CreateAddressAsync(string cloudKey, string name, CancellationToken ct = default)
+        => RegistrationOf(await SendAsync(HttpMethod.Post, "api/v1/installation/addresses", new JsonObject { ["name"] = name }, cloudKey, TimeSpan.FromSeconds(15), ct), name);
+
+    /// <summary>Uses an address of the account here (one assigned to this installation, or to none): a new key for it.</summary>
+    public async Task<ServicesResult<HostedRegistration>> UseAddressAsync(string cloudKey, string name, CancellationToken ct = default)
+        => RegistrationOf(await SendAsync(HttpMethod.Post, $"api/v1/installation/addresses/{Uri.EscapeDataString(name)}/use", new JsonObject(), cloudKey, TimeSpan.FromSeconds(15), ct), name);
+
+    /// <summary>Hands a name registered before the accounts to the account (its key proves it; the key stays the same).</summary>
+    public async Task<ServicesResult<bool>> ClaimAsync(string cloudKey, string addressKey, CancellationToken ct = default)
+    {
+        var result = await SendAsync(HttpMethod.Post, "api/v1/installation/claim", new JsonObject { ["key"] = addressKey }, cloudKey, TimeSpan.FromSeconds(10), ct);
+        return result.Unreachable || result.Error is not null ? Fail<bool>(result) : ServicesResult<bool>.Of(true);
+    }
+
+    /// <summary>Ends the link: the key of the installation stops; the addresses stay with the account.</summary>
+    public async Task<ServicesResult<bool>> UnlinkAsync(string cloudKey, CancellationToken ct = default)
+    {
+        var result = await SendAsync(HttpMethod.Delete, "api/v1/installation", null, cloudKey, TimeSpan.FromSeconds(10), ct);
+        return result.Unreachable || result.Error is not null ? Fail<bool>(result) : ServicesResult<bool>.Of(true);
+    }
+
+    private static ServicesResult<HostedRegistration> RegistrationOf(ServicesResult<JsonNode> result, string name)
+    {
+        if (result.Value is not JsonObject answer || Text(answer["key"]) is not { } key)
+        {
+            return Fail<HostedRegistration>(result);
+        }
+
+        return ServicesResult<HostedRegistration>.Of(new HostedRegistration(Text(answer["name"]) ?? name, Text(answer["zone"]) ?? HostedAddress.DefaultZone, key,
+            Text(answer["mode"]) ?? HostedAddress.Tunnel));
     }
 
     // ------------------------------------------------------------------ the install
@@ -354,6 +448,16 @@ public sealed partial class ServicesClient
         "invalid-mode" => "The address service does not know this mode.",
         "too-many-checks" => "The address service checked this connection a moment ago. Please wait a minute and check again.",
         "unauthorized" => "The address service does not know this installation any more: its key was refused.",
+        "account-required" => "The Mattiverse Cloud needs your Mattiverse account for this. Sign in with it in Settings, Address.",
+        "account" => "Sign in with your Mattiverse account first: it holds your free addresses.",
+        "address-limit" => "Your Mattiverse account holds as many addresses as it may. Give one back in the account first.",
+        "claimed" => "This address belongs to another Mattiverse account.",
+        "assigned-elsewhere" => "This address is used by another MatOS of your account. Move it in your account first.",
+        "unknown-address" => "Your Mattiverse account has no such address.",
+        "dyndns-only" => "This address is for a router or a script; a MatOS cannot use it.",
+        "too-many-links" => "Too many sign-ins wait from your connection. Wait a few minutes and try again.",
+        "denied" => "The sign-in was refused in the Mattiverse Cloud.",
+        "expired" => "The code ran out. Start the sign-in again.",
         null => UnreachableMessage,
         _ => $"The address service refused it ({code}).",
     };

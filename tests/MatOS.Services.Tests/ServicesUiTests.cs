@@ -173,11 +173,16 @@ public partial class ServicesUiTests
             Assert.DoesNotContain("asp-antiforgery=\"false\"", File.ReadAllText(file), StringComparison.Ordinal);
         }
 
-        var models = Directory.EnumerateFiles(Path.Combine(Services, "Pages"), "*.cshtml.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}Admin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .ToList();
+        static bool In(string file, string folder) => file.Contains($"{Path.DirectorySeparatorChar}{folder}{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
+        var all = Directory.EnumerateFiles(Path.Combine(Services, "Pages"), "*.cshtml.cs", SearchOption.AllDirectories).ToList();
+        var models = all.Where(f => !In(f, "Admin") && !In(f, "Account")).ToList();
         Assert.NotEmpty(models);
         Assert.All(models, f => Assert.Contains(": PublicPageModel", File.ReadAllText(f), StringComparison.Ordinal));
+
+        // The portal (Pages/Account) has a cookie of its own and the antiforgery token on every form, like the admin area: its pages are portal pages.
+        var portal = all.Where(f => In(f, "Account")).ToList();
+        Assert.True(portal.Count >= 10, $"found only {portal.Count} pages of the portal");
+        Assert.All(portal, f => Assert.Contains(": PortalPageModel", File.ReadAllText(f), StringComparison.Ordinal));
     }
 
     [Fact]

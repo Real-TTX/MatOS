@@ -1,0 +1,173 @@
+@page
+@model MatOS.Services.Pages.Admin.Accounts.DetailsModel
+@{
+    var a = Model.Account;
+    ViewData["Title"] = a.Email;
+    ViewData["PageSub"] = "A Mattiverse account.";
+    ViewData["ActiveHref"] = "/admin/Accounts";
+    ViewData["Crumbs"] = Crumbs.Of(("Accounts", "/admin/Accounts"), (a.Email, null));
+}
+
+<div class="mat-stack mat-stack--lg">
+    <partial name="_ValidationSummary" />
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="facts-title">
+        <h2 class="mat-itemlist__header" id="facts-title">Facts</h2>
+        <div class="mat-card"><div class="mat-card__body">
+            <dl class="mat-kv">
+                <dt>State</dt>
+                <dd>
+                    @if (a.Blocked)
+                    {
+                        <span class="mat-pill mat-pill--error">Blocked</span> @a.BlockedReason
+                    }
+                    else if (a.ConfirmedAt is null)
+                    {
+                        <span class="mat-pill mat-pill--warn">Not confirmed</span>
+                    }
+                    else
+                    {
+                        <span class="mat-pill mat-pill--ok">Confirmed</span>
+                    }
+                </dd>
+                <dt>Created</dt><dd>@AdminFormat.Time(a.CreateDate)</dd>
+                <dt>Confirmed</dt><dd>@AdminFormat.Time(a.ConfirmedAt)</dd>
+                <dt>Last sign-in</dt><dd>@AdminFormat.Time(a.LastSignIn)</dd>
+                <dt>Second step</dt><dd>@(a.HasSecondStep ? "On" : "Off")</dd>
+                <dt>Sessions</dt><dd>@Model.Sessions</dd>
+                <dt>Addresses</dt><dd>@Model.Names.Count of @(a.AddressLimit ?? Model.DefaultLimit)@(a.AddressLimit is null ? " (the default)" : "")</dd>
+            </dl>
+        </div></div>
+    </section>
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="installations-title">
+        <h2 class="mat-itemlist__header" id="installations-title">Linked MatOS</h2>
+        @if (Model.Installations.Count == 0)
+        {
+            <p class="mat-muted">None.</p>
+        }
+        else
+        {
+            <div class="mat-table-wrap">
+                <table class="mat-table">
+                    <caption class="mat-sr-only">Linked MatOS</caption>
+                    <thead><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Route</th><th scope="col" class="mat-hide-sm">Version</th><th scope="col" class="mat-hide-sm">Last seen</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in Model.Installations)
+                        {
+                            <tr>
+                                <td data-label="Name">@r.Installation.Label</td>
+                                <td data-label="Status"><span class="mat-pill mat-pill--@r.StatusTone">@r.StatusText</span></td>
+                                <td data-label="Route">@r.Route</td>
+                                <td data-label="Version" class="mat-hide-sm">@AdminFormat.Text(r.Installation.Version)</td>
+                                <td data-label="Last seen" class="mat-hide-sm mat-muted mat-nowrap">@AdminFormat.Time(r.Installation.LastSeen)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="names-title">
+        <h2 class="mat-itemlist__header" id="names-title">Addresses</h2>
+        @if (Model.Names.Count == 0)
+        {
+            <p class="mat-muted">None.</p>
+        }
+        else
+        {
+            <div class="mat-table-wrap">
+                <table class="mat-table">
+                    <caption class="mat-sr-only">Addresses</caption>
+                    <thead><tr><th scope="col">Name</th><th scope="col">For</th><th scope="col">Assigned to</th></tr></thead>
+                    <tbody>
+                        @foreach (var n in Model.Names)
+                        {
+                            <tr>
+                                <td data-label="Name"><div class="mat-table__name"><a href="/admin/Installations/Details?name=@n.Name">@n.Name.@Model.Zone</a></div></td>
+                                <td data-label="For">@PortalViews.Kind(n)</td>
+                                <td data-label="Assigned to">@(Model.Installations.FirstOrDefault(i => i.Installation.Id == n.InstallationId)?.Installation.Label ?? "–")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="limit-title">
+        <h2 class="mat-itemlist__header" id="limit-title">Limit of addresses</h2>
+        <form method="post" asp-page-handler="Limit" class="mat-form" novalidate>
+            <div class="mat-card"><div class="mat-card__body">
+                <mat-field label="Addresses it may hold" asp-for="Limit" hint="@($"Empty is the default of the service ({Model.DefaultLimit}). A lower limit takes nothing away; it stops new addresses only.")">
+                    <input asp-for="Limit" type="number" min="0" max="1000" class="mat-input" />
+                </mat-field>
+            </div></div>
+            <div class="mat-btn-row">
+                <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
+            </div>
+        </form>
+    </section>
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="actions-title">
+        <h2 class="mat-itemlist__header" id="actions-title">Actions</h2>
+        @if (a.ConfirmedAt is null)
+        {
+            <form method="post" asp-page-handler="Confirm" data-confirm="Confirm the address of @a.Email by hand? Only when you know the address is theirs." data-confirm-ok="Confirm">
+                <div class="mat-btn-row mat-btn-row--plain">
+                    <button type="submit" class="mat-btn mat-btn--secondary"><icon name="check" /><span>Confirm the address</span></button>
+                </div>
+            </form>
+        }
+        @if (a.Blocked)
+        {
+            <form method="post" asp-page-handler="Unblock">
+                <div class="mat-btn-row mat-btn-row--plain">
+                    <button type="submit" class="mat-btn mat-btn--secondary"><icon name="check" /><span>Unblock</span></button>
+                </div>
+            </form>
+        }
+        else
+        {
+            <form method="post" asp-page-handler="Block" class="mat-form" novalidate>
+                <div class="mat-card"><div class="mat-card__body">
+                    <mat-field label="Why" asp-for="Reason" hint="Shown here only. The block ends the sessions, refuses the sign-in and the keys of its MatOS, and blocks every name it holds.">
+                        <input asp-for="Reason" class="mat-input" maxlength="300" required data-msg-required="Please say why." />
+                    </mat-field>
+                </div></div>
+                <div class="mat-btn-row">
+                    <button type="submit" class="mat-btn mat-btn--danger" data-confirm="Block @a.Email and every name it holds?" data-confirm-ok="Block"><icon name="lock" /><span>Block</span></button>
+                </div>
+            </form>
+        }
+        <form method="post" asp-page-handler="Delete" data-confirm="Delete @a.Email and its data? Its names are given back (a blocked one stays blocked). This cannot be undone." data-confirm-ok="Delete" data-confirm-danger>
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="submit" class="mat-btn mat-btn--danger"><icon name="trash" /><span>Delete the account</span></button>
+            </div>
+        </form>
+    </section>
+
+    @if (Model.History.Count > 0)
+    {
+        <section class="mat-stack mat-stack--sm" aria-labelledby="history-title">
+            <h2 class="mat-itemlist__header" id="history-title">History</h2>
+            <div class="mat-table-wrap">
+                <table class="mat-table">
+                    <caption class="mat-sr-only">What administrators did</caption>
+                    <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th></tr></thead>
+                    <tbody>
+                        @foreach (var h in Model.History)
+                        {
+                            <tr>
+                                <td data-label="When" class="mat-nowrap">@AdminFormat.Time(h.CreateDate)</td>
+                                <td data-label="Who">@h.UserEmail</td>
+                                <td data-label="What">@AdminActions.Words(h.Action)@(h.Detail is null ? "" : $": {h.Detail}")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+</div>

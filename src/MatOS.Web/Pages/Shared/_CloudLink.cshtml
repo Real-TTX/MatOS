@@ -1,0 +1,45 @@
+@model MatOS.Web.Support.CloudLinkCard
+@using MatOS.Web.Infrastructure
+@*
+    The Mattiverse account (docs/SERVICES.md "Linking a MatOS"): the free address, the tunnel and the check from outside need it; MatOS itself does not.
+    Not linked: "Sign in with your Mattiverse account" starts the device flow (js/cloud-link.js): the card shows a code and a button that opens the
+    Mattiverse Cloud in a new tab, where the person signs in (or creates an account) and confirms the code; MatOS asks until then and reloads the page.
+    MatOS never sees the password.
+*@
+<div class="mat-card" data-cloud-link="@CloudEndpoints.LinkPath">
+    <div class="mat-card__body mat-stack">
+        @if (Model.Link is { } link)
+        {
+            <dl class="mat-kv">
+                <dt>Account</dt><dd>@link.Email <span class="mat-pill mat-pill--ok">Linked</span></dd>
+                <dt>This MatOS</dt><dd>@link.Label</dd>
+            </dl>
+            <div class="mat-btn-row mat-btn-row--plain">
+                <a class="mat-btn mat-btn--secondary" href="@Model.PortalUrl" target="_blank" rel="noopener"><icon name="external" /><span>Open my account</span></a>
+                @if (Model.CanUnlink)
+                {
+                    <button type="submit" form="cloud-unlink" class="mat-btn mat-btn--ghost" data-confirm="Unlink this MatOS from @link.Email? Its free address stays in your account but stops working here." data-confirm-ok="Unlink"><icon name="x" /><span>Unlink</span></button>
+                }
+            </div>
+        }
+        else
+        {
+            <p>Your free address, the tunnel and the check from outside come with a <strong>Mattiverse account</strong>: free, an e-mail address and a password.
+                MatOS shows a code, you confirm it in the browser; MatOS never sees your password. Without an account MatOS works here at home and with a domain of your own.</p>
+            <div class="mat-stack" data-cloud-link-wait hidden>
+                <p>Open the Mattiverse Cloud, sign in (or create your account) and confirm this code:</p>
+                <p><code class="mat-code" data-cloud-link-code>&nbsp;</code></p>
+                <div class="mat-btn-row mat-btn-row--plain">
+                    <a class="mat-btn mat-btn--primary" href="@Model.CloudUrl/link" target="_blank" rel="noopener" data-cloud-link-open><icon name="external" /><span>Open the Mattiverse Cloud</span></a>
+                </div>
+                <p class="mat-muted" aria-live="polite" data-cloud-link-status>Waiting for your confirmation …</p>
+            </div>
+            <p class="mat-text-danger" role="alert" data-cloud-link-error hidden></p>
+            <div class="mat-btn-row mat-btn-row--plain" data-cloud-link-start-row>
+                <button type="button" class="mat-btn mat-btn--primary" data-cloud-link-start><icon name="login" /><span>Sign in with your Mattiverse account</span></button>
+                <a class="mat-btn mat-btn--ghost" href="@Model.SignUpUrl" target="_blank" rel="noopener"><icon name="user" /><span>Create one</span></a>
+            </div>
+        }
+    </div>
+</div>
+<script src="~/js/cloud-link.js" asp-append-version="true"></script>

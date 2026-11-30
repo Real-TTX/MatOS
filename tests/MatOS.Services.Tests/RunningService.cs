@@ -65,6 +65,9 @@ internal sealed class RunningService : IAsyncDisposable
             "--Services:Dns:Port=0",
             $"--Services:Edge:PublicIpv4={EdgeIpv4}",
             "--Logging:LogLevel:Default=Warning",
+            // The tests of the names, the tunnel, the edge and the DNS register names as before the accounts; the tests of the cloud turn it on
+            // (CloudTests: a later argument wins).
+            "--Services:Accounts:Required=false",
             .. extra,
         ];
         var app = ServicesHost.Build(args, configure);

@@ -23,9 +23,11 @@ public class ChooseModel : PageModel
     private readonly SetupService _setup;
     private readonly DockerService _docker;
     private readonly ILogger<ChooseModel> _log;
+    private readonly ServicesClient _services;
 
-    public ChooseModel(SystemConfigService config, SetupService setup, DockerService docker, ILogger<ChooseModel> log)
+    public ChooseModel(SystemConfigService config, SetupService setup, DockerService docker, ILogger<ChooseModel> log, ServicesClient services)
     {
+        _services = services;
         _config = config;
         _setup = setup;
         _docker = docker;
@@ -59,6 +61,9 @@ public class ChooseModel : PageModel
 
     /// <summary>The zone of the free addresses (shown beside the name).</summary>
     public string Zone => HostedAddress.DefaultZone;
+
+    /// <summary>The card of the Mattiverse account in the panel of the free address (no unlink during the first start).</summary>
+    public MatOS.Web.Support.CloudLinkCard Cloud { get; private set; } = new(null, ServicesClient.BaseOf(null), CanUnlink: false);
 
     /// <summary>The records to create by hand, with placeholders js/onboarding.js fills in: the <c>A</c> and optional <c>AAAA</c> ones, then the <c>CNAME</c> ones.</summary>
     public IReadOnlyList<DnsRecordHint> Records { get; private set; } = [];
@@ -214,6 +219,7 @@ public class ChooseModel : PageModel
             Name ??= hosted.Name;
         }
 
+        Cloud = new MatOS.Web.Support.CloudLinkCard(config.Cloud, _services.BaseUrl, CanUnlink: false);
         LocalBrowser = IsLocalHost(Request.Host.Host);
         var domain = string.IsNullOrWhiteSpace(BaseDomain) ? "example.com" : BaseDomain.Trim().Trim('.').ToLowerInvariant();
         // Every kind of row once, with words where the addresses go; js/onboarding.js shows the rows that apply and writes the domain and the addresses.

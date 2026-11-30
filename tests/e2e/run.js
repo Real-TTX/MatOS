@@ -24,6 +24,10 @@
 // The backup plans: MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:none|explicit|implicit]" (a throwaway FTP server in the shared network) and
 // MATOS_E2E_BACKUP_APP=<slug of an installed app> make an FTP target, a volume and a plan for the app and the volume, run it, restore the volume as a copy and
 // remove all of it again. MATOS_E2E_ONLY=backups runs only that section.
+// The Mattiverse account (docs/SERVICES.md "Linking a MatOS"): MATOS_E2E_CLOUD_PORT=<port> starts a local `dotnet run` of MatOS Services on that port (all
+// addresses, service-run.js) for a MatOS whose MatOS__ServicesUrl is http://host.docker.internal:<port> (a second MatOS, never the shared dev stack): an
+// account is created there (the link of its mail), MatOS signs in with it in Settings, Address (the code confirmed in the portal), gets a free address of the
+// account, the portal lists the MatOS and the address, MatOS unlinks, and the account is deleted. MATOS_E2E_ONLY=cloud runs only that section.
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
 
@@ -122,10 +126,13 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups'].includes(process.env.MATOS_E2E_ONLY)) {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud'].includes(process.env.MATOS_E2E_ONLY)) {
     if (process.env.MATOS_E2E_ONLY === 'backups') {
       console.log('Backup plans');
       await backupPlans(page);
+    } else if (process.env.MATOS_E2E_ONLY === 'cloud') {
+      console.log('The Mattiverse account');
+      await cloud(browser, page);
     } else if (process.env.MATOS_E2E_ONLY === 'home') {
       console.log('The menu of MatOS, the dock and the folders');
       await homeMenuDockFolders(page, signedIn);
@@ -2476,4 +2483,99 @@ async function homeMenuDockFolders(page, signedIn) {
       await ctx.close();
     }
   });
+}
+
+// The Mattiverse account (docs/SERVICES.md "Linking a MatOS"): against a local dotnet run of MatOS Services on MATOS_E2E_CLOUD_PORT, which the MatOS under test
+// reaches as http://host.docker.internal:<port>. An account is made and confirmed in the portal, MatOS signs in with it (the code, confirmed in the portal: MatOS
+// never sees the password), gets a free address of the account, the portal shows both, MatOS unlinks, and the account is deleted (its address goes with it).
+async function cloud(browser, page) {
+  const port = Number(process.env.MATOS_E2E_CLOUD_PORT || 0);
+  if (!port) {
+    console.log('  skip  MATOS_E2E_CLOUD_PORT is not set: the sign-in with the Mattiverse account is not checked');
+    return;
+  }
+
+  const { startService, mailFor } = require('./service-run');
+  const service = await startService({ listen: '0.0.0.0', port });
+  const email = `e2e-matos-${Date.now().toString(36)}@example.com`;
+  const password = 'a long password of the browser checks';
+  const name = 'e2e' + Math.random().toString(36).slice(2, 9);
+  const portal = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+  const cloudPage = await portal.newPage();
+  try {
+    await check('cloud: an account of the Mattiverse Cloud is made and confirmed by its mail', async () => {
+      const since = Date.now() - 1000;
+      await cloudPage.goto(service.base + '/account/signup');
+      await cloudPage.fill('#Input_Email', email);
+      await cloudPage.fill('#Input_Password', password);
+      await cloudPage.fill('#Input_ConfirmPassword', password);
+      await Promise.all([cloudPage.waitForLoadState('networkidle'), cloudPage.click('button[type=submit]')]);
+      const link = (await mailFor(service.mail, email, 'Confirm your Mattiverse account', since)).match(/https?:\/\/\S+\/account\/confirm\?token=[A-Za-z0-9_-]+/)[0];
+      await cloudPage.goto(link);
+      await Promise.all([cloudPage.waitForLoadState('networkidle'), cloudPage.click('button[type=submit]')]);
+      await cloudPage.goto(service.base + '/account/signin');
+      await cloudPage.fill('#Input_Email', email);
+      await cloudPage.fill('#Input_Password', password);
+      await Promise.all([cloudPage.waitForURL(u => u.pathname === '/account'), cloudPage.click('button[type=submit]')]);
+    });
+
+    await check('cloud: Settings, Address asks for the account first and shows no name field without it', async () => {
+      await page.goto(BASE + '/Settings/Address');
+      expectTrue(await page.locator('[data-cloud-link-start]').isVisible(), 'the button Sign in with your Mattiverse account');
+      expectTrue((await page.locator('a[href$="/account/signup"]').getAttribute('href')).startsWith('http://host.docker.internal:' + port), 'Create one leads to the sign-up of the cloud');
+      expectEqual(await page.locator('form[action*="handler=Register"]').count(), 0, 'no name without the account');
+    });
+
+    await check('cloud: MatOS shows a code, the portal confirms it, MatOS is linked (it never sees the password)', async () => {
+      await page.click('[data-cloud-link-start]');
+      await page.waitForFunction(() => /^[A-Z]{4}-[A-Z]{4}$/.test((document.querySelector('[data-cloud-link-code]') || {}).textContent || ''), null, { timeout: 15000 });
+      const code = await page.locator('[data-cloud-link-code]').innerText();
+      const open = await page.locator('[data-cloud-link-open]').getAttribute('href');
+      expectTrue(open.endsWith('/link?code=' + code), 'the button opens the cloud with the code: ' + open);
+      // the browser of the person reaches the cloud at 127.0.0.1; MatOS named it as it reaches it
+      await cloudPage.goto(open.replace(/^https?:\/\/[^/]+/, service.base));
+      expectTrue((await cloudPage.locator('dl').innerText()).includes(code), 'the portal shows the same code');
+      await Promise.all([cloudPage.waitForLoadState('networkidle'), cloudPage.click('button[type=submit]:not([formnovalidate])')]);
+      expectTrue((await cloudPage.locator('.mat-alert--success').innerText()).includes('is linked to your account'), 'approved');
+      await page.waitForFunction(() => /Linked/.test(document.querySelector('[data-cloud-link]').textContent), null, { timeout: 30000 });
+      expectTrue((await page.locator('[data-cloud-link]').innerText()).includes(email), 'MatOS names the account');
+    });
+
+    await check('cloud: a free address of the account is used for the apps, and the portal lists the MatOS and the address', async () => {
+      await page.goto(BASE + '/Settings/Address');
+      await page.fill('#Name', name);
+      await Promise.all([page.waitForURL(u => u.pathname.startsWith('/Jobs/Details')), page.click('form[action*="handler=Register"] button[type=submit]')]);
+      await jobEnds(page).catch(() => { /* the engines of a test MatOS may be missing: the address is registered before the job */ });
+      await cloudPage.goto(service.base + '/account');
+      expectTrue((await cloudPage.locator('table').innerText()).includes(name + '.my.mattiverse.de'), 'the portal lists the MatOS with its address');
+      await cloudPage.goto(service.base + '/account/addresses');
+      expectTrue((await cloudPage.locator('table').innerText()).includes(name + '.my.mattiverse.de'), 'and the address');
+    });
+
+    await check('cloud: unlinking ends the link in MatOS and in the portal; the address stays in the account', async () => {
+      await page.goto(BASE + '/Settings/Address');
+      await page.click('[data-cloud-link] button[form="cloud-unlink"]');
+      await Promise.all([page.waitForURL(u => u.pathname.startsWith('/Jobs/Details')), page.locator('dialog[open] button[value=ok]').click()]);
+      await jobEnds(page).catch(() => { /* ConnectEngines of a test MatOS without engines */ });
+      await page.goto(BASE + '/Settings/Address');
+      expectTrue(await page.locator('[data-cloud-link-start]').isVisible(), 'MatOS offers the sign-in again');
+      await cloudPage.goto(service.base + '/account');
+      expectTrue((await cloudPage.locator('main').innerText()).includes('No MatOS linked yet'), 'the portal lists no MatOS');
+      await cloudPage.goto(service.base + '/account/addresses');
+      expectTrue((await cloudPage.locator('table').innerText()).includes('No MatOS'), 'the address is assigned to none');
+    });
+
+    await check('cloud: deleting the account gives its address back', async () => {
+      await cloudPage.goto(service.base + '/account/settings?tab=delete');
+      await cloudPage.fill('#Current', password);
+      await cloudPage.check('input[name=Sure]');
+      await cloudPage.click('button[type=submit].mat-btn--danger');
+      await Promise.all([cloudPage.waitForURL(u => u.pathname === '/'), cloudPage.locator('dialog[open] button[value=ok]').click()]);
+      const free = await (await fetch(service.base + '/api/v1/names/' + name)).json();
+      expectTrue(free.available, name + ' is free again');
+    });
+  } finally {
+    await portal.close();
+    await service.stop();
+  }
 }

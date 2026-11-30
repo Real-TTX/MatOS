@@ -124,7 +124,7 @@ public sealed class SetupService
                 return cached;
             }
 
-            var result = await _services.CheckPortsAsync(await _config.GetHostedKeyAsync(ct), null, ct);
+            var result = await _services.CheckPortsAsync(await _config.GetServicesKeyAsync(ct), null, ct);
             _cache.Set(ProbeKey, result, result.Unreachable ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(5));
             return result;
         }

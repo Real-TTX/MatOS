@@ -2,19 +2,39 @@
 @model MatOS.Services.Pages.IndexModel
 @{
     var zone = Model.Options.Zone;
-    ViewData["Title"] = "MatOS Services";
-    ViewData["PageSub"] = "Free addresses for MatOS.";
+    ViewData["Title"] = "Mattiverse Cloud";
+    ViewData["PageSub"] = "The free address, the tunnel and the overview of your MatOS: MatOS Services, with a Mattiverse account.";
     // Nobody's search result: the page only says what the host of the API is.
     ViewData["NoIndex"] = true;
 }
 
+@if (Model.Deleted)
+{
+    <div class="mat-alert mat-alert--success" role="status"><icon name="check-circle" /><div class="mat-alert__body">Your Mattiverse account and its data were deleted.</div></div>
+}
+
 <section class="mat-card" aria-labelledby="what-title">
-    <div class="mat-card__head"><icon name="globe" /><h2 class="mat-card__title" id="what-title">What this is</h2></div>
+    <div class="mat-card__head"><icon name="cloud" /><h2 class="mat-card__title" id="what-title">What this is</h2></div>
     <div class="mat-card__body mat-prose">
-        <p>A <a href="@PublicSite.RepositoryUrl">MatOS</a> installation without a domain of its own gets an address here, such as
-            <code>anna.@(zone)</code>, with its apps at <code>&lt;app&gt;.anna.@(zone)</code>. It is chosen in the setup assistant of MatOS;
-            there is nothing to do on this page.</p>
-        <p>Without MatOS: anybody can get a free DynDNS name for a router or a script at <a href="https://@(zone)">https://@(zone)</a>.</p>
+        <p>A <a href="@PublicSite.RepositoryUrl">MatOS</a> without a domain of its own gets an address here, such as <code>anna.@(zone)</code>, with its
+            apps at <code>&lt;app&gt;.anna.@(zone)</code> and real HTTPS certificates, made in your own MatOS. The tunnel brings visitors in behind any
+            router, without a port to forward; the content stays encrypted on its way through.</p>
+        <p>The cloud features need a free <strong>Mattiverse account</strong>: an e-mail address and a password. It holds your addresses and shows your
+            MatOS: online or not, how it is reached, its last check from outside. MatOS itself works without an account, at home or with a domain of your own.</p>
+        <p>You link a MatOS in its first start or in <em>Settings, Address</em>: MatOS shows a code, you confirm it here. MatOS never sees your password.</p>
+    </div>
+</section>
+
+<div class="mat-btn-row mat-btn-row--plain">
+    <a class="mat-btn mat-btn--primary" href="/account/signup"><icon name="user" /><span>Create an account</span></a>
+    <a class="mat-btn mat-btn--secondary" href="/account/signin"><icon name="login" /><span>Sign in</span></a>
+</div>
+
+<section class="mat-card" aria-labelledby="dyndns-title">
+    <div class="mat-card__head"><icon name="globe" /><h2 class="mat-card__title" id="dyndns-title">Without MatOS</h2></div>
+    <div class="mat-card__body mat-prose">
+        <p>A name for a FritzBox, ddclient or a script: <em>Addresses, New address, For a router or a script</em> in your account. A name you have from
+            before is managed at <a href="https://@(zone)">https://@(zone)</a>.</p>
     </div>
 </section>
 

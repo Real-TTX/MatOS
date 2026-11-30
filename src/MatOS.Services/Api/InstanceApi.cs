@@ -62,6 +62,12 @@ public static class InstanceApi
     private static async Task<IResult> RegisterAsync(
         RegisterRequest? request, HttpContext context, ServicesDbContext db, ServicesOptions options, Registrar registrar)
     {
+        if (options.Accounts.Required)
+        {
+            // A new name comes from an account (POST /api/v1/installation/addresses, the portal): docs/SERVICES.md "Mattiverse accounts".
+            return Results.Json(new ApiError("account-required"), statusCode: StatusCodes.Status403Forbidden);
+        }
+
         var result = await registrar.RegisterAsync(
             db, request?.Name, request?.Version, context.ClientIp(), dynDnsOnly: false, context.RequestAborted);
         return result.Status switch

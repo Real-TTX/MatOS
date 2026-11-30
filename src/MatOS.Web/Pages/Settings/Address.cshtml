@@ -15,6 +15,17 @@
 
 <partial name="_SettingsTabs" model="@("address")" />
 
+@* The Mattiverse account: the free address, the tunnel and the check from outside need it (docs/SERVICES.md "Linking a MatOS"). *@
+<section class="mat-stack mat-stack--sm" aria-labelledby="group-account">
+    <h2 class="mat-itemlist__header" id="group-account">Mattiverse account</h2>
+    <partial name="_CloudLink" model="Model.Cloud" />
+    @if (hosted is not null && Model.Config.Cloud is null && !Model.TunnelNameOnly)
+    {
+        <p class="mat-muted">@hosted.Address keeps working. Sign in with your Mattiverse account, and it joins your account: you see it there with this MatOS.</p>
+    }
+</section>
+<form id="cloud-unlink" method="post" asp-page-handler="Unlink"></form>
+
 @if (Model.Reach is { } reach)
 {
     @* One status in plain words; how MatOS gets the visitors here (the route) is a detail. *@
@@ -72,6 +83,31 @@
 else if (hosted is null)
 {
     @* ------------------------------------------------------------ no free address yet *@
+    @if (Model.Usable.Count > 0)
+    {
+        <section class="mat-stack mat-stack--sm" aria-labelledby="group-account-addresses">
+            <h2 class="mat-itemlist__header" id="group-account-addresses">Addresses of your account</h2>
+            <div class="mat-card">
+                <div class="mat-card__body mat-stack">
+                    @foreach (var a in Model.Usable)
+                    {
+                        <form method="post" asp-page-handler="UseAccount" class="mat-btn-row mat-btn-row--plain">
+                            <input type="hidden" name="address" value="@a.Name" />
+                            <code>@a.Address</code>
+                            <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm"><icon name="check" /><span>Use it here</span></button>
+                        </form>
+                    }
+                </div>
+            </div>
+        </section>
+    }
+
+    @if (Model.Config.Cloud is null)
+    {
+        <p class="mat-muted">A free address comes with your Mattiverse account: sign in above, then choose its name here.</p>
+    }
+    else
+    {
     <form method="post" asp-page-handler="Register" class="mat-form" novalidate>
         <partial name="_ValidationSummary" />
 
@@ -103,6 +139,7 @@ else if (hosted is null)
             <button type="submit" class="mat-btn mat-btn--primary"><icon name="check" /><span>Get this address</span></button>
         </div>
     </form>
+    }
 
     <p class="mat-muted">
         Do you have a domain of your own? Enter it with its DNS account in <a href="/Settings">General</a>. Without any address every app gets a port of this machine.

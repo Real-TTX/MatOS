@@ -192,6 +192,14 @@ public static class AppJobs
     public static Func<JobContext, Task> SetRoutePolicy(string policy)
         => ctx => ctx.Services.GetRequiredService<RouteService>().SetPolicyAsync(policy, ctx.Log, ctx.Cancellation);
 
+    /// <summary>Ends the link to the Mattiverse account; the free address stays in the account and stops working here (docs/SERVICES.md "Linking a MatOS").</summary>
+    public static Func<JobContext, Task> UnlinkCloud()
+        => async ctx =>
+        {
+            await ctx.Services.GetRequiredService<CloudLinkService>().UnlinkAsync(ctx.Services.GetRequiredService<HostedAddressService>(), ctx.Log, ctx.Cancellation);
+            await ConnectEngines()(ctx);
+        };
+
     /// <summary>Gives the free address back; the apps lose their routes under it and get a port of this machine again.</summary>
     public static Func<JobContext, Task> ReleaseAddress()
         => async ctx =>

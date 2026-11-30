@@ -1,0 +1,72 @@
+@page
+@model MatOS.Services.Pages.Account.LinkModel
+@{
+    ViewData["Title"] = Model.Linked ? "Your MatOS is linked" : "Link a MatOS";
+    ViewData["PageSub"] = "MatOS shows a code. Here you confirm that it is yours: MatOS never sees your password.";
+    ViewData["Crumbs"] = Crumbs.Of(("My MatOS", "/account"), ("Link a MatOS", null));
+    ViewData["ActiveHref"] = "/account";
+    ViewData["Width"] = "narrow";
+}
+
+@if (Model.Linked)
+{
+    <div class="mat-alert mat-alert--success" role="status"><icon name="check-circle" /><div class="mat-alert__body">
+        <strong>@Model.LinkedLabel</strong> is linked to your account. Go back to MatOS: it carries on by itself in a few seconds.
+    </div></div>
+    <div class="mat-btn-row mat-btn-row--plain">
+        <a class="mat-btn mat-btn--secondary" href="/account"><icon name="server" /><span>My MatOS</span></a>
+    </div>
+}
+else if (Model.Denied)
+{
+    <div class="mat-alert mat-alert--info" role="status"><icon name="info" /><div class="mat-alert__body">The request was refused. That MatOS is not linked.</div></div>
+}
+else if (Model.Pending is { } link)
+{
+    <form method="post" class="mat-form" novalidate>
+        <input type="hidden" name="code" value="@Model.Code" />
+        <partial name="_ValidationSummary" />
+        <section class="mat-card" aria-labelledby="link-title">
+            <div class="mat-card__head"><icon name="link" /><h2 class="mat-card__title" id="link-title">A MatOS wants to link with your account</h2></div>
+            <div class="mat-card__body mat-stack">
+                <p>Confirm only when the same code shows in <strong>your own</strong> MatOS right now. If you did not start this, refuse it.</p>
+                <dl class="mat-kv">
+                    <dt>Code</dt><dd class="mat-mono">@Model.Code</dd>
+                    <dt>Asked from</dt><dd class="mat-mono">@AdminFormat.Text(link.Network)</dd>
+                    <dt>Version</dt><dd>@AdminFormat.Text(link.Version)</dd>
+                    <dt>Runs out</dt><dd>@AdminFormat.Time(link.ExpiresAt)</dd>
+                    <dt>Your account</dt><dd>@Model.Me.Email</dd>
+                </dl>
+                <mat-field label="Name of this MatOS" asp-for="Label" hint="How it shows in your account; you can change it later.">
+                    <input asp-for="Label" class="mat-input" maxlength="64" required data-msg-required="Please give it a name." />
+                </mat-field>
+            </div>
+        </section>
+        <div class="mat-btn-row">
+            <button type="submit" class="mat-btn mat-btn--primary"><icon name="check" /><span>Link this MatOS</span></button>
+            <span class="mat-btn-row__spacer"></span>
+            <button type="submit" asp-page-handler="Deny" formnovalidate class="mat-btn mat-btn--secondary mat-btn--end"><icon name="x" /><span>Refuse</span></button>
+        </div>
+    </form>
+}
+else
+{
+    <form method="get" class="mat-form" novalidate>
+        @if (Model.Unknown)
+        {
+            <div class="mat-alert mat-alert--danger" role="alert"><icon name="x-circle" /><div class="mat-alert__body">No MatOS waits for this code: it is mistyped, or older than 15 minutes. Ask MatOS for a new one.</div></div>
+        }
+        <section class="mat-card" aria-labelledby="code-title">
+            <div class="mat-card__head"><icon name="key" /><h2 class="mat-card__title" id="code-title">The code of your MatOS</h2></div>
+            <div class="mat-card__body mat-stack">
+                <p>In MatOS, open <em>Settings, Address</em> and choose <em>Sign in with your Mattiverse account</em>. It shows a code of eight letters.</p>
+                <mat-field label="Code" for-id="code">
+                    <input id="code" name="code" class="mat-input mat-mono" value="@Model.Code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required placeholder="BCDF-GHJK" data-msg-required="Please enter the code." />
+                </mat-field>
+            </div>
+        </section>
+        <div class="mat-btn-row">
+            <button type="submit" class="mat-btn mat-btn--primary"><icon name="arrow-right" /><span>Next</span></button>
+        </div>
+    </form>
+}

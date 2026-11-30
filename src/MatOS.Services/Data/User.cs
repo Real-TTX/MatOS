@@ -61,6 +61,20 @@ public sealed class AdminAction : AuditableEntity
 
     /// <summary>The reason of a block, say.</summary>
     public string? Detail { get; set; }
+
+    /// <summary>The Mattiverse account an action on an account was about (its e-mail address is in <see cref="Detail"/>); null for a name.</summary>
+    public long? AccountId { get; set; }
+}
+
+/// <summary>One sign-up from an address: the log behind the limit of new accounts per address and day (<see cref="Configuration.AccountOptions.SignUpsPerIpPerDay"/>).</summary>
+public sealed class SignUp
+{
+    public long Id { get; set; }
+
+    /// <summary>The address, or the /48 of an IPv6 address.</summary>
+    public string Ip { get; set; } = "";
+
+    public DateTime CreateDate { get; set; }
 }
 
 /// <summary>The keys of <see cref="AdminAction.Action"/> and their words.</summary>
@@ -71,9 +85,19 @@ public static class AdminActions
     public const string Block = "block";
     public const string Unblock = "unblock";
     public const string GiveBack = "give-back";
+    public const string BlockAccount = "block-account";
+    public const string UnblockAccount = "unblock-account";
+    public const string AccountLimit = "account-limit";
+    public const string ConfirmAccount = "confirm-account";
+    public const string DeleteAccount = "delete-account";
 
     public static string Words(string action) => action switch
     {
+        BlockAccount => "Blocked the account",
+        UnblockAccount => "Unblocked the account",
+        AccountLimit => "Changed the limit of addresses",
+        ConfirmAccount => "Confirmed the e-mail address",
+        DeleteAccount => "Deleted the account",
         Disconnect => "Disconnected the tunnel",
         TunnelMode => "Switched back to tunnel mode",
         Block => "Blocked the name",

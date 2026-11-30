@@ -53,6 +53,11 @@ public sealed class IndexModel(ServicesOptions options, FormGuard guard, Service
             return refusal;
         }
 
+        if (options.Accounts.Required)
+        {
+            return Home("New names come from your Mattiverse account now: sign in at the Mattiverse Cloud.", StatusCodes.Status403Forbidden);
+        }
+
         var form = await Request.ReadFormAsync(HttpContext.RequestAborted);
         Name = form["name"].ToString();
         if (!string.IsNullOrEmpty(form["website"]))

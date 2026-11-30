@@ -1,0 +1,74 @@
+@page
+@model MatOS.Services.Pages.Account.SignInModel
+@{
+    Layout = "_Bare";
+    ViewData["Title"] = "Sign in";
+    ViewData["Brand"] = "Mattiverse Cloud";
+}
+
+<div class="mat-auth__card">
+    <div class="mat-auth__brand">
+        @Ui.Logo("lg")
+        <h1>Mattiverse Cloud</h1>
+        <p class="mat-muted">@(Model.Ticket is null ? "Sign in to your Mattiverse account" : "The second step")</p>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div class="mat-alert mat-alert--danger" role="alert"><icon name="x-circle" /><div class="mat-alert__body">@Model.ErrorMessage</div></div>
+    }
+
+    @if (Model.Resent)
+    {
+        <div class="mat-alert mat-alert--success" role="status"><icon name="mail" /><div class="mat-alert__body">A new link is on its way. Open it within 24 hours.</div></div>
+    }
+
+    @if (Model.Ticket is not null)
+    {
+        <form method="post" asp-page-handler="Code" class="mat-form" novalidate>
+            <input type="hidden" asp-for="ReturnUrl" />
+            <input type="hidden" name="ticket" value="@Model.Ticket" />
+            <mat-field label="Code" for-id="code" hint="The six digits of your authenticator app, or one of your recovery codes.">
+                <input id="code" name="code" class="mat-input" inputmode="numeric" autocomplete="one-time-code" autofocus required maxlength="20" data-msg-required="Please enter the code." />
+            </mat-field>
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="submit" class="mat-btn mat-btn--primary mat-btn--block"><icon name="shield" /><span>Confirm</span></button>
+            </div>
+        </form>
+    }
+    else
+    {
+        <form method="post" class="mat-form" novalidate>
+            <input type="hidden" asp-for="ReturnUrl" />
+            <partial name="_ValidationSummary" />
+
+            <mat-field label="E-mail" asp-for="Input.Email">
+                <input asp-for="Input.Email" type="email" class="mat-input" autocomplete="username" autofocus required data-msg-required="Please enter your e-mail address." />
+            </mat-field>
+
+            <mat-field label="Password" asp-for="Input.Password">
+                <input asp-for="Input.Password" type="password" class="mat-input" autocomplete="current-password" required data-msg-required="Please enter your password." />
+            </mat-field>
+
+            <label class="mat-check">
+                <input asp-for="Input.RememberMe" type="checkbox" />
+                <span class="mat-check__text">Stay signed in</span>
+            </label>
+
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="submit" class="mat-btn mat-btn--primary mat-btn--block"><icon name="login" /><span>Sign in</span></button>
+            </div>
+            <p class="mat-muted"><a href="/account/forgot">Forgot your password?</a> · <a href="/account/signup@(Model.ReturnQuery)">Create an account</a></p>
+        </form>
+
+        @if (Model.Unconfirmed)
+        {
+            <form method="post" asp-page-handler="Resend" class="mat-form" novalidate>
+                <input type="hidden" name="email" value="@Model.Input.Email" />
+                <div class="mat-btn-row mat-btn-row--plain">
+                    <button type="submit" class="mat-btn mat-btn--secondary mat-btn--block"><icon name="mail" /><span>Send the link again</span></button>
+                </div>
+            </form>
+        }
+    }
+</div>

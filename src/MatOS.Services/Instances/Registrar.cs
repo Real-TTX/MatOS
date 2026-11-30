@@ -37,7 +37,8 @@ public sealed class Registrar(
     /// without an address (the DNS answers nothing for it until the first update) and never uses the tunnel.
     /// </summary>
     public async Task<RegistrationResult> RegisterAsync(
-        ServicesDbContext db, string? requested, string? version, System.Net.IPAddress clientIp, bool dynDnsOnly, CancellationToken ct)
+        ServicesDbContext db, string? requested, string? version, System.Net.IPAddress clientIp, bool dynDnsOnly, CancellationToken ct,
+        long? accountId = null, long? installationId = null)
     {
         var name = NameRules.Normalize(requested);
         var problem = NameRules.Check(name);
@@ -78,6 +79,8 @@ public sealed class Registrar(
                 CreateDate = now,
                 LastSeen = now,
                 CreatedFromIp = ip,
+                AccountId = accountId,
+                InstallationId = installationId,
             });
             db.Registrations.Add(new Registration { Ip = limitKey, CreateDate = now });
 
@@ -97,7 +100,7 @@ public sealed class Registrar(
 
         await directory.RefreshAsync(name, ct);
         usage.Registered();
-        logger.LogInformation("Registered {Name} ({Kind}) from {Ip}", name, dynDnsOnly ? "DynDNS" : "MatOS", ip);
+        logger.LogInformation("Registered {Name} ({Kind}) from {Ip}{Account}", name, dynDnsOnly ? "DynDNS" : "MatOS", ip, accountId is { } a ? $" for account {a}" : "");
         return new RegistrationResult(RegistrationStatus.Created, name, key);
     }
 

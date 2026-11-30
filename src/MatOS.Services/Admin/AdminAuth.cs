@@ -56,7 +56,9 @@ public static class AdminAuth
         services.AddAntiforgery(o =>
         {
             o.Cookie.Name = "matos-services.af";
-            o.Cookie.Path = AdminArea.Path;
+            // The admin area and the portal (/account) both have forms: the one cookie of the token is the host's (no page of the API or the DynDNS
+            // pages writes it: their forms carry no token).
+            o.Cookie.Path = "/";
             o.Cookie.SameSite = SameSiteMode.Strict;
             o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
             o.SuppressXFrameOptionsHeader = true;
@@ -65,7 +67,7 @@ public static class AdminAuth
         services.Configure<Microsoft.AspNetCore.Mvc.CookieTempDataProviderOptions>(o =>
         {
             o.Cookie.Name = "matos-services.flash";
-            o.Cookie.Path = AdminArea.Path;
+            o.Cookie.Path = "/";
             o.Cookie.SameSite = SameSiteMode.Strict;
             o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
         });

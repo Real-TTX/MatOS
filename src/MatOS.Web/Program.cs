@@ -189,6 +189,7 @@ app.MapGet("/healthz", () => Results.Text("ok " + AppVersion.Current)).AllowAnon
 app.MapJobsApi();
 // The live check of a name for the free address (the setup assistant, Settings, Address).
 app.MapAddressApi();
+app.MapCloudApi();
 // The progress screen of the first start and the tour of the home screen.
 app.MapOnboardingApi();
 // The screen of the choices of the first start: the public addresses for the records and the test of the answers.

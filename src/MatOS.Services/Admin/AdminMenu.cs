@@ -9,11 +9,13 @@ public static class AdminMenu
     public static readonly IReadOnlyList<AdminMenuItem> Items =
     [
         new("Overview", "/admin", "dashboard"),
+        new("Accounts", "/admin/Accounts", "user-circle"),
         new("Installations", "/admin/Installations", "server"),
         new("Tunnels", "/admin/Tunnels", "route"),
         new("Domains", "/admin/Domains", "globe"),
         new("Statistics", "/admin/Statistics", "bar-chart"),
         new("Users", "/admin/Users", "users"),
+        new("System mail", "/admin/Mail", "mail"),
         new("Settings", "/admin/Settings", "settings"),
     ];
 

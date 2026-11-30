@@ -4,11 +4,13 @@
     // no account, no cookie. A page sets Title (the tab), Heading (the h1, else the title), PageSub, and DynDns for the pages of DynDNS.
     ViewData["Public"] = true;
     var dynDns = ViewData["DynDns"] is true;
-    var brand = dynDns ? "MatOS DynDNS" : "MatOS Services";
+    var brand = dynDns ? "MatOS DynDNS" : "Mattiverse Cloud";
     var title = ViewData["Title"] as string ?? brand;
     var heading = ViewData["Heading"] as string ?? title;
     var sub = ViewData["PageSub"] as string;
     var home = dynDns ? PublicSite.DynDnsBase : "/";
+    // The portal lives on the host of the API only: from the zone (the DynDNS page) the link names it in full.
+    var cloud = (Context.RequestServices.GetRequiredService<MatOS.Services.Configuration.ServicesOptions>().PublicUrl ?? "").TrimEnd('/');
 }
 <!DOCTYPE html>
 <html lang="en" data-app="@Ui.App.Id">
@@ -45,6 +47,7 @@
 
     <footer class="mat-footer">
         <ul class="mat-footer__links">
+            <li><a href="@cloud/account/signin">Mattiverse account</a></li>
             <li><a href="@PublicSite.DynDnsBase">DynDNS</a></li>
             <li><a href="@PublicSite.DynDnsBase/manage">Manage your name</a></li>
             <li><a href="@PublicSite.DynDnsBase/rules">Rules</a></li>

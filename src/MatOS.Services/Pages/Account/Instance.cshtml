@@ -1,0 +1,93 @@
+@page
+@model MatOS.Services.Pages.Account.InstanceModel
+@{
+    var row = Model.Row;
+    ViewData["Title"] = row.Installation.Label;
+    ViewData["PageSub"] = "A MatOS linked to your account.";
+    ViewData["Crumbs"] = Crumbs.Of(("My MatOS", "/account"), (row.Installation.Label, null));
+    ViewData["Width"] = "narrow";
+    var zone = Model.Options.Zone;
+}
+
+<div class="mat-stack mat-stack--lg">
+    <section class="mat-stack mat-stack--sm" aria-labelledby="facts-title">
+        <h2 class="mat-itemlist__header" id="facts-title">Now</h2>
+        <div class="mat-card"><div class="mat-card__body">
+            <dl class="mat-kv">
+                <dt>Status</dt><dd><span class="mat-pill mat-pill--@row.StatusTone">@row.StatusText</span></dd>
+                <dt>Route</dt><dd>@row.Route</dd>
+                <dt>Version</dt><dd>@AdminFormat.Text(row.Installation.Version)</dd>
+                <dt>Last seen</dt><dd>@AdminFormat.Time(row.Installation.LastSeen)</dd>
+                <dt>Linked</dt><dd>@AdminFormat.Time(row.Installation.CreateDate)</dd>
+            </dl>
+        </div></div>
+    </section>
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="addresses-title">
+        <h2 class="mat-itemlist__header" id="addresses-title">Addresses</h2>
+        @if (row.Addresses.Count == 0)
+        {
+            <p class="mat-muted">No free address is assigned to this MatOS. Get one in MatOS (<em>Settings, Address</em>), or assign one on the page <a href="/account/addresses">Addresses</a>.</p>
+        }
+        else
+        {
+            <div class="mat-table-wrap">
+                <table class="mat-table">
+                    <caption class="mat-sr-only">The addresses of this MatOS</caption>
+                    <thead><tr><th scope="col">Address</th><th scope="col">Mode</th><th scope="col">Tunnel</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in row.Addresses)
+                        {
+                            <tr>
+                                <td data-label="Address"><div class="mat-table__name"><a href="/account/address?name=@a.Name">@a.Name.@zone</a></div></td>
+                                <td data-label="Mode">@(a.Mode == InstanceMode.Direct ? "Direct" : "Tunnel")</td>
+                                <td data-label="Tunnel">@(Model.Connected(a.Name) ? "Connected" : "Not connected")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="reach-title">
+        <h2 class="mat-itemlist__header" id="reach-title">Reached from outside</h2>
+        @if (row.Reach is { } reach)
+        {
+            <div class="mat-card"><div class="mat-card__body mat-stack">
+                <p><span class="mat-pill mat-pill--@reach.Tone">@(reach.Tone == "ok" ? "Direct" : "Check")</span> @reach.Text</p>
+                <dl class="mat-kv">
+                    @foreach (var p in reach.Ports)
+                    {
+                        <dt>Port @p.Port</dt><dd>IPv4 @AdminFormat.Text(p.Ipv4), IPv6 @AdminFormat.Text(p.Ipv6)@(p.Web is null ? "" : $", {p.Web}")</dd>
+                    }
+                    <dt>Checked</dt><dd>@AdminFormat.Time(reach.CheckedAt)</dd>
+                </dl>
+            </div></div>
+        }
+        else
+        {
+            <p class="mat-muted">This MatOS has not checked its ports yet. It does by itself every day, and in <em>Settings, Address, Check again</em>.</p>
+        }
+    </section>
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="name-title">
+        <h2 class="mat-itemlist__header" id="name-title">Name</h2>
+        <form method="post" asp-page-handler="Rename" class="mat-form" novalidate>
+            <input type="hidden" name="id" value="@row.Installation.Id" />
+            <partial name="_ValidationSummary" />
+            <div class="mat-card"><div class="mat-card__body">
+                <mat-field label="Name" asp-for="Label" hint="Only how it shows in your account.">
+                    <input asp-for="Label" class="mat-input" maxlength="64" required data-msg-required="Please give it a name." />
+                </mat-field>
+            </div></div>
+            <div class="mat-btn-row">
+                <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
+                <a href="/account" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+                <span class="mat-btn-row__spacer"></span>
+                <button type="submit" asp-page-handler="Unlink" formnovalidate class="mat-btn mat-btn--danger mat-btn--end"
+                        data-confirm="Unlink @row.Installation.Label? Its addresses stay in your account, but stop working in that MatOS until you link it again." data-confirm-ok="Unlink"><icon name="trash" /><span>Unlink</span></button>
+            </div>
+        </form>
+    </section>
+</div>

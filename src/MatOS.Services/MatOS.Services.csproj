@@ -6,11 +6,13 @@
 
   <ItemGroup>
     <PackageReference Include="DnsClient" Version="1.8.0" />
+    <PackageReference Include="MailKit" Version="5.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.11" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <PackageReference Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -40,6 +42,7 @@
     <Compile Include="$(MatOSWeb)Support\Crumbs.cs" Link="Shared\Support\Crumbs.cs" />
     <Compile Include="$(MatOSWeb)Support\AppStatusView.cs" Link="Shared\Support\AppStatusView.cs" />
     <Compile Include="..\MatOS.Core\AppVersion.cs" Link="Shared\AppVersion.cs" />
+    <Compile Include="..\MatOS.Core\Setup\AccountRules.cs" Link="Shared\Setup\AccountRules.cs" />
     <Compile Include="..\MatOS.Core\Security\IPasswordHasher.cs" Link="Shared\Security\IPasswordHasher.cs" />
     <Compile Include="..\MatOS.Core\Security\Pbkdf2PasswordHasher.cs" Link="Shared\Security\Pbkdf2PasswordHasher.cs" />
   </ItemGroup>

@@ -9,7 +9,7 @@ public partial class PublicPagesTests
     private const string ZoneHost = RunningService.Zone;
 
     [Theory]
-    [InlineData(null, "/", "MatOS Services", true)]
+    [InlineData(null, "/", "Mattiverse Cloud", true)]
     [InlineData(ZoneHost, "/", "Your own name on the internet, free", false)]
     [InlineData(null, "/dyndns", "Your own name on the internet, free", false)]
     [InlineData(ZoneHost, "/dyndns/rules", "The rules", false)]

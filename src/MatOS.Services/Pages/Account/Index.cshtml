@@ -1,0 +1,69 @@
+@page
+@model MatOS.Services.Pages.Account.IndexModel
+@{
+    ViewData["Title"] = "My MatOS";
+    ViewData["PageSub"] = "The MatOS installations linked to your account: whether they are online, how they are reached, their addresses.";
+    var zone = Model.Options.Zone;
+}
+
+@if (Model.Rows.Count == 0)
+{
+    <div class="mat-empty">
+        <span class="mat-empty__icon"><icon name="server" /></span>
+        <div class="mat-empty__title">No MatOS linked yet</div>
+        <p>In MatOS, open <em>Settings, Address</em> (or the step <em>How do you reach your apps?</em> of the first start) and choose
+            <em>Sign in with your Mattiverse account</em>. MatOS shows a code; you confirm it here.</p>
+        <a class="mat-btn mat-btn--primary" href="/account/link"><icon name="link" /><span>Enter a code</span></a>
+    </div>
+}
+else
+{
+    <div class="mat-table-wrap">
+        <table class="mat-table">
+            <caption class="mat-sr-only">Your MatOS</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Route</th>
+                    <th scope="col" class="mat-hide-sm">Addresses</th>
+                    <th scope="col" class="mat-hide-sm">Version</th>
+                    <th scope="col" class="mat-hide-sm">Last seen</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in Model.Rows)
+                {
+                    <tr>
+                        <td data-label="Name"><div class="mat-table__name"><a href="/account/instance?id=@row.Installation.Id">@row.Installation.Label</a></div></td>
+                        <td data-label="Status"><span class="mat-pill mat-pill--@row.StatusTone">@row.StatusText</span></td>
+                        <td data-label="Route">@row.Route</td>
+                        <td data-label="Addresses" class="mat-hide-sm">
+                            @if (row.Addresses.Count == 0)
+                            {
+                                <span class="mat-muted">–</span>
+                            }
+                            @foreach (var a in row.Addresses)
+                            {
+                                <div class="mat-mono">@a.Name.@zone</div>
+                            }
+                        </td>
+                        <td data-label="Version" class="mat-hide-sm">@AdminFormat.Text(row.Installation.Version)</td>
+                        <td data-label="Last seen" class="mat-hide-sm mat-muted mat-nowrap">@AdminFormat.Time(row.Installation.LastSeen)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="mat-actions">
+        <a class="mat-btn mat-btn--secondary" href="/account/link"><icon name="link" /><span>Link another MatOS</span></a>
+    </div>
+}
+
+@if (Model.SpareCount > 0)
+{
+    <div class="mat-alert mat-alert--info" role="status"><icon name="info" /><div class="mat-alert__body">
+        @(Model.SpareCount == 1 ? "One address is" : $"{Model.SpareCount} addresses are") assigned to no MatOS. <a href="/account/addresses">See your addresses</a>.
+    </div></div>
+}

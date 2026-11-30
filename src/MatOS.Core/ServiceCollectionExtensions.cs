@@ -113,6 +113,9 @@ public static class ServiceCollectionExtensions
         services.AddHttpClient(ServicesClient.HttpClientName);
         services.AddScoped<ServicesClient>();
         services.AddScoped<HostedAddressService>();
+        services.AddSingleton<CloudLinkState>();
+        services.AddScoped<CloudLinkService>();
+        services.AddHostedService<CloudHeartbeat>();
         // Reached from anywhere: the check of the web ports and the route (direct or through the tunnel), the same addresses either way.
         services.AddScoped<RouteService>();
         services.AddScoped<MatOS.Core.Integrations.OwnerHandover>();
