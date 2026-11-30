@@ -22,7 +22,7 @@ The look and the controls are **MatUi**, the toolkit of [MatDesign](https://gith
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing the design: it records the decisions (the engines own the
 configuration, reading and changes go through the engines, catalog as data, ...). [docs/ENGINES.md](docs/ENGINES.md) is the API contract
 with MatDock, Matcad, Matddns, MatIdentity and MatSMTP, [docs/CATALOG.md](docs/CATALOG.md) the format of a catalog entry (`platform`, `consumes`),
-[docs/INTEGRATION.md](docs/INTEGRATION.md) the state of the sibling repositories (the `mattiverse-integration` branches).
+[docs/INTEGRATION.md](docs/INTEGRATION.md) the state of the sibling repositories (the `mattiverse-integration` branches), [docs/WINDOWS.md](docs/WINDOWS.md) the Windows installer.
 The apps connect to each other through **bindings** (MatDesign docs/PLATFORM.md contract 2, docs/APP-MODEL.md): MatOS is the broker (`BindingBroker`) and the shell (the
 apps' launchers, quick actions and widgets on the home screen). **No code that knows a particular app**: a new pair of apps needs no change here.
 
@@ -41,6 +41,11 @@ apps' launchers, quick actions and widgets on the home screen). **No code that k
   (`-Fresh` wipes the volume, `-Port` changes the host port). Dev stack: `docker-compose.dev.yml` (app + `sqlite-web` on 8021).
   In `Development` the account `admin@example.com` / `Start12345` exists (the test account of every Mat app).
 - **Release stack:** `docker-compose.yml`, image `ghcr.io/real-ttx/matos`, one service and one volume: keep it that simple.
+- **Windows installer** (docs/WINDOWS.md): `MatOS-Setup-<version>.exe`, a self-contained .NET exe in MatDesktop's setup window (a copy from MatDesign, never edited here) that
+  installs WSL 2, a Docker Engine of its own in the WSL distribution `MatOS` (owner's choice 2026-11-30: no Docker Desktop; an existing Docker is used) and the release compose
+  (embedded: a change to `docker-compose.yml` reaches it, a test holds them equal). `dotnet test tests/MatOS.Installer.Tests`; `dotnet publish src/MatOS.Installer -c Release -r win-x64`;
+  `--dry-run` changes nothing and needs no admin; `--snapshot <folder>` draws the window. CI job `installer` attaches it to the release of `main`. **Never run a real install on the
+  development PC** (it has Docker Desktop with the dev stack): a whole install needs a Windows VM. Alpine is pinned with its SHA-256 in `Rootfs.cs`.
 - **MatOS Services** (`services.mattiverse.de`, the free address `<name>.my.mattiverse.de`; contract docs/SERVICES.md): its own project and image `ghcr.io/real-ttx/matos-services`
   (`Dockerfile.services`, `deploy/services/` with the setup on the owner's server1). It runs on the internet: deploy it only when the owner says so.
   A free address stays in the tunnel until `MatOS__ServicesDirectAvailable` is true (the service offers the direct way; `HostedAddressService.DirectAvailable`).
@@ -160,6 +165,14 @@ src/MatOS.Services         MatOS Services, the Mattiverse Cloud: the accounts, t
                              the few msv-* classes in wwwroot/css/services.css, tokens only);
                              the statistics (Usage/: UsageRecorder counts in memory with Interlocked and writes UsageHour, TunnelSession, DnsHour and ApiDay every minute and on stop,
                              UsageConnection the meter of one edge connection, UsageRetention the daily roll-up into UsageDay/DnsDay and the removal; never a visitor's address or path)
+src/MatOS.Installer.Core   the Windows installer without Windows (docs/WINDOWS.md): InstallerArgs (the command line), SystemFacts + Checks (the checks in plain words, the choices:
+                             Docker, port, network), InstallerRun (install, resume after the restart, uninstall, --service, --open; it decides, IMachine does), Commands (every
+                             command: wsl.exe, the script, DISM, schtasks, netsh, the Hyper-V rule), TaskXml, WslConfigFile, Parsers, Rootfs (Alpine pinned), Texts (English and
+                             German), DryRunMachine; Resources/matos.sh (the script in the distribution: install, start, keepalive, deploy, ip, remove)
+src/MatOS.Installer        the exe (net10.0-windows, Avalonia): Program (the modes, the elevation once, --quiet), SetupView (MatSetupWindow: Welcome with the checks, Options,
+                             Finish, Uninstall), WindowsMachine (processes, registry, download with SHA-256, Start menu), WindowsFacts (WMI, DISM, wsl, docker), Snapshot,
+                             MatDesktop/ (the copy), Assets (matos.ico and logo-256.png from img/logo.svg: scripts/installer-icon.js)
+tests/MatOS.Installer.Tests  its tests (plain .NET, a FakeMachine)
 tests/MatOS.Tests       unit tests + WebUiTests (they read the source of the pages)
 tests/MatOS.Services.Tests its unit tests and in-process end-to-end tests (free ports; the DNS binds TCP first, then UDP on the same number), ServicesUiTests (the source of its pages, as WebUiTests)
 tests/e2e                    run.js: the pages in a real browser against the running dev stack; run.js --first-start: the first start on a MatOS without an account;
