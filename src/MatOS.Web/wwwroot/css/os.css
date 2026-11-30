@@ -903,6 +903,8 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-drawer__search .mat-icon { flex: none; font-size: 15px; }
 .os-drawer__search input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--os-fg); font: 500 15px var(--os-font); }
 .os-drawer__search input::placeholder { color: var(--os-fg-soft); }
+/* the field of glass shows the focus (focus-within above), not the input in it */
+.os-drawer__search input:focus-visible { outline: none; }
 .os-drawer__close { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--os-hover); color: var(--os-fg); cursor: pointer; }
 .os-drawer__close:hover { background: var(--os-tint); }
 .os-drawer__grid {
@@ -935,4 +937,47 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-drawer, .os-drawer.is-closing, .os-drawer__sheet, .os-drawer.is-closing .os-drawer__sheet { animation: none; }
   .os-drawer__sheet.is-settling, .os-dock__all { transition: none; }
   .os-dock__all:hover { transform: none; }
+}
+
+/* ---- The taskbar: while the window in front fills the screen, the dock turns into a flat bar along the bottom edge (js/os.js updateTaskbar: .os-taskbar) ----
+   The shape and place of the taskbar of Windows 11, in the shell's own look: the glass of the whole width, no gap to the edge, square, lower than the dock with
+   its margin, the icons in the middle and smaller, a short bar under an app with a window (a longer one in the accent for the window in front). The window then
+   fills everything down to it (--os-taskbar-h). On a large screen only: on a phone every window fills the screen over the dock and has its own bar to go home.
+   The glass of the dock is its ::before, so that it can grow to the edges while the icons stay in place; the change is a transition both ways. */
+.os { --os-dock-h: 78px; --os-taskbar-h: 54px; }
+@media (min-width: 701px) {
+  .os-bottom { transition: padding-bottom .34s var(--os-ease); }
+  .os-dock, .os-has-window .os-dock, .os-dock.is-target {
+    height: var(--os-dock-h); background: none; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+    transition: height .34s var(--os-ease), padding .34s var(--os-ease), border-radius .34s var(--os-ease), gap .34s var(--os-ease);
+  }
+  .os-dock::before {
+    content: ""; position: absolute; z-index: -1; inset: -1px; pointer-events: none;
+    border: 1px solid var(--os-glass-line); border-radius: inherit; background: var(--os-glass); box-shadow: var(--os-shadow);
+    -webkit-backdrop-filter: var(--os-blur); backdrop-filter: var(--os-blur);
+    transition: left .34s var(--os-ease), right .34s var(--os-ease), bottom .34s var(--os-ease), background-color .25s, box-shadow .25s;
+  }
+  .os-has-window .os-dock::before { background: var(--os-glass-strong); }
+  .os-dock.is-target::before { box-shadow: var(--os-shadow), 0 0 0 3px var(--os-snap); }
+  .os-dock__app, .os-dock__all, .os-dock__slot { transition: transform .26s var(--os-spring), width .34s var(--os-ease), height .34s var(--os-ease), background-color .15s; }
+  .os-dock__kept, .os-dock__open, .os-dock__sep { transition: gap .34s var(--os-ease), height .34s var(--os-ease); }
+
+  .os-taskbar .os-bottom { padding-bottom: env(safe-area-inset-bottom); }
+  .os-taskbar .os-dock, .os-taskbar .os-dock.is-target { height: var(--os-taskbar-h); padding: 0 12px; border-radius: 0; gap: 6px; }
+  .os-taskbar .os-dock::before { left: calc(50% - 50vw); right: calc(50% - 50vw); bottom: calc(-1px - env(safe-area-inset-bottom)); border-width: 1px 0 0; background: var(--os-glass-strong); box-shadow: none; }
+  .os-taskbar .os-dock.is-target::before { box-shadow: inset 0 0 0 2px var(--os-snap-line); }
+  .os-taskbar .os-dock__kept, .os-taskbar .os-dock__open { gap: 6px; }
+  .os-taskbar .os-dock__app, .os-taskbar .os-dock__all, .os-taskbar .os-dock__slot { width: 40px; height: 40px; }
+  .os-taskbar .os-dock__app > .os-ico .mat-icon { font-size: 21px; }
+  .os-taskbar .os-dock__dots { width: 20px; height: 20px; }
+  .os-taskbar .os-dock__sep { height: 26px; }
+  .os-taskbar .os-dock.is-empty:not(:has(.os-dock__win)) .os-dock__hint { height: 40px; }
+  /* a bar flat on the edge does not jump under the pointer: it brightens */
+  .os-taskbar .os-dock__app:hover, .os-taskbar .os-dock__all:hover { transform: none; filter: brightness(1.08); }
+  .os-taskbar .os-dock__app.is-running::before { bottom: -6px; width: 6px; height: 3px; opacity: .55; }
+  .os-taskbar .os-dock__app.is-front::before { width: 16px; background: var(--os-accent); opacity: 1; }
+  .os-taskbar .os-window.is-max, .os-taskbar .os-window.is-max .os-window__frame { border-radius: 0; }
+}
+@media (min-width: 701px) and (prefers-reduced-motion: reduce) {
+  .os-bottom, .os-dock, .os-dock::before, .os-dock__app, .os-dock__all, .os-dock__slot, .os-dock__kept, .os-dock__open, .os-dock__sep { transition: none; }
 }

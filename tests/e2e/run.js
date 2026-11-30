@@ -21,7 +21,8 @@
 // The home screen: the menu of MatOS behind the logo, the dock the person keeps (by its menu and by dragging), the folders of the person (an app dropped on
 // another, in and out, renamed, deleted), a stopped app's widget at its place, the widget gallery (add, remove, restore by a click or a drag), the size handle, a
 // widget moved to another page, and All apps (searched, the keys, apps dragged back onto the desktop and into the dock, its menu, closed by Escape, a click and Back;
-// a swipe up, a long press and a swipe down on a phone through CDP touch events). MATOS_E2E_ONLY=home runs only that section.
+// a swipe up, a long press and a swipe down on a phone through CDP touch events), and the taskbar (a window filling the screen turns the dock into a bar on the
+// bottom edge and reaches it; restored, the dock floats). MATOS_E2E_ONLY=home runs only that section.
 // The backup plans: MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:none|explicit|implicit]" (a throwaway FTP server in the shared network) and
 // MATOS_E2E_BACKUP_APP=<slug of an installed app> make an FTP target, a volume and a plan for the app and the volume, run it, restore the volume as a copy and
 // remove all of it again. MATOS_E2E_ONLY=backups runs only that section.
@@ -2868,6 +2869,85 @@ async function homeMenuDockFolders(page, signedIn) {
     await p.keyboard.press('Escape');
     expectTrue(!(await p.locator('#os-drawer').isVisible()), 'no motion: it is gone at once');
     await ctx.close();
+  });
+
+  // ---- The taskbar: the dock while the window in front fills the screen
+  const still = p => p.waitForFunction(() => document.querySelector('.os-dock').getAnimations({ subtree: true }).length === 0 && !document.querySelector('.os-window.is-settling'));
+  const glassOf = p => p.evaluate(() => {
+    const d = document.querySelector('.os-dock');
+    const r = d.getBoundingClientRect();
+    const s = getComputedStyle(d, '::before');
+    return { left: r.left + parseFloat(s.left), right: r.right - parseFloat(s.right), top: r.top, bottom: r.bottom, radius: s.borderTopLeftRadius };
+  });
+
+  await check('the taskbar: a window that fills the screen turns the dock into a flat bar along the bottom edge and reaches down to it; the drawer and the menus work there; restored, put away or closed, the dock floats again', async () => {
+    for (const [mode, options] of [['light', { viewport: { width: 1360, height: 900 }, colorScheme: 'light' }], ['dark', { viewport: { width: 1360, height: 900 }, colorScheme: 'dark' }]]) {
+      const { ctx, page: p } = await signedIn(options);
+      await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+      await p.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+      await p.reload({ waitUntil: 'networkidle' });
+      if (mode === 'dark') { await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark')); }
+      const vp = p.viewportSize();
+      const floating = await p.locator('.os-dock').boundingBox();
+      const floatingGlass = await glassOf(p);
+      expectTrue(floatingGlass.left > 40 && floatingGlass.radius !== '0px', mode + ': the dock floats as it comes');
+      await p.click('[data-os-dock] > [data-dock-key="s:store"]');
+      await p.waitForFunction(() => location.hash === '#/Store');
+      expectEqual(await p.evaluate(() => document.body.classList.contains('os-taskbar')), false, mode + ': a window of its own size: no taskbar');
+
+      await p.locator('.os-window.is-active .os-lights [data-win-max]').click();
+      await p.waitForFunction(() => document.body.classList.contains('os-taskbar'));
+      await still(p);
+      const bar = await p.locator('.os-dock').boundingBox();
+      const glass = await glassOf(p);
+      expectTrue(Math.abs(bar.y + bar.height - vp.height) <= 1, mode + ': the bar is on the bottom edge: ' + JSON.stringify(bar));
+      expectTrue(bar.height < floating.height && bar.y + bar.height > floating.y + floating.height, mode + ': lower than the dock and below where it floated');
+      expectTrue(glass.left <= 0.5 && glass.right >= vp.width - 0.5 && glass.radius === '0px', mode + ': its glass the whole width, square: ' + JSON.stringify(glass));
+      const win = await p.locator('.os-window.is-active').boundingBox();
+      expectTrue(Math.abs(win.y + win.height - bar.y) <= 1 && win.x <= 0.5 && win.width >= vp.width - 0.5, mode + ': the window reaches the bar: ' + JSON.stringify(win));
+      const icons = await p.locator('.os-dock .os-dock__all, .os-dock .os-dock__app').evaluateAll(els => els.filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect()).map(r => ({ l: r.left, r: r.right, h: r.height })));
+      const mid = (Math.min(...icons.map(i => i.l)) + Math.max(...icons.map(i => i.r))) / 2;
+      expectTrue(Math.abs(mid - vp.width / 2) <= 2, mode + ': the icons in the middle');
+      expectTrue(icons.every(i => i.h < 48), mode + ': smaller icons');
+      expectEqual(await p.locator('[data-os-dock] > [data-dock-key="s:store"].is-front').count(), 1, mode + ': the window in front is marked under its app');
+      // the drawer and the menu of the dock in the bar
+      await p.click('.os-dock__all');
+      await p.locator('#os-drawer').waitFor({ state: 'visible' });
+      await p.keyboard.press('Escape');
+      await p.locator('#os-drawer').waitFor({ state: 'hidden' });
+      await p.locator('[data-os-dock] > [data-dock-key="s:apps"]').click({ button: 'right' });
+      expectTrue((await p.locator('.os-menu[role=menu]:not([id])').innerText()).includes('Remove from Dock'), mode + ': the menu of an app in the bar');
+      await p.keyboard.press('Escape');
+
+      // restored: the dock floats again where it was
+      await p.locator('.os-window.is-active .os-lights [data-win-max]').click();
+      await p.waitForFunction(() => !document.body.classList.contains('os-taskbar'));
+      await still(p);
+      const back = await p.locator('.os-dock').boundingBox();
+      expectTrue(Math.abs(back.y - floating.y) <= 1 && Math.abs(back.height - floating.height) <= 1, mode + ': the dock floats again: ' + JSON.stringify(back));
+      // filled again, put away, brought back by the dock (still filling the screen: the bar again), closed
+      await p.locator('.os-window.is-active .os-lights [data-win-max]').click();
+      await p.waitForFunction(() => document.body.classList.contains('os-taskbar'));
+      await p.locator('.os-window.is-active .os-lights [data-win-min]').click();
+      await p.waitForFunction(() => !document.body.classList.contains('os-taskbar'));
+      await p.click('[data-os-dock] > [data-dock-key="s:store"]');
+      await p.waitForFunction(() => document.body.classList.contains('os-taskbar'));
+      await p.locator('.os-window.is-active .os-lights [data-win-close]').click();
+      await p.waitForFunction(() => !document.body.classList.contains('os-taskbar'));
+      await ctx.close();
+    }
+    // on a phone every window fills the screen over the dock: no taskbar
+    const { ctx, page: p } = await signedIn({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await p.locator('[data-os-dock] > [data-dock-key="s:store"]').tap();
+    await p.waitForFunction(() => location.hash === '#/Store');
+    expectEqual(await p.evaluate(() => document.body.classList.contains('os-taskbar')), false, 'phone: no taskbar');
+    await ctx.close();
+    // without motion the change has no transition
+    const r = await signedIn({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' });
+    await r.page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    expectEqual(await r.page.evaluate(() => getComputedStyle(document.querySelector('.os-dock')).transitionDuration.split(',').every(t => parseFloat(t) === 0)), true, 'no motion: no transition');
+    await r.ctx.close();
   });
 }
 

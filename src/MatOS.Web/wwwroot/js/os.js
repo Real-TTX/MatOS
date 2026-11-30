@@ -130,11 +130,13 @@
     return section && section[0] !== url ? sourceOf(section[0]) : null;
   }
 
-  // Where windows may be: below the status bar, and (filling the screen, or a half) above the dock.
+  // Where windows may be: below the status bar, and (filling the screen, or a half) above the dock; with the taskbar, right down to it.
   function area() {
     var top = statusBar ? statusBar.getBoundingClientRect().bottom : 0;
     var bottom = window.innerHeight;
-    if (dock && !phone.matches) {
+    if (body.classList.contains('os-taskbar')) {
+      bottom = window.innerHeight - taskbarHeight();
+    } else if (dock && !phone.matches) {
       var d = dock.getBoundingClientRect();
       if (d.height && d.top > top + MINH) { bottom = d.top - 10; }
     }
@@ -332,8 +334,25 @@
     } catch (e) { /* private mode */ }
   }
 
+  // The taskbar (the owner's wish of 2026-11-30, the taskbar of Windows 11 the model): while the window in front fills the screen the dock is a flat bar along
+  // the bottom edge (body.os-taskbar, css/os.css draws both forms and the change), and every window that fills the screen reaches down to it. Not on a phone,
+  // where every window fills the screen over the dock. The windows that fill the screen take the new bottom: at once for the bar (its height is known), and
+  // once the dock is back for the floating dock (its place is measured).
+  function taskbarHeight() { return parseFloat(getComputedStyle(body).getPropertyValue('--os-taskbar-h')) || 54; }
+  var taskbarTimer = null;
+  function updateTaskbar() {
+    var top = active();
+    var on = !!top && top.mode === 'max' && !phone.matches;
+    if (body.classList.contains('os-taskbar') === on) { return; }
+    body.classList.toggle('os-taskbar', on);
+    var settle = function () { wins.forEach(function (w) { if (w.mode === 'max' && !w.leaving) { place(w, !w.min && !restoring); } }); };
+    clearTimeout(taskbarTimer);
+    if (on) { settle(); } else { taskbarTimer = setTimeout(settle, reduced ? 0 : 360); }
+  }
+
   // After every change: which window is in front, the dots in the dock, the address, what is kept.
   function sync(push) {
+    updateTaskbar();
     var top = active();
     wins.forEach(function (w) {
       w.el.classList.toggle('is-active', w === top);
@@ -498,6 +517,7 @@
     if (w.min) { show(w); }
     w.mode = w.mode === mode ? 'normal' : mode;
     if (w.mode === 'normal') { clampRect(w.rect); }
+    updateTaskbar();
     place(w, true);
     remember(w);
     persist();
@@ -550,6 +570,7 @@
         w.rect = seen;
       }
       w.mode = 'normal';
+      updateTaskbar();
       place(w);
     }
     mv.r0 = { x: w.rect.x, y: w.rect.y, w: w.rect.w, h: w.rect.h };
@@ -566,6 +587,7 @@
     if (!m || !m.started) { return; }
     var w = m.w;
     if (m.snap) { w.mode = m.snap; } else { clampRect(w.rect); }
+    updateTaskbar();
     if (snapEl) { snapEl.hidden = true; }
     place(w, true);
     body.classList.remove('os-moving');
@@ -616,6 +638,7 @@
 
   // Another size of the browser: every window keeps its bar on the screen, and a full one stays full.
   window.addEventListener('resize', function () {
+    updateTaskbar();
     wins.forEach(function (w) { clampRect(w.rect); place(w); });
   });
 
@@ -2723,6 +2746,8 @@
     var wasDefault = asItComes();
     closeDrawer('drag');
     closeMenus();
+    // the app is put on the desktop: the windows step aside for it
+    if (active()) { showDesktop(); }
     if (!el.closest('.os-page')) {
       mine();
       page.appendChild(el);

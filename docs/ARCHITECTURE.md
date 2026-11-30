@@ -790,6 +790,16 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   - **The dock is the taskbar** and stays above the windows: a dot under an app that has a window (a longer one for the window in front), and an icon for every
     window whose app is not in the dock, for as long as it is open. A click brings the window to the front; a click on the one in front puts it away. The menu of
     MatOS (the logo) shows the desktop (every window is put away) and closes all windows, and the status bar names the window in front.
+  - **The taskbar** (the owner's wish of 2026-11-30: "when the current window is full screen, the taskbar should change into a Windows 11 taskbar, so that the window
+    really is full screen; it may be a little narrower than the dock with its margin now"): while the window in front fills the screen (the green light, a double
+    click on its bar, let go at the top of the screen, *Fill the screen* in its menu), the floating dock turns into a flat bar along the bottom edge: its glass the
+    whole width, square, no gap to the edge, lower than the dock with its margin (`--os-taskbar-h`), the icons smaller and in the middle, a short bar under an app with
+    a window and a longer one in the accent under the window in front. The window then reaches down to it (`area()` takes the height of the bar). Restored, put
+    away, closed, or another window or the desktop in front, it floats again. `updateTaskbar()` in `js/os.js` sets `body.os-taskbar` (in `sync()`, `setMode()`, at the
+    start and end of moving a window, on a new size); `css/os.css` draws both forms with transitions (none with `prefers-reduced-motion`): the glass of the dock is its
+    `::before`, which grows to the edges while the icons stay where they are. Windows 11 is the model for the shape and the place only: the look stays the shell's
+    own (glass, `--os-*`). The button of *All apps*, dragging into and out of the dock and its menus work the same in both forms; a drag out of *All apps* puts the
+    windows away first, so the app lands on the desktop. Not on a phone, where every window fills the screen over the dock and has its own bar to go home.
   - **What is kept.** Every app remembers the place and size of its window in this browser (`localStorage`), and the windows of a tab come back after a reload
     (`sessionStorage`: page, place, order, put away or not). The address keeps the page of the window in front (`/#/Store`), so a link with it opens that window; the
     browser's Back shows the desktop. An address in the hash is a path of this MatOS only.
