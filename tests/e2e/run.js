@@ -1290,7 +1290,8 @@ async function volumes(page) {
   await check('files: the preview of a text and a picture, served safely, and a part of a file', async () => {
     await row('hello.txt').dblclick();
     await page.waitForFunction(() => { const t = document.querySelector('#fm-preview[open] .mv-fm__previewtext'); return t && t.textContent.includes('Hello from the e2e test'); });
-    await page.click('[data-fm-preview-next]');
+    // The picture is the one before (the files are big.bin, dot.png, hello.txt); the one after the last is the first again.
+    await page.click('[data-fm-preview-prev]');
     await page.locator('#fm-preview[open] .mv-fm__previewimg').waitFor();
     await page.keyboard.press('Escape');
     const raw = await page.evaluate(async url => { const r = await fetch(url); return { csp: r.headers.get('content-security-policy'), nosniff: r.headers.get('x-content-type-options'), type: r.headers.get('content-type') }; },
@@ -1365,14 +1366,14 @@ async function volumes(page) {
     await Promise.all([page.waitForURL(u => u.pathname === '/Volumes'), page.click('form.mat-form button[type=submit]:not([formnovalidate]):not([formaction*="Test"])')]);
     await page.goto(filesOf(local, 'docs'));
     await shown();
-    await row('dot.png').dragTo(page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${other}"] > .mat-tree__row`));
+    await row('dot.png').dragTo(page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${other}"][data-fm-path=""] > .mat-tree__row`));
     let copied = await api(`/api/files/list?volume=${other}&path=`);
     for (let i = 0; i < 60 && !copied.entries.some(e => e.name === 'dot.png'); i++) { await page.waitForTimeout(1000); copied = await api(`/api/files/list?volume=${other}&path=`); }
     expectTrue(copied.entries.some(e => e.name === 'dot.png'), 'the copy is in the other volume');
     expectEqual((await api(`/api/files/list?volume=${local}&path=docs`)).entries.filter(e => e.name === 'dot.png').length, 1, 'and the picture is still here');
     await row('greeting.txt').click();
     await page.keyboard.press('Control+x');
-    await page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${local}"] > .mat-tree__row`).click();
+    await page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${local}"][data-fm-path=""] > .mat-tree__row`).click();
     await shown();
     await page.locator('[data-fm-drop]').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('Control+v');
@@ -1410,7 +1411,7 @@ async function volumes(page) {
     await page.locator(`tr[data-volume="${other}"] input[data-select-row]`).check();
     expectTrue(await page.locator('[data-bulk-bar]').isVisible(), 'the bar of the chosen');
     await page.locator('[data-bulk-bar] .mat-btn--danger').click();
-    await Promise.all([page.waitForURL(u => u.pathname === '/Volumes'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+    await Promise.all([page.waitForURL(u => u.pathname === '/Volumes' && !u.search.includes('use=')), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
     expectEqual(await page.locator(`tr[data-volume="${other}"]`).count(), 0, 'removed: ' + await toast());
   });
 

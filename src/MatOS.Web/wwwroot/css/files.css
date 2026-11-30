@@ -27,6 +27,8 @@
 .mv-fm__empty { padding-block: var(--mat-space-7, 48px); }
 .mv-fm__status { margin: 0; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); min-height: 1.4em; }
 .mv-fm__binbar { margin-bottom: var(--mat-space-3); }
+/* The bar of what is chosen keeps its place when nothing is (only hidden): the rows never move under the pointer. */
+.mv-fm__bulk.is-idle { visibility: hidden; }
 
 /* A row of the list: the whole row is the target, the chosen one is a tint (COLOR-08), the one a drop goes into is outlined. */
 .mv-fm__table { user-select: none; }

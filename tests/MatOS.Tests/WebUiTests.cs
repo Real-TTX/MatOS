@@ -200,7 +200,7 @@ public partial class WebUiTests
         Assert.Contains("prefers-reduced-motion", css, StringComparison.Ordinal);
         var selectors = Regex.Matches(css, @"(?<![\w-])\.([a-z][a-z0-9_-]*)").Select(m => m.Groups[1].Value).Distinct().ToList();
         Assert.Contains("mv-fm__tile", selectors);
-        Assert.All(selectors, c => Assert.True(c.StartsWith("mv-fm") || c.StartsWith("mat-") || c is "is-selected" or "is-drop" or "is-dropping" or "is-done" or "is-failed" or "is-side-open",
+        Assert.All(selectors, c => Assert.True(c.StartsWith("mv-fm") || c.StartsWith("mat-") || c is "is-selected" or "is-drop" or "is-dropping" or "is-done" or "is-failed" or "is-side-open" or "is-idle",
             $".{c} is neither of the file manager nor of the toolkit"));
 
         var page = Read("Pages", "Files", "Index.cshtml");

@@ -516,7 +516,11 @@
     });
     var all = $('[data-fm-all]', el.list);
     if (all) { all.checked = count > 0 && count === state.entries.length; all.indeterminate = count > 0 && count < state.entries.length; }
-    el.bulk.hidden = count === 0 || state.mode === 'bin';
+    // The bar keeps its place while nothing is chosen (only hidden), so the rows never move between the two clicks of a double click.
+    var idle = count === 0 || state.mode === 'bin';
+    el.bulk.classList.toggle('is-idle', idle);
+    el.bulk.setAttribute('aria-hidden', idle ? 'true' : 'false');
+    el.bulk.hidden = state.mode === 'bin';
     el.count.textContent = count;
   }
 

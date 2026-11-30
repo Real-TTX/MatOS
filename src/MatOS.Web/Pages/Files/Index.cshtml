@@ -47,7 +47,7 @@ else
             <ul class="mat-tree mat-tree--compact" id="fm-tree" data-tree data-tree-key="matos-files" data-tree-toggle="row" aria-label="Volumes and folders">
                 @foreach (var root in Model.Roots)
                 {
-                    <li class="mat-tree__item" data-lazy data-value="@root.Name" data-fm-volume="@root.Name" data-fm-path="" data-tree-search="@root.Name @(root.Volume.Owner?.Name) @root.Volume.Description">
+                    <li class="mat-tree__item" data-lazy data-value="@root.Name" data-fm-volume="@root.Name" data-fm-path="" data-fm-drop-volume="@(root.Writable ? root.Name : null)" data-fm-drop-path="" data-tree-search="@root.Name @(root.Volume.Owner?.Name) @root.Volume.Description">
                         <div class="mat-tree__row">
                             <span class="mat-tree__icon"><icon name="@(root.Volume.IsShare ? "server" : "hard-drive")" /></span>
                             <span class="mat-tree__label">@root.Name</span>
@@ -97,7 +97,7 @@ else
                 <div class="mat-alert__body" data-fm-warning-text></div>
             </div>
 
-            <div class="mat-bulk" data-fm-bulk hidden role="status">
+            <div class="mat-bulk mv-fm__bulk is-idle" data-fm-bulk role="status" aria-hidden="true">
                 <span class="mat-bulk__count"><strong data-fm-count>0</strong> chosen</span>
                 <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-fm-act="download"><icon name="download" /><span>Download</span></button>
                 <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-fm-act="copy"><icon name="copy" /><span>Copy to…</span></button>
