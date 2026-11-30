@@ -135,7 +135,7 @@ public class CatalogTests
         Assert.All(new[] { "matdo", "matdrive", "matoffice", "matboard", "matshape", "matcloud" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
         // MatFile opens its sign-in by itself (its start page sends a stranger there): it needs none.
         Assert.Null(catalog.Get("matfile")!.Ui!.SignIn);
-        Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
+        Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper", "matgit" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
     }
 
     [Fact]
@@ -204,6 +204,29 @@ public class CatalogTests
         var matmail = CreateCatalog().Get("matmail")!;
 
         Assert.Equal(new[] { 25, 587, 465, 143, 993 }, matmail.FixedPorts.Select(p => p.HostPort).ToArray());
+    }
+
+    [Fact]
+    public void MatGit_publishes_git_over_SSH_as_a_fixed_port_beside_its_web_page()
+    {
+        var matgit = CreateCatalog().Get("matgit")!;
+
+        // SSH is not HTTP, so Matcad cannot route it: the entry publishes 7022 itself (sshd listens there in the container); the web page and git over HTTP are the UI port.
+        var ssh = Assert.Single(matgit.FixedPorts);
+        Assert.Equal((7022, "tcp", "${SSH_PORT:-7022}:7022"), (ssh.HostPort, ssh.Protocol, ssh.Raw));
+        Assert.Equal(("web", 7084, 7084), (matgit.Ui!.Service, matgit.Ui.Port, matgit.Ui.HostPort));
+
+        // Another port of the host is a choice of the install; MatGit has no variable for it, so the help says where to set the port of its clone addresses.
+        var port = Assert.Single(matgit.Variables, v => v.Key == "SSH_PORT");
+        Assert.Equal(("number", "7022"), (port.Type, port.Default));
+        Assert.Contains("Administration", port.Help);
+
+        // The contract: MAT_API_KEY, the one sign-in, its mail, and MAT_FRAME_ANCESTORS (it sends frame-ancestors 'self' of its own, so the window needs it).
+        Assert.True(matgit.Platform);
+        Assert.Contains(matgit.Variables, v => v.Key == "MAT_API_KEY" && v.Generate && v.Hidden);
+        Assert.Contains(matgit.Consumes, c => c.Capability == Capabilities.IdentityOidc);
+        Assert.Contains(matgit.Consumes, c => c.Capability == Capabilities.MailSmtp);
+        Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", matgit.ComposeYaml);
     }
 
     private static string WebRoot()

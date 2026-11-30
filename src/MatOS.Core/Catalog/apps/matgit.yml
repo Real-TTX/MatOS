@@ -1,0 +1,94 @@
+# MatGit – a Git server of your own: repositories over HTTP and SSH, issues, pull requests, organizations, webhooks and an API in the shape of Gitea's.
+x-matos:
+  id: matgit
+  name: MatGit
+  tagline: Your own Git server
+  description: A Git server with a web interface, an alternative to Gitea - repositories of people and organizations over HTTP and SSH, the code with its history, diffs and Markdown, edits in the browser, issues with labels, pull requests from a branch or a fork, webhooks for CI and a REST API in the shape of Gitea's (tea works).
+  category: Developer
+  role: app
+  state: beta
+  stateNote: Works with one sign-in; not yet tested end to end through MatOS (git over HTTP through Matcad and over SSH).
+  icon: matgit.svg
+  homepage: https://github.com/Real-TTX/MatGit
+  # Pictures for its page in the store: files below wwwroot/img/store (taken from the app's repository).
+  screenshots:
+    - src: matgit/repository.webp
+      caption: A repository
+    - src: matgit/pull.webp
+      caption: A pull request
+    - src: matgit/issues.webp
+      caption: Issues
+    - src: matgit/overview.webp
+      caption: Overview
+  # The platform contract (/api): MatOS fills MAT_API_KEY.
+  platform: true
+  # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds each when its engine is installed and passes the variables
+  # of the binding to the web service by itself. MatGit says the same in its /api (both optional).
+  consumes:
+    - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*)
+    - capability: mail.smtp       # its mail through MatSMTP (MATSMTP_*)
+  ui:
+    service: web
+    port: 7084
+    hostPort: 7084
+    # With MatIdentity the app is opened here: its sign-in goes straight on to MatIdentity and back into the app, so nobody meets the start page with its buttons.
+    signIn: /Account/Login
+  variables:
+    - key: DB_PASSWORD
+      label: Database password
+      type: secret
+      generate: true
+      hidden: true
+    - key: SSH_PORT
+      label: SSH port (git over SSH)
+      type: number
+      default: "7022"
+      advanced: true
+      help: The port of the host for git over SSH (when another container holds it, MatOS gives MatGit the next free one and the install log says which). When it is not 7022, set the same port in MatGit under Administration → System (SSH port in clone addresses), so its clone addresses name it.
+    - key: TIMEZONE
+      label: Time zone
+      default: Europe/Berlin
+      advanced: true
+  notes:
+    - The first account that signs in is the administrator (with MatIdentity the first person who opens MatGit, without it the first who registers).
+    - Git over HTTP uses the address of the web interface with your user name and an access token (Settings → Access tokens); over plain http the token travels unencrypted, so from other machines prefer MatGit under a domain, where Matcad gives it HTTPS.
+    - Git over SSH is port 7022 of the host, or the port MatOS gave it (ssh://git@<host>:7022/<owner>/<repository>.git); add your public key under Settings → SSH keys.
+    - MatGit's SSH clone addresses name the host of its web address. Through the tunnel of the free address only the web reaches MatOS, so git over SSH works in your own network only (at this computer's address); under your own domain forward the SSH port on the router.
+    - The repositories, the SSH host keys and the keys that protect the sessions lie in the volume matgit-data; back it up together with the database volume matgit-db.
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: matgit
+      POSTGRES_USER: matgit
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: ${TIMEZONE:-Europe/Berlin}
+    volumes:
+      - matgit-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U matgit -d matgit"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    image: ghcr.io/real-ttx/matgit:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # SSH is not HTTP: this port is fixed on purpose (the UI port is published by MatOS). sshd listens on 7022 inside the container.
+    ports:
+      - "${SSH_PORT:-7022}:7022"
+    environment:
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=matgit;Username=matgit;Password=${DB_PASSWORD}"
+      TZ: ${TIMEZONE:-Europe/Berlin}
+      MAT_API_KEY: ${MAT_API_KEY}
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
+    volumes:
+      - matgit-data:/data
+
+volumes:
+  matgit-db:
+  matgit-data:

@@ -66,8 +66,8 @@ you can edit it there, and MatOS keeps your change when it updates the app.
 - Like an app store: the **app of the day** with a picture, **Made for MatOS** (the Mat apps that sign in with your MatOS account), a **shelf per category**
   with See all, a search, filters and sorting; every app a card with its icon, its line, marks for **the one sign-in** and **mail through MatOS**, and Get or Open
 - The page of an app: its **pictures**, what it gets from MatOS, its facts, Open and **Update** when it is installed, and more apps of its category
-- Catalog of the Mat apps (MatAi, MatBoard, MatBu, MatCloud, MatCMS with MatCMS Cloud, MatContactHub, MatDo, MatDown, MatDrive, MatFile, MatGame, MatMail, MatOffice, MatPaper, MatPhoto, MatPlay,
-  MatRegistry, MatShape, MatSplit, MatTrakr, and as first versions MatBill, MatCan, Matmon, MatNotes, MatPhone, MatTicket; announced: MatBiz),
+- Catalog of the Mat apps (MatAi, MatBoard, MatBu, MatCloud, MatCMS with MatCMS Cloud, MatContactHub, MatDo, MatDown, MatDrive, MatFile, MatGame, MatGit, MatMail, MatOffice, MatPaper, MatPhoto,
+  MatPlay, MatRegistry, MatShape, MatSplit, MatTrakr, and as first versions MatBill, MatCan, Matmon, MatNotes, MatPhone, MatTicket; announced: MatBiz),
   [MatDesign](https://github.com/Real-TTX/MatDesign) (the design and identity of all of them), a few infrastructure apps, and **well-known apps**: Nextcloud,
   Immich, Jellyfin, Vaultwarden, Paperless-ngx, Uptime Kuma and Home Assistant (Nextcloud, Vaultwarden and Paperless-ngx sign in with your MatOS account, Nextcloud only under https, and mail through MatOS)
 - Every app has a **state** (Integrated, Beta, Alpha, Preview, Third-party; see [Apps and their state](#apps-and-their-state)); the store shows it where it tells something
@@ -498,6 +498,7 @@ before you install it, and a preview cannot be installed yet. Your own apps in `
 | [MatDrive](https://github.com/Real-TTX/MatDrive) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatFile](https://github.com/Real-TTX/MatFile) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatGame](https://github.com/Real-TTX/MatGame) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
+| [MatGit](https://github.com/Real-TTX/MatGit) | Beta | Works with one sign-in; not yet tested end to end through MatOS (git over HTTP through Matcad and over SSH). |
 | [MatMail](https://github.com/Real-TTX/MatMail) | Beta | Not shown in the MatOS window yet. |
 | [MatOffice](https://github.com/Real-TTX/MatOffice) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatPaper](https://github.com/Real-TTX/MatPaper) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
