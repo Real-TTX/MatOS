@@ -23,7 +23,8 @@
 // widget moved to another page, and All apps (searched, the keys, apps dragged back onto the desktop and into the dock, its menu, closed by Escape, a click and Back;
 // a swipe up, a long press and a swipe down on a phone through CDP touch events), and the taskbar (a window filling the screen turns the dock into a bar on the
 // bottom edge and reaches it; restored, the dock floats), and the menus of the window in front in the status bar (the settings: View, a link, a command,
-// the keys, none for the desktop, the menu button of a window on a phone). MATOS_E2E_ONLY=home runs only that section.
+// the keys, none for the desktop, the menu button of a window on a phone; with MATOS_E2E_MENU_APP=<id> an installed app's own menus through its window, run against
+// the host name of the app's site with MATOS_SSO=1). MATOS_E2E_ONLY=home runs only that section.
 // The backup plans: MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:none|explicit|implicit]" (a throwaway FTP server in the shared network) and
 // MATOS_E2E_BACKUP_APP=<slug of an installed app> make an FTP target, a volume and a plan for the app and the volume, run it, restore the volume as a copy and
 // remove all of it again. MATOS_E2E_ONLY=backups runs only that section.
@@ -3296,6 +3297,44 @@ async function homeAppMenus(page, signedIn) {
     await list.locator('.os-menu__item', { hasText: 'System' }).tap();
     await p.waitForFunction(() => location.hash === '#/Settings/System');
     await ctx.close();
+  });
+
+  // An installed app of another origin (MATOS_E2E_MENU_APP=<id of the app in MatOS>, an app whose pages declare menus, MatDrive): its window is Pages/Apps/Open, which
+  // frames the app and passes its menus on (js/window-mode.js). Needs the app signed in inside the frame: run against an address of the same site as the app
+  // (http://<host>:8030 when the app is http://<host>:<port>) with MATOS_SSO=1.
+  const appId = process.env.MATOS_E2E_MENU_APP;
+  if (!appId) {
+    return;
+  }
+
+  await check('an installed app gives its menus to the status bar through its window: the first one its own, a link opens in the window, none for the desktop', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    await page.goto(BASE + '/#/Apps/Open?id=' + appId, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length > 0, null, { timeout: 30000 });
+    const names = await bar().evaluateAll(els => els.map(e => e.textContent));
+    expectTrue(!names.includes('View') && !names.includes('Help'), 'the menus of the app, not of the settings: ' + names.join(', '));
+    expectTrue(await bar().first().evaluate(b => b.classList.contains('os-appmenu__btn--app')), 'the first one, the app\'s own, in bold');
+    const appFrame = () => page.frames().find(f => { try { return new URL(f.url()).origin !== new URL(BASE).origin; } catch (e) { return false; } });
+    expectTrue(!!appFrame(), 'the app is in a frame of its own origin');
+
+    // the first link of the last menu (Go): the window opens it, as the app at that path
+    await bar().last().click();
+    const links = await barMenu.locator('.os-menu__item').evaluateAll(els => els.map(e => e.textContent.trim()));
+    expectTrue(links.length > 1, 'the menu has entries: ' + links.join(', '));
+    const target = links[1];
+    await barMenu.locator('.os-menu__item', { hasText: target }).first().click();
+    await page.waitForFunction(() => /^#\/Apps\/Open\?id=\d+&path=/.test(location.hash), null, { timeout: 15000 });
+    const path = decodeURIComponent(await page.evaluate(() => location.hash.replace(/^.*&path=/, '')));
+    for (let i = 0; i < 60 && !(appFrame() && new URL(appFrame().url()).pathname === path.split('?')[0]); i++) { await page.waitForTimeout(250); }
+    expectEqual(appFrame() && new URL(appFrame().url()).pathname, path.split('?')[0], 'the app shows ' + target);
+    await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length > 0, null, { timeout: 30000 });
+
+    // the desktop in front: no menus
+    await page.click('.os-status__brand');
+    await page.click('#os-brand-menu [data-os-do="close-all"]');
+    await page.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+    expectEqual(await bar().count(), 0, 'no menus once the window is closed');
   });
 }
 

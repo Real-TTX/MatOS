@@ -6,6 +6,8 @@
     ViewData["OwnHead"] = true;
     ViewData["Flush"] = true;
     ViewData["Crumbs"] = Crumbs.Of(("Apps", "/Apps"), (app.Name, null));
+    // The menus of the app in the status bar of the home screen: js/window-mode.js passes them on from the app (its origin) and turns its links into this window.
+    var appOrigin = Uri.TryCreate(Model.OpenUrl, UriKind.Absolute, out var openUri) && openUri.Scheme is "http" or "https" ? openUri.GetLeftPart(UriPartial.Authority) : null;
 }
 
 @* data-window-tab: what "Open in a new tab" of the window of the home screen opens (the app itself, not this page). *@
@@ -25,7 +27,7 @@
 
     @if (Model.Frame.Embeddable)
     {
-        <iframe id="app-frame" class="mv-appview__frame" src="@Model.OpenUrl" title="@app.Name"
+        <iframe id="app-frame" class="mv-appview__frame" src="@Model.OpenUrl" title="@app.Name" data-app-menu-relay data-app-origin="@appOrigin" data-app-window="/Apps/Open?id=@app.Id"
                 allow="clipboard-read; clipboard-write; fullscreen; camera; microphone; geolocation"
                 referrerpolicy="same-origin"></iframe>
     }
