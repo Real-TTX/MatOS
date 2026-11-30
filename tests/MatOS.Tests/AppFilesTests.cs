@@ -104,8 +104,9 @@ public class AppFilesTests
 
         var own = Parse(Renderer().Render(Entry("matgit"), AppOf("matgit", "web", 7084, 7084)));
         Assert.Equal(["${SSH_PORT:-7022}:7022", "7084:7084"], ((IEnumerable<object>)Service(own, "web")["ports"]).Select(p => p.ToString()));
-        // A variable names the SSH port, so MatOS moves it when another container holds 7022: MatGit's clone addresses must then be told the new port.
+        // A variable names the SSH port, so MatOS moves it when another container holds 7022; the same variable tells MatGit the port of its clone addresses.
         Assert.Equal("SSH_PORT", PortPlanner.HostPortVariable(Assert.Single(Entry("matgit").FixedPorts).Raw));
+        Assert.Equal("${SSH_PORT:-7022}", ((IDictionary<object, object>)Service(own, "web")["environment"])["Ssh__PublicPort"].ToString());
     }
 
     [Fact]

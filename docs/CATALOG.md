@@ -96,6 +96,7 @@ volumes:
   rendered compose file. Ports that are fixed on purpose (80/443 of a proxy, the mail ports of MatMail, git over SSH of MatGit) are written in the
   compose file; MatOS checks them before the install: a port a variable names (MatSMTP's `SUBMISSION_PORT`, MatGit's `SSH_PORT`) gets the next free port when
   another container holds it and the install log says so, a port written as a number stays, with a warning. They stay when Matcad routes the app (it routes only the UI port).
+  An app that names such a port in its pages gets the same variable, so a moved port reaches it too (MatGit: `Ssh__PublicPort: ${SSH_PORT:-7022}`).
 - **Named volumes only.** A relative bind mount would resolve inside the MatOS container.
 - **Answers reach compose as `${KEY}`** from the app's `.env`. Besides your variables you can use `${MV_SLUG}`,
   `${MV_PROJECT}`, `${MV_PUBLIC_HOST}` and `${TZ}`. Values must not contain a single quote or a line break.
