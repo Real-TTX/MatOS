@@ -2592,7 +2592,10 @@ async function homeMenuDockFolders(page, signedIn) {
     await apps.locator('> .os-resize').click({ force: true }); // it wiggles
     await put;
     expectEqual(await apps.getAttribute('data-size'), 'small', 'a click: the next size');
+    // (Done saves too: waited for, so that the saves below are their own)
+    put = saved();
     await page.locator('[data-os-done]').click();
+    await put;
     await apps.click({ button: 'right', position: { x: 20, y: 20 } });
     put = saved();
     await entry('Medium').click();
@@ -2652,7 +2655,7 @@ async function homeMenuDockFolders(page, signedIn) {
   const drawer = page.locator('#os-drawer');
   const inDrawer = () => drawer.locator('.os-drawer__grid > [data-home-key]:visible').evaluateAll(els => els.map(e => e.getAttribute('data-home-key')));
   // (it slides up: what is measured waits until it is there)
-  const settled = p => p.waitForFunction(() => document.querySelector('.os-drawer__sheet').getAnimations().length === 0);
+  const settled = p => p.waitForFunction(() => document.querySelector('.os-drawer__sheet').getAnimations().every(a => a.playState === 'finished'));
   const openDrawer = async () => { await page.click('.os-dock__all'); await drawer.waitFor({ state: 'visible' }); await settled(page); };
   const closed = () => drawer.waitFor({ state: 'hidden' });
   const activeKey = () => page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-home-key'));
@@ -2872,7 +2875,7 @@ async function homeMenuDockFolders(page, signedIn) {
   });
 
   // ---- The taskbar: the dock while the window in front fills the screen
-  const still = p => p.waitForFunction(() => document.querySelector('.os-dock').getAnimations({ subtree: true }).length === 0 && !document.querySelector('.os-window.is-settling'));
+  const still = p => p.waitForFunction(() => document.querySelector('.os-dock').getAnimations({ subtree: true }).every(a => a.playState === 'finished') && !document.querySelector('.os-window.is-settling'));
   const glassOf = p => p.evaluate(() => {
     const d = document.querySelector('.os-dock');
     const r = d.getBoundingClientRect();
@@ -2946,7 +2949,8 @@ async function homeMenuDockFolders(page, signedIn) {
     // without motion the change has no transition
     const r = await signedIn({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' });
     await r.page.goto(BASE + '/', { waitUntil: 'networkidle' });
-    expectEqual(await r.page.evaluate(() => getComputedStyle(document.querySelector('.os-dock')).transitionDuration.split(',').every(t => parseFloat(t) === 0)), true, 'no motion: no transition');
+    // (the toolkit leaves a duration of a hundredth of a millisecond)
+    expectEqual(await r.page.evaluate(() => { const s = getComputedStyle(document.querySelector('.os-dock')); return s.transitionProperty === 'none' || s.transitionDuration.split(',').every(t => parseFloat(t) < 0.001); }), true, 'no motion: no transition');
     await r.ctx.close();
   });
 }
