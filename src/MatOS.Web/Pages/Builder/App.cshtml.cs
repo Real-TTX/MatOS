@@ -115,6 +115,12 @@ public class AppModel : PageModel
         }
 
         AppJob = Installed is null ? null : await _jobs.GetActiveAsync(Installed.Id, ct);
+
+        // Nothing built yet (the first version failed): the form offers the description again.
+        if (app.CurrentVersion == 0 && string.IsNullOrEmpty(Prompt))
+        {
+            Prompt = app.Description;
+        }
         Manifest = BuilderManifest.FromJson(app.ManifestJson);
         return true;
     }

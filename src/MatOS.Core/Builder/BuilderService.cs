@@ -37,9 +37,10 @@ public sealed class BuilderService
     private readonly BuilderToolkit _toolkit;
     private readonly DockerCli _cli;
     private readonly DockerService _docker;
+    private readonly string? _subnets;
 
     public BuilderService(MatOSDbContext db, JobService jobs, AppService apps, MatDockClient matdock, ComposeFiles files, CatalogService catalog, AppPaths paths, BuilderAi ai,
-        BuilderToolkit toolkit, DockerCli cli, DockerService docker)
+        BuilderToolkit toolkit, DockerCli cli, DockerService docker, Microsoft.Extensions.Options.IOptions<MatOSOptions> options)
     {
         _db = db;
         _jobs = jobs;
@@ -52,6 +53,7 @@ public sealed class BuilderService
         _toolkit = toolkit;
         _cli = cli;
         _docker = docker;
+        _subnets = options.Value.BuilderSubnets;
     }
 
     public Task<List<BuiltApp>> ListAsync(CancellationToken ct = default)
@@ -286,7 +288,8 @@ public sealed class BuilderService
     /// <summary>The catalog entry of the version the app is on (what the page Review shows), or null before one was built.</summary>
     public string? RenderEntry(BuiltApp app)
         => BuilderManifest.FromJson(app.ManifestJson) is { } manifest && app.CurrentVersion > 0
-            ? BuiltEntry.Render(new BuiltEntryInput(app.Slug, manifest, app.Switches, BuiltEntry.ImageOf(app.Slug, app.CurrentVersion), app.SourceVolume, app.CurrentVersion))
+            ? BuiltEntry.Render(new BuiltEntryInput(app.Slug, manifest, app.Switches, BuiltEntry.ImageOf(app.Slug, app.CurrentVersion), app.SourceVolume, app.CurrentVersion,
+                BuiltEntry.SubnetFor(_subnets, app.Id)))
             : null;
 
     public static string ZipPath(int number) => $"versions/{number}.zip";
@@ -317,7 +320,7 @@ public sealed class BuilderService
             var messages = new List<ChatMessage>
             {
                 new("system", BuilderInstructions.Compose(input)),
-                new("user", previous is null ? BuilderPrompts.New(app.Description, app.Name == app.Slug ? string.Empty : app.Name, app.Switches)
+                new("user", previous is null ? BuilderPrompts.New(version.Prompt, app.Name == app.Slug ? string.Empty : app.Name, app.Switches)
                                              : BuilderPrompts.Change(previous, before, version.Prompt, app.Switches)),
             };
 

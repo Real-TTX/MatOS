@@ -1,0 +1,22 @@
+# The AI stub as an app of the catalog, for the App Builder's browser checks only: copy it to /data/catalog of the MatOS under test (with a subnet of its own
+# on a machine whose address pools are used up), build the image first (see Dockerfile), then Store, Reload catalog. run.js installs and removes it.
+x-matos:
+  id: aistub
+  name: AI stub
+  tagline: Plays MatAi for the checks of the App Builder
+  description: Provides ai.openai like MatAi and answers with canned apps. Never install it for real.
+  category: Developer
+  role: app
+  state: alpha
+  platform: true
+  ui:
+    service: stub
+    port: 8080
+
+services:
+  stub:
+    image: matos-e2e-aistub:local
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      MAT_API_KEY: ${MAT_API_KEY}

@@ -409,6 +409,31 @@ public class BuilderTests
         }
     }
 
+    [Theory]
+    [InlineData("10.253.240.0/20", 1, "10.253.240.0/24")]
+    [InlineData("10.253.240.0/20", 2, "10.253.241.0/24")]
+    [InlineData("10.253.240.0/20", 17, "10.253.240.0/24")]
+    [InlineData("10.253.245.7/20", 1, "10.253.240.0/24")]
+    [InlineData("10.200.0.0/16", 300, "10.200.43.0/24")]
+    [InlineData("10.253.7.0/24", 5, "10.253.7.0/24")]
+    [InlineData("10.253.0.0/8", 1, null)]
+    [InlineData("fd00::/64", 1, null)]
+    [InlineData("nonsense", 1, null)]
+    [InlineData(null, 1, null)]
+    public void Entry_TheNetworkOfAnAppComesFromTheRangeWhenOneIsSet(string? range, long id, string? subnet)
+    {
+        Assert.Equal(subnet, BuiltEntry.SubnetFor(range, id));
+    }
+
+    [Fact]
+    public void Entry_WithASubnetTheDefaultNetworkHasIt()
+    {
+        var compose = BuiltEntry.Render(Input(BuilderSwitches.None) with { Subnet = "10.253.240.0/24" });
+
+        Assert.Contains("networks:\n  default:\n    ipam:\n      config:\n        - subnet: 10.253.240.0/24", compose, StringComparison.Ordinal);
+        Assert.DoesNotContain("networks:", BuiltEntry.Render(Input(BuilderSwitches.None)), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Entry_TakesTheFrameAncestorsItself()
     {

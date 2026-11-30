@@ -5,7 +5,7 @@ using MatOS.Core.Catalog;
 namespace MatOS.Core.Builder;
 
 /// <summary>What the catalog entry of a built app is made of: the app, its manifest, the person's switches, the image of the version and the volume of its source.</summary>
-public sealed record BuiltEntryInput(string Slug, BuilderManifest Manifest, BuilderSwitches Switches, string Image, string SourceVolume, int Version);
+public sealed record BuiltEntryInput(string Slug, BuilderManifest Manifest, BuilderSwitches Switches, string Image, string SourceVolume, int Version, string? Subnet = null);
 
 /// <summary>
 /// The catalog entry of a built app (docs/ARCHITECTURE.md "The App Builder"), written by MatOS, never by the AI: one service from the image built on this machine
@@ -121,7 +121,37 @@ public static class BuiltEntry
         yaml.Append("  source:\n");
         yaml.Append("    external: true\n");
         yaml.Append("    name: ").Append(Q(input.SourceVolume)).Append('\n');
+        if (input.Subnet is { Length: > 0 } subnet)
+        {
+            yaml.Append('\n');
+            yaml.Append("networks:\n");
+            yaml.Append("  default:\n");
+            yaml.Append("    ipam:\n");
+            yaml.Append("      config:\n");
+            yaml.Append("        - subnet: ").Append(subnet).Append('\n');
+        }
+
         return yaml.ToString();
+    }
+
+    /// <summary>
+    /// The /24 of a range (<see cref="Configuration.MatOSOptions.BuilderSubnets"/>) for the app with this id, or null when there is no range or it cannot be read. The
+    /// apps take the /24s in turn by their id.
+    /// </summary>
+    public static string? SubnetFor(string? range, long id)
+    {
+        if (string.IsNullOrWhiteSpace(range) || range.Split('/') is not [var address, var bits]
+            || !System.Net.IPAddress.TryParse(address, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork
+            || !int.TryParse(bits, out var prefix) || prefix is < 16 or > 24)
+        {
+            return null;
+        }
+
+        var bytes = ip.GetAddressBytes();
+        var start = ((uint)bytes[0] << 24 | (uint)bytes[1] << 16 | (uint)bytes[2] << 8) & (uint.MaxValue << (32 - prefix));
+        var count = 1u << (24 - prefix);
+        var net = start + ((uint)((id - 1) % count + count) % count << 8);
+        return $"{net >> 24}.{(net >> 16) & 255}.{(net >> 8) & 255}.0/24";
     }
 
     /// <summary>The capabilities a built app consumes by the switches, with their parameters.</summary>

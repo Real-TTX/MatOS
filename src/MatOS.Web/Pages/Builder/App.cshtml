@@ -78,20 +78,21 @@
         </form>
     </div>
 
-    @if (built)
+    @if (working is null)
     {
+        @* Built: a change of the version in use. Nothing built yet (the first version failed): the description again, maybe in other words. *@
         <form method="post" asp-page-handler="Prompt" asp-route-id="@app.Id" class="mat-form" novalidate data-builder-prompt>
             <partial name="_ValidationSummary" />
             <div class="mat-card">
                 <div class="mat-card__body">
-                    <mat-field label="Change the app" asp-for="Prompt" full="true"
-                               hint="@(installed is null ? "A new version is written and built from the one you see." : "A new version is written and built, then the installed app is updated to it.")">
-                        <textarea asp-for="Prompt" class="mat-textarea mv-builder-prompt" rows="3" required minlength="3" maxlength="@BuilderRules.MaxPrompt" disabled="@(working is not null)"
+                    <mat-field label="@(built ? "Change the app" : "Try again")" asp-for="Prompt" full="true"
+                               hint="@(!built ? "Nothing was built yet. Describe the app again (the description is filled in), maybe in other words." : installed is null ? "A new version is written and built from the one you see." : "A new version is written and built, then the installed app is updated to it.")">
+                        <textarea asp-for="Prompt" class="mat-textarea mv-builder-prompt" rows="@(built ? 3 : 6)" required minlength="3" maxlength="@BuilderRules.MaxPrompt"
                                   placeholder="Add a field for the cooking time, make the list sortable by name …" data-msg-required="Say what should change."></textarea>
                     </mat-field>
                 </div>
                 <div class="mat-card__foot">
-                    <button type="submit" class="mat-btn mat-btn--primary" disabled="@(working is not null)"><icon name="sparkles" /><span>Ask for the change</span></button>
+                    <button type="submit" class="mat-btn mat-btn--primary"><icon name="sparkles" /><span>@(built ? "Ask for the change" : "Write it again")</span></button>
                 </div>
             </div>
         </form>

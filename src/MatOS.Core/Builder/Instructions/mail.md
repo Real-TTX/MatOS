@@ -9,7 +9,9 @@ The app sends its mail through **MatSMTP**, the mail relay of this server. MatOS
 | `MATSMTP_FROM` | the address the app sends from |
 | `MATSMTP_TLS` | `none`, `starttls` or `tls` |
 
-- Send with MailKit version `5.0.0` in .NET (`SecureSocketOptions.None`, `StartTls` or `SslOnConnect` by `MATSMTP_TLS`), or
+- Send with MailKit version `5.0.0` in .NET (`SecureSocketOptions.None`, `StartTls` or `SslOnConnect` by `MATSMTP_TLS`). Write all four usings:
+  `using MailKit; using MailKit.Net.Smtp; using MailKit.Security; using MimeKit;` — in MailKit 5 `SendAsync(MimeMessage)` is an extension in the namespace
+  `MailKit`, and without `using MailKit;` it does not compile. Or
   `nodemailer` version `6.9.16` in Node (`secure: true` only for `tls`, `requireTLS: true` for `starttls`, `ignoreTLS: true` for `none`).
   Always authenticate with the username and password. The sender is `MATSMTP_FROM`; the app's name is its display name.
 - Without `MATSMTP_HOST` the app does not send mail and says so where mail would go out; nothing else fails.
