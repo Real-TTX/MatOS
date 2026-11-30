@@ -191,10 +191,7 @@ public sealed class BuilderService
             return BuilderOutcome.Refused($"{app.Name} is on version {number} already.");
         }
 
-        var jobId = await _jobs.EnqueueAsync(JobKind.Build, $"Use version {number} of {app.Name}", null, BuilderJobs.Use(app.Id, number), ct, JobLane.Builder);
-        version.JobId = jobId;
-        await _db.SaveChangesAsync(ct);
-        return new BuilderOutcome(jobId, null);
+        return new BuilderOutcome(await _jobs.EnqueueAsync(JobKind.Build, $"Use version {number} of {app.Name}", null, BuilderJobs.Use(app.Id, number), ct, JobLane.Builder), null);
     }
 
     /// <summary>Installs the version the app is on, like an app of the store (the person saw what will be installed on the page Review).</summary>
@@ -302,7 +299,7 @@ public sealed class BuilderService
     /// Writes and builds one version (the job in the builder's lane): the AI writes the files, MatOS checks them and builds the image; problems and a failed build go
     /// back to the AI (<see cref="BuilderRules.MaxFixes"/> times). The source is kept as a zip in the app's volume; an installed app is then updated to it.
     /// </summary>
-    public async Task RunBuildAsync(long builtAppId, int number, Action<string> log, CancellationToken ct)
+    public async Task RunBuildAsync(long builtAppId, int number, long jobId, Action<string> log, CancellationToken ct)
     {
         var app = await _db.BuiltApps.Include(a => a.Versions).FirstOrDefaultAsync(a => a.Id == builtAppId, ct)
             ?? throw new InvalidOperationException("The app does not exist (any more).");
@@ -310,6 +307,7 @@ public sealed class BuilderService
         try
         {
             version.State = BuildState.Writing;
+            version.JobId = jobId;
             await _db.SaveChangesAsync(ct);
 
             var before = version.BasedOn is { } basedOn ? await ReadTreeAsync(app, basedOn, ct) : new Dictionary<string, string>(StringComparer.Ordinal);
@@ -669,11 +667,8 @@ public sealed class BuilderService
 
     private async Task<long> QueueBuildAsync(BuiltApp app, int number, string title, CancellationToken ct)
     {
-        var jobId = await _jobs.EnqueueAsync(JobKind.Build, title, null, BuilderJobs.Build(app.Id, number), ct, JobLane.Builder);
-        var version = app.Versions.First(v => v.Number == number);
-        version.JobId = jobId;
-        await _db.SaveChangesAsync(ct);
-        return jobId;
+        // The job writes its id into the version when it starts (RunBuildAsync): a write here would race the builder's lane for SQLite's lock.
+        return await _jobs.EnqueueAsync(JobKind.Build, title, null, BuilderJobs.Build(app.Id, number), ct, JobLane.Builder);
     }
 
     private async Task<string> UniqueSlugAsync(string wanted, CancellationToken ct)
@@ -697,7 +692,7 @@ public sealed class BuilderService
 public static class BuilderJobs
 {
     public static Func<JobContext, Task> Build(long builtAppId, int number)
-        => ctx => ctx.Services.GetRequiredService<BuilderService>().RunBuildAsync(builtAppId, number, ctx.Log, ctx.Cancellation);
+        => ctx => ctx.Services.GetRequiredService<BuilderService>().RunBuildAsync(builtAppId, number, ctx.JobId, ctx.Log, ctx.Cancellation);
 
     public static Func<JobContext, Task> Use(long builtAppId, int number)
         => ctx => ctx.Services.GetRequiredService<BuilderService>().RunUseAsync(builtAppId, number, ctx.Log, ctx.Cancellation);

@@ -55,7 +55,7 @@ public class AppModel : PageModel
     }
 
     public Task<IActionResult> OnPostUseAsync(long id, int number)
-        => Run(id, _builder.UseVersionAsync(id, number, HttpContext.RequestAborted), $"Version {number} is taken back.");
+        => Run(id, _builder.UseVersionAsync(id, number, HttpContext.RequestAborted), $"Version {number} is being taken back: the app follows in a moment.");
 
     public Task<IActionResult> OnPostBackupAsync(long id)
         => Run(id, _builder.BackupAsync(id, HttpContext.RequestAborted), "The backup runs.", toJob: true);
@@ -104,16 +104,6 @@ public class AppModel : PageModel
         App = app;
         Installed = await _builder.InstalledOfAsync(app, ct);
         Working = app.Versions.Where(v => v.State is BuildState.Queued or BuildState.Writing or BuildState.Building).OrderByDescending(v => v.Number).FirstOrDefault();
-        if (Working is null)
-        {
-            // A version taken back runs as a job of the builder without a version of its own.
-            var job = app.Versions.Where(v => v.JobId is not null).OrderByDescending(v => v.JobId).Select(v => v.JobId!.Value).FirstOrDefault();
-            if (job != 0 && await _jobs.GetAsync(job, ct) is { Status: JobStatus.Queued or JobStatus.Running } running && running.Kind == JobKind.Build)
-            {
-                Working = app.Versions.First(v => v.JobId == running.Id);
-            }
-        }
-
         AppJob = Installed is null ? null : await _jobs.GetActiveAsync(Installed.Id, ct);
 
         // Nothing built yet (the first version failed): the form offers the description again.

@@ -15,7 +15,7 @@
     var inv = System.Globalization.CultureInfo.InvariantCulture;
 }
 
-<div class="mat-stack" @(working is null && Model.AppJob is not null ? "data-autorefresh=5000" : "")>
+<div class="mat-stack" @((working is null && Model.AppJob is not null) || working is { JobId: null } ? "data-autorefresh=3000" : "")>
     <div class="mat-page__head">
         <div class="mv-apphead">
             <app-icon name="@app.Name" icon="@icon" size="lg" />
@@ -38,7 +38,7 @@
         @* The version being written or built: its log, live; the page is read again when it ends (js/builder.js). *@
         <section class="mat-card" data-job data-builder-live aria-labelledby="live-title">
             <div class="mat-card__head mv-cellgroup">
-                <h2 id="live-title" class="mat-card__title">@(working.Number == app.CurrentVersion ? $"Taking back version {working.Number}" : $"Version {working.Number}")</h2>
+                <h2 id="live-title" class="mat-card__title">Version @working.Number</h2>
                 <span class="mat-pill mat-pill--busy" data-job-status>Running</span>
             </div>
             <div class="mat-card__body mat-stack">
@@ -48,6 +48,10 @@
                 <div class="mat-alert mat-alert--danger" role="alert" data-job-error hidden><icon name="x-circle" /><div class="mat-alert__body"></div></div>
             </div>
         </section>
+    }
+    else if (working is not null)
+    {
+        <div class="mat-alert mat-alert--info" role="status"><icon name="clock" /><div class="mat-alert__body">Version @working.Number waits for its turn: the builder writes one version at a time.</div></div>
     }
     else if (Model.AppJob is { } appJob)
     {
