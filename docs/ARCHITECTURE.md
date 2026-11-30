@@ -367,7 +367,8 @@ proxies to the app's internal address, with `publicHost` (the address of the set
 with a route publishes no port of its own (`BindingBroker.PortsAsync`, `ComposePorts`); Matcad publishes the ports of its port routes on its route service
 (`routes.service` of its catalog entry, `caddy`). A redeploy deploys the apps first and Matcad last, so an app gives up its port before Matcad publishes it, and
 deploys Matcad whenever the ports it publishes are not those of its port routes (an app came, went, or moved under a domain). A route Matcad refuses (an older Matcad
-without port routes, a port taken by a route made by hand) is dropped and the app publishes its own port again. Matcad's own UI keeps its own port. Installed apps open in
+without port routes, a port taken by a route made by hand) is dropped and the app publishes its own port again. Matcad's own UI keeps its own port, and under a domain it also has its route `matcad.domain` (served by its own Caddy, the address it opens at; docs/ENGINES.md
+"Routes of the engines themselves"). Installed apps open in
 the window of the home screen (`js/os.js`; *Always open in a new tab* in the menu of an app), the address served by Matcad.
 
 When the domain or the account changes (also when the domain is removed), or from the Engines tab (*Connect again*), the job `ConnectEngines` brings both in line
