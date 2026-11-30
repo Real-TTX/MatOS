@@ -29,7 +29,7 @@
     var noteIcon = warn ? "alert" : app.State == AppStates.Preview ? "clock" : "info";
     // A first copy, or another one of an app (an engine is one part of MatOS and is installed once).
     var installable = canInstall && (Model.Installed.Count == 0 || Model.CanInstallAnother);
-    var optionNames = (Model.Nodes.Count > 0 ? new[] { "Where it runs", "Name on the home screen" } : new[] { "Name on the home screen" }).Concat(app.Folders.Select(f => f.Name)).Concat(Model.Optional.Select(v => string.IsNullOrEmpty(v.Label) ? v.Key : v.Label)).ToList();
+    var optionNames = (Model.Nodes.Count > 0 ? new[] { "Where it runs", "Name on the home screen" } : new[] { "Name on the home screen" }).Concat(Model.Optional.Select(v => string.IsNullOrEmpty(v.Label) ? v.Key : v.Label)).ToList();
 
     async Task InstallButton(bool another)
     {
@@ -252,6 +252,18 @@
 
         @if (installable)
         {
+            @* docs/ARCHITECTURE.md "Volumes and the file explorer": every volume the app makes, what it holds and where; each on a new one (the default), a volume of yours or a new share. *@
+            <details class="mat-collapse mv-storepage__fold mv-storepage__options" open="@(Model.Errors.Count > 0 || Model.Mounts.Count > 0)" data-storage>
+                <summary>
+                    <span>Storage</span>
+                    <span class="mv-storepage__optnames"><span aria-hidden="true">· </span>@(app.Folders.Count == 0 ? "no volume of its own" : app.Folders.Count == 1 ? "1 volume" : $"{app.Folders.Count} volumes")@(app.Folders.Count > 0 ? ": " + string.Join(", ", app.Folders.Select(f => f.Name)) : string.Empty)</span>
+                    <icon name="chevron-down" class="mat-accordion__chev" />
+                </summary>
+                <div class="mat-accordion__body">
+                    <p class="mat-muted">Each volume is new and on this machine unless you choose another place: a volume of yours, a share of your NAS. You can change it later on the app's page.</p>
+                    <partial name="_DataFolders" model="new MatOS.Web.Support.DataFoldersView(app, Model.Values, Model.FolderChoices, Model.Mounts)" />
+                </div>
+            </details>
             <details class="mat-collapse mv-storepage__fold mv-storepage__options" open="@(Model.Errors.Count > 0)">
                 <summary>
                     <span>More options</span>
@@ -276,11 +288,6 @@
                         <mat-field label="Name on the home screen" for-id="install-name" hint="Leave it empty to keep the app's own name.">
                             <input id="install-name" name="Name" value="@Model.Name" class="mat-input" placeholder="@app.Name" />
                         </mat-field>
-                        @if (app.Folders.Count > 0)
-                        {
-                            @* docs/CATALOG.md "Data folders": the app's own volume unless one of yours is chosen (a network share of a NAS, for example). *@
-                            <partial name="_DataFolders" model="new MatOS.Web.Support.DataFoldersView(app.Folders, Model.Values, Model.FolderChoices)" />
-                        }
                         @foreach (var variable in Model.Optional)
                         {
                             await Field(variable, needed: false);
@@ -312,4 +319,13 @@
             }
         </ul>
     </section>
+}
+
+@if (Model.App!.Core is false)
+{
+    <partial name="_NewShareDialog" />
+}
+
+@section Scripts {
+    <script src="~/js/volumes.js" asp-append-version="true"></script>
 }

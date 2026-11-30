@@ -101,12 +101,15 @@ volumes:
 
 ## Data folders
 
-Some apps keep files the person wants elsewhere: the photos of a photo app on the NAS, the documents of a file app on a bigger disk. `folders` names the volumes of the
-entry that may be put on a **volume of MatOS** (made under *Volumes*: on this machine, an SMB share or an NFS share; docs/ARCHITECTURE.md "Volumes and the file explorer"):
+Some apps keep files the person wants elsewhere: the photos of a photo app on the NAS, the documents of a file app on a bigger disk. **Every** named volume of the
+compose file that a service mounts (not an `external` one) is a data folder that the store page (*Storage*) and the app's page *Data folders* offer to put on a
+**volume of MatOS** (made under *Volumes*: on this machine, an SMB share or an NFS share), on a volume an app of MatOS left behind, or on a new share made right there
+(docs/ARCHITECTURE.md "Volumes and the file explorer"). Without `folders` MatOS names such a volume after its key (`db-data` is *Db data*) and guesses what it holds from where it is mounted
+(*The database of db.*); `folders` gives it the words of the entry (an engine, `core: true`, offers only the folders it names):
 
 - `volume`: a key of the top-level `volumes` of the compose file, mounted by at least one service (short `wiki-files:/path` or long `{type: volume, source, target}`);
   not an `external` one. The parser reads where it is mounted (shown as the hint) and refuses a folder that names no such volume, has no `name` or is named twice.
-- `name` and `purpose`: what the install form (*More options*) and the app's page *Data folders* show; `readOnly: true` for an app that only reads the folder (a chosen
+- `name` and `purpose`: what the store page (*Storage*) and the app's page *Data folders* show; `readOnly: true` for an app that only reads the folder (a chosen
   volume is mounted read-only: `:ro`, or `read_only: true` in the long form).
 - **Without a choice nothing changes**: the volume stays the app's own, as compose makes it. With one, MatOS renders it as `external: true` with the name of the chosen
   volume; the rest of the entry stays as it is. The choice is kept as the variable `MATOS_FOLDER_<VOLUME>` (upper case, other characters `_`; empty = its own volume),
@@ -114,6 +117,8 @@ entry that may be put on a **volume of MatOS** (made under *Volumes*: on this ma
 - Keep the folder a volume of its own (not the data volume of the app with its database), so a share holds only what belongs there. MatDock leaves a network share out of
   the app's backups.
 - In use: **MatPhoto** (`matphoto-photos` at `/storage/photos`, the *Photo library*, which MatPhoto reads as a local storage).
+- A volume chosen that is a **network share** is mounted with `nocopy`: Docker does not copy the files of the image onto it (it cannot keep their times and owners
+  there). **Further folders** the person adds (a volume at a path of a service, `MATOS_MOUNTS`) are not part of the entry either: MatOS adds them to the compose file.
 
 ## The store
 

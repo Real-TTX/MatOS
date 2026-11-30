@@ -169,6 +169,44 @@ public class EditModel : PageModel
         return RedirectToPage("/Volumes/Index");
     }
 
+    /// <summary>
+    /// A new network share made from a dialog where a volume is chosen (_NewShareDialog, js/volumes.js): tested first, then made with the mark of MatOS. Answers JSON:
+    /// <c>{ok, name, label}</c>, or <c>{ok: false, message}</c>.
+    /// </summary>
+    public async Task<IActionResult> OnPostQuickAsync([Bind(Prefix = "ns")] VolumeInput ns)
+    {
+        var ct = HttpContext.RequestAborted;
+        if (!await _volumes.IsAvailableAsync(ct))
+        {
+            return new JsonResult(new { ok = false, message = "Volumes cannot be used right now: MatDock does not answer or is not up to date." });
+        }
+
+        ns.Name = ns.Name?.Trim() ?? string.Empty;
+        if (ns.Kind is not (VolumeKind.Smb or VolumeKind.Nfs))
+        {
+            return new JsonResult(new { ok = false, message = "Choose SMB or NFS." });
+        }
+
+        if (ns.Kind == VolumeKind.Nfs && string.IsNullOrWhiteSpace(ns.Share) is false)
+        {
+            ns.Share = null;
+        }
+
+        var (ok, message) = await _volumes.TestAsync(ns, isEdit: false, ct);
+        if (!ok)
+        {
+            return new JsonResult(new { ok = false, message = "The share does not work: " + message });
+        }
+
+        if (await _volumes.CreateAsync(ns, ct) is { } refused)
+        {
+            return new JsonResult(new { ok = false, message = refused });
+        }
+
+        var made = await _volumes.GetAsync(ns.Name, size: false, ct);
+        return new JsonResult(new { ok = true, name = ns.Name, label = made is null ? ns.Name : MatOS.Web.Support.DataFoldersView.Label(made) });
+    }
+
     public async Task<IActionResult> OnPostTestAsync()
     {
         if (!await CheckAsync())

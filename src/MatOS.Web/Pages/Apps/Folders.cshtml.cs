@@ -4,6 +4,7 @@ using MatOS.Core.Entities;
 using MatOS.Core.Jobs;
 using MatOS.Core.Security;
 using MatOS.Core.Volumes;
+using MatOS.Web.Support;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -41,6 +42,10 @@ public class FoldersModel : PageModel
     [BindProperty]
     public Dictionary<string, string?> Values { get; set; } = new();
 
+    /// <summary>The further folders (a volume at a path of the person's choosing); an empty row is none.</summary>
+    [BindProperty]
+    public List<MountInput> Mounts { get; set; } = [];
+
     /// <summary>Volumes can be chosen (MatDock is there with the volumes of its API).</summary>
     public bool Available { get; private set; }
 
@@ -55,6 +60,7 @@ public class FoldersModel : PageModel
 
         var variables = AppVariables.Deserialize(Catalog, App.VariablesJson, _protector);
         Values = Catalog.Folders.ToDictionary(f => f.Key, f => (string?)variables.GetValueOrDefault(f.Key));
+        Mounts = AppVariables.Mounts(variables).Select(MountInput.From).ToList();
         return Page();
     }
 
@@ -65,14 +71,7 @@ public class FoldersModel : PageModel
             return NotFound();
         }
 
-        foreach (var folder in Catalog.Folders)
-        {
-            var chosen = Values.GetValueOrDefault(folder.Key);
-            if (!string.IsNullOrEmpty(chosen) && Choices.All(v => v.Name != chosen))
-            {
-                Errors.Add($"{folder.Name}: the volume {chosen} is not one of MatOS's volumes (any more).");
-            }
-        }
+        Errors.AddRange(VolumeForm.Check(Catalog, Values, Mounts, Choices));
 
         if (Errors.Count == 0)
         {
@@ -96,7 +95,7 @@ public class FoldersModel : PageModel
     private async Task<bool> LoadAsync(long id)
     {
         var ct = HttpContext.RequestAborted;
-        if (await _apps.GetAsync(id, ct) is not { } app || _catalog.Get(app.CatalogId) is not { Folders.Count: > 0 } catalog)
+        if (await _apps.GetAsync(id, ct) is not { } app || _catalog.Get(app.CatalogId) is not { Core: false } catalog)
         {
             return false;
         }

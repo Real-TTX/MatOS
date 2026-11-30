@@ -187,7 +187,7 @@ public sealed partial class AppService
         }
 
         var variables = AppVariables.Resolve(catalog, request.Values, existing: null, errors);
-        if (node is not null && AppVariables.Folders(catalog, variables).Count > 0)
+        if (node is not null && (AppVariables.Folders(catalog, variables).Count > 0 || AppVariables.Mounts(variables).Count > 0))
         {
             errors.Add("On another node the data folders stay the app's own volumes (the volumes of MatOS are on this machine).");
         }
@@ -375,26 +375,32 @@ public sealed partial class AppService
     // ------------------------------------------------------------------ the data folders (docs/CATALOG.md "Data folders")
 
     /// <summary>
-    /// Saves where the data folders of an app are (<see cref="CatalogFolder.Key"/> → the name of a volume, empty for the app's own). Returns the reasons it was refused;
+    /// Saves where the data folders of an app are (<see cref="CatalogFolder.Key"/> → the name of a volume, empty for the app's own) and, when <paramref name="choices"/> has
+    /// <see cref="AppMounts.Key"/>, its extra mounts. Returns the reasons it was refused;
     /// the app is deployed again by <see cref="RunRedeployAsync"/>. The files of the old place are not moved.
     /// </summary>
     public async Task<IReadOnlyList<string>> SetFoldersAsync(long appId, IReadOnlyDictionary<string, string?> choices, CancellationToken ct = default)
     {
         var app = await RequireAsync(appId, ct);
         var catalog = _catalog.Get(app.CatalogId);
-        if (catalog is null || catalog.Folders.Count == 0)
+        if (catalog is null)
         {
-            return ["This app has no data folders that can be put elsewhere."];
+            return ["The catalog entry of this app no longer exists."];
         }
 
         var errors = new List<string>();
-        if (app.NodeId is not null && catalog.Folders.Any(f => !string.IsNullOrEmpty(choices.GetValueOrDefault(f.Key))))
+        if (app.NodeId is not null && (catalog.Folders.Any(f => !string.IsNullOrEmpty(choices.GetValueOrDefault(f.Key))) || !string.IsNullOrEmpty(choices.GetValueOrDefault(AppMounts.Key))))
         {
             errors.Add("The app runs on another node: its data folders stay its own volumes there (the volumes of MatOS are on this machine).");
         }
 
         var existing = AppVariables.Deserialize(catalog, app.VariablesJson, _protector);
         var input = catalog.Folders.ToDictionary(f => f.Key, f => (string?)(choices.GetValueOrDefault(f.Key) ?? string.Empty));
+        if (choices.TryGetValue(AppMounts.Key, out var mounts))
+        {
+            input[AppMounts.Key] = mounts ?? string.Empty;
+        }
+
         var variables = AppVariables.Resolve(catalog, input, existing, errors);
         if (errors.Count > 0)
         {
@@ -417,6 +423,11 @@ public sealed partial class AppService
         {
             var chosen = variables.GetValueOrDefault(folder.Key);
             log($"{folder.Name}: {(string.IsNullOrEmpty(chosen) ? "the app's own volume" : "the volume " + chosen)}{(folder.ReadOnly && !string.IsNullOrEmpty(chosen) ? " (read-only)" : string.Empty)}.");
+        }
+
+        foreach (var mount in AppVariables.Mounts(variables))
+        {
+            log($"Also: {mount.Describe()}.");
         }
 
         var engine = _engines.For(app);
@@ -656,7 +667,39 @@ public sealed partial class AppService
         var config = await _config.GetAsync(ct);
         app.VariablesJson = AppVariables.Serialize(catalog, variables, _protector);
         await _db.SaveChangesAsync(ct);
-        return (_files.Build(app, catalog, variables, config.PublicHost ?? "localhost", injected, ports), variables);
+        var shares = await SharesAsync(app, catalog, variables, log, ct);
+        return (_files.Build(app, catalog, variables, config.PublicHost ?? "localhost", injected, ports, shares), variables);
+    }
+
+    /// <summary>
+    /// The volumes of its choice that are network shares (MatDock says the kind): they are mounted with <c>nocopy</c>, since Docker cannot copy the files of an image
+    /// onto a share. A volume MatDock does not answer for counts as one of this machine.
+    /// </summary>
+    private async Task<IReadOnlySet<string>?> SharesAsync(InstalledApp app, CatalogApp catalog, IReadOnlyDictionary<string, string> variables, Action<string> log, CancellationToken ct)
+    {
+        var chosen = AppVariables.Folders(catalog, variables).Values.Concat(AppMounts.Volumes(AppVariables.Mounts(variables))).Distinct(StringComparer.Ordinal).ToList();
+        if (chosen.Count == 0 || app.NodeId is not null)
+        {
+            return null;
+        }
+
+        var shares = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in chosen)
+        {
+            try
+            {
+                if (await _matDock.GetVolumeAsync(name, size: false, ct) is { } volume && volume["kind"]?.GetValue<string>() is "smb" or "nfs")
+                {
+                    shares.Add(name);
+                }
+            }
+            catch (InvalidOperationException ex)
+            {
+                log($"MatDock does not say what {name} is ({ex.Message}): it is mounted as a volume of this machine.");
+            }
+        }
+
+        return shares;
     }
 
     /// <summary>The hash of the compose text as the engine stores it (an engine may re-format the YAML), falling back to what was sent.</summary>

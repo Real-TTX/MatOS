@@ -31,6 +31,11 @@
         @* The store and the page of an app in it: the look of an app store from the toolkit's tokens (css/store.css). *@
         <link rel="stylesheet" href="~/css/store.css" asp-append-version="true" />
     }
+    @if (ViewData["Files"] is true)
+    {
+        @* The file manager: its two panes, the tiles, the drop zone and the uploads (css/files.css). *@
+        <link rel="stylesheet" href="~/css/files.css" asp-append-version="true" />
+    }
     @if (ViewData["Tasks"] is true)
     {
         @* The Task Manager: its cards, charts and the list grouped by app (css/tasks.css). *@

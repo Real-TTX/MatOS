@@ -3,7 +3,7 @@
 @using MatOS.Core.Volumes
 @{
     ViewData["Title"] = "Volumes";
-    ViewData["PageSub"] = "Where the apps keep their files: on this machine or on a network share. Open one to see its files.";
+    ViewData["PageSub"] = "Where the apps keep their files: on this machine or on a network share. Who uses what, the shares of your NAS, and what is left over.";
     ViewData["Crumbs"] = Crumbs.Of(("Volumes", null));
 }
 
@@ -51,18 +51,31 @@ else if (Model.List is { } list)
         }
         else
         {
+            <form method="post" asp-page-handler="Remove" id="volumes-remove"></form>
+            <div class="mat-stack" data-selectable>
+                <div class="mat-bulk" data-bulk-bar hidden role="status">
+                    <span class="mat-bulk__count"><strong data-bulk-count>0</strong> chosen on this page</span>
+                    <button type="submit" form="volumes-remove" class="mat-btn mat-btn--danger mat-btn--sm" data-confirm="Remove the chosen volumes? A volume on this machine goes with all its files; a share only loses the connection, its files stay on the share." data-confirm-ok="Remove" data-confirm-danger><icon name="trash" /><span>Remove</span></button>
+                </div>
             <div class="mat-table-wrap">
                 <table class="mat-table">
                     <caption class="mat-sr-only">Volumes</caption>
-                    <thead><tr><th scope="col">Volume</th><th scope="col">Kind</th><th scope="col" class="mat-hide-sm">Used by</th><th scope="col" class="mat-hide-sm mat-num">Size</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                    <thead><tr><th scope="col" class="mat-table__select"><input type="checkbox" data-select-all aria-label="Choose every volume that can be removed" /></th><th scope="col">Volume</th><th scope="col">Kind</th><th scope="col" class="mat-hide-sm">Used by</th><th scope="col" class="mat-hide-sm mat-num">Size</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
                     <tbody>
                         @foreach (var volume in list.Items)
                         {
+                            var uses = Model.Uses.GetValueOrDefault(volume.Name) ?? [];
                             <tr data-volume="@volume.Name">
+                                <td class="mat-table__select" data-label="Choose">
+                                    @if (Model.Removable(volume))
+                                    {
+                                        <input type="checkbox" name="names" value="@volume.Name" form="volumes-remove" data-select-row aria-label="Choose @volume.Name" />
+                                    }
+                                </td>
                                 <td data-label="Volume">
                                     <div class="mat-table__name">
                                         <span>
-                                            <a asp-page="/Volumes/Files" asp-route-volume="@volume.Name">@volume.Name</a>
+                                            <a asp-page="/Volumes/Details" asp-route-name="@volume.Name">@volume.Name</a>
                                             @if (volume.Ours)
                                             {
                                                 <span class="mat-pill mat-pill--info">Your own</span>
@@ -88,19 +101,22 @@ else if (Model.List is { } list)
                                 </td>
                                 <td data-label="Kind">@volume.KindLabel</td>
                                 <td data-label="Used by" class="mat-hide-sm">
-                                    @if (volume.Users.Count == 0)
+                                    @{
+                                        var names = volume.Users.Concat(uses.Select(u => u.App.Name)).Distinct(StringComparer.Ordinal).ToList();
+                                    }
+                                    @if (names.Count == 0)
                                     {
-                                        <span class="mat-muted">Nothing</span>
+                                        <span class="mat-muted">@(volume.Owner is { } app ? $"{app.Name} (stopped)" : "Nothing")</span>
                                     }
                                     else
                                     {
-                                        @string.Join(", ", volume.Users)
+                                        @string.Join(", ", names)
                                     }
                                 </td>
                                 <td data-label="Size" class="mat-hide-sm mat-num">@(volume.SizeBytes is { } size ? Format.Size(size) : volume.IsShare ? "On the share" : "–")</td>
                                 <td class="mat-table__cell-actions">
                                     <div class="mat-table__actions">
-                                        <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" asp-page="/Volumes/Files" asp-route-volume="@volume.Name" aria-label="Open the files of @volume.Name" data-tip="Files"><icon name="folder-open" /></a>
+                                        <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Files?volume=@Uri.EscapeDataString(volume.Name)" aria-label="Open the files of @volume.Name" data-tip="Files"><icon name="folder-open" /></a>
                                         @if (volume.IsShare)
                                         {
                                             <form method="post" asp-page-handler="Test" asp-route-name="@volume.Name">
@@ -117,6 +133,7 @@ else if (Model.List is { } list)
                         }
                     </tbody>
                 </table>
+            </div>
             </div>
         }
 

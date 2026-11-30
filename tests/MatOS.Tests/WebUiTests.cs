@@ -190,6 +190,25 @@ public partial class WebUiTests
         Assert.Matches(@"ViewData\[""Tasks""\] is true\)\s*\{[^}]*css/tasks\.css", Read("Pages", "Shared", "_Head.cshtml"));
     }
 
+    /// <summary>The file manager (css/files.css): the toolkit's tokens only, its own classes start with mv-fm, and its page loads it and its script.</summary>
+    [Fact]
+    public void The_stylesheet_of_the_file_manager_uses_tokens_and_its_own_classes()
+    {
+        var css = Regex.Replace(Read("wwwroot", "css", "files.css"), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+        Assert.DoesNotMatch(@"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", css);
+        Assert.DoesNotMatch(@":\s*(white|black|red|green|blue|gray|grey)\b", css);
+        Assert.Contains("prefers-reduced-motion", css, StringComparison.Ordinal);
+        var selectors = Regex.Matches(css, @"(?<![\w-])\.([a-z][a-z0-9_-]*)").Select(m => m.Groups[1].Value).Distinct().ToList();
+        Assert.Contains("mv-fm__tile", selectors);
+        Assert.All(selectors, c => Assert.True(c.StartsWith("mv-fm") || c.StartsWith("mat-") || c is "is-selected" or "is-drop" or "is-dropping" or "is-done" or "is-failed" or "is-side-open" or "is-idle",
+            $".{c} is neither of the file manager nor of the toolkit"));
+
+        var page = Read("Pages", "Files", "Index.cshtml");
+        Assert.Contains("ViewData[\"Files\"] = true", page, StringComparison.Ordinal);
+        Assert.Contains("~/js/files.js", page, StringComparison.Ordinal);
+        Assert.Matches(@"ViewData\[""Files""\] is true\)\s*\{[^}]*css/files\.css", Read("Pages", "Shared", "_Head.cshtml"));
+    }
+
     /// <summary>The look of the store (css/store.css) is made of the toolkit's tokens, and it moves only when motion is welcome.</summary>
     [Fact]
     public void The_stylesheet_of_the_store_uses_tokens_and_no_literal_colours()

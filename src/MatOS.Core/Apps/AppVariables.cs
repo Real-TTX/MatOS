@@ -85,8 +85,39 @@ public static class AppVariables
             result[folder.Key] = chosen;
         }
 
+        // The extra mounts (AppMounts): typed ones are checked; the ones the app has are kept as far as they still fit (an update of the catalog entry never
+        // fails on them). Kept only when there are any.
+        if (input.TryGetValue(AppMounts.Key, out var typedMounts))
+        {
+            var text = typedMounts?.Trim() ?? string.Empty;
+            var mounts = AppMounts.Parse(text);
+            var problems = AppMounts.Validate(app, mounts);
+            if (mounts.Count != text.Split(';', StringSplitOptions.RemoveEmptyEntries).Length)
+            {
+                problems.Add("A further folder could not be read.");
+            }
+
+            errors.AddRange(problems);
+            if (problems.Count == 0 && mounts.Count > 0)
+            {
+                result[AppMounts.Key] = AppMounts.Format(mounts);
+            }
+        }
+        else if (existing is not null && existing.TryGetValue(AppMounts.Key, out var knownMounts))
+        {
+            var kept = AppMounts.Parse(knownMounts).Where(m => AppMounts.Validate(app, [m]).Count == 0).ToList();
+            if (kept.Count > 0)
+            {
+                result[AppMounts.Key] = AppMounts.Format(kept);
+            }
+        }
+
         return result;
     }
+
+    /// <summary>The extra mounts of an app (<see cref="AppMounts"/>) from its variables.</summary>
+    public static List<AppMount> Mounts(IReadOnlyDictionary<string, string> variables)
+        => AppMounts.Parse(variables.GetValueOrDefault(AppMounts.Key));
 
     /// <summary>The data folders that lie on a volume the person chose: the compose volume of the entry and the name of that volume.</summary>
     public static Dictionary<string, string> Folders(CatalogApp app, IReadOnlyDictionary<string, string> variables)

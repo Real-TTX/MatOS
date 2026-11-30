@@ -1,0 +1,98 @@
+@page
+@model MatOS.Web.Pages.Volumes.AssignModel
+@{
+    var v = Model.Volume;
+    ViewData["Title"] = Model.Assignable ? $"Give {v.Name} to an app" : $"Copy {v.Name} for another app";
+    ViewData["PageSub"] = Model.Assignable
+        ? "The app gets it as one of its data folders or as a further folder, and starts again with it."
+        : "It belongs to another app: removing that app would take it along. MatOS copies it into a new volume of yours first and gives the copy to the app.";
+    ViewData["Crumbs"] = Crumbs.Of(("Volumes", "/Volumes"), (v.Name, $"/Volumes/Details?name={Uri.EscapeDataString(v.Name)}"), (Model.Assignable ? "Give to an app" : "Copy", null));
+    ViewData["Width"] = "narrow";
+    var ids = string.Join(",", Model.Apps.Select(a => a.App.Id));
+}
+
+@* docs/ARCHITECTURE.md "Volumes and the file explorer": a volume given to an app, copied first when it belongs to another one. *@
+<form method="post" asp-route-name="@v.Name" class="mat-form" novalidate>
+    <partial name="_ValidationSummary" />
+    <div class="mat-card">
+        <div class="mat-card__body">
+            <div class="mat-form__grid">
+                <mat-field label="App" for-id="assign-app" full="true" hint="An app of this machine. Only copy it: a new volume of yours with the same files.">
+                    <select id="assign-app" name="AppId" class="mat-select">
+                        <option value="0" selected="@(Model.AppId == 0)">No app: only copy it</option>
+                        @foreach (var (app, _) in Model.Apps)
+                        {
+                            <option value="@app.Id" selected="@(Model.AppId == app.Id)">@app.Name</option>
+                        }
+                    </select>
+                </mat-field>
+
+                <div class="mat-form__grid mat-field--full" data-show-if="#assign-app" data-show-value="@ids">
+                <fieldset class="mat-fieldset mat-field--full">
+                    <legend class="mat-legend">As</legend>
+                    <div class="mat-checks mat-checks--inline">
+                        <label class="mat-check"><input type="radio" name="As" value="mount" checked="@(Model.As != "folder")" /><span class="mat-check__text">A further folder</span></label>
+                        <label class="mat-check"><input type="radio" name="As" value="folder" checked="@(Model.As == "folder")" /><span class="mat-check__text">One of its data folders (instead of its own volume)</span></label>
+                    </div>
+                </fieldset>
+
+                @foreach (var (app, catalog) in Model.Apps)
+                {
+                    <div class="mat-form__grid mat-field--full" data-show-if="#assign-app" data-show-value="@app.Id">
+                        <mat-field label="Data folder of @app.Name" for-id="assign-folder-@app.Id" full="true" data-show-if="As" data-show-value="folder"
+                                   hint="The app keeps this folder on the volume from now on; its files of before stay in its own volume.">
+                            <select id="assign-folder-@app.Id" name="Folder[@app.Id]" class="mat-select">
+                                @foreach (var folder in catalog.Folders)
+                                {
+                                    <option value="@folder.Volume" selected="@(Model.Folder.GetValueOrDefault(app.Id) == folder.Volume)">@folder.Name – @MatOS.Web.Support.DataFoldersView.MountsOf(folder)</option>
+                                }
+                            </select>
+                        </mat-field>
+                        @if (catalog.ServiceNames.Count > 1)
+                        {
+                            <mat-field label="Part of @app.Name" for-id="assign-service-@app.Id" data-show-if="As" data-show-value="mount">
+                                <select id="assign-service-@app.Id" name="Service[@app.Id]" class="mat-select">
+                                    @foreach (var service in catalog.ServiceNames.OrderBy(s => s == catalog.Ui?.Service ? 0 : 1))
+                                    {
+                                        <option value="@service" selected="@(Model.Service.GetValueOrDefault(app.Id) == service)">@service</option>
+                                    }
+                                </select>
+                            </mat-field>
+                        }
+                    </div>
+                }
+
+                <div class="mat-form__grid mat-field--full" data-show-if="As" data-show-value="mount">
+                    <mat-field label="Folder inside the app" for-id="assign-path" hint="Where the app finds the files, a folder like /mnt/photos.">
+                        <input id="assign-path" name="Path" value="@Model.Path" class="mat-input mat-mono" placeholder="/mnt/@v.Name" autocomplete="off" spellcheck="false" />
+                    </mat-field>
+                    <div class="mat-field">
+                        <span class="mat-label" aria-hidden="true">&nbsp;</span>
+                        <label class="mat-check">
+                            <input type="checkbox" name="ReadOnly" value="true" checked="@Model.ReadOnly" />
+                            <span class="mat-check__text">Read-only for the app</span>
+                        </label>
+                    </div>
+                </div>
+                </div>
+
+                @if (Model.Assignable)
+                {
+                    <div class="mat-field mat-field--full">
+                        <label class="mat-check">
+                            <input type="checkbox" id="assign-copy" name="CopyFirst" value="true" checked="@Model.CopyFirst" />
+                            <span class="mat-check__text">Copy it into a new volume (an app gets the copy, not this volume itself)</span>
+                        </label>
+                    </div>
+                }
+                <mat-field label="Name of the copy" for-id="assign-copy-name" data-show-if="@(Model.Assignable ? "#assign-copy" : null)" data-show-value="@(Model.Assignable ? "true" : null)" hint="A new volume of yours on this machine; the files are copied into it (a job, it takes as long as they are large).">
+                    <input id="assign-copy-name" name="CopyName" value="@Model.CopyName" class="mat-input mat-mono" maxlength="63" autocomplete="off" spellcheck="false" />
+                </mat-field>
+            </div>
+        </div>
+    </div>
+    <div class="mat-btn-row">
+        <button type="submit" class="mat-btn mat-btn--primary"><icon name="check" /><span>Go ahead</span></button>
+        <a href="/Volumes/Details?name=@Uri.EscapeDataString(v.Name)" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+    </div>
+</form>

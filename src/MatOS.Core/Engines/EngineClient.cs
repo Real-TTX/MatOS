@@ -281,11 +281,19 @@ public abstract class EngineClient
     /// Opens an answer to be streamed on (a download): the body with its length when the engine says it. The caller disposes the result. An error answer becomes an
     /// <see cref="InvalidOperationException"/> before anything is read.
     /// </summary>
-    protected async Task<EngineDownload> OpenAsync(string path, CancellationToken ct)
+    protected Task<EngineDownload> OpenAsync(string path, CancellationToken ct) => OpenAsync(path, range: null, ct);
+
+    /// <summary>The same with a <c>Range</c> header passed on (<paramref name="range"/> as the browser sent it); the answer says whether it is a part.</summary>
+    protected async Task<EngineDownload> OpenAsync(string path, string? range, CancellationToken ct)
     {
         var endpoint = await FindAsync(ct) ?? throw new InvalidOperationException($"{DisplayName} is not installed.");
         var request = new HttpRequestMessage(HttpMethod.Get, $"{endpoint.BaseUrl}/api/v1/{path}");
         request.Headers.Add("X-Api-Key", endpoint.ApiKey);
+        if (!string.IsNullOrWhiteSpace(range))
+        {
+            request.Headers.TryAddWithoutValidation("Range", range);
+        }
+
         var client = _http.CreateClient("engine");
         client.Timeout = TimeSpan.FromHours(2);
         var response = await SendRequestAsync(client, request, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -298,7 +306,11 @@ public abstract class EngineClient
             }
         }
 
-        return new EngineDownload(await response.Content.ReadAsStreamAsync(ct), response.Content.Headers.ContentLength, response, request);
+        return new EngineDownload(await response.Content.ReadAsStreamAsync(ct), response.Content.Headers.ContentLength, response, request)
+        {
+            Partial = response.StatusCode == System.Net.HttpStatusCode.PartialContent,
+            ContentRange = response.Content.Headers.ContentRange?.ToString(),
+        };
     }
 
     private static string ErrorOf(string text)
@@ -328,6 +340,11 @@ public sealed record EngineStatus(string Version, int ApiVersion);
 public sealed class EngineDownload(Stream body, long? length, IDisposable response, IDisposable request) : IDisposable
 {
     public Stream Body { get; } = body;
+
+    /// <summary>The engine answered a part of the file (206); <see cref="ContentRange"/> says which.</summary>
+    public bool Partial { get; init; }
+
+    public string? ContentRange { get; init; }
 
     public long? Length { get; } = length;
 

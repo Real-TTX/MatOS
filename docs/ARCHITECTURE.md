@@ -545,9 +545,34 @@ The owner (2026-11-27): the apps need data volumes one can point them at, networ
 with a file explorer, even where an app could reach the share itself. The volumes are **MatDock's** (the rule "read and change through the engines"): MatOS keeps no
 list of its own, it asks `/api/v1/volumes` (MatDock apiVersion 9, branch `feature/volumes-api`, docs/ENGINES.md) and writes there with `managedBy: matos`.
 
+- **Every volume of an app, at install** (owner, 2026-11-30: *"I want to see which volumes an app creates when I install it, and assign others, an SMB drive for
+  example"*). Every named volume of an entry's compose file that a service mounts and that is not external is a **data folder** (`CatalogParser.ReadFolders`): the
+  ones the entry names in `folders` keep its words (docs/CATALOG.md "Data folders"), every other one is found by MatOS, named after its volume (`db-data` is *Db data*) and described by where it
+  is mounted (`CatalogFolder.Guess`: a database, settings, logs, backups, media, files, a cache, data; *The database of db.*). An engine (`core`) keeps only the folders
+  it names. The store page of an app has a fold **Storage** (`_DataFolders`): each volume with what it is for and where it is inside the app, on **a new volume of its
+  own** (the default), **a volume of MatOS** (on this machine or a share), **another volume of this machine no app owns** (left over from an app that was removed), or
+  **a new network share made right there** (`_NewShareDialog`, js/volumes.js: tested, then made with the mark of MatOS, `Volumes/Edit?handler=Quick`). A database is
+  said to want this machine (on a share it is slow or breaks). The volume of another app is not offered: removing that app would take it along (copy it first, below).
+- **Further folders** (`AppMounts`): a volume at a path of the person's choosing in one of the app's services, read-only or not (an SMB drive at `/mnt/photos`). They
+  are the variable `MATOS_MOUNTS` (`service|volume|/path|ro;...`, kept with the app's variables and in its `.env` like the folders); `ComposeRenderer` adds each as an
+  external volume `matos-mount-<n>` and a mount of its service, with a label `matos.mount.<n>` so compose re-creates the container when it changes. A path is a plain
+  absolute path of letters, digits, spaces and `. _ - @ +`, never the system of the container (`/`, `/etc`, `/usr`, anything below `/proc`, `/sys`, `/dev`, `/run`) and
+  never a place the app mounts itself; at most 20. An update of the entry never fails on them: one that no longer fits is dropped.
+- **The choices stay** on the app's page *Data folders* (`Apps/Folders`, every app but an engine): the same partial, saved, the app deployed again without new images
+  (job `Redeploy`); the files of the old place are not moved (copy them in Files). The choice of a data folder is the variable `MATOS_FOLDER_<VOLUME>`; `ComposeRenderer`
+  writes the chosen volume as `external: true` with its name, and a folder the app only reads (`readOnly`) is mounted read-only. A folder the entry names is labelled
+  `matos.folder.<volume>` always (`own` or the volume), one MatOS found only when it is put elsewhere, so an app that never chose keeps its containers. An app on
+  another node keeps its own volumes and has no further folders (the volumes of MatOS are on this machine). MatDock leaves a share out of the app's backups.
 - **The list** (`Pages/Volumes/Index`, `Core/Volumes/VolumeService`): the volumes of the apps (the compose project of the app is the volume's stack), MatOS's own and
-  every volume an app uses; the kind (on this machine, SMB, NFS), the app it belongs to, what uses it (the containers that mount it, by app) and its size (Docker's
-  `system df`; a share says *On the share*). A share is tested from the list. Without MatDock's volumes API the page says so and nothing else.
+  every volume an app uses; the kind, the app it belongs to, **who uses it** (the containers that mount it, and the apps that chose it for a data folder or a further
+  folder, `VolumeService.ChoicesByVolumeAsync`) and its size (Docker's `system df`; a share says *On the share*). Filters by kind, by whom it belongs to and *In use* /
+  *Not used by anything*; the volumes of MatOS that nothing uses can be chosen and **removed at once** (`data-selectable`, confirmed). Without MatDock's volumes API the
+  page says so and nothing else.
+- **One volume** (`Volumes/Details`): where its files are, its size, who made it, who uses it and as what (with a link to change it), and what can be done: its files,
+  **give it to an app**, test, change (a share of MatOS), remove (only MatOS's own that nothing uses and no app has chosen).
+- **Give to an app, copy** (`Volumes/Assign`, `VolumeJobs`): the volume becomes one of an app's data folders or a further folder at a path; the app is deployed again
+  (job). A volume of another app is **copied first** into a new volume of MatOS (MatDock copies what it holds, `POST /volumes/transfer` with the root; job `Volume`) and
+  the copy is given; a volume can also only be copied.
 - **A volume of MatOS** (`Volumes/Edit`): on this machine (a plain local volume) or a network share, **SMB/CIFS** (server, share, a folder in it, user, password, domain,
   version) or **NFS** (server, exported path, version), read-only or not, more mount options. MatDock makes it with Docker's local driver (`type=cifs`/`nfs`, `addr=` so
   Docker resolves the name, `file_mode/dir_mode=0777` so every container user can write) and the labels `matdock.managedBy` and `matdock.description`.
@@ -558,19 +583,43 @@ list of its own, it asks `/api/v1/volumes` (MatDock apiVersion 9, branch `featur
 - **Changing a share** removes it and makes it again with the same name (Docker cannot change a volume), only while nothing uses it; the new settings are tested first.
   A volume on this machine keeps its settings (its data lies in it). **Removing** is for MatOS's own volumes only, never one a container uses or an app has chosen for a data
   folder; a share loses only the connection, its files stay on the share.
-- **Data folders of the apps** (docs/CATALOG.md "Data folders"): an entry names the volumes the person may put elsewhere. The install form (*More options*) and the app's page
-  *Data folders* (`Apps/Folders`) offer the app's own volume (the default) or a volume of MatOS. The choice is the variable `MATOS_FOLDER_<VOLUME>` (kept with the
-  app's variables and in its `.env`, so a stack taken back by `AppReconciler` keeps it); `ComposeRenderer` writes the chosen volume as `external: true` with its name, and a
-  folder the app only reads (`readOnly`) is mounted read-only. A change deploys the app again without new images (job `Redeploy`); the files of the old place are not
-  moved. An app on another node keeps its own volumes (the volumes of MatOS are on this machine). MatDock leaves a share out of the app's backups (its data is elsewhere).
-- **The file explorer** (`Volumes/Files`, administrators only, in the window like every page): the folders and files of a volume with a path bar, a search and a sort; a
-  preview of pictures (up to 25 MB, served with `Content-Security-Policy: sandbox` and `nosniff`, so an SVG never runs) and of texts (the first 512 KB); upload (several
-  files, up to 2 GB in one go, an existing file is replaced only when asked), download, a new folder, rename, move (never over an existing name) and delete (`data-confirm`).
-  A read-only share is shown without the tools that write; a volume of an app warns that the app may stop working when its files change.
+- **The files** are the file manager's ("The file manager" below); the old address `/Volumes/Files` leads there.
 - **Safe paths, twice.** MatOS takes a path apart first (`VolumePaths.Normalize`: no `..`, no control character, no `:`, at most 1024 characters; a name is one segment).
   MatDock works in a throwaway helper with the volume at `/data` and checks again where a path **really** leads (`readlink -f`): the path itself for reading, the nearest
   folder that exists above it for writing; one that leaves `/data` through a symbolic link is refused (403). A link inside the volume is followed; deleting a link removes
   the link, never what it points to.
+
+## The file manager
+
+The owner (2026-11-30): *"A file manager is missing! A proper one!"* It is an app of the home screen (**Files**, `Pages/Files/Index`, css/files.css, js/files.js),
+administrators only, and it opens in a window like every part of MatOS. Everything goes through `/api/files` (`Infrastructure/FileEndpoints`, `Core/Volumes/FileManagerService`)
+and from there through MatDock (apiVersion 11, docs/ENGINES.md "The file manager"): MatOS never touches a file itself.
+
+- **The look**: the volumes and shares at the left as the toolkit's tree (`mat-tree`; the folders of a folder load when it opens, `mat:tree-load`), the folder at the
+  right with the path above it (`mat-crumbs`), a search below the folder (MatDock's `find`, at most 500), **a list** (the toolkit's table) **or tiles** (`mat-gallery`,
+  a picture shows itself), sorted by name, time, size or kind (folders first). Several are chosen by a click with Ctrl or Shift or by their checks; a bar says how
+  many (`mat-bulk`). On a phone the volumes fold away behind a button and the tools keep their icons.
+- **Upload**: files or whole folders dropped onto the folder (or onto a folder in it), or chosen. Each file goes up **in parts** of 16 MB (`PUT /api/files/upload`
+  with the offset and the length of the file), each with its progress in the card *Uploads*: the first part starts the file under a name of its own
+  (`.<name>.matos-upload`), MatDock adds the next ones to its end (`append`), the last one puts it in its place. A part out of step is refused and the file starts
+  again. A name that is there is replaced only when the person says so. At most 64 GB a file.
+- **Download** of a file as it is; several, or a folder, as a **zip** that MatDock makes as it streams (nothing is kept on a disk).
+- **New folder, rename, copy and move**: by the menu, the bar, the keys (Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D duplicates) or by **dragging** onto a folder, a volume of the
+  tree or a step of the path (Ctrl while dragging copies; to another volume is always a copy). A name that is taken gets a number (`photo (2).jpg`). Within a volume a
+  move and a copy of files are done at once; between volumes, and a copy of a folder, are a **job** (`JobKind.Files`, `FileJobs`): the page says so, follows the job's
+  log and reads the folder again when it is done; Activity shows it too.
+- **Delete**: in a volume of MatOS that can be written it goes to the **bin** (`FileBin`, the hidden folder `.matos-bin` at the top of the volume: each thing in a folder
+  `<time>-<random>~<the folder it came from, base64url>`), which the button *Bin* shows: put back (where it came from, a name that is taken there gets a number, a folder
+  that is gone is made again), delete for good, empty the bin (a job). A volume of an app has no bin (a folder the app does not know could confuse it): there a delete
+  is **for good and asked for** first, and the page warns that the app may stop working. A read-only share shows no tool that writes.
+- **Preview** (a dialog, with the one before and the next one): pictures up to 25 MB, texts (the first 512 KB), PDFs (the browser's viewer), videos and sounds (they
+  seek: MatOS passes a `Range` on to MatDock). A file is served inline only when the browser shows it by itself (`VolumePaths.InlineType`), with `nosniff` and a
+  `Content-Security-Policy` that allows nothing else (`sandbox` but for a PDF, whose viewer a sandbox stops); every other file is an attachment.
+- **The menu of a right click** (also Shift+F10 and the menu key): open, download, rename, copy to, move to, duplicate, copy the path, delete; on the empty folder: new
+  folder, upload, paste, choose all, reload. **Keys**: the arrows, Home, End, Enter opens, Backspace or Alt+Up goes up, Space chooses, Ctrl+A, Delete, F2, F5, Escape,
+  `/` searches.
+- **The rules**: every path is taken apart by `VolumePaths` (no `..`, no control character, no `:`) and never reaches into the bin except through its own calls;
+  MatDock checks it again where the files are. Every change carries the anti-forgery token of the page.
 
 ## How a long task runs
 

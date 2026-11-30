@@ -49,7 +49,13 @@ public enum JobKind
     Move = 9,
 
     /// <summary>An app is deployed again with what changed in MatOS (a data folder put on another volume), without newer images.</summary>
-    Redeploy = 10
+    Redeploy = 10,
+
+    /// <summary>Work of the file manager that may take long: copying or moving between volumes, deleting a folder for good, emptying a bin.</summary>
+    Files = 11,
+
+    /// <summary>A volume copied into a new one (to give it to another app), docs/ARCHITECTURE.md "Volumes and the file explorer".</summary>
+    Volume = 12,
 }
 
 public enum JobStatus

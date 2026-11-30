@@ -1,0 +1,190 @@
+@page
+@model MatOS.Web.Pages.Files.IndexModel
+@using MatOS.Core.Volumes
+@{
+    ViewData["Title"] = "Files";
+    ViewData["PageSub"] = "The files of your volumes and network shares.";
+    ViewData["Crumbs"] = Crumbs.Of(("Files", null));
+    ViewData["Files"] = true;
+    ViewData["Width"] = "wide";
+}
+@*
+    The file manager (docs/ARCHITECTURE.md "The file manager", css/files.css, js/files.js): the volumes at the left as a tree of the toolkit (its folders load when
+    they open), the folder at the right as a list (the toolkit's table) or as tiles, with the tools above it and a bar for what is chosen. The script asks
+    /api/files for everything; without it the page says so.
+*@
+
+@if (Model.Unavailable)
+{
+    <div class="mat-card">
+        <div class="mat-empty">
+            <span class="mat-empty__icon"><icon name="folder-open" /></span>
+            <div class="mat-empty__title">Files cannot be shown right now</div>
+            <p>The Docker engine of MatOS (MatDock) does not answer, or it is not up to date yet. Update the engines under Settings, Engines.</p>
+            <a class="mat-btn mat-btn--secondary" href="/Settings/Engines"><icon name="settings" /><span>Engines</span></a>
+        </div>
+    </div>
+}
+else if (Model.Roots.Count == 0)
+{
+    <div class="mat-card">
+        <div class="mat-empty">
+            <span class="mat-empty__icon"><icon name="hard-drive" /></span>
+            <div class="mat-empty__title">@(Model.Problem is null ? "No volumes yet" : "The volumes could not be read")</div>
+            <p>@(Model.Problem ?? "The apps get their volumes when they are installed. Make one of your own to keep files on this machine or on a share of your NAS.")</p>
+            <a class="mat-btn mat-btn--primary" href="/Volumes/Edit"><icon name="plus" /><span>New volume</span></a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="mv-fm" data-fm data-part="@FileManagerService.PartBytes" data-max="@FileManagerService.MaxFileBytes" data-volume="@Model.Volume" data-path="@Model.Path">
+        <form data-fm-token hidden>@Html.AntiForgeryToken()</form>
+        <noscript><p class="mat-alert mat-alert--warning">The file manager needs JavaScript.</p></noscript>
+
+        <aside class="mv-fm__side" aria-label="Volumes">
+            <button type="button" class="mat-btn mat-btn--ghost mat-btn--sm mv-fm__sidetoggle" data-fm-side aria-expanded="false" aria-controls="fm-tree"><icon name="sidebar" /><span>Volumes</span></button>
+            <ul class="mat-tree mat-tree--compact" id="fm-tree" data-tree data-tree-key="matos-files" data-tree-toggle="row" aria-label="Volumes and folders">
+                @foreach (var root in Model.Roots)
+                {
+                    <li class="mat-tree__item" data-lazy data-value="@root.Name" data-fm-volume="@root.Name" data-fm-path="" data-fm-drop-volume="@(root.Writable ? root.Name : null)" data-fm-drop-path="" data-tree-search="@root.Name @(root.Volume.Owner?.Name) @root.Volume.Description">
+                        <div class="mat-tree__row">
+                            <span class="mat-tree__icon"><icon name="@(root.Volume.IsShare ? "server" : "hard-drive")" /></span>
+                            <span class="mat-tree__label">@root.Name</span>
+                            @if (root.Volume.Owner is { } owner)
+                            {
+                                <span class="mat-badge mat-badge--soft mat-tree__count">@owner.Name</span>
+                            }
+                            else if (root.Volume.IsShare)
+                            {
+                                <span class="mat-badge mat-badge--soft mat-tree__count">@(root.Volume.Kind == VolumeKind.Nfs ? "NFS" : "SMB")</span>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        </aside>
+
+        <section class="mv-fm__main" aria-labelledby="fm-where">
+            <h2 class="mat-sr-only" id="fm-where">Folder</h2>
+            <div class="mv-fm__bar">
+                <nav class="mat-crumbs mv-fm__crumbs" aria-label="Where you are"><ol data-fm-crumbs></ol></nav>
+                <div class="mv-fm__tools" role="toolbar" aria-label="Files">
+                    <div class="mat-input-icon mv-fm__search">
+                        <icon name="search" />
+                        <input class="mat-input" type="search" data-fm-search placeholder="Search here" aria-label="Search in this folder and below it" autocomplete="off" data-shortcut="/" />
+                    </div>
+                    <div class="mat-seg" role="group" aria-label="View">
+                        <button type="button" class="mat-seg__btn" data-fm-view="list" aria-pressed="true" aria-label="List" data-tip="List"><icon name="list" /></button>
+                        <button type="button" class="mat-seg__btn" data-fm-view="grid" aria-pressed="false" aria-label="Tiles" data-tip="Tiles"><icon name="grid" /></button>
+                    </div>
+                    <select class="mat-select mat-select--sm mv-fm__sort" data-fm-sort aria-label="Sort">
+                        <option value="name">Name</option>
+                        <option value="modified">Changed</option>
+                        <option value="size">Size</option>
+                        <option value="kind">Kind</option>
+                    </select>
+                    <button type="button" class="mat-btn mat-btn--secondary mat-btn--icon" data-fm-dir aria-label="Descending" aria-pressed="false" data-tip="Order"><icon name="sort" /></button>
+                    <button type="button" class="mat-btn mat-btn--secondary mat-btn--icon" data-fm-refresh aria-label="Reload" data-tip="Reload (F5)"><icon name="refresh" /></button>
+                    <button type="button" class="mat-btn mat-btn--secondary" data-fm-newfolder data-write><icon name="plus" /><span>New folder</span></button>
+                    <button type="button" class="mat-btn mat-btn--primary" data-fm-upload data-write><icon name="upload" /><span>Upload</span></button>
+                    <button type="button" class="mat-btn mat-btn--ghost" data-fm-bin hidden><icon name="trash" /><span>Bin</span></button>
+                </div>
+            </div>
+
+            <div class="mat-alert mat-alert--warning" role="note" data-fm-warning hidden>
+                <icon name="alert" />
+                <div class="mat-alert__body" data-fm-warning-text></div>
+            </div>
+
+            <div class="mat-bulk mv-fm__bulk is-idle" data-fm-bulk role="status" aria-hidden="true">
+                <span class="mat-bulk__count"><strong data-fm-count>0</strong> chosen</span>
+                <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-fm-act="download"><icon name="download" /><span>Download</span></button>
+                <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-fm-act="copy"><icon name="copy" /><span>Copy to…</span></button>
+                <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-fm-act="move" data-write><icon name="arrow-right" /><span>Move to…</span></button>
+                <button type="button" class="mat-btn mat-btn--danger mat-btn--sm" data-fm-act="delete" data-write><icon name="trash" /><span>Delete</span></button>
+                <button type="button" class="mat-btn mat-btn--ghost mat-btn--sm" data-fm-act="clear"><icon name="x" /><span>Clear</span></button>
+            </div>
+
+            <div class="mv-fm__drop" data-fm-drop tabindex="-1">
+                <div class="mv-fm__list" data-fm-list aria-busy="true"></div>
+                <div class="mat-empty mv-fm__empty" data-fm-empty hidden>
+                    <span class="mat-empty__icon"><icon name="folder-open" /></span>
+                    <div class="mat-empty__title" data-fm-empty-title>This folder is empty</div>
+                    <p data-fm-empty-text>Drop files here, or upload them.</p>
+                </div>
+                <div class="mv-fm__dropnote" aria-hidden="true"><icon name="upload" /><span>Drop to upload here</span></div>
+            </div>
+            <p class="mv-fm__status" data-fm-status aria-live="polite"></p>
+        </section>
+
+        <input type="file" multiple hidden data-fm-file aria-hidden="true" tabindex="-1" />
+
+        <section class="mat-card mv-fm__uploads" data-fm-uploads hidden aria-labelledby="fm-uploads-title">
+            <div class="mat-card__head">
+                <icon name="upload" />
+                <h2 class="mat-card__title" id="fm-uploads-title">Uploads</h2>
+                <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-fm-uploads-close aria-label="Close the list of uploads"><icon name="x" /></button>
+            </div>
+            <ul class="mat-listgroup mv-fm__uploadlist" data-fm-uploadlist></ul>
+        </section>
+
+        @* The menu of a right click (and of Shift+F10, the menu key or the button of a row): what can be done with what is chosen. *@
+        <div class="mat-menu mv-fm__menu" role="menu" aria-label="Actions" data-fm-menu hidden>
+            <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="open"><icon name="eye" /><span>Open</span></button>
+            <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="download"><icon name="download" /><span>Download</span></button>
+            <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="rename" data-write data-one><icon name="edit" /><span>Rename</span><kbd>F2</kbd></button>
+            <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="copy"><icon name="copy" /><span>Copy to…</span></button>
+            <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="move" data-write><icon name="arrow-right" /><span>Move to…</span></button>
+            <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="duplicate" data-write><icon name="copy" /><span>Duplicate</span></button>
+            <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="link" data-one><icon name="link" /><span>Copy the path</span></button>
+            <div class="mat-menu__sep" role="separator"></div>
+            <button type="button" class="mat-menu__item mat-menu__item--danger" role="menuitem" data-fm-act="delete" data-write><icon name="trash" /><span>Delete</span><kbd>Del</kbd></button>
+        </div>
+        <div class="mat-menu mv-fm__menu" role="menu" aria-label="This folder" data-fm-menu-folder hidden>
+            <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="newfolder" data-write><icon name="plus" /><span>New folder</span></button>
+            <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="upload" data-write><icon name="upload" /><span>Upload files</span></button>
+            <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="paste" data-write data-paste><icon name="copy" /><span>Paste</span><kbd>Ctrl+V</kbd></button>
+            <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="selectall"><icon name="check-square" /><span>Choose all</span><kbd>Ctrl+A</kbd></button>
+            <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="refresh"><icon name="refresh" /><span>Reload</span></button>
+        </div>
+
+        <dialog class="mat-dialog mat-dialog--xl mv-fm__preview" id="fm-preview" aria-labelledby="fm-preview-title">
+            <div class="mat-dialog__form">
+                <div class="mat-dialog__head">
+                    <icon name="eye" />
+                    <h2 class="mat-dialog__title mat-text-truncate" id="fm-preview-title" data-fm-preview-title></h2>
+                    <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon" data-fm-preview-prev aria-label="The one before" data-tip="The one before (←)"><icon name="chevron-left" /></button>
+                    <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon" data-fm-preview-next aria-label="The next one" data-tip="The next one (→)"><icon name="chevron-right" /></button>
+                    <a class="mat-btn mat-btn--ghost mat-btn--icon" data-fm-preview-download aria-label="Download" data-tip="Download" href="#"><icon name="download" /></a>
+                    <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-dialog__close" data-dialog-close aria-label="Close"><icon name="x" /></button>
+                </div>
+                <div class="mat-dialog__body mv-fm__previewbody" data-fm-preview-body></div>
+            </div>
+        </dialog>
+
+        <dialog class="mat-dialog" id="fm-target" aria-labelledby="fm-target-title">
+            <form class="mat-dialog__form" method="dialog">
+                <div class="mat-dialog__head">
+                    <icon name="folder-open" />
+                    <h2 class="mat-dialog__title" id="fm-target-title" data-fm-target-title>Copy to</h2>
+                    <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-dialog__close" data-dialog-close aria-label="Close"><icon name="x" /></button>
+                </div>
+                <div class="mat-dialog__body">
+                    <p class="mat-hint">Choose the folder. Between volumes it runs in the background: Activity shows how far it is.</p>
+                    <ul class="mat-tree mat-tree--compact mv-fm__targettree" data-fm-target-tree aria-label="Folders"></ul>
+                </div>
+                <div class="mat-dialog__foot">
+                    <div class="mat-btn-row mat-btn-row--plain">
+                        <button type="button" class="mat-btn mat-btn--primary" data-fm-target-ok disabled><icon name="check" /><span data-fm-target-ok-text>Copy here</span></button>
+                        <button type="button" class="mat-btn mat-btn--secondary" data-dialog-close>Cancel</button>
+                    </div>
+                </div>
+            </form>
+        </dialog>
+    </div>
+}
+
+@section Scripts {
+    <script src="~/js/files.js" asp-append-version="true"></script>
+}

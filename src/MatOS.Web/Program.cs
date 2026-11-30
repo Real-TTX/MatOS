@@ -138,7 +138,7 @@ builder.Services.AddRazorPages(options =>
     options.Conventions.AllowAnonymousToPage("/Share/View");
 
     // Roles: Admin manages everything; User opens apps and looks at them; Anonymous only sees a shared link.
-    foreach (var folder in new[] { "/Store", "/Backups", "/Volumes", "/Jobs", "/Tasks", "/Users", "/People", "/Settings", "/Wizard", "/Engines", "/Setup", "/Start" })
+    foreach (var folder in new[] { "/Store", "/Backups", "/Volumes", "/Files", "/Jobs", "/Tasks", "/Users", "/People", "/Settings", "/Wizard", "/Engines", "/Setup", "/Start" })
     {
         options.Conventions.AuthorizeFolder(folder, "AdminOnly");
     }
@@ -198,6 +198,7 @@ app.MapSetupApi();
 app.MapReachApi();
 // The notifications: notify for the apps (their token), the bell and the test of the person, the browsers for Web Push.
 app.MapNotificationApi();
+app.MapFilesApi();
 // MatIdentity ends the sessions of a person who signed out there (server to server).
 app.MapBackchannelLogout();
 // The Model Context Protocol for AI clients, signed in by an access token of the account.
