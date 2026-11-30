@@ -2465,7 +2465,8 @@ async function homeMenuDockFolders(page, signedIn) {
   const saved = () => { const p = page.waitForResponse(r => r.url().endsWith('/api/home') && r.request().method() === 'PUT'); p.catch(() => {}); return p; };
   const menu = () => page.locator('.os-menu[role=menu]:not([id])');
   const entry = text => menu().locator('.os-menu__item', { hasText: text }).first();
-  const dockKeys = () => page.locator('[data-os-dock] > [data-dock-key]').evaluateAll(els => els.map(e => e.getAttribute('data-dock-key')));
+  // what the dock shows (the app MatOS is in it too, seen on a phone only: its own check, homeInstalled)
+  const dockKeys = () => page.locator('[data-os-dock] > [data-dock-key]').evaluateAll(els => els.filter(e => getComputedStyle(e).display !== 'none').map(e => e.getAttribute('data-dock-key')));
   const focused = () => page.evaluate(() => (document.activeElement && document.activeElement.textContent || '').trim());
   const center = async (selector, part) => {
     const b = await page.locator(selector).first().boundingBox();
@@ -2873,7 +2874,13 @@ async function homeMenuDockFolders(page, signedIn) {
       const inside = async loc => { const b = await loc.boundingBox(); const v = p.viewportSize(); return b.x >= 0 && b.y >= 0 && b.x + b.width <= v.width && b.y + b.height <= v.height; };
       // the menu of MatOS: behind the logo of the status bar, on a phone in the panel MatOS (no status bar there)
       const panel = p.locator('#os-center');
-      const menuOfMatOS = async () => { if (phone) { await p.locator('[data-os-dock] > [data-dock-key="s:matos"]').click(); await panel.waitFor({ state: 'visible' }); } else { await p.click('.os-status__brand'); } };
+      const menuOfMatOS = async () => {
+        if (!phone) { await p.click('.os-status__brand'); return; }
+        await p.locator('[data-os-dock] > [data-dock-key="s:matos"]').click();
+        await panel.waitFor({ state: 'visible' });
+        // the sheet has come up (an animation with fill both stays listed: its state says it ended)
+        await p.waitForFunction(() => document.querySelector('[data-os-center-sheet]').getAnimations().every(a => a.playState === 'finished'));
+      };
       const entry = sel => phone ? panel.locator('.os-center__list ' + sel).first() : p.locator('#os-brand-menu ' + sel);
       await menuOfMatOS();
       const brandMenu = phone ? panel.locator('[data-os-center-sheet]') : p.locator('#os-brand-menu');
@@ -3280,6 +3287,8 @@ async function homeInstalled(signedIn) {
       expectTrue(l.first !== null && l.first >= inset + 8, 'inset ' + inset + ': the first thing is below the inset (' + Math.round(l.first) + ')');
       await p.locator('[data-os-dock] > [data-dock-key="s:store"]').tap();
       await p.waitForFunction(() => location.hash === '#/Store');
+      // the window has grown out of its icon
+      await p.waitForFunction(() => document.querySelector('.os-window.is-active').getAnimations({ subtree: true }).every(a => a.playState === 'finished'));
       const top = await p.evaluate(() => document.querySelector('.os-window.is-active').getBoundingClientRect().top);
       expectEqual(Math.round(top), inset, 'inset ' + inset + ': the window starts right below the inset');
       await closeWindow(p, true);
