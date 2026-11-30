@@ -163,6 +163,28 @@ public class AppMenuTests
     }
 
     [Fact]
+    public void The_window_of_an_installed_app_passes_its_menus_on_from_the_app_and_only_from_it()
+    {
+        // Pages/Apps/Open frames the app itself: that page relays, the home screen sees only its own origin
+        var open = Read("Pages", "Apps", "Open.cshtml");
+        Assert.Contains("data-app-menu-relay data-app-origin=\"@appOrigin\" data-app-window=\"/Apps/Open?id=@app.Id\"", open, StringComparison.Ordinal);
+        Assert.Contains("openUri.GetLeftPart(UriPartial.Authority)", open, StringComparison.Ordinal);
+
+        var mode = Read("wwwroot", "js", "window-mode.js");
+        // the hello goes to the app's origin only; its menus are taken only from its frame and that origin
+        Assert.Contains("f.contentWindow.postMessage({ type: 'mat-shell-hello', version: 1 }, origin);", mode, StringComparison.Ordinal);
+        Assert.Contains("e.data.type === 'mat-app-menu' && e.source === relay.frame.contentWindow && e.origin === relay.origin", mode, StringComparison.Ordinal);
+        // a link of the app becomes the window of the app at that path (ShellRules.WindowOf), never an address of its own
+        Assert.Contains("return relay.base + '&path=' + encodeURIComponent(href);", mode, StringComparison.Ordinal);
+        Assert.Contains("if (typeof href !== 'string' || href.charAt(0) !== '/' || href.charAt(1) === '/' || /[\\u0000-\\u001F\\u007F\\\\]/.test(href)) { return null; }", mode, StringComparison.Ordinal);
+        Assert.Equal("/Apps/Open?id=9&path=%2Fdrive%2Frecent", ShellRules.WindowOf(new MatOS.Core.Entities.InstalledApp { Id = 9 }, "/drive/recent"));
+        // a command comes only from the home screen of this origin and goes only to the app's origin
+        Assert.Contains("e.data.type === 'mat-app-command' && e.source === window.parent && e.origin === location.origin", mode, StringComparison.Ordinal);
+        Assert.Contains("relay.frame.contentWindow.postMessage({ type: 'mat-app-command', version: 1, command: e.data.command }, relay.origin);", mode, StringComparison.Ordinal);
+        Assert.Contains("ownPath(base) !== base", mode, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_settings_have_their_menus_with_a_check_on_the_part_that_is_shown()
     {
         var menus = AppMenus.Clean(SettingsMenu.For("address", Menu("Node", AppMenuItem.Link("Add a node…", "/Settings/NodeAdd"))));

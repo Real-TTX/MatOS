@@ -136,6 +136,53 @@
     var el = amTarget(command);
     if (el && !amWaits(el)) { el.click(); }
   });
+  // An installed app in the window (Pages/Apps/Open: the app in a frame of this page, iframe[data-app-menu-relay]): this page passes its menus on. When the app's
+  // frame has loaded, it says hello to the origin it opened there (data-app-origin) and the home screen loses the menus of the page before; the app's answer comes
+  // only from that frame and that origin, and goes to the home screen with every link turned into the window of the app at that path
+  // (data-app-window + &path=, Core/Integrations/ShellRules.WindowOf), so the home screen opens it here; a chosen command goes back to the app, to that origin.
+  // (the home screen says its hello only when this page has loaded, and that waits for the app's frame: the last menus of the app are kept and sent again then)
+  var relay = { frame: null, origin: null, base: null, menus: [] };
+  function relaySend() { window.parent.postMessage({ type: 'mat-app-menu', version: 1, menus: relay.menus }, location.origin); }
+  function relayLink(href) {
+    if (typeof href !== 'string' || href.charAt(0) !== '/' || href.charAt(1) === '/' || /[\u0000-\u001F\u007F\\]/.test(href)) { return null; }
+    return relay.base + '&path=' + encodeURIComponent(href);
+  }
+  function relayItems(items) {
+    return (Array.isArray(items) ? items : []).map(function (it) {
+      if (!it || typeof it !== 'object') { return it; }
+      var copy = {};
+      Object.keys(it).forEach(function (k) { copy[k] = it[k]; });
+      if (it.href !== undefined && it.href !== null) { copy.href = relayLink(it.href); if (!copy.href) { return null; } }
+      if (Array.isArray(it.items)) { copy.items = relayItems(it.items); }
+      return copy;
+    }).filter(function (it) { return it !== null; });
+  }
+  function relayStart() {
+    var f = document.querySelector('iframe[data-app-menu-relay]');
+    var origin = f && f.getAttribute('data-app-origin');
+    var base = f && f.getAttribute('data-app-window');
+    if (!f || !origin || !base || !/^https?:\/\/[^/]+$/.test(origin) || ownPath(base) !== base) { return; }
+    relay = { frame: f, origin: origin, base: base, menus: [] };
+    var hello = function () { try { f.contentWindow.postMessage({ type: 'mat-shell-hello', version: 1 }, origin); } catch (err) { /* the frame went away */ } };
+    f.addEventListener('load', function () { relay.menus = []; relaySend(); hello(); });
+    hello();
+  }
+  window.addEventListener('message', function (e) {
+    if (!relay.frame || !e.data || typeof e.data !== 'object') { return; }
+    if (e.data.type === 'mat-app-menu' && e.source === relay.frame.contentWindow && e.origin === relay.origin) {
+      var menus = (Array.isArray(e.data.menus) ? e.data.menus : []).map(function (m) {
+        return m && typeof m === 'object' ? { label: m.label, items: relayItems(m.items) } : null;
+      }).filter(function (m) { return m !== null; });
+      relay.menus = menus;
+      relaySend();
+      return;
+    }
+    if (e.data.type === 'mat-shell-hello' && e.source === window.parent && e.origin === location.origin) { relaySend(); return; }
+    if (e.data.type === 'mat-app-command' && e.source === window.parent && e.origin === location.origin && typeof e.data.command === 'string' && AM_COMMAND.test(e.data.command)) {
+      try { relay.frame.contentWindow.postMessage({ type: 'mat-app-command', version: 1, command: e.data.command }, relay.origin); } catch (err) { /* the frame went away */ }
+    }
+  });
+
   function amChange(e) {
     var form = e.target && e.target.form;
     if (!form || am.changed.indexOf(form) >= 0 || !form.querySelector('[data-app-command-when="changed"]')) { return; }
@@ -149,6 +196,6 @@
   // (the message mv-update-check, js/update-screen.js), not at its next look.
   function updates() { window.top.postMessage({ type: 'mv-update-check' }, location.origin); }
 
-  function ready() { tabs(); wallpaper(); updates(); }
+  function ready() { tabs(); wallpaper(); updates(); relayStart(); }
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', ready); } else { ready(); }
 })();

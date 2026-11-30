@@ -1012,10 +1012,15 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   command the page handles (`data-app-command="<command>"` on a button is clicked; `data-app-command-when="changed"`: offered once its form changed), a submenu (one level) or
   a line; `disabled`, `checked`, `hidden`, `shortcut` (only shown). When a window's frame has loaded a page, `js/os.js` forgets its menus and says hello (`mat-shell-hello`)
   to the origin it opened there; the page answers (`mat-app-menu`: `js/window-mode.js` for MatOS's pages, `matui.js` for an app with the toolkit's part), and a chosen command
-  goes back (`mat-app-command`). The home screen takes a menu **only from the frame of that window and the origin it opened** (`frameOrigin`: this MatOS, or the address
-  Matcad serves for the app) and cleans it (`cleanMenus`, the rules of `Core/Integrations/AppMenus.cs`: 8 menus, 40 entries, 20 in a submenu, labels as text and cut, a link
-  only a path of that origin, a command only of `[A-Za-z0-9._:-]`; `AppMenuTests` holds both together). A page answers only the home screen of its own origin (an app of
-  another origin also those of its `data-app-shell`, the same list as `MAT_FRAME_ANCESTORS`). While that window is in front the menus stand in the status bar beside the
+  goes back (`mat-app-command`). The home screen takes a menu **only from the frame of that window and the origin it opened** (`frameOrigin`: the window's address, always
+  a page of this MatOS) and cleans it (`cleanMenus`, the rules of `Core/Integrations/AppMenus.cs`: 8 menus, 40 entries, 20 in a submenu, labels as text and cut, a link
+  only a path of that origin, a command only of `[A-Za-z0-9._:-]`; `AppMenuTests` holds both together). **An installed app** opens in its window as `Pages/Apps/Open`, a page of
+  MatOS that frames the app (the address Matcad serves for it): that page passes the menus on (`js/window-mode.js`, `iframe[data-app-menu-relay]`). When the app's frame has
+  loaded it says hello to the app's origin (`data-app-origin`), takes the answer only from that frame and that origin, keeps it (the home screen's own hello comes only once
+  the page and its frame have loaded) and gives it to the home screen with every link of the app turned into this window at that path (`/Apps/Open?id=<id>&path=<path>`,
+  `ShellRules.WindowOf`); a chosen command goes back to the app's origin. The app answers only shells it trusts: its own origin and those of `data-app-shell`, which
+  MatPlatform 2.5.0 writes from `MAT_FRAME_ANCESTORS` (MatOS's own addresses). The person must be signed in to the app in the frame, so the app and MatOS are of one site
+  (one host or one domain), as for the frame itself. MatDrive is the first app with menus. While that window is in front the menus stand in the status bar beside the
   logo, in place of the window's name, the first one (the app's own) in bold; a click, Enter, Space or the down arrow opens one, the arrows move between them and in them,
   Escape gives the focus back, and the pointer moving to another one while one is open opens that one. The desktop in front has none. On a phone the status bar has no room:
   a menu button in the bar of the window (`data-win-menu`) opens all of them as one list, each under its name. **The settings first** (`Core/Integrations/SettingsMenu.cs`,
