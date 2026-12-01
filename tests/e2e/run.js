@@ -28,7 +28,8 @@
 // on a phone no status bar, the app MatOS first in the dock, never removed, its panel; the theme changed in place by the button, the device and another tab:
 // the windows and the theme-color follow, no reload), and free positioning (an app dragged to an empty cell with a gap before it, after a reload still there,
 // another dropped on it moves it aside, the arrow keys, a phone shows everything), and a window that loads (its icon in a ring while it opens, the thin bar of a
-// link in it, "still loading", a page that cannot load says so, an icon clicked bounces). MATOS_E2E_ONLY=home runs only that section.
+// link in it, "still loading", a page that cannot load says so, an icon clicked bounces), and the menu of an open app's icon (its window first: Fill the
+// screen, Restore, Close; the bar's menu; Shift+F10 and the arrows). MATOS_E2E_ONLY=home runs only that section.
 // The backup plans: MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:none|explicit|implicit]" (a throwaway FTP server in the shared network) and
 // MATOS_E2E_BACKUP_APP=<slug of an installed app> make an FTP target, a volume and a plan for the app and the volume, run it, restore the volume as a copy and
 // remove all of it again. MATOS_E2E_ONLY=backups runs only that section.
@@ -165,6 +166,8 @@ const pages = [
       await homeCells(signedIn);
       console.log('A window that loads');
       await homeLoading(signedIn);
+      console.log('The menu of an open app');
+      await homeIconMenu(signedIn);
     } else if (process.env.MATOS_E2E_ONLY === 'notifications') {
       console.log('Notifications');
       await notifications(signedIn, modes);
@@ -3384,6 +3387,74 @@ async function homeMenuDockFolders(page, signedIn) {
 // The Mattiverse account (docs/SERVICES.md "Linking a MatOS"): against a local dotnet run of MatOS Services on MATOS_E2E_CLOUD_PORT, which the MatOS under test
 // reaches as http://host.docker.internal:<port>. An account is made and confirmed in the portal, MatOS signs in with it (the code, confirmed in the portal: MatOS
 // never sees the password), gets a free address of the account, the portal shows both, MatOS unlinks, and the account is deleted (its address goes with it).
+// The menu of an icon with a window open (docs/ARCHITECTURE.md "The home screen", "The menu of an open app"): its window's actions first, then the icon's own;
+// Fill the screen, Restore and Close from the dock; the window's own menu on its bar; the keys (Shift+F10, the arrows, Escape); an icon without a window keeps Open.
+async function homeIconMenu(signedIn) {
+  await check('the menu of an open app\'s icon: its window first (to the front, minimize, fill the screen or restore, reload, a new tab, close), then the icon\'s own; the bar of a window has its menu; the keys', async () => {
+    const { ctx, page: p } = await signedIn({ viewport: { width: 1360, height: 900 } });
+    try {
+      await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+      await p.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+      await p.reload({ waitUntil: 'networkidle' });
+      const icon = p.locator('[data-os-dock] > [data-dock-key="s:store"]');
+      const menu = p.locator('.os-menu[role=menu]:not([id])');
+      const entries = () => menu.locator('.os-menu__item').allTextContents().then(l => l.map(t => t.trim()));
+      const choose = async text => { await menu.locator('.os-menu__item', { hasText: text }).first().click(); await menu.waitFor({ state: 'detached' }).catch(() => {}); };
+
+      // without a window: Open, as before
+      await icon.click({ button: 'right' });
+      await menu.waitFor();
+      let list = await entries();
+      expectTrue(list.includes('Open') && !list.includes('Close window'), 'no window: Open (' + list.join(', ') + ')');
+      await p.keyboard.press('Escape');
+
+      // with its window: the window first, then the icon's own
+      await icon.click();
+      await p.waitForFunction(() => location.hash === '#/Store');
+      await icon.click({ button: 'right' });
+      await menu.waitFor();
+      list = await entries();
+      const want = ['Minimize', 'Fill the screen', 'Reload', 'Open in a new tab', 'Close window'];
+      expectEqual(want.map(w => list.indexOf(w) >= 0), want.map(() => true), 'the window\'s actions (' + list.join(', ') + ')');
+      expectTrue(list.indexOf('Close window') < list.indexOf('Remove from Dock'), 'then the icon\'s own (Remove from Dock)');
+      expectEqual(list.filter(t => t === 'Open in a new tab').length, 1, 'Open in a new tab once');
+      await choose('Fill the screen');
+      await p.waitForFunction(() => document.querySelector('.os-window.is-active.is-max'));
+      await icon.click({ button: 'right' });
+      await menu.waitFor();
+      expectTrue((await entries()).includes('Restore'), 'filling the screen: Restore');
+      await choose('Restore');
+      await p.waitForFunction(() => !document.querySelector('.os-window.is-max'));
+
+      // the bar of the window: its own menu (where it goes)
+      await p.locator('.os-window.is-active .os-window__bar').click({ button: 'right', position: { x: 300, y: 20 } });
+      await menu.waitFor();
+      expectTrue((await entries()).includes('Left half'), 'the menu of the bar of the window');
+      await p.keyboard.press('Escape');
+
+      // the keys: Shift+F10 on the icon, the arrows, Escape
+      await icon.focus();
+      await p.keyboard.press('Shift+F10');
+      await menu.waitFor();
+      const first = await p.evaluate(() => document.activeElement.textContent.trim());
+      await p.keyboard.press('ArrowDown');
+      const second = await p.evaluate(() => document.activeElement.textContent.trim());
+      expectTrue(first && second && first !== second, 'the arrows walk the menu (' + first + ' → ' + second + ')');
+      await p.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached' });
+
+      // Close window from the menu of the icon: the window and the dot under the icon go
+      await icon.click({ button: 'right' });
+      await menu.waitFor();
+      await choose('Close window');
+      await p.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+      expectEqual(await p.locator('[data-os-dock] > [data-dock-key="s:store"].is-running').count(), 0, 'the dot under the icon goes');
+    } finally {
+      await ctx.close();
+    }
+  });
+}
+
 // A window that loads (docs/ARCHITECTURE.md "The home screen", "A window that loads"): pages slowed down or refused by the browser's own routing (no change to
 // MatOS): the icon of the app over the window while it opens, gone once the page is there; a page that cannot load says so and Reload brings it; a page that takes
 // long says "still loading"; a link inside a window shows the thin bar until the next page is there; a click on an icon bounces it.
