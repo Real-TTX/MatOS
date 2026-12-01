@@ -22,6 +22,12 @@ public sealed record IdentityPerson(string Subject, string UserName, string Disp
     /// <summary>The ids and names of the person's groups.</summary>
     public IReadOnlyList<(string Id, string Name)> Groups { get; init; } = [];
 
+    /// <summary>
+    /// Whether the person proved the address (the claim <c>email_verified</c>; SCIM <c>emails[].verified</c>); null when MatIdentity does not say (an older one). A strict app
+    /// (Vaultwarden) lets in only a confirmed address: the invitation's link confirms it, else an administrator does (the action <c>confirmEmail</c>).
+    /// </summary>
+    public bool? EmailVerified { get; init; }
+
     /// <summary>What is given to the person directly.</summary>
     public IReadOnlyList<IdentityGrant> Grants { get; init; } = [];
 
@@ -150,7 +156,7 @@ public sealed class MatIdentityPeople
     public async Task DeletePersonAsync(string subject, string? actor, CancellationToken ct = default)
         => await SendAsync(HttpMethod.Delete, "/scim/v2/Users/" + Uri.EscapeDataString(subject), null, actor, ct);
 
-    /// <summary><c>invite</c>, <c>resetPassword</c>, <c>signOut</c>, <c>unlock</c> or <c>resetSecondStep</c>: whether it ran, and the message for the person.</summary>
+    /// <summary><c>invite</c>, <c>resetPassword</c>, <c>signOut</c>, <c>unlock</c>, <c>resetSecondStep</c> or <c>confirmEmail</c>: whether it ran, and the message for the person.</summary>
     public async Task<(bool Ok, string Message)> RunActionAsync(string subject, string action, string? actor, CancellationToken ct = default)
     {
         var answer = await SendAsync(HttpMethod.Post, $"/api/v1/people/{Uri.EscapeDataString(subject)}/actions/{Uri.EscapeDataString(action)}", null, actor, ct, conflictIsAnswer: true);
@@ -228,10 +234,12 @@ public sealed class MatIdentityPeople
             return null;
         }
 
-        var email = (user["emails"] as JsonArray)?.OfType<JsonObject>().Select(e => Text(e, "value")).OfType<string>().FirstOrDefault();
+        var first = (user["emails"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(e => Text(e, "value") is not null);
+        var email = first is null ? null : Text(first, "value");
         var extension = user[UserAccess] as JsonObject;
         return new IdentityPerson(id, userName, Text(user, "displayName") ?? userName, email, user["active"]?.GetValue<bool>() != false, extension?["administrator"]?.GetValue<bool>() == true)
         {
+            EmailVerified = first?["verified"] is JsonValue verified && verified.TryGetValue<bool>(out var proved) ? proved : null,
             Groups = [.. ((user["groups"] as JsonArray)?.OfType<JsonObject>() ?? []).Select(g => (Text(g, "value") ?? string.Empty, Text(g, "display") ?? string.Empty))],
             Grants = GrantsOf(extension?["grants"]),
             Access = [.. ((extension?["access"] as JsonArray)?.OfType<JsonObject>() ?? []).Select(a => new IdentityAccess(

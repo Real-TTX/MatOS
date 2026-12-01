@@ -27,6 +27,13 @@
     {
         <div class="mat-alert mat-alert--danger" role="alert"><icon name="x-circle" /><div class="mat-alert__body">@app.StatusMessage</div></div>
     }
+    @if (Model.HttpsMissing)
+    {
+        <div class="mat-alert mat-alert--warning" data-https-missing>
+            <icon name="alert" />
+            <div class="mat-alert__body"><strong>@app.Name works only over HTTPS.</strong> It is served at @Model.OpenUrl over plain HTTP, where it does not open. Give MatOS a domain or a free address: <a href="/Settings/Address">Settings, Address</a>; MatOS then moves it there.</div>
+        </div>
+    }
     @if (Model.ActiveJob is { } job)
     {
         <div class="mat-alert mat-alert--info">

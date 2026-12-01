@@ -109,6 +109,45 @@ Not in the catalog: **msBi** (no anonymously pullable image), **Matgate** (four 
   one host any more. **Decided (the owner, 2026-11-26): the older desktop is retired**: repository `Real-TTX/MatOS-legacy` (archived), images
   `ghcr.io/real-ttx/matos-legacy`; this app publishes `ghcr.io/real-ttx/matos` (and for a while also `ghcr.io/real-ttx/mattiverse`, `LEGACY_IMAGE_NAME` in `build.yml`).
 
+## Vaultwarden (tested end to end on the dev stack, 2026-12-01)
+
+Installed from the store on the dev stack (no domain: `http://pc-terminal:8222`, MatIdentity at `http://pc-terminal:8100/`), Vaultwarden 1.37.5 with web vault
+2026.10.1 (`vaultwarden/server:latest` has the single sign-on since 1.35). `MATOS_E2E_VAULTWARDEN=1` (`MATOS_E2E_ONLY=vaultwarden`) repeats it.
+
+**Works** (after the fixes below): the install and its health; `DOMAIN` from `MAT_PUBLIC_URL`; the single sign-on through MatIdentity (the issuer with its slash, PKCE,
+a refresh token through `offline_access`, so the apps stay signed in past MatIdentity's 30 minutes): a new person gets an account, sets a master password, and in a second
+browser the single sign-on leads to the lock and the master password opens the vault; its mail through MatSMTP (`/admin/test/smtp`, the invitation mails); the admin page
+`/admin` with a generated token (shown to administrators on the page of the app); `/api/config` (its vault is the public address), `/identity/connect/token`, the
+notifications hub as a WebSocket through Matcad; the window (desktop and phone); a backup through MatDock (a bundle, the container stopped) and a restore as a copy (the
+vault's database in the new volume); the Update of the app in Settings, Updates; uninstall with its data: no container, volume or route left, its client in MatIdentity
+deleted, its relay user in MatSMTP deleted (soft, `UpdateState` 0); MatDock keeps the stack folder (known, above).
+
+**Fixed**:
+- *The containers did not know the name of this machine.* The settings name it `pc-terminal`; the app asks MatIdentity at that address server to server, and Docker's
+  resolver does not know it: "Failed to discover OpenID provider". Every app of another maker failed this way on an install without a domain. `ComposeRenderer` now gives
+  every service `extra_hosts: <name>:host-gateway` (not for an IP address, `localhost`, or an app on another node).
+- *The session ended after 30 minutes*: without `offline_access` MatIdentity gives no refresh token, and Vaultwarden ties its session to it. `SSO_SCOPES` asks for it.
+- *It never opened in the window*: Vaultwarden sends `frame-ancestors 'self'`. The entry passes `MAT_FRAME_ANCESTORS` as `ALLOWED_IFRAME_ANCESTORS`.
+- *The store promised "No new password to remember"*: `signInNote` says the vault keeps its master password.
+- *The note said `localhost` works*: the web vault refuses every API address that is not https, `localhost` too ("Insecure URL not allowed. All URLs must use HTTPS"),
+  and in a frame of a page on http it says "You are not using a secure context". `ui.https: true`: the store and the page of the app warn without a domain, and the app opens
+  in a new tab while MatOS is opened over plain http.
+- *The admin page was off*: a generated `ADMIN_TOKEN`; `IP_HEADER: X-Forwarded-For`, so its log and lockout see the visitor, not Caddy.
+- *The owner could not use the single sign-on*: Vaultwarden lets in only `email_verified: true` ("You need to verify your email with your provider"), and the owner's account
+  from the first start (the dev account `admin` too) was never confirmed, with no mail server often no way to. MatIdentity's action `confirmEmail` (branch
+  `claude/confirm-email`) lets an administrator vouch for it: the hand-over of the owner runs it, and People offers it while an address is not confirmed. A person invited
+  from People confirms it by the link of the invitation.
+
+**Still limited**:
+- **Without a domain it cannot be used.** On an install reached only at `http://<host>:<port>` the web vault refuses to start, and so do the Bitwarden apps; MatOS now
+  says so before the install. HTTPS for a port route (Caddy's own CA in Matcad, with the warning of an unknown certificate and the CA installed on each phone) would be a
+  change of Matcad and of how MatOS addresses an app; not done. The free address (`<name>.my.mattiverse.de`) or an own domain is the way.
+- The browser extension and the mobile apps were not run; their API (`/api/config`, `/identity/connect/token`, the hub) answers as they need. They need a certificate they
+  trust: the free address and an own domain have one.
+- Under a domain an app asks MatIdentity at `https://matidentity.<domain>` through the public address of this machine; a router without hairpin NAT breaks that (not tested).
+- The owner of an install made before `confirmEmail` stays unconfirmed until an administrator counts the address as confirmed in People (needs the new MatIdentity), or the
+  person confirms it by mail in MatIdentity's account. MatIdentity's invitation says "scim has made you an account" (the broker's caller name).
+
 ## The Mat apps in the store (surveyed 2026-11-27)
 
 Every Mat app of the development folder with a published image, read on the branch its `:latest` image is built from (`main` everywhere; `dev` builds `:nightly`).

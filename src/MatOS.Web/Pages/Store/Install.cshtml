@@ -132,6 +132,14 @@
         </div>
     }
 
+    @if (Model.HttpsMissing)
+    {
+        <div class="mat-alert mat-alert--warning" data-https-missing>
+            <icon name="alert" />
+            <div class="mat-alert__body"><strong>@app.Name works only over HTTPS.</strong> MatOS has no domain yet, so it would serve @app.Name at the address of this machine over plain HTTP, where it does not open. Give MatOS a domain or a free address first: <a href="/Settings/Address">Settings, Address</a>.</div>
+        </div>
+    }
+
     @foreach (var conflict in Model.PortConflicts)
     {
         <div class="mat-alert mat-alert--warning">
