@@ -391,7 +391,7 @@ public sealed class MatOSTools
     }
 
     [McpServerTool(Name = "list_engines", Title = "The engines", ReadOnly = true, Idempotent = true, OpenWorld = true)]
-    [Description("The five engines MatOS stands on (MatDock, Matcad, Matddns, MatIdentity, MatSMTP): installed or not, their version and API version as they answer, what each one owns.")]
+    [Description("The six engines MatOS stands on (MatDock, Matcad, Matddns, MatIdentity, MatSMTP, MatAi; MatAi reports the version of its platform contract as its API version): installed or not, their version and API version as they answer, what each one owns.")]
     public async Task<string> ListEngines()
     {
         Refuse(McpRules.AdminProblem(Caller));

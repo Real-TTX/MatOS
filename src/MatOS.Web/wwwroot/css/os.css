@@ -619,7 +619,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-folderbtn__icon { padding: 7px; gap: 4px; }
   .os-engines { gap: 4px; }
   .os-engines.os-w2x2 { grid-column: var(--os-at, auto) / span 4; }
-  .os-engine { min-height: 28px; padding: 1px 8px; }
+  .os-engine { min-height: 24px; padding: 0 8px; } /* six engines in the widget of a phone */
   .os-engine .mv-appicon { width: 22px; height: 22px; border-radius: 6px; }
   .os-engine__name { font-size: 13.5px; }
   /* a phone: the dock alone at the bottom, like a phone (a swipe up or the button of the dock opens All apps, which has its own search) */
@@ -952,8 +952,10 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 @keyframes os-fade-out { to { opacity: 0; } }
 @media (max-width: 700px) {
   .os-dock__all { width: 60px; height: 60px; }
-  .os-drawer { padding-top: calc(var(--os-status-h) + 6px); }
-  .os-drawer__sheet { gap: 12px; padding: 8px 14px calc(12px + env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; }
+  /* on a phone All apps is the whole screen, like the app drawer of a phone: no sheet over the wallpaper, only clear of the clock of the phone */
+  .os-drawer { padding-top: 0; }
+  .os-drawer__sheet { gap: 12px; padding: calc(var(--os-status-h) + 8px) 14px calc(12px + env(safe-area-inset-bottom)); border: 0; border-radius: 0; box-shadow: none; }
+  .os-drawer__grip { display: none; }
   .os-drawer__head { flex-wrap: wrap; gap: 10px; }
   .os-drawer__title { font-size: 20px; }
   .os-drawer__close { margin-left: auto; }
@@ -968,7 +970,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-dock__all:hover { transform: none; }
 }
 
-/* ---- The taskbar: while the window in front fills the screen, the dock turns into a flat bar along the bottom edge (js/os.js updateTaskbar: .os-taskbar) ----
+/* ---- The taskbar: while a window fills the screen (any that is not put away, not only the one in front), the dock turns into a flat bar along the bottom edge (js/os.js updateTaskbar: .os-taskbar) ----
    The shape and place of the taskbar of Windows 11, in the shell's own look: the glass of the whole width, no gap to the edge, square, lower than the dock with
    its margin, the icons in the middle and smaller, a short bar under an app with a window (a longer one in the accent for the window in front). The window then
    fills everything down to it (--os-taskbar-h). On a large screen only: on a phone every window fills the screen over the dock and has its own bar to go home.

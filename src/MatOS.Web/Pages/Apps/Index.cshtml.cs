@@ -54,6 +54,7 @@ public class IndexModel : PageModel
                 AppRoles.Docker => "Runs your apps",
                 AppRoles.Identity => "Single sign-on",
                 AppRoles.Mail => "Mail relay",
+                AppRoles.Ai => "AI for your apps",
                 _ => _catalog.Get(a.CatalogId)?.Category ?? "App",
             })).ToList();
 

@@ -1,6 +1,6 @@
-# The engines: MatDock, Matcad, Matddns, MatIdentity, MatSMTP
+# The engines: MatDock, Matcad, Matddns, MatIdentity, MatSMTP, MatAi
 
-MatOS is a layer **on top of** five programs. They are not catalog apps that happen to be installed; they are
+MatOS is a layer **on top of** six programs. They are not catalog apps that happen to be installed; they are
 the engines, and each of them **owns** one part of the configuration, so it is visible and editable in its own UI:
 
 | Engine | Owns | MatOS uses it for |
@@ -10,12 +10,15 @@ the engines, and each of them **owns** one part of the configuration, so it is v
 | **Matddns** | sources of the IP, DNS records, rules | the DNS record `app.example.com` that follows the home IP |
 | **MatIdentity** | people, groups, the apps (OIDC clients) and who may open them | one sign-in for every app and for MatOS itself |
 | **MatSMTP** | relay users, the accounts mail leaves through, rules, the queue | one relay user per app that sends mail, so all mail leaves through one place |
+| **MatAi** | AI providers and models, routing policies, the clients, a chat, assistants, agents | one client per app that consumes `ai.openai` (and MatOS's App Builder), so all AI goes through one place |
 
 MatOS itself keeps only what no engine knows: users and sessions, shared links, the catalog, the wizard's choices, which
 catalog entry an app came from, and where it sits on the home screen.
 
-This page is the **contract**: what every engine offers to MatOS. All five speak the same small REST dialect. They are installed in the order of
-`EngineIds.All`: MatDock (it deploys the others), Matcad, Matddns, MatIdentity, MatSMTP (registered in MatIdentity as it is deployed); all five are `core: true`.
+This page is the **contract**: what every engine offers to MatOS. The first five speak the same small REST dialect; MatAi speaks only the platform contract (its
+`/api`, below). They are installed in the order of
+`EngineIds.All`: MatDock (it deploys the others), Matcad, Matddns, MatIdentity, MatSMTP (registered in MatIdentity as it is deployed), MatAi (it signs in through
+MatIdentity and mails through MatSMTP); all six are `core: true`.
 
 ## Common rules
 
@@ -335,6 +338,26 @@ What MatOS does (`MatSmtpClient`, `MatSmtpProvisioner`, `MailLink` for the setup
 - **Uninstalling an app** removes its binding (the relay user). **MatSMTP comes or goes:** every app that consumes `mail.smtp` is bound again (or loses it) and redeployed.
   **Connect again** (Settings, Engines) and a new domain in the wizard set the domain of the senders again and bind the apps again.
 
+## MatAi (`ghcr.io/real-ttx/matai`)
+
+The AI of the family: an OpenAI-compatible gateway in front of the person's AI accounts, with a chat, assistants and agents (Real-TTX/MatAi). In the container: web
+**2310** (also the host port). An engine since 2026-12-01 (docs/ARCHITECTURE.md "MatAi"), but **without a REST client in MatOS**: its contract with MatOS is the
+platform contract only (MatDesign docs/PLATFORM.md, contract 2), the same `/api` every app of the contract answers, with `MAT_API_KEY` as the key. MatOS uses no other
+endpoint of it; its own `/api/v1` (key `MATAI_API_KEY`, generated, hidden) is MatAi's business.
+
+Environment: `MATAI_API_KEY`, `MATAI_ADMIN_PASSWORD` (generated, hidden; seeds the administrator `admin`, so there is no first-run page), `MAT_API_KEY`,
+`MAT_FRAME_ANCESTORS`, the `MATIDENTITY_*` and `MATSMTP_*` variables (it consumes `identity.oidc` and `mail.smtp`) and `MAT_PUBLIC_URL`. Volume `matai-data:/data`.
+
+| Call (platform contract) | What MatOS does with it |
+|---|---|
+| `GET /api` | Its definition: the state of the engine in Settings, Engines and its window (its version, the version of the contract), and that it provides `ai.openai` and `ai.tools`. |
+| `PUT /api/bindings/ai.openai/<consumer>` | The broker binds every app that consumes `ai.openai` (`managedBy: matos`): a client of the gateway, answered as `MATAI_URL`, `MATAI_KEY` (once), `MATAI_MODEL`. MatOS's App Builder is the consumer `matos-builder` (`Builder/BuilderAi`). |
+| `DELETE /api/bindings/ai.openai/<consumer>` | The app is removed: its client goes. |
+| `PUT /api/bindings/ai.tools/matos` | MatOS's own MCP tools for MatAi's agents (`Integrations/ToolsLink`): MatAi keeps the address of `/mcp` and makes the key `MAT_AI_TOOLS_KEY`. |
+
+- **No provisioner** (`provision` is empty): after the install the connection of the engines gives it its sign-in, its mail and its route like any app; nothing else is set.
+- **Installed last**, after MatIdentity and MatSMTP. An install of MatAi from when it was an app of the store is taken over as the engine (the migration `MatAiEngine`).
+
 ## What MatOS does with them
 
 - **Installing an app:** renders the catalog entry to one compose file and a `.env`, then `PUT /stacks/matos-<app>` (MatDock), and the broker binds what it consumes:
@@ -342,6 +365,6 @@ What MatOS does (`MatSmtpClient`, `MatSmtpProvisioner`, `MailLink` for the setup
   records (Matddns). Uninstalling removes all of it.
 - **Without the engine API** (an older released image, or the engine is not installed yet) MatOS falls back to its own compose
   runner for the stack, so nothing stops working; the settings page says which engines are connected.
-- **The wizard** installs the five engines first (MatDock through MatOS's own compose runner, because nothing can deploy MatDock before
-  it exists; Matcad, Matddns, MatIdentity and MatSMTP then as MatDock stacks), hands each the API key it generated, and asks once for the domain and the DNS provider, which
+- **The wizard** installs the six engines first (MatDock through MatOS's own compose runner, because nothing can deploy MatDock before
+  it exists; Matcad, Matddns, MatIdentity, MatSMTP and MatAi then as MatDock stacks), hands each the API key it generated, and asks once for the domain and the DNS provider, which
   goes to Matcad (certificates) and Matddns (records).
