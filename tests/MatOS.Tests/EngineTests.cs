@@ -2,9 +2,15 @@ using MatOS.Core.Apps;
 using MatOS.Core.Backups;
 using MatOS.Core.Catalog;
 using MatOS.Core.Configuration;
+using MatOS.Core.Data;
 using MatOS.Core.Engines;
+using MatOS.Core.Entities;
 using MatOS.Core.Security;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Tests;
@@ -50,6 +56,68 @@ public class EngineTests
         Assert.True(EngineIds.IsEngine("matcad"));
         Assert.False(EngineIds.IsEngine("matmail"));
         Assert.False(EngineIds.IsEngine(null));
+    }
+
+    [Fact]
+    public void MatAi_IsTheLastEngine_AfterMatIdentityAndMatSmtp()
+    {
+        // It signs in through MatIdentity and sends its mail through MatSMTP: both are there when it is deployed.
+        Assert.Equal(EngineIds.MatAi, EngineIds.All[^1]);
+        Assert.True(EngineIds.IsEngine("matai"));
+        Assert.True(EngineIds.All.ToList().IndexOf(EngineIds.MatIdentity) < EngineIds.All.ToList().IndexOf(EngineIds.MatAi));
+        Assert.True(EngineIds.All.ToList().IndexOf(EngineIds.MatSmtp) < EngineIds.All.ToList().IndexOf(EngineIds.MatAi));
+
+        // Its entry is an engine's: core, a role of its own, the system, the platform contract (its API for MatOS is the bindings of /api), no provisioner.
+        var entry = Entry(EngineIds.MatAi);
+        Assert.True(entry.Core);
+        Assert.Equal(AppRoles.Ai, entry.Role);
+        Assert.Equal("System", entry.Category);
+        Assert.True(entry.Platform);
+        Assert.Null(entry.Provision);
+        Assert.True(entry.Uses(Capabilities.IdentityOidc));
+        Assert.True(entry.Uses(Capabilities.MailSmtp));
+        Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", entry.ComposeYaml);
+        var key = Assert.Single(entry.Variables, v => v.Key == "MATAI_API_KEY");
+        Assert.True(key.Generate);
+        Assert.True(key.Hidden);
+    }
+
+    [Fact]
+    public async Task An_install_of_MatAi_from_when_it_was_an_app_becomes_the_engine()
+    {
+        // Owners installed MatAi from the store (core false, role app). The migration MatAiEngine makes that install the engine: no reinstall, no second copy.
+        var file = Path.Combine(Path.GetTempPath(), "matos-matai-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            await using (var db = new MatOSDbContext(new DbContextOptionsBuilder<MatOSDbContext>().UseSqlite("Data Source=" + file).Options, new SystemCurrentUserAccessor()))
+            {
+                await db.GetService<IMigrator>().MigrateAsync("20261130160549_AppBuilder");
+                db.InstalledApps.AddRange(
+                    new InstalledApp { Slug = "matai", Name = "MatAi", CatalogId = EngineIds.MatAi, Role = AppRoles.App, IsCore = false, Lifecycle = AppLifecycle.Installed, ProjectName = "p1" },
+                    new InstalledApp { Slug = "matdrive", Name = "MatDrive", CatalogId = "matdrive", Role = AppRoles.App, Lifecycle = AppLifecycle.Installed, ProjectName = "p2" });
+                await db.SaveChangesAsync();
+                await db.Database.MigrateAsync();
+            }
+
+            await using (var db = new MatOSDbContext(new DbContextOptionsBuilder<MatOSDbContext>().UseSqlite("Data Source=" + file).Options, new SystemCurrentUserAccessor()))
+            {
+                var apps = await db.InstalledApps.AsNoTracking().ToListAsync();
+                var matai = Assert.Single(apps, a => a.CatalogId == EngineIds.MatAi);
+                Assert.True(matai.IsCore);
+                Assert.Equal(AppRoles.Ai, matai.Role);
+                Assert.Equal("matai", matai.Slug);
+                Assert.True(EngineIds.IsEngine(matai.CatalogId));
+
+                var drive = Assert.Single(apps, a => a.CatalogId == "matdrive");
+                Assert.False(drive.IsCore);
+                Assert.Equal(AppRoles.App, drive.Role);
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            File.Delete(file);
+        }
     }
 
     [Fact]

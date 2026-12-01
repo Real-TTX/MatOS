@@ -289,7 +289,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     for (const href of ['/Jobs', '/Tasks', '/People']) {
       expectEqual(await page.locator(`.os-grid .os-app[data-window="${href}"]`).count(), 1, href + ' on the screen');
     }
-    expectEqual(await page.locator('.os-engines .os-engine').count(), 5, 'the five engines in their widget');
+    expectEqual(await page.locator('.os-engines .os-engine').count(), 6, 'the six engines in their widget');
     await page.click('[data-os-folder="os-folder-system"]');
     expectTrue(await page.locator('#os-folder-system').isVisible(), 'the folder opens');
     expectEqual(await page.locator('#os-folder-system .os-app[href^="/Engines?id="]').count(), 5, 'the engines are its apps');
@@ -870,7 +870,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.locator('.mv-step.is-active [data-next]').click();
     expectTrue(!(await page.locator('[data-wizard-advanced]').evaluate(d => d.open)), 'Advanced is closed');
     await page.locator('[data-wizard-advanced] summary').click();
-    expectEqual(await page.locator('[data-wizard-advanced] [data-engine]').count(), 5, 'the five engines under Advanced');
+    expectEqual(await page.locator('[data-wizard-advanced] [data-engine]').count(), 6, 'the six engines under Advanced');
     for (let i = 0; i < 2; i++) {
       await page.locator('.mv-step.is-active [data-next]').click();
       await page.waitForTimeout(120);
@@ -2003,12 +2003,11 @@ async function firstStart(browser, errors) {
   });
   // A browser that came as localhost went on at 127.0.0.1 at Welcome (the cookie is made there): the rest of the first start stays on that origin.
   const origin = new URL(page.url()).origin;
-  // MatAi is a row (and a line of phase 1) only while its catalog entry installs (SetupPlan.CanStart: not as a preview); the rows and the lines agree.
-  let withMatAi = false;
-  await check('the engines: three fixed rows, MatAi a fourth when it installs, nothing to tick, no Back', async () => {
-    withMatAi = (await page.locator('.ob-engine').last().innerText()).includes('MatAi');
-    expectEqual(await page.locator('.ob-engine').count(), withMatAi ? 4 : 3, 'fixed rows');
-    expectEqual((await page.locator('.ob-lead').innerText()).includes('AI of your apps'), withMatAi, 'the lead names the AI only with MatAi');
+  // MatAi is an engine: always the fourth row, and a line of phase 1 after MatSMTP (SetupPlan.FirstEngines).
+  await check('the engines: four fixed rows, MatAi the last, nothing to tick, no Back', async () => {
+    expectTrue((await page.locator('.ob-engine').last().innerText()).includes('MatAi'), 'MatAi the last row');
+    expectEqual(await page.locator('.ob-engine').count(), 4, 'fixed rows');
+    expectTrue((await page.locator('.ob-lead').innerText()).includes('AI of your apps'), 'the lead names the AI');
     expectEqual(await page.locator('.ob-engines input').count(), 0, 'no box to tick');
     expectEqual(await page.locator('[data-ob-prev]').count(), 0, 'no Back');
   });
@@ -2031,16 +2030,16 @@ async function firstStart(browser, errors) {
     });
     await lookCtx.close();
   }
-  // Next starts real installs (MatDock, MatSMTP and MatAi when it is a row): only with MATOS_FIRST_START_INSTALL=1 (catalog copies with subnets of their own, CLAUDE.md).
+  // Next starts real installs (MatDock, MatSMTP and MatAi): only with MATOS_FIRST_START_INSTALL=1 (catalog copies with subnets of their own, CLAUDE.md).
   if (process.env.MATOS_FIRST_START_INSTALL === '1') {
     let first = [];
-    await check('Next on the engines queues MatDock, MatSMTP and MatAi (when it is a row), once', async () => {
+    await check('Next on the engines queues MatDock, MatSMTP and MatAi, once', async () => {
       // the token of the form as it is now: posted once more below, like a second tab that still shows the engines
       const token = await page.locator('form[data-ob-flow] input[name="__RequestVerificationToken"]').inputValue();
       await Promise.all([page.waitForURL(/\/Setup\/Choose/), page.click('.ob-step.is-active button[type=submit]')]);
       const progress = await (await page.request.get(origin + '/api/setup/progress')).json();
       first = progress.steps.map(s => s.key + '#' + s.jobId);
-      expectEqual(progress.steps.map(s => s.key), ['engine:matdock', 'engine:matsmtp', ...(withMatAi ? ['app:matai'] : [])], 'the first lines');
+      expectEqual(progress.steps.map(s => s.key), ['engine:matdock', 'engine:matsmtp', 'engine:matai'], 'the first lines');
       expectEqual(progress.phase, 1, 'phase 1');
       // a second visit (the back button, a second tab) does not start a second run
       await page.goto(origin + '/Setup/Engines');

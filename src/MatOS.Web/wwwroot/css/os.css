@@ -619,7 +619,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-folderbtn__icon { padding: 7px; gap: 4px; }
   .os-engines { gap: 4px; }
   .os-engines.os-w2x2 { grid-column: var(--os-at, auto) / span 4; }
-  .os-engine { min-height: 28px; padding: 1px 8px; }
+  .os-engine { min-height: 24px; padding: 0 8px; } /* six engines in the widget of a phone */
   .os-engine .mv-appicon { width: 22px; height: 22px; border-radius: 6px; }
   .os-engine__name { font-size: 13.5px; }
   /* a phone: the dock alone at the bottom, like a phone (a swipe up or the button of the dock opens All apps, which has its own search) */

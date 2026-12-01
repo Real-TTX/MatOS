@@ -158,42 +158,34 @@ public static partial class SetupPlan
     public static bool Continued(SetupRun? run) => run is { Phase: >= 2 };
 
     /// <summary>
-    /// The catalog id of MatAi, the AI of the apps (it provides <c>ai.openai</c>). The first start installs it like MatSMTP, but as an app, not an engine:
-    /// nothing of MatOS needs it, and an administrator may remove it (docs/ARCHITECTURE.md "The first start").
+    /// The engines the first lines install, in their order (<see cref="FirstSteps"/>): MatDock, which deploys the others, then MatSMTP and MatAi, which need
+    /// nothing of the answers of the next screen and download meanwhile; the connection of the engines gives them their sign-in and their address later.
     /// </summary>
-    public const string MatAi = "matai";
-
-    /// <summary>The apps the first start installs besides the engines, in their order, while their catalog entry installs (<see cref="StartAppsOf"/>).</summary>
-    public static readonly IReadOnlyList<string> StartApps = [MatAi];
+    public static readonly IReadOnlyList<string> FirstEngines = [EngineIds.MatDock, EngineIds.MatSmtp, EngineIds.MatAi];
 
     /// <summary>
-    /// An app the first start installs by itself: one the catalog has, in a state that installs (integrated, beta or alpha: the rule of the first-apps picker
-    /// before it). A preview is only announced (<c>AppService</c> refuses it, so its line could only fail, and Try again the same way), and the first start
-    /// does not bring a third-party app on its own.
+    /// A catalog entry that installs: one the catalog has, in a state that installs (integrated, beta or alpha). A preview is only announced (<c>AppService</c>
+    /// refuses it, so its line could only fail, and Try again the same way). Only the lines of an app of older runs are judged by it (<see cref="Shown"/>).
     /// </summary>
     public static bool CanStart(CatalogApp? app) => app is { State: AppStates.Integrated or AppStates.Beta or AppStates.Alpha };
 
     /// <summary>
-    /// The apps of <see cref="StartApps"/> the first start installs with this catalog (<see cref="CanStart"/>), in their order: what the screen of the engines
-    /// shows and phase 1 queues. A catalog of its own without the entry, or one where it is a preview, leaves it out.
+    /// The key of the line that installs an app. The first start queues no app any more: a MatOS before MatAi was an engine queued MatAi as <c>app:matai</c>,
+    /// and such a stored run keeps that line (its job, its Try again, <see cref="Steps"/> counts it as the line of the engine).
     /// </summary>
-    public static IReadOnlyList<string> StartAppsOf(Func<string, CatalogApp?> catalog) => StartApps.Where(id => CanStart(catalog(id))).ToList();
-
-    /// <summary>The key of the line that installs an app.</summary>
     public static string AppKey(string catalogId) => $"{AppKind}:{catalogId}";
 
     /// <summary>The catalog id of a line that installs an engine or an app (<see cref="EngineKey"/>, <see cref="AppKey"/>).</summary>
     public static string CatalogIdOf(string key) => key[(key.IndexOf(':') + 1)..];
 
     /// <summary>
-    /// The first lines, queued when the person leaves the screen of the engines (before the way to the apps is chosen): MatDock, then MatSMTP (unless
-    /// <paramref name="chosen"/> leaves it out), then MatAi (<see cref="StartAppsOf"/>: an app, so <paramref name="chosen"/> names engines only, and only while
-    /// <paramref name="catalog"/> has it in a state that installs), each unless it is installed already.
+    /// The first lines, queued when the person leaves the screen of the engines (before the way to the apps is chosen): MatDock, then MatSMTP and MatAi
+    /// (<see cref="FirstEngines"/>; <paramref name="chosen"/> may leave out any but MatDock), each unless it is installed already.
     /// </summary>
-    public static IReadOnlyList<PlannedStep> FirstSteps(IReadOnlySet<string> installed, Func<string, CatalogApp?> catalog, IReadOnlySet<string>? chosen = null)
+    public static IReadOnlyList<PlannedStep> FirstSteps(IReadOnlySet<string> installed, IReadOnlySet<string>? chosen = null)
     {
         var steps = new List<PlannedStep>();
-        foreach (var engine in new[] { EngineIds.MatDock, EngineIds.MatSmtp })
+        foreach (var engine in FirstEngines)
         {
             if (installed.Contains(engine) || (engine != EngineIds.MatDock && chosen is not null && !chosen.Contains(engine)))
             {
@@ -203,19 +195,13 @@ public static partial class SetupPlan
             steps.Add(new PlannedStep(EngineKey(engine), EngineKind, EngineLabel(engine), engine));
         }
 
-        // MatAi downloads while the person answers the next screen too; the connection of the engines gives it its sign-in and its address later, like every app.
-        foreach (var app in StartAppsOf(catalog).Where(a => !installed.Contains(a)))
-        {
-            steps.Add(new PlannedStep(AppKey(app), AppKind, EngineLabel(app), app));
-        }
-
         return steps;
     }
 
     /// <summary>
-    /// The run as the progress screen shows it: without a line that installs an app the first start does not install (<see cref="CanStart"/>) and whose job
-    /// did not work (<paramref name="failed"/>). A MatOS before that rule queued MatAi while it was a preview: its line could only fail again, and no line needs
-    /// an app (<see cref="NeedsOf"/>). The stored run is not changed; the same run comes back when nothing is left out.
+    /// The run as the progress screen shows it: without a line that installs an app the catalog does not install (<see cref="CanStart"/>) and whose job
+    /// did not work (<paramref name="failed"/>). A MatOS of 2026-11-29 queued MatAi as an app while it was a preview: its line could only fail again, and no
+    /// line needs an app (<see cref="NeedsOf"/>). The stored run is not changed; the same run comes back when nothing is left out.
     /// </summary>
     public static SetupRun Shown(SetupRun run, Func<string, CatalogApp?> catalog, Func<long, bool> failed)
     {
@@ -317,7 +303,7 @@ public static partial class SetupPlan
         EngineIds.Matddns => "Address updater (Matddns)",
         EngineIds.MatIdentity => "One sign-in for all apps (MatIdentity)",
         EngineIds.MatSmtp => "Mail (MatSMTP)",
-        MatAi => "AI for your apps (MatAi)",
+        EngineIds.MatAi => "AI for your apps (MatAi)",
         _ => catalogId,
     };
 
@@ -329,20 +315,20 @@ public static partial class SetupPlan
         EngineIds.Matddns => "Keeps your addresses pointing at this computer when your internet address changes.",
         EngineIds.MatIdentity => "One account for you and the people you invite, in every app.",
         EngineIds.MatSmtp => "Lets your apps send mail, like invitations and password resets.",
-        MatAi => "One place for the AI of your apps. You add your AI account (OpenAI, Anthropic, your ChatGPT account, your own Ollama) in MatAi later.",
+        EngineIds.MatAi => "One place for the AI of your apps. You add your AI account (OpenAI, Anthropic, your ChatGPT account, your own Ollama) in MatAi later.",
         _ => string.Empty,
     };
 
     /// <summary>
-    /// The engines that follow from the answers of the first start, in the order they are installed. Always MatDock, Matcad, MatIdentity and MatSMTP: Matcad
-    /// also at home, where it publishes the ports of the apps (<c>BindingBroker.PortsAsync</c>; every app is reached through Matcad, with or without a
+    /// The engines that follow from the answers of the first start, in the order they are installed. Always MatDock, Matcad, MatIdentity, MatSMTP and MatAi:
+    /// Matcad also at home, where it publishes the ports of the apps (<c>BindingBroker.PortsAsync</c>; every app is reached through Matcad, with or without a
     /// domain). Matddns only for an own domain with the account of a DNS provider MatOS knows (<see cref="DnsProviders"/>) whose internet address changes or
     /// may change (<paramref name="ipMode"/> not <see cref="DnsIp.Fixed"/>): it keeps the records on that address. A fixed address or records by hand need no
     /// address updater.
     /// </summary>
     public static IReadOnlyList<string> EnginesFor(string? reach, string? provider, string? ipMode)
     {
-        var engines = new List<string> { EngineIds.MatDock, EngineIds.Matcad, EngineIds.MatIdentity, EngineIds.MatSmtp };
+        var engines = new List<string> { EngineIds.MatDock, EngineIds.Matcad, EngineIds.MatIdentity, EngineIds.MatSmtp, EngineIds.MatAi };
         if (reach == Reach.Domain && DnsProviders.Find(provider) is not null && !string.Equals(ipMode?.Trim(), DnsIp.Fixed, StringComparison.OrdinalIgnoreCase))
         {
             engines.Add(EngineIds.Matddns);
@@ -491,7 +477,8 @@ public static partial class SetupPlan
             }
         }
 
-        foreach (var engine in choices.Engines.Where(e => !installed.Contains(e)))
+        // A run of a MatOS before MatAi was an engine queued it as an app (app:matai): that line installs it, a second one would not.
+        foreach (var engine in choices.Engines.Where(e => !installed.Contains(e) && !already.Contains(AppKey(e))))
         {
             Add(new PlannedStep(EngineKey(engine), EngineKind, EngineLabel(engine), engine));
         }
@@ -499,8 +486,8 @@ public static partial class SetupPlan
         // The engines of the run (the lines of the first phase and the new ones) learn the address and the sign-in once the rest is done; so do engines that
         // were there before (taken over from MatDock).
         var runEngines = already.Concat(steps.Select(s => s.Key))
-            .Where(k => k.StartsWith(EngineKind + ":", StringComparison.Ordinal))
-            .Select(k => k[(EngineKind.Length + 1)..])
+            .Where(k => k.StartsWith(EngineKind + ":", StringComparison.Ordinal) || (k.StartsWith(AppKind + ":", StringComparison.Ordinal) && EngineIds.IsEngine(CatalogIdOf(k))))
+            .Select(CatalogIdOf)
             .ToHashSet(StringComparer.Ordinal);
         var adopted = installed.Where(EngineIds.IsEngine).Where(e => !runEngines.Contains(e)).ToList();
         if (EngineIds.All.Any(installed.Contains) || already.Any(k => k.StartsWith(EngineKind + ":", StringComparison.Ordinal)))

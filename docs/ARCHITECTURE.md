@@ -2,9 +2,9 @@
 
 This page records the questions that shaped MatOS and the answers, so they do not have to be argued again.
 
-## What MatOS is: a layer on top of five engines
+## What MatOS is: a layer on top of six engines
 
-MatOS is **not** a second Docker manager with its own copy of everything. It is the thin, friendly layer on top of five programs
+MatOS is **not** a second Docker manager with its own copy of everything. It is the thin, friendly layer on top of six programs
 that each **own** one part of the configuration:
 
 | Engine | Owns | MatOS adds |
@@ -14,12 +14,13 @@ that each **own** one part of the configuration:
 | **Matddns** | sources of the IP, DNS records, rules | the DNS record `app.example.com` for every app |
 | **MatIdentity** | people, groups, the apps and who may open them | one sign-in for every app (a client per app) and for MatOS |
 | **MatSMTP** | relay users, the accounts mail leaves through, rules, the queue | one relay user per app that sends mail (`mail: {}`) |
+| **MatAi** | AI providers and models, routing policies, the clients (a key per app), a chat, assistants, agents | one client per app that consumes `ai.openai`, and the AI of the App Builder |
 
 MatOS itself keeps what no engine knows: users, roles and sessions, shared links, the catalog, the wizard's choices, which catalog
 entry an app came from, and where it sits on the home screen. Everything else lives in the engines and **is visible and editable there**: open
-MatDock and the apps are stacks marked *Managed by matos* (`managedBy: matos`), open Matcad and they are routes, open Matddns and they are records, open MatIdentity and they are apps, open MatSMTP and they are relay users.
+MatDock and the apps are stacks marked *Managed by matos* (`managedBy: matos`), open Matcad and they are routes, open Matddns and they are records, open MatIdentity and they are apps, open MatSMTP and they are relay users, open MatAi and they are clients.
 
-The five are **fixed parts** of MatOS (`EngineIds.All`, `core: true`; the wizard installs them in that order, MatDock first because it deploys the others; they cannot be uninstalled from MatOS except a failed install, to start over).
+The six are **fixed parts** of MatOS (`EngineIds.All`, `core: true`; the wizard installs them in that order, MatDock first because it deploys the others, MatAi last because it signs in through MatIdentity and mails through MatSMTP; they cannot be uninstalled from MatOS except a failed install, to start over). MatAi became the sixth on 2026-12-01 (the owner; it was an app of the store the first start installed, see "MatAi").
 Other tools in the store (Nextcloud, Immich, Jellyfin, Vaultwarden, Paperless-ngx, Uptime Kuma, Home Assistant, Portainer, ...) are apps of other makers: their entries connect
 the sign-in and the mail where the app reads them from its environment or a command (docs/CATALOG.md "Apps of other makers"), nothing deeper. The contract between MatOS and the
 engines is [ENGINES.md](ENGINES.md).
@@ -275,8 +276,8 @@ in the browser (the owner's choice of 2026-11-26). It replaced the old path (`/S
 |---|---|---|
 | 1. Welcome | `/Setup` | A browser that came as `localhost` goes on at `127.0.0.1` first (`SetupFlow.LoopbackOf`, before the account cookie exists: Docker Desktop may stop answering `localhost` once MatOS joined its network). The check of Docker in plain words (`Core/Setup/DockerAdvice.cs`): "This computer is ready", or what is wrong and the one line that fixes it (the socket line of the compose file when the socket is missing, the socket of rootless Docker or Podman when the path is an empty folder, `label=disable` for SELinux, starting Docker). |
 | 2. Your account | `/Setup` | Name, e-mail (the user name), password twice, "Show the password". The password follows MatIdentity's rules (`AccountRules`: 8 to 128 characters, not one of the passwords tried first, not the e-mail), so MatIdentity takes it later. Creates the administrator and signs them in. |
-| 3. Engines | `/Setup/Engines` | Fixed rows, nothing to tick: MatDock, MatIdentity and MatSMTP in plain words (`SetupPlan.EngineLabel`, `EngineDoes`; *There already* for an installed one) and MatAi, the AI of the apps (`SetupPlan.StartApps`: an app, not an engine; the owner's decision of 2026-11-29; only while its catalog entry installs, not as a preview: `SetupPlan.CanStart`); a note that the web addresses and, when the internet address changes, the address updater follow from the next screen. Under it the one question of the updates (*Keep my apps up to date at night*, recommended, "How MatOS updates itself"), stored on *Next*. Without Docker the check says why and *Next* waits. *Next* queues MatDock, MatSMTP and MatAi (`SetupService.BeginAsync`, phase 1). No *Back*: the account exists. |
-| 4. How do you reach your apps? | `/Setup/Choose` | Three cards of one form, all on the dot of this step (`data-ob-dot`). **(a) The tree**: a **free address** (recommended; the name only, the test reserves it), **my own domain** (the domain and `_DnsProviderChoice`: the provider as radios, Netcup, Cloudflare, Hetzner, or *I create the records myself*; for a provider its account, the zone and the question whether the connection has a fixed IP address, "Domain and DNS"; by hand the records to create, `SetupPlan.RecordsFor`: `A` for `matos.<domain>` and `*.<domain>`, `AAAA` optional, `CNAME` when a host name is given, filled with the address MatOS Services saw through `/api/setup/ip`; the same records, with the fixed IP, show for a provider and a fixed IP, since no Matddns writes them then; a fixed IP and records by hand carry a CGNAT/DS-Lite note), **only here at home**. The engines follow from the answers (`SetupPlan.EnginesFor`: always MatDock, Matcad, MatIdentity and MatSMTP, Matcad also at home where it publishes the ports of the apps; Matddns only for an own domain with a DNS provider and an internet address that changes or may change). Records by hand and a fixed IP are reached only through the router (`SetupPlan.Normalize`: nothing points their records at the tunnel); *Advanced* offers how an own domain is reached from outside (*MatOS takes care of it* or *Only through my router*, "Reached from anywhere") only for a provider and a changing IP, and the address of this machine (prefilled from the browser; opened as `localhost` it is asked for in *Only here at home* instead). **(b) The certificates**: an own domain with a provider chooses one certificate for all apps (recommended, the wildcard route) or one each (`SystemConfig.Certificates`, `ProxyPublisher.WantsWildcard`); by hand every app gets its own; a free address gets one through the DNS challenge of MatOS Services ("The free address"); at home plain http. **(c) The test** (`POST /api/setup/test`, `SetupService.TestAsync`, rows `SetupTest`): the ports 80 and 443 here (required: a container that holds them is named), MatOS Services and the free name (required; the panel of the free address first asks for the Mattiverse account, `_CloudLink`, "The Mattiverse account";
+| 3. Engines | `/Setup/Engines` | Fixed rows, nothing to tick: MatDock, MatIdentity, MatSMTP and MatAi, the AI of the apps, in plain words (`SetupPlan.EngineLabel`, `EngineDoes`; *There already* for an installed one); a note that the web addresses and, when the internet address changes, the address updater follow from the next screen. Under it the one question of the updates (*Keep my apps up to date at night*, recommended, "How MatOS updates itself"), stored on *Next*. Without Docker the check says why and *Next* waits. *Next* queues MatDock, MatSMTP and MatAi (`SetupService.BeginAsync`, phase 1). No *Back*: the account exists. |
+| 4. How do you reach your apps? | `/Setup/Choose` | Three cards of one form, all on the dot of this step (`data-ob-dot`). **(a) The tree**: a **free address** (recommended; the name only, the test reserves it), **my own domain** (the domain and `_DnsProviderChoice`: the provider as radios, Netcup, Cloudflare, Hetzner, or *I create the records myself*; for a provider its account, the zone and the question whether the connection has a fixed IP address, "Domain and DNS"; by hand the records to create, `SetupPlan.RecordsFor`: `A` for `matos.<domain>` and `*.<domain>`, `AAAA` optional, `CNAME` when a host name is given, filled with the address MatOS Services saw through `/api/setup/ip`; the same records, with the fixed IP, show for a provider and a fixed IP, since no Matddns writes them then; a fixed IP and records by hand carry a CGNAT/DS-Lite note), **only here at home**. The engines follow from the answers (`SetupPlan.EnginesFor`: always MatDock, Matcad, MatIdentity, MatSMTP and MatAi, Matcad also at home where it publishes the ports of the apps; Matddns only for an own domain with a DNS provider and an internet address that changes or may change). Records by hand and a fixed IP are reached only through the router (`SetupPlan.Normalize`: nothing points their records at the tunnel); *Advanced* offers how an own domain is reached from outside (*MatOS takes care of it* or *Only through my router*, "Reached from anywhere") only for a provider and a changing IP, and the address of this machine (prefilled from the browser; opened as `localhost` it is asked for in *Only here at home* instead). **(b) The certificates**: an own domain with a provider chooses one certificate for all apps (recommended, the wildcard route) or one each (`SystemConfig.Certificates`, `ProxyPublisher.WantsWildcard`); by hand every app gets its own; a free address gets one through the DNS challenge of MatOS Services ("The free address"); at home plain http. **(c) The test** (`POST /api/setup/test`, `SetupService.TestAsync`, rows `SetupTest`): the ports 80 and 443 here (required: a container that holds them is named), MatOS Services and the free name (required; the panel of the free address first asks for the Mattiverse account, `_CloudLink`, "The Mattiverse account";
 the name is **reserved** here in the account, `HostedAddressService.ReserveAsync`, and an earlier name of the same unfinished run is given back; *Set up the rest* with another way gives a name only reserved back, `SetupService.ContinueAsync`), the domain exists (its name servers, `DnsCheck`; only "does not exist" fails), the records by hand (advisory) and the ports from outside (advisory; one check of MatOS Services in five minutes, shared with `/api/setup/ip`; before Matcad nothing answers there). It runs when its card is shown and after a change, one request at a time; *Set up the rest* stays enabled, the failed required rows are said beside it, and the server tests again. One line under the dots says how far MatDock, MatSMTP and MatAi are (`/api/setup/progress` every 5 seconds; a failed one links to the progress screen). |
 | 5. Progress | `/Setup/Progress` | One line per step in plain words, live, an overall bar and an estimate; a failed line has *Try again* and *Show details* (its job log), and *Try all again* retries every failed line in the order of the plan (both take a local `returnUrl`, so a screen that waits for a line comes back to itself); at the end "Your MatOS is ready", whether the apps can be reached from the internet (the last line checks it, "Reached from anywhere"; `_Reach` with *Check again*) and the address MatOS is opened at from anywhere (`SetupPlan.SelfUrl`, with a copy button). In every phase the button to the next screen, *Next: your sign-in* (`/Setup/Account`, or *Next: mail* `/Setup/Mail` when the run has no sign-in line; a build without those screens leads to the home screen instead, never to a page that is not there), with "You can go on, it keeps working.": nothing goes on by itself. A screen reader hears every line that ends (a polite live region); when MatOS does not answer a few rounds in a row, or the session ended, the card says so (and offers `127.0.0.1` when the browser came as `localhost`). |
 | 6. Your account in MatIdentity | `/Setup/Account` | Only with MatIdentity (else it goes on to the mail). Waits for the line "signin", says how the hand-over ended and offers *Test the sign-in* once the self check is over (below). |
@@ -294,13 +295,13 @@ the name is **reserved** here in the account, `HostedAddressService.ReserveAsync
   (`AppJobs.FreeAddress`: the tunnel is up), with an address on the internet and Matcad the check of the reachability (`AppJobs.CheckReach`), and last, for
   every way, the self check (`SetupPlan.SelfCheckKey`, `AppJobs.CheckSelf`: MatOS answers where the person opens it). The lines and their jobs are `SystemConfig.Setup` (`SetupRun`). An engine that is there already counts as chosen.
   The first-apps picker is gone: the store has every app once MatOS is set up.
-- **MatAi comes with the first start** (the owner, 2026-11-29), like MatSMTP, but as an **app**: the line `app:matai` (`SetupPlan.StartApps`, kind
-  `SetupPlan.AppKind`, it needs MatDock only), not `core`, so an administrator may remove it and nothing of MatOS depends on it. The connection of the engines
-  gives it its sign-in and its address like every app, and from then on the broker binds every app that consumes `ai.openai` to it. It asks nothing in the
-  first start: the AI account (OpenAI, Anthropic, an Ollama) is added in MatAi later. **Only while its catalog entry installs** (`SetupPlan.CanStart`:
-  integrated, beta or alpha, the rule of the old first-apps picker): a catalog without `matai` (a catalog of its own), or one where it is a `preview` (the
-  release of 2026-11-29 queued it anyway, `AppService` refused it and the first start ended with *Almost there*), leaves the line and the row of the screen
-  of the engines out (`SetupPlan.StartAppsOf`). A run stored with that failed line shows without it (`SetupPlan.Shown`; its *Try again* is refused): nothing needs an app.
+- **MatAi comes with the first start as an engine** (the owner, 2026-12-01; from 2026-11-29 it came as an app of the store, `app:matai`): the line
+  `engine:matai` of phase 1, after MatDock and MatSMTP (`SetupPlan.FirstEngines`), and one of the engines of every way (`SetupPlan.EnginesFor`). The
+  connection of the engines gives it its sign-in and its address, and from then on the broker binds every app that consumes `ai.openai` to it. It asks
+  nothing in the first start: the AI account (OpenAI, Anthropic, an Ollama) is added in MatAi later. A run an older MatOS stored keeps its line `app:matai`
+  (kind `SetupPlan.AppKind`, it needs MatDock only, its *Try again* reinstalls it): phase 2 adds no `engine:matai` beside it (`SetupPlan.Steps`). The
+  release of 2026-11-29 queued that line while the entry was a `preview`; such a failed line is still left out while the catalog has the entry as one
+  (`SetupPlan.Shown`, `SetupPlan.CanStart`).
 - **Two phases.** `SetupService.BeginAsync` (phase 1) queues MatDock, MatSMTP and MatAi first (`SetupPlan.FirstSteps`), so their downloads run while the person
   still answers (leaving `/Setup/Engines`; `/Setup/Choose` calls it too when it was skipped); `ContinueAsync` (phase 2) checks the answers, sets the way and
   queues the rest. One lock covers both and *Try again*, so a double submit or a second tab starts no second run. Only phase 2 sets `WizardCompleted`:
@@ -1167,7 +1168,7 @@ class for every capability and no code that knows an app (`Core/Integrations/Bin
   afterwards (MatIdentity's issuer follows its new public address when a domain comes or goes): the broker waits until it runs and binds its consumers once more
   (at most two rounds); an install or update does the same. The tab *Connections* of an app's Manage page shows `GET /api/connections` of the
   app with what MatOS bound.
-- **The engines are providers like any app** (docs/APP-MODEL.md step 5): MatIdentity (`identity.oidc`), MatSMTP (`mail.smtp`) and Matcad (`web.route`) answer
+- **The engines are providers like any app** (docs/APP-MODEL.md step 5): MatIdentity (`identity.oidc`), MatSMTP (`mail.smtp`), Matcad (`web.route`) and MatAi (`ai.openai`) answer
   `/api/bindings`; MatOS provides `shell.embed` itself (`MAT_FRAME_ANCESTORS` for every app of the contract, `FrameLink`) and `notify` (`MATOS_NOTIFY_URL`,
   `MATOS_NOTIFY_TOKEN`, `NotifyLink`; the binding is the mark `InstalledApp.NotifySince`, "Notifications" below). What an app consumes comes from its catalog entry
   (`consumes`, for images that do not say it; the old keys `identity: {}` and `mail: {}` are read into it) and its `/api`, plus the implicit `web.route`.
@@ -1187,7 +1188,8 @@ it into an image and installs it like an app of the store, and the person keeps 
 
 - **All AI goes through MatAi.** MatOS consumes `ai.openai` itself, as the consumer `matos`, like it consumes `mail.smtp` for its mail (`Builder/BuilderAi`:
   `PUT /api/bindings/ai.openai/matos` at the installed app that provides it, the values `MATAI_URL`, `MATAI_KEY`, `MATAI_MODEL` kept protected in `system.json`).
-  MatOS never calls a provider of a model; without an app that provides `ai.openai` the builder says to install MatAi. Which model and provider (an API key, the
+  MatOS never calls a provider of a model; without an app that provides `ai.openai` (MatAi, an engine since 2026-12-01, "MatAi") the builder says to set MatAi up
+  (`/Engines?id=matai`). Which model and provider (an API key, the
   ChatGPT account, Ollama) is MatAi's business: its routing policies see the requests with the tag `app-builder`.
 - **The instructions are files** (`src/MatOS.Core/Builder/Instructions/*.md`, embedded, versioned with MatOS, `BuilderInstructionsTests`): the role and the answer
   format, the stacks, the structure, security, the container, the screens, MatUi's rulebook, the logo and the icon, one file per capability of the family, how
@@ -1323,7 +1325,7 @@ MatIdentity; MatOS administers them in its area **People** (below) and MatIdenti
 
 ## MatSMTP, the mail relay
 
-MatSMTP is the fifth engine (the last card of the wizard, `core: true`): every app that sends mail hands it to MatSMTP, and MatSMTP delivers it through the account set
+MatSMTP is the fifth engine (the card of the wizard before MatAi's, `core: true`): every app that sends mail hands it to MatSMTP, and MatSMTP delivers it through the account set
 in its own UI. **MatOS manages the connection**; the account, the rules and the queue stay in MatSMTP's pages (MatDesign docs/PLATFORM.md "Mail through MatSMTP", the
 API in [ENGINES.md](ENGINES.md)).
 
@@ -1343,6 +1345,25 @@ API in [ENGINES.md](ENGINES.md)).
   spoken yet); a refused sign-in asks for a new password once. **MatSMTP is the only way MatOS sends mail**: there is no SMTP setting of its own, and without
   MatSMTP there is no mail (the list and push still work). It writes to the person's address: their own in the rules, else, for an administrator, the address of the
   screen "Notifications / mail" of the first start (`SystemConfig.AdminEmail`), else the user name when it is one.
+
+## MatAi, the AI of the apps
+
+MatAi is the sixth engine (the owner, 2026-12-01; `EngineIds.MatAi`, `core: true`, role `ai`, the last of `EngineIds.All`): every app that wants AI gets a client of
+its OpenAI-compatible gateway, and the providers, models, routing policies and costs stay in MatAi's own pages. From 2026-11-29 it was an app of the store that the
+first start installed (`app:matai`); it became an engine because MatOS needs it itself (the App Builder) and every app that consumes `ai.openai` depends on it.
+
+- **No client of its own.** Unlike the other five, MatOS has no REST client for MatAi and invents no endpoint: everything goes through the platform contract, its
+  `/api` (MatDesign docs/PLATFORM.md, contract 2; [ENGINES.md](ENGINES.md) "MatAi"). The broker binds `ai.openai` (`PUT /api/bindings/ai.openai/<consumer>`, the
+  values `MATAI_URL`, `MATAI_KEY`, `MATAI_MODEL`), MatOS binds its own `/mcp` to `ai.tools` (`ToolsLink`), and the state of the engine in Settings, Engines and its
+  window is its definition (`GET /api`: its version, the version of the contract; `Support/EngineOverview.StatusAsync`). It has no provisioner: the connection of
+  the engines gives it its sign-in (`identity.oidc`), its mail (`mail.smtp`), its route and `MAT_FRAME_ANCESTORS` like every app.
+- **Installed last**, after MatIdentity and MatSMTP, so both are there when it is deployed; in the first start in phase 1 after MatSMTP (`SetupPlan.FirstEngines`,
+  "The first start"), in the wizard as its own card (`InstallMatAi`, `WizardSelection.AiAppId`).
+- **An install from before** (an app of the store, `IsCore` false, role `app`) is the engine as it is: engine-ness is the catalog id (`EngineIds.IsEngine`), and the
+  migration `MatAiEngine` sets `IsCore` and the role of that row, so it is not removed like an app and is not installed a second time. A MatOS that has no MatAi
+  yet shows it as *Not installed* under Settings, Engines and in its window (`/Engines?id=matai`, *Install MatAi*), and the wizard offers its card, the way MatSMTP
+  came to the MatOS installs that were set up before it.
+- **Not in the store** any more (an engine, `Store/Index` lists no `core` entry); the App Builder and its error say to set it up there (`/Engines?id=matai`).
 
 ## Renamed from Mattiverse
 

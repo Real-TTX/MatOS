@@ -9,7 +9,7 @@ public sealed class SetupRun
     public DateTime StartedAt { get; set; }
 
     /// <summary>
-    /// 1: only the first lines are queued (MatDock, MatSMTP, the app MatAi), the way to the apps is not chosen yet; 2: the rest is queued too. The default 2 keeps a run
+    /// 1: only the first lines are queued (MatDock, MatSMTP, MatAi), the way to the apps is not chosen yet; 2: the rest is queued too. The default 2 keeps a run
     /// stored before the phases existed valid.
     /// </summary>
     public int Phase { get; set; } = 2;

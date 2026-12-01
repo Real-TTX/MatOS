@@ -15,7 +15,7 @@ namespace MatOS.Web.Pages.Wizard;
 
 /// <summary>
 /// The setup wizard (first start, and again whenever the user wants): the address of the host, the domain and its DNS account, and
-/// which of the engines to set up. MatDock, Matcad, Matddns, MatIdentity and MatSMTP are part of MatOS; the wizard installs what is missing, hands the
+/// which of the engines to set up. MatDock, Matcad, Matddns, MatIdentity, MatSMTP and MatAi are part of MatOS; the wizard installs what is missing, hands the
 /// domain and the DNS account over and leaves alone what is there.
 /// </summary>
 public class IndexModel : PageModel
@@ -63,6 +63,7 @@ public class IndexModel : PageModel
     [BindProperty] public bool InstallMatddns { get; set; } = true;
     [BindProperty] public bool InstallMatIdentity { get; set; } = true;
     [BindProperty] public bool InstallMatSmtp { get; set; } = true;
+    [BindProperty] public bool InstallMatAi { get; set; } = true;
 
     [BindProperty] public string? DnsProvider { get; set; }
     [BindProperty] public string? DnsZone { get; set; }
@@ -93,6 +94,7 @@ public class IndexModel : PageModel
         InstallMatddns = Wanted(installed, EngineIds.Matddns, config.Selection.DdnsAppId, config);
         InstallMatIdentity = Wanted(installed, EngineIds.MatIdentity, config.Selection.IdentityAppId, config);
         InstallMatSmtp = Wanted(installed, EngineIds.MatSmtp, config.Selection.MailAppId, config);
+        InstallMatAi = Wanted(installed, EngineIds.MatAi, config.Selection.AiAppId, config);
         await LoadAsync(config, installed, await DnsFormAsync(config));
         return Page();
     }
@@ -161,13 +163,15 @@ public class IndexModel : PageModel
                 DdnsAppId = IsThere(installed, EngineIds.Matddns) || InstallMatddns ? EngineIds.Matddns : null,
                 IdentityAppId = IsThere(installed, EngineIds.MatIdentity) || InstallMatIdentity ? EngineIds.MatIdentity : null,
                 MailAppId = IsThere(installed, EngineIds.MatSmtp) || InstallMatSmtp ? EngineIds.MatSmtp : null,
+                AiAppId = IsThere(installed, EngineIds.MatAi) || InstallMatAi ? EngineIds.MatAi : null,
             };
             c.WizardCompleted = true;
             c.WizardCompletedAt = DateTime.UtcNow;
         }, ct);
 
-        // In the order of EngineIds.All: MatDock first (it deploys the others), Matcad and Matddns, then MatIdentity (it gets the route of the proxy) and MatSMTP
-        // (registered in MatIdentity as it is deployed). Each install connects itself to the settings once it runs.
+        // In the order of EngineIds.All: MatDock first (it deploys the others), Matcad and Matddns, then MatIdentity (it gets the route of the proxy), MatSMTP
+        // (registered in MatIdentity as it is deployed) and MatAi (it signs in through MatIdentity and mails through MatSMTP). Each install connects itself to the
+        // settings once it runs.
         var jobIds = new List<long>();
         foreach (var catalogId in EngineIds.All.Where(Chosen).Where(id => !IsThere(installed, id)))
         {
@@ -216,6 +220,7 @@ public class IndexModel : PageModel
             [EngineIds.Matddns] = "Keeps the DNS records of your apps on your changing home IP. The records are visible in Matddns.",
             [EngineIds.MatIdentity] = "One sign-in for all your apps. People, groups and who may open what are visible in MatIdentity.",
             [EngineIds.MatSmtp] = "Sends the mail of your apps through your mail account. The relay users and the queue are visible in MatSMTP.",
+            [EngineIds.MatAi] = "The AI of your apps: one gateway in front of your AI accounts, a chat and assistants. Its clients, models and costs are visible in MatAi.",
         };
 
         Engines = [];
@@ -249,6 +254,7 @@ public class IndexModel : PageModel
         EngineIds.Matddns => InstallMatddns,
         EngineIds.MatIdentity => InstallMatIdentity,
         EngineIds.MatSmtp => InstallMatSmtp,
+        EngineIds.MatAi => InstallMatAi,
         _ => true,
     };
 

@@ -23,7 +23,7 @@ public sealed record SetupStart(SetupRun? Run, IReadOnlyList<SetupProblem> Probl
 
 /// <summary>
 /// "Set up MatOS" of the first start and its progress (docs/ARCHITECTURE.md "The first start"), in two phases. Leaving the screen of the engines queues the
-/// first ones (<see cref="BeginAsync"/>: MatDock, then MatSMTP, then the app MatAi); confirming the way to the apps sets it (the free address registered at the address service,
+/// first ones (<see cref="BeginAsync"/>: MatDock, then MatSMTP, then MatAi); confirming the way to the apps sets it (the free address registered at the address service,
 /// the own domain with its DNS account, or none) and queues the rest (<see cref="ContinueAsync"/>): the engines that follow from the answers,
 /// the connection, the sign-in, the records, the address, the checks. Every line names the lines it runs on (<see cref="SetupRunStep.Needs"/>); its job
 /// waits for theirs (<see cref="AppJobs.Gated"/>). The progress screen reads their state, and "Try again" queues a failed line once more, with the lines that
@@ -336,7 +336,7 @@ public sealed class SetupService
 
     /// <summary>
     /// The first phase, when the person leaves the screen of the engines: MatDock, MatSMTP and MatAi (<see cref="SetupPlan.FirstSteps"/>; <paramref name="chosen"/>
-    /// may leave MatSMTP out, and MatAi comes only while its catalog entry installs, <see cref="SetupPlan.CanStart"/>) are queued while the person still answers
+    /// may leave out any but MatDock) are queued while the person still answers
     /// how the apps are reached. Returns the stored run when there is one (a second click,
     /// a second tab), and null on a MatOS set up before the runs existed (nothing to start). It does not finish the first start.
     /// </summary>
@@ -363,9 +363,7 @@ public sealed class SetupService
             var queuedAll = false;
             try
             {
-                // An app the catalog does not have (a catalog of its own in /data/catalog) or has as a preview (it cannot be installed yet) is left out rather
-                // than shown as a line that fails (SetupPlan.CanStart).
-                foreach (var step in SetupPlan.FirstSteps(installed, _catalog.Get, chosen))
+                foreach (var step in SetupPlan.FirstSteps(installed, chosen))
                 {
                     var needs = SetupPlan.NeedsOf(step.Key, step.Kind).Where(ids.ContainsKey).ToList();
                     var (jobId, appId) = await QueueAsync(step.Kind, step.CatalogId, installedApps, needs.Select(k => ids[k]).ToList(), ct);
@@ -506,6 +504,7 @@ public sealed class SetupService
             DdnsAppId = Wanted(EngineIds.Matddns),
             IdentityAppId = Wanted(EngineIds.MatIdentity),
             MailAppId = Wanted(EngineIds.MatSmtp),
+            AiAppId = Wanted(EngineIds.MatAi),
         };
         await _config.UpdateAsync(c =>
         {
@@ -604,7 +603,7 @@ public sealed class SetupService
         var ids = run.Steps.Select(s => s.JobId).ToList();
         var jobs = await _db.Jobs.AsNoTracking().Where(j => ids.Contains(j.Id)).ToDictionaryAsync(j => j.Id, ct);
 
-        // A run from before SetupPlan.CanStart may hold the failed line of MatAi as a preview: it is left out, its Try again could only fail the same way.
+        // A run of 2026-11-29 may hold the failed line of the app MatAi, refused as a preview: while the catalog has it so, it is left out (SetupPlan.Shown).
         var shown = SetupPlan.Shown(run, _catalog.Get, id => !jobs.TryGetValue(id, out var job) || job.Status == JobStatus.Failed);
         return SetupProgress.Of(shown, id => jobs.TryGetValue(id, out var job) ? new SetupJobState(job.Status, job.StartedAt, job.Error) : null, DateTime.UtcNow);
     }
