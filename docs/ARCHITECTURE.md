@@ -933,6 +933,16 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     browser's Back shows the desktop. An address in the hash is a path of this MatOS only.
   - **The home screen refreshes itself in place** (`refresh()` in `js/os.js`: the things are fetched and exchanged; the rate is `data-autorefresh` while something
     runs, and a page that loads in a window asks for it once): a reload would take the windows with it.
+  - **A window that loads** (the owner, 2026-12-01: "when the frames load one does not see that it does something, also when an app opens"; `js/os.js` "a window
+    that loads", the parts in the template of `_Launcher`): opening shows at once the icon of the app in a ring that turns over the empty window (it fades in
+    after a moment, so a page that comes at once does not flash), and a thin bar under the bar of the window; a page that loads in a window that shows one
+    already (a link or a form in it, Back, Reload, a page of a menu) shows only the bar, the page before stays seen. A page of MatOS says when it leaves
+    (`js/window-mode.js`, `beforeunload`, the message `mv-loading`; not for a download), an app of another address cannot: its window loads `Apps/Open`, whose
+    load waits for the app in it, the sign-in through MatIdentity included, and Apps/Open reports the Reload of its app and the moment it has loaded. After ten
+    seconds it says the page is still loading and offers Reload and Open in a new tab; a page that could not be loaded (the browser's own page of an error, which
+    this MatOS cannot read) says so with the same two buttons, Reload asks for its address again. An app that forbids a frame has its own page in Apps/Open
+    (FrameProbe), as before. A click on an icon (the home screen, the dock, the drawer, a quick action) gives it a short bounce at once, like the dock of a Mac.
+    No motion: the ring and the bar stand still, the icon only dims a moment.
   - **On a phone** a window fills the screen, with a bar at the bottom to go home; the windows are switched with the dock. There is no status bar there: the app
     MatOS has what it holds (below, "Installed as an app").
 - **Cells: things stay where the person puts them** (free positioning, the owner's wish of 2026-11-30: "freie Positionierung von Apps!"). A page is a grid of

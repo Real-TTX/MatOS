@@ -27,7 +27,8 @@
 // the host name of the app's site with MATOS_SSO=1), and MatOS installed as an app (the status bar below the inset at the top from the first paint, CDP;
 // on a phone no status bar, the app MatOS first in the dock, never removed, its panel; the theme changed in place by the button, the device and another tab:
 // the windows and the theme-color follow, no reload), and free positioning (an app dragged to an empty cell with a gap before it, after a reload still there,
-// another dropped on it moves it aside, the arrow keys, a phone shows everything). MATOS_E2E_ONLY=home runs only that section.
+// another dropped on it moves it aside, the arrow keys, a phone shows everything), and a window that loads (its icon in a ring while it opens, the thin bar of a
+// link in it, "still loading", a page that cannot load says so, an icon clicked bounces). MATOS_E2E_ONLY=home runs only that section.
 // The backup plans: MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:none|explicit|implicit]" (a throwaway FTP server in the shared network) and
 // MATOS_E2E_BACKUP_APP=<slug of an installed app> make an FTP target, a volume and a plan for the app and the volume, run it, restore the volume as a copy and
 // remove all of it again. MATOS_E2E_ONLY=backups runs only that section.
@@ -162,6 +163,8 @@ const pages = [
       await homeInstalled(signedIn);
       console.log('Free positioning: the cells');
       await homeCells(signedIn);
+      console.log('A window that loads');
+      await homeLoading(signedIn);
     } else if (process.env.MATOS_E2E_ONLY === 'notifications') {
       console.log('Notifications');
       await notifications(signedIn, modes);
@@ -3381,6 +3384,76 @@ async function homeMenuDockFolders(page, signedIn) {
 // The Mattiverse account (docs/SERVICES.md "Linking a MatOS"): against a local dotnet run of MatOS Services on MATOS_E2E_CLOUD_PORT, which the MatOS under test
 // reaches as http://host.docker.internal:<port>. An account is made and confirmed in the portal, MatOS signs in with it (the code, confirmed in the portal: MatOS
 // never sees the password), gets a free address of the account, the portal shows both, MatOS unlinks, and the account is deleted (its address goes with it).
+// A window that loads (docs/ARCHITECTURE.md "The home screen", "A window that loads"): pages slowed down or refused by the browser's own routing (no change to
+// MatOS): the icon of the app over the window while it opens, gone once the page is there; a page that cannot load says so and Reload brings it; a page that takes
+// long says "still loading"; a link inside a window shows the thin bar until the next page is there; a click on an icon bounces it.
+async function homeLoading(signedIn) {
+  await check('a window that loads: its icon in a ring while it opens, a thin bar while a page in it loads, "still loading" after a while, a page that cannot load says so; an icon clicked bounces', async () => {
+    const { ctx, page: p } = await signedIn({ viewport: { width: 1360, height: 900 } });
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    // the documents of the frames: /Jobs and /Users slowed, /Tasks refused until it is allowed again, /Volumes slower than the hint
+    let refuse = true;
+    await ctx.route(/\/(Jobs|Users|Tasks|Volumes)(\?|$)/, async route => {
+      const r = route.request();
+      if (r.resourceType() !== 'document' || r.frame() === p.mainFrame()) { return route.continue(); }
+      const path = new URL(r.url()).pathname;
+      if (path === '/Tasks' && refuse) { return route.abort('connectionrefused'); }
+      await wait(path === '/Volumes' ? 11500 : 1800);
+      return route.continue().catch(() => {});
+    });
+    try {
+      await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+      await p.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+      await p.reload({ waitUntil: 'networkidle' });
+      const box = () => p.locator('.os-window.is-active [data-win-loading]');
+      const bar = () => p.locator('.os-window.is-active [data-win-progress]');
+      const openFromMenu = async href => { await p.click('.os-status__brand'); await p.click(`#os-brand-menu [data-window="${href}"]`); };
+
+      // opening: at once the icon in its ring, gone once the page is there
+      await openFromMenu('/Jobs');
+      await box().waitFor({ state: 'visible', timeout: 1500 });
+      expectEqual(await p.locator('.os-window.is-active [data-win-loading-icon] > *').count(), 1, 'the icon of the page in the ring');
+      expectTrue(await bar().isVisible(), 'and the thin bar');
+      await box().waitFor({ state: 'hidden', timeout: 15000 });
+      expectEqual([await bar().isVisible(), await p.locator('.os-window.is-active.is-loading').count()], [false, 0], 'loaded: nothing of it is left');
+
+      // a link inside the window: the thin bar until the next page is there, the page before stays seen
+      const frame = p.frame({ name: await p.locator('.os-window.is-active iframe').getAttribute('name') });
+      await frame.evaluate(() => { location.href = '/Users'; });
+      await bar().waitFor({ state: 'visible', timeout: 1500 });
+      expectEqual(await box().isVisible(), false, 'a link: the page before stays seen');
+      await bar().waitFor({ state: 'hidden', timeout: 15000 });
+      await p.locator('.os-window.is-active .os-lights [data-win-close]').click();
+
+      // a page that cannot load: the message, Reload brings it once it can
+      await openFromMenu('/Tasks');
+      await p.locator('.os-window.is-active [data-win-loading].is-failed').waitFor({ timeout: 15000 });
+      expectTrue(/could not be loaded/.test(await p.locator('.os-window.is-active [data-win-loading-text]').innerText()), 'it says so');
+      expectTrue(await p.locator('.os-window.is-active [data-win-loading-actions] [data-win-reload]').isVisible(), 'and offers Reload');
+      refuse = false;
+      await p.locator('.os-window.is-active [data-win-loading-actions] [data-win-reload]').click();
+      await box().waitFor({ state: 'hidden', timeout: 15000 });
+      expectEqual(await p.locator('.os-window.is-active [data-win-loading].is-failed').count(), 0, 'Reload: the page is there');
+      await p.locator('.os-window.is-active .os-lights [data-win-close]').click();
+
+      // a page that takes long: "still loading" with Reload and Open in a new tab, gone once it is there
+      await p.locator('.os-page [data-home-key="s:volumes"]').click();
+      await p.locator('.os-window.is-active [data-win-loading].is-slow').waitFor({ timeout: 12000 });
+      expectTrue(/still loading/i.test(await p.locator('.os-window.is-active [data-win-loading-text]').innerText()), 'still loading');
+      expectEqual(await p.locator('.os-window.is-active [data-win-loading-actions] button').count(), 2, 'Reload and Open in a new tab');
+      await box().waitFor({ state: 'hidden', timeout: 15000 });
+      await p.locator('.os-window.is-active .os-lights [data-win-close]').click();
+
+      // an icon clicked bounces at once
+      await p.locator('[data-os-dock] > [data-dock-key="s:store"]').click();
+      expectEqual(await p.evaluate(() => document.querySelector('[data-os-dock] > [data-dock-key="s:store"]').classList.contains('is-launching')), true, 'the icon of the dock bounces');
+      await p.waitForFunction(() => location.hash === '#/Store');
+    } finally {
+      await ctx.close();
+    }
+  });
+}
+
 // Free positioning (docs/ARCHITECTURE.md "The home screen", "Cells"): an app dragged to an empty cell with a gap before it stays there, also after a reload; one
 // dragged onto it takes its cell and it moves aside to the nearest free one; the arrow keys move a thing while editing; a phone keeps everything on the screen
 // (its own arrangement, nothing outside a page, nothing on top of another). Removes what it changed (DELETE /api/home).
