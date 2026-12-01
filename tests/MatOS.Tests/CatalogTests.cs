@@ -135,7 +135,7 @@ public class CatalogTests
         Assert.All(new[] { "matdo", "matdrive", "matoffice", "matboard", "matshape", "matcloud" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
         // MatFile opens its sign-in by itself (its start page sends a stranger there): it needs none.
         Assert.Null(catalog.Get("matfile")!.Ui!.SignIn);
-        Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper", "matgit" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
+        Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper", "matgit", "matvote" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
     }
 
     [Fact]
@@ -178,6 +178,7 @@ public class CatalogTests
     [InlineData("matshape", "MATSHAPE_ADMIN_PASSWORD")]
     [InlineData("matcloud", "MATCLOUD_ADMIN_PASSWORD")]
     [InlineData("matcmscloud", "MATCMSCLOUD_ADMIN_PASSWORD")]
+    [InlineData("matvote", "MATVOTE_ADMIN_PASSWORD")]
     public void The_administrator_of_an_app_is_seeded_from_a_generated_password_nobody_is_asked_for(string id, string variable)
     {
         var app = CreateCatalog().Get(id)!;
@@ -227,6 +228,25 @@ public class CatalogTests
         Assert.Contains(matgit.Consumes, c => c.Capability == Capabilities.IdentityOidc);
         Assert.Contains(matgit.Consumes, c => c.Capability == Capabilities.MailSmtp);
         Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", matgit.ComposeYaml);
+    }
+
+    [Fact]
+    public void MatVote_is_one_web_page_that_signs_in_through_MatIdentity_and_mails_its_invitations()
+    {
+        var matvote = CreateCatalog().Get("matvote")!;
+
+        // Everything is HTTP on 7083, so Matcad routes all of it, the anonymous pages of a poll's link (/v/<token>) included: nothing is published beside it.
+        Assert.Empty(matvote.FixedPorts);
+        Assert.Equal(("web", 7083, 7083, "/Account/Login"), (matvote.Ui!.Service, matvote.Ui.Port, matvote.Ui.HostPort, matvote.Ui.SignIn));
+        Assert.Equal(["db", "web"], matvote.ServiceNames.Order());
+
+        // The contract: MAT_API_KEY, the one sign-in for the owners of polls, the invitations through MatSMTP, and MAT_FRAME_ANCESTORS for the window.
+        Assert.True(matvote.Platform);
+        Assert.Contains(matvote.Variables, v => v.Key == "MAT_API_KEY" && v.Generate && v.Hidden);
+        Assert.Contains(matvote.Consumes, c => c.Capability == Capabilities.IdentityOidc);
+        Assert.Contains(matvote.Consumes, c => c.Capability == Capabilities.MailSmtp);
+        Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", matvote.ComposeYaml);
+        Assert.Contains(matvote.Credentials, c => c.Value == "admin@matvote.local");
     }
 
     private static string WebRoot()
