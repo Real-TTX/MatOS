@@ -81,4 +81,13 @@ public class InstalledApp : AuditableEntity
     /// The token is derived from it (<c>NotifyTokens</c>): a new binding is a new token, and one of an app that no longer consumes it stops working.
     /// </summary>
     public DateTime? NotifySince { get; set; }
+
+    /// <summary>
+    /// The app source its catalog entry came from (docs/ARCHITECTURE.md "App sources"); null = the built-in catalog, the owner's own files or the App Builder. Its
+    /// updates come with the source's next fetch.
+    /// </summary>
+    public long? SourceId { get; set; }
+
+    /// <summary>The name of that source when the app was installed: the app's page still says where it came from after the source is gone.</summary>
+    public string? SourceName { get; set; }
 }

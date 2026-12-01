@@ -467,7 +467,7 @@ per hour. Setup on a server: [deploy/services/README.md](deploy/services/README.
 ## Apps and their state
 
 Every app of the store has a state: how far it is along in MatOS. The store shows it on every app that is not yet a beta and filters by it; an alpha says so
-before you install it, and a preview cannot be installed yet. Your own apps in `/data/catalog` are a beta unless their entry says otherwise
+before you install it, and a preview cannot be installed yet. Your own apps in `/data/catalog` are a beta unless their entry says otherwise; the apps of a Git repository added as an app source (*Settings, Store*) are third-party
 (`state` in the `x-matos` block, see [docs/CATALOG.md](docs/CATALOG.md)). The note says what is missing for the next state.
 
 <!-- app-states:begin (generated from the catalog by AppStateTests; run the tests with MATOS_WRITE_README=1 to write it) -->

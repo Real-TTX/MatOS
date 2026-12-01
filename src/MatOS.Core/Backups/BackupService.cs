@@ -320,6 +320,8 @@ public sealed class BackupService
             HostPort = manifest.HostPort,
             UiPath = manifest.UiPath,
             Lifecycle = AppLifecycle.Installing,
+            SourceId = catalog?.SourceId,
+            SourceName = catalog?.SourceName,
             VariablesJson = catalog is null
                 ? JsonSerializer.Serialize(variables)
                 : AppVariables.Serialize(catalog, variables, _protector),

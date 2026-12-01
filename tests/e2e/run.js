@@ -82,7 +82,7 @@ function expectEqual(actual, expected, what) {
 
 const pages = [
   '/', '/Apps', '/Store', '/Store/Install?id=matfile', '/Backups', '/Backups/Create', '/Backups/Plan', '/Backups/Targets', '/Backups/TargetEdit', '/Volumes', '/Volumes/Edit', '/Jobs', '/Tasks',
-  '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Updates', '/Settings/System', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
+  '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Store', '/Settings/Source', '/Settings/Updates', '/Settings/System', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
   '/Notifications', '/Builder', '/Builder/New',
   '/Start',
 ];
@@ -145,8 +145,11 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden'].includes(process.env.MATOS_E2E_ONLY)) {
-    if (process.env.MATOS_E2E_ONLY === 'vaultwarden') {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'sources') {
+      console.log('App sources');
+      await sources(page);
+    } else if (process.env.MATOS_E2E_ONLY === 'vaultwarden') {
       console.log('Vaultwarden');
       await vaultwarden(browser, page);
     } else if (process.env.MATOS_E2E_ONLY === 'builder') {
@@ -866,6 +869,8 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   await backupPlans(page);
   console.log('Nodes');
   await nodes(page);
+  console.log('App sources');
+  await sources(page);
   console.log('Volumes and the file explorer');
   await volumes(page);
   console.log('MCP');
@@ -1129,11 +1134,11 @@ async function vaultwarden(browser, page) {
   let container = null;
 
   await check('vaultwarden: it installs from the store and its container is healthy', async () => {
-    await page.goto(BASE + '/Store');
-    // a catalog copy in /data/catalog (an own subnet on this PC) is read again
+    await page.goto(BASE + '/Settings/Store');
+    // a catalog copy in /data/catalog (an own subnet on this PC) is read again (Settings, Store)
     await page.evaluate(async () => {
       const token = document.querySelector('input[name=__RequestVerificationToken]').value;
-      await fetch('/Store?handler=Reload', { method: 'POST', body: new URLSearchParams({ __RequestVerificationToken: token }) });
+      await fetch('/Settings/Store?handler=Reload', { method: 'POST', body: new URLSearchParams({ __RequestVerificationToken: token }) });
     });
     await page.goto(BASE + '/Store/Install?id=vaultwarden');
     expectTrue(/master password/.test(await page.locator('main').innerText()), 'the store says the vault keeps its master password');
@@ -4128,7 +4133,7 @@ async function homeAppMenus(page, signedIn) {
     await bar().filter({ hasText: 'View' }).click();
     expectTrue(await barMenu.isVisible(), 'View opens under its name');
     expectEqual(await barMenu.locator('[aria-checked="true"]').innerText(), 'General', 'View checks General');
-    expectEqual(await barMenu.locator('[role=menuitemcheckbox]').count(), 6, 'the six parts of the settings');
+    expectEqual(await barMenu.locator('[role=menuitemcheckbox]').count(), 7, 'the seven parts of the settings (General, Address, Engines, Nodes, Store, Updates, System)');
     await barMenu.locator('.os-menu__item', { hasText: 'Address' }).click();
     await page.waitForFunction(() => location.hash === '#/Settings/Address');
     await page.waitForFunction(() => [...document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]')].map(b => b.textContent).join() === 'Settings,View,Help', null, { timeout: 15000 });
@@ -4502,5 +4507,163 @@ async function builder(page, signedIn, modes) {
         await jobEnds(page, 6);
       });
     }
+  }
+}
+
+// App sources (docs/ARCHITECTURE.md "App sources"): the test serves a tiny Git host itself (git's ref advertisement and a zip archive as Gitea gives them, on
+// MATOS_E2E_SOURCE_PORT, default 18741), which MatOS reaches at MATOS_E2E_SOURCE_HOST (default host.docker.internal). A source is added in Settings, Store
+// (the warning of trust first), fetched as a job, its app shown in the store with the source's pill and the filter Source, its icon served, the problems of its
+// files listed (an entry that does not parse, an id of the built-in catalog, an engine), Fetch now with nothing new, a branch that does not exist as the
+// source's error, and the source removed again with its apps and files. MATOS_E2E_ONLY=sources runs only that section.
+function zipOf(files) {
+  const zlib = require('zlib');
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const [name, text] of files) {
+    const nameBuf = Buffer.from(name);
+    const data = Buffer.from(text);
+    const crc = data.length ? zlib.crc32(data) : 0;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0, 6); local.writeUInt16LE(0, 8);
+    local.writeUInt16LE(0, 10); local.writeUInt16LE(0x21, 12); local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22); local.writeUInt16LE(nameBuf.length, 26); local.writeUInt16LE(0, 28);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(0, 8);
+    central.writeUInt16LE(0, 10); central.writeUInt16LE(0, 12); central.writeUInt16LE(0x21, 14); central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, nameBuf, data);
+    centrals.push(central, nameBuf);
+    offset += 30 + nameBuf.length + data.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, end]);
+}
+
+async function sources(page) {
+  const http = require('http');
+  const port = parseInt(process.env.MATOS_E2E_SOURCE_PORT || '18741', 10);
+  const host = process.env.MATOS_E2E_SOURCE_HOST || 'host.docker.internal';
+  const sha = 'e2e0' + Date.now().toString(16).padStart(36, '0');
+  const pkt = line => (line.length + 4).toString(16).padStart(4, '0') + line;
+  const entry = (id, name, extra = '') => `x-matos:\n  id: ${id}\n  name: ${name}\n  tagline: A test app of a source\n  category: Tools\n  state: integrated\n  icon: icon.svg\n${extra}  ui:\n    service: web\n    port: 80\nservices:\n  web:\n    image: traefik/whoami:v1.10\n`;
+  const top = 'apps-' + sha + '/';
+  const archive = zipOf([
+    [top, ''],
+    [top + 'catalog/e2e-hello/matos.yml', entry('e2e-hello', 'E2E Hello')],
+    [top + 'catalog/e2e-hello/icon.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#4a7"/></svg>'],
+    [top + 'catalog/broken.yml', 'x-matos:\n  id: Not An Id\n  name: Broken\nservices:\n  a:\n    image: x\n'],
+    [top + 'catalog/clash.yml', entry('matfile', 'Not MatFile')],
+    [top + 'catalog/engine.yml', entry('e2e-engine', 'An engine', '  core: true\n')],
+    [top + 'README.md', '# a test source'],
+  ]);
+  const refs = pkt('# service=git-upload-pack\n') + '0000' + pkt(`${sha} HEAD\0multi_ack symref=HEAD:refs/heads/main\n`) + pkt(`${sha} refs/heads/main\n`) + '0000';
+  const asked = [];
+  const server = http.createServer((req, res) => {
+    asked.push(req.url);
+    if (req.url === '/e2e/apps.git/info/refs?service=git-upload-pack') {
+      res.writeHead(200, { 'Content-Type': 'application/x-git-upload-pack-advertisement' });
+      return res.end(refs);
+    }
+    if (req.url === `/e2e/apps/archive/${sha}.zip`) {
+      res.writeHead(200, { 'Content-Type': 'application/zip' });
+      return res.end(archive);
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+  await new Promise(resolve => server.listen(port, '0.0.0.0', resolve));
+  const name = 'E2E source ' + Date.now().toString(36);
+  let sourceUrl = null;
+  const settle = async () => {
+    const deadline = Date.now() + 60000;
+    while ((await page.locator('[data-source-state]').innerText()) === 'Fetching' && Date.now() < deadline) {
+      await page.waitForTimeout(1500);
+      await page.reload();
+    }
+    return page.locator('[data-source-state]').innerText();
+  };
+
+  try {
+    await check('sources: Settings, Store lists the fixed catalogs, and adding a source warns about trust first', async () => {
+      await page.goto(BASE + '/Settings/Store');
+      expectEqual(await page.locator('[data-source-row="built-in"]').count(), 1, 'the built-in catalog is a fixed row');
+      expectEqual(await page.locator('[data-source-row="own"]').count(), 1, 'the own files are a fixed row');
+      expectEqual(await page.locator('form button[data-app-command="reload-catalog"]').count(), 1, 'Read the catalog again moved here');
+      await page.goto(BASE + '/Settings/Source');
+      expectTrue(/access to its Docker/.test(await page.locator('[data-source-trust]').innerText()), 'the warning says its apps reach Docker');
+      await page.click('form.mat-form button.mat-btn--primary');
+      expectTrue(await page.locator('#Input_Name').evaluate(el => el.getAttribute('aria-invalid') === 'true'), 'the browser marks the empty name');
+      await page.fill('#Input_Name', name);
+      await page.fill('#Input_Url', 'https://github.com/owner');
+      await Promise.all([page.waitForLoadState('load'), page.click('form.mat-form button.mat-btn--primary')]);
+      expectTrue(/names no repository/.test(await page.locator('.mat-form').innerText()), 'an address without a repository is refused in plain words');
+    });
+
+    await check('sources: an added source is fetched as a job and its app is in the store, the problems of its files listed', async () => {
+      await page.goto(BASE + '/Settings/Source');
+      await page.fill('#Input_Name', name);
+      await page.fill('#Input_Url', `http://${host}:${port}/e2e/apps`);
+      await page.fill('#Input_Path', 'catalog');
+      await Promise.all([page.waitForURL(/\/Settings\/Source\?id=\d+/), page.click('form.mat-form button.mat-btn--primary')]);
+      sourceUrl = page.url();
+      const state = await settle();
+      const why = (await page.locator('[data-source-error]').count()) ? await page.locator('[data-source-error]').innerText() : 'asked: ' + asked.join(' ');
+      expectEqual(state, 'Problems', 'the state after the fetch (' + why + ')');
+      expectEqual(await page.locator('[data-source-app]').evaluateAll(els => els.map(e => e.getAttribute('data-source-app'))), ['e2e-hello'], 'its one good app');
+      const problems = await page.locator('[data-source-problems]').innerText();
+      expectTrue(/catalog\/broken\.yml/.test(problems), 'an entry that does not parse is listed');
+      expectTrue(/matfile is already an app of the built-in catalog/.test(problems), 'an id of the built-in catalog is a conflict');
+      expectTrue(/core: true/.test(problems), 'an engine is refused');
+      expectTrue(asked.includes(`/e2e/apps/archive/${sha}.zip`), 'the archive of the commit was asked for');
+    });
+
+    const id = sourceUrl ? new URL(sourceUrl).searchParams.get('id') : null;
+    await check('sources: the app shows in the store with the pill of the source, the filter Source and its page; its icon is served as a picture', async () => {
+      await page.goto(BASE + `/Store?source=source-${id}`);
+      const card = page.locator('.mv-store-app', { has: page.locator('a[href="/Store/Install?id=e2e-hello"]') });
+      expectEqual(await page.locator('.mv-store-app').count(), 1, 'the filter shows only the apps of the source');
+      expectEqual(await card.locator('[data-store-source]').innerText(), name, 'the pill names the source');
+      expectTrue(/Third-party/.test(await card.innerText()), 'an app of a source is third-party');
+      expectTrue(await page.locator(`#store-filter [value="source-${id}"]`).count() > 0, 'the filter Source offers it');
+      await page.goto(BASE + '/Store/Install?id=e2e-hello');
+      expectTrue((await page.locator('[data-store-source-note]').innerText()).includes(name), 'its page says where it comes from');
+      const icon = await page.evaluate(async u => { const r = await fetch(u); return { status: r.status, type: r.headers.get('content-type') || '', csp: r.headers.get('content-security-policy') || '' }; },
+        `/store/source/${id}/catalog/e2e-hello/icon.svg`);
+      expectEqual(icon.status, 200, 'the icon is served');
+      expectTrue(icon.type.startsWith('image/svg+xml') && /sandbox/.test(icon.csp), 'as a sandboxed picture');
+      expectEqual(await page.evaluate(async u => (await fetch(u)).status, `/store/source/${id}/catalog/broken.yml`), 404, 'only pictures are served');
+    });
+
+    await check('sources: Fetch now finds nothing new; a branch that does not exist is the error of the source and its app stays', async () => {
+      await page.goto(sourceUrl);
+      await Promise.all([page.waitForURL(/\/Settings\/Source\?id=/), page.click('button[data-app-command="fetch-source"]')]);
+      const job = new URL(BASE + await page.locator('a[href^="/Jobs/Details?id="]').getAttribute('href')).searchParams.get('id');
+      await page.goto(BASE + '/Jobs/Details?id=' + job);
+      expectTrue(/Nothing new since the last fetch/.test(await jobEnds(page, 2)), 'the same commit is not downloaded again');
+      await page.goto(sourceUrl);
+      await page.fill('#Input_Branch', 'no-such-branch');
+      await Promise.all([page.waitForURL(/\/Settings\/Source\?id=/), page.click('form.mat-form button.mat-btn--primary')]);
+      expectEqual(await settle(), 'Error', 'the state');
+      expectTrue(/no branch no-such-branch/.test(await page.locator('[data-source-error]').innerText()), 'the error in plain words');
+      expectEqual(await page.locator('[data-source-app="e2e-hello"]').count(), 1, 'the apps of the last good fetch stay');
+    });
+  } finally {
+    await check('sources: removing the source takes its apps out of the store and its files away', async () => {
+      if (!sourceUrl) { return; }
+      const id = new URL(sourceUrl).searchParams.get('id');
+      await page.goto(sourceUrl);
+      await page.locator('button.mat-btn--danger[data-confirm]').click();
+      await Promise.all([page.waitForURL(/\/Settings\/Store$/), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      expectEqual(await page.locator(`[data-source-row="${name}"]`).count(), 0, 'the list no longer has it');
+      expectEqual((await page.goto(BASE + '/Store/Install?id=e2e-hello')).status(), 404, 'its app left the store');
+      // the icon was cached by the browser a moment ago: ask the server
+      expectEqual(await page.evaluate(async u => (await fetch(u, { cache: 'no-store' })).status, `/store/source/${id}/catalog/e2e-hello/icon.svg`), 404, 'its files are gone');
+    });
+    server.close();
   }
 }

@@ -601,12 +601,49 @@ path would resolve inside that container and not on the host.
 
 ## Where does the catalog live?
 
-**In MatOS** (`src/MatOS.Core/catalog/apps/*.yml`, embedded, plus `/data/catalog/*.yml`). A catalog entry is a compose file with an
+**In MatOS** (`src/MatOS.Core/catalog/apps/*.yml`, embedded, plus `/data/catalog/*.yml` and the app sources, see "App sources"). A catalog entry is a compose file with an
 `x-matos` block ([CATALOG.md](CATALOG.md)): data, not code. The older matOS desktop (Real-TTX/MatOS-legacy) kept its catalog in C# code, which makes every new app a release; here it is a file.
 A user file with the same `id` replaces the built-in entry. The three engines carry `core: true` and a `provision` key that names what connects them.
 
 All apps and engines share the Docker network `matos` with MatOS itself (it attaches itself on start), so they reach each other by container name
 (`matos-<app>-<service>`). If Docker's address pools are used up, `MatOS__NetworkSubnet` gives the network an explicit subnet.
+
+### App sources
+
+The owner adds **Git repositories of catalog entries** in *Settings, Store* (an administrator's tab): their apps show in the store with a pill naming the source and the
+filter *Source*. The catalog is read in layers, and the first layer to name an id keeps it (`CatalogService`):
+
+1. the **built-in** entries (the engines among them);
+2. the owner's **own files** in `/data/catalog` (the one layer that may replace a built-in entry, as before);
+3. the **app sources**, the official one first (none yet), then in the order they were added: an entry whose id is already there is not offered and its source lists
+   the conflict; `core: true`, an engine's role, a `provision`, `madeHere` and the ids `made-…` are refused (the official source may offer a role and keeps the state its
+   entries name; every other source's apps are `third-party`);
+4. the **App Builder's** entries (`made-<slug>`, never in the store).
+
+**A source** (entity `AppSource`): a name, the https address of the repository (GitHub first, any Git host), a branch (empty: the default one), a folder (empty: the root),
+an access token for a private repository (kept with the secret protector, never shown again; sent only over https) and on/off. Its state is its own columns: the last
+fetch, the last good one, the commit, the branch read, the error in plain words, and the job of the last fetch.
+
+**The fetch** is a job (`JobKind.Source`, `AppJobs.FetchSource`): when the source is added or its address, branch or token changes, on *Fetch now* (one source or all) and
+once a day (`SourceWatcher`, every half hour it queues the sources not fetched for a day; one fetch at a time per source). The image has **no git** and needs none
+(`SourceFetcher`): the commit of the branch comes from git's smart HTTP ref advertisement (`<repo>.git/info/refs?service=git-upload-pack`, `GitRemote.ParseRefs`, which every
+Git host answers and which names the default branch), and the files are the host's **archive of that commit** (`GitRemote.ArchivesOf`): GitHub's codeload (its API with a
+token), GitLab's API, Bitbucket, and for any other host Gitea's address (Forgejo, Codeberg) and then GitLab's. The same commit as last time downloads nothing. The zip is
+unpacked into `/data/sources/<id>/next` without the folder around the repository and with only the entries and their pictures (`.yml`, `.yaml`, svg, png, webp, jpg, gif;
+no link, nothing outside the folder, limits on size and count), then put in place of `/data/sources/<id>/repo`. A fetch that fails keeps the files of the last good one:
+the store keeps its apps, the source shows the error.
+
+**Reading a source** (`SourceFolder.Scan`): one app (`matos.yml` in the folder) or many (`*.yml` with an `x-matos` block in the folder, and `*/matos.yml` one level down).
+An entry that does not parse is a problem of the source, never a crash; the pictures are files of the repository relative to the entry, served at
+`/store/source/<id>/<path>` (`SourceEndpoints`: signed in, pictures only, inside the folder, with the policy of the App Builder's icons). *Settings, Source* lists the
+source's apps and every problem (the file and why).
+
+**An installed app remembers its source** (`InstalledApp.SourceId` and `SourceName`, shown on its page). Its entry is updated with the source's next fetch, and the update
+check of the app works as for every app. A source switched off or removed takes its apps out of the store (removing also deletes its files); an app installed from it keeps
+running, but cannot be redeployed or updated until a source offers its entry again (as an own file that was removed).
+
+**Trust.** Adding a source says plainly that its apps run with access to this computer's Docker; the page of such an app in the store names the source. The store run from
+MatOS Services (the official store, a wish of before) fits in as a source with `Official = true`: first in the order, its states kept; nothing sets it yet.
 
 ## The Task Manager
 

@@ -27,6 +27,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
         services.AddSingleton<JsonConfigStore>();
         services.AddSingleton<SystemConfigService>();
+        services.AddSingleton<Sources.CatalogSourceList>();
         services.AddSingleton<CatalogService>();
         services.AddSingleton<DockerCli>();
         services.AddSingleton<DockerService>();
@@ -155,6 +156,10 @@ public static class ServiceCollectionExtensions
         // The App Builder (docs/ARCHITECTURE.md "The App Builder"): its AI through MatAi (no timeout of the client: a streamed answer ends by its own limits), the
         // apps it wrote. Its toolkit (MatUi's files) is registered by the web project, which has them.
         services.AddHttpClient(Builder.BuilderAi.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan);
+        // The app sources (docs/ARCHITECTURE.md "App sources"): their fetch as a job, the archive of a host within two minutes.
+        services.AddHttpClient(Sources.SourceFetcher.HttpClientName, c => c.Timeout = TimeSpan.FromMinutes(2));
+        services.AddSingleton<Sources.SourceFetcher>();
+        services.AddScoped<Sources.AppSourceService>();
         services.AddScoped<Builder.BuilderAi>();
         services.AddScoped<Builder.BuilderService>();
 
@@ -170,6 +175,8 @@ public static class ServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<TunnelClient>());
         // The check of the reachability every day (and an hour after one that could not be made).
         services.AddHostedService<ReachWatcher>();
+        // The daily fetch of the app sources (docs/ARCHITECTURE.md "App sources").
+        services.AddHostedService<Sources.SourceWatcher>();
         // The automatic updates in their window, the look for a newer MatOS, the report of a self-update after the restart.
         services.AddHostedService<Updates.AutoUpdateService>();
         // The notifications: mail and push out of the request, and the look at MatOS's own signals every five minutes.

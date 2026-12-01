@@ -188,6 +188,10 @@ public static class AppJobs
     public static Func<JobContext, Task> CheckReach()
         => ctx => ctx.Services.GetRequiredService<RouteService>().CheckAsync(ctx.Log, ctx.Cancellation);
 
+    /// <summary>Fetches an app source (docs/ARCHITECTURE.md "App sources"): its files, its state, the catalog read again.</summary>
+    public static Func<JobContext, Task> FetchSource(long sourceId)
+        => ctx => ctx.Services.GetRequiredService<Sources.AppSourceService>().FetchAsync(sourceId, ctx.Log, ctx.Cancellation);
+
     /// <summary>The policy of the route of an own domain (MatOS chooses, or only through the router), then a check.</summary>
     public static Func<JobContext, Task> SetRoutePolicy(string policy)
         => ctx => ctx.Services.GetRequiredService<RouteService>().SetPolicyAsync(policy, ctx.Log, ctx.Cancellation);

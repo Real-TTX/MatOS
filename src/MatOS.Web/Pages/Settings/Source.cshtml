@@ -1,0 +1,151 @@
+@page
+@using MatOS.Core.Sources
+@model MatOS.Web.Pages.Settings.SourceModel
+@{
+    var view = Model.View;
+    var title = view?.Source.Name ?? "Add a source";
+    ViewData["Title"] = title;
+    ViewData["PageSub"] = view is null ? "A Git repository whose apps show in the store." : "An app source: a Git repository whose apps show in the store.";
+    ViewData["Crumbs"] = Crumbs.Of(("Settings", "/Settings"), ("Store", "/Settings/Store"), (title, null));
+    ViewData["ActiveHref"] = "/Settings/Store";
+    ViewData["Width"] = "narrow";
+    var tokenHint = view?.Source.TokenProtected is not null
+        ? "A token is stored. Leave the field empty to keep it."
+        : "Only for a private repository: a token that may read it (GitHub: a fine-grained token with Contents read). Kept protected, never shown again.";
+}
+
+@{
+    ViewData["AppMenu"] = new MatOS.Core.Integrations.AppMenu("Source",
+    [
+        view is { Source.Enabled: true } ? MatOS.Core.Integrations.AppMenuItem.Run("Fetch now", "fetch-source") : new MatOS.Core.Integrations.AppMenuItem { Hidden = true },
+        MatOS.Core.Integrations.AppMenuItem.Line,
+        MatOS.Core.Integrations.AppMenuItem.Link("All sources", "/Settings/Store"),
+    ]);
+}
+<partial name="_SettingsTabs" model="@("store")" />
+
+<div class="mat-stack" data-source @(view?.Fetching == true ? "data-autorefresh=3000" : "")>
+    @if (view is null)
+    {
+        <div class="mat-alert mat-alert--warning" role="note" data-source-trust>
+            <icon name="shield" />
+            <div class="mat-alert__body">
+                <strong>Add only a repository whose makers you trust.</strong>
+                Its apps run on this computer with access to its Docker, as every app does: an app can read and change everything Docker can. MatOS shows them as apps of other makers (Third-party), and they cannot replace an app of MatOS or one of your own.
+            </div>
+        </div>
+    }
+    else
+    {
+        var source = view.Source;
+        var (state, pill) = StoreModel.StateOf(view);
+        <section class="mat-stack mat-stack--sm" aria-labelledby="source-state">
+            <h2 class="mat-itemlist__header" id="source-state">State</h2>
+            <ul class="mat-itemlist mat-itemlist--inset mv-facts" aria-labelledby="source-state">
+                <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">State</span></span><span class="mat-item__end"><span class="@pill" data-source-state>@state</span></span></div></li>
+                <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Repository</span></span><span class="mat-item__end"><a href="@source.Url" target="_blank" rel="noopener" class="mat-mono">@source.Url.Replace("https://", string.Empty)</a></span></div></li>
+                <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Branch</span></span><span class="mat-item__end"><span class="mat-mono">@(source.FetchedBranch ?? source.Branch ?? "the default branch")</span>@if (source.Commit is { } commit) {<text> · <span class="mat-mono">@SourceFetcher.Short(commit)</span></text>}</span></div></li>
+                <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Last fetch</span></span><span class="mat-item__end"><span>@(source.LastFetchDate is { } at ? Format.Ago(at) : "not yet")</span>@if (source.FetchJobId is { } job) {<text> · <a href="/Jobs/Details?id=@job">See what happened</a></text>}</span></div></li>
+                @if (source.FetchError is { } error)
+                {
+                    <li class="mat-item mat-item--wrap"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Last error</span><span class="mat-item__text" data-source-error>@error</span>@if (source.LastSuccessDate is { } good) {<span class="mat-item__text">The store keeps the apps of the fetch of @Format.Ago(good).</span>}</span></div></li>
+                }
+                @if (Model.Installed > 0)
+                {
+                    <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Installed from it</span></span><span class="mat-item__end"><a href="/Apps">@(Model.Installed == 1 ? "1 app" : $"{Model.Installed} apps")</a></span></div></li>
+                }
+            </ul>
+        </section>
+
+        <section class="mat-stack mat-stack--sm" aria-labelledby="source-apps">
+            <h2 class="mat-itemlist__header" id="source-apps">In the store</h2>
+            @if (view.Apps.Count == 0)
+            {
+                <p class="mat-muted">@(source.Enabled ? source.LastSuccessDate is null ? "Nothing yet: its apps show here once it is fetched." : "It offers no app: see the problems below, and docs/CATALOG.md for the layout of a repository." : "It is switched off: its apps are not in the store.")</p>
+            }
+            else
+            {
+                <ul class="mat-itemlist mat-itemlist--inset mat-itemlist--lines-inset" aria-labelledby="source-apps" data-source-apps>
+                    @foreach (var app in view.Apps)
+                    {
+                        <li class="mat-item" data-source-app="@app.Id">
+                            <a class="mat-item__main" href="/Store/Install?id=@app.Id">
+                                <span class="mat-item__lead"><app-icon name="@app.Name" icon="@app.Icon" size="sm" /></span>
+                                <span class="mat-item__body"><span class="mat-item__title">@app.Name</span><span class="mat-item__text">@app.Tagline</span></span>
+                                <span class="mat-item__end"><icon name="chevron-right" /></span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+
+        @if (view.Report is { Problems.Count: > 0 } report)
+        {
+            <section class="mat-stack mat-stack--sm" aria-labelledby="source-problems">
+                <h2 class="mat-itemlist__header" id="source-problems">Problems</h2>
+                <ul class="mat-itemlist mat-itemlist--inset mv-facts" aria-labelledby="source-problems" data-source-problems>
+                    @foreach (var problem in report.Problems)
+                    {
+                        <li class="mat-item mat-item--wrap"><div class="mat-item__main"><span class="mat-item__lead"><icon name="alert" /></span><span class="mat-item__body"><span class="mat-item__title mat-mono">@problem.File</span><span class="mat-item__text">@problem.Message</span></span></div></li>
+                    }
+                </ul>
+            </section>
+        }
+    }
+
+    <form method="post" class="mat-form" novalidate asp-route-id="@view?.Source.Id">
+        <partial name="_ValidationSummary" />
+
+        <div class="mat-card">
+            <div class="mat-card__body">
+                <div class="mat-form__grid">
+                    <mat-field label="Name" asp-for="Input.Name" required="true" full="true" hint="The store shows its apps with this name.">
+                        <input asp-for="Input.Name" class="mat-input" required maxlength="60" autocomplete="off" placeholder="e.g. My apps" data-msg-required="Please give the source a name." />
+                    </mat-field>
+                    <mat-field label="Repository" asp-for="Input.Url" required="true" full="true" hint="Its https address: GitHub, GitLab, Bitbucket, Gitea, Forgejo or Codeberg.">
+                        <input asp-for="Input.Url" class="mat-input" type="url" required maxlength="500" autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repo" data-msg-required="Please enter the address of the repository." data-msg-type="The address starts with https://." />
+                    </mat-field>
+                    <mat-field label="Branch" asp-for="Input.Branch" hint="Leave empty for the repository's default branch.">
+                        <input asp-for="Input.Branch" class="mat-input" maxlength="200" autocomplete="off" spellcheck="false" placeholder="the default branch" />
+                    </mat-field>
+                    <mat-field label="Folder" asp-for="Input.Path" hint="Where the entries are; empty for the root.">
+                        <input asp-for="Input.Path" class="mat-input" maxlength="300" autocomplete="off" spellcheck="false" placeholder="e.g. apps" />
+                    </mat-field>
+                    <mat-field label="Access token" asp-for="Input.Token" full="true" hint="@tokenHint">
+                        <input asp-for="Input.Token" type="password" class="mat-input" maxlength="1000" autocomplete="new-password" spellcheck="false" placeholder="@(view?.Source.TokenProtected is not null ? "Stored" : "")" />
+                    </mat-field>
+                </div>
+                @if (view?.Source.TokenProtected is not null)
+                {
+                    <div class="mat-field mat-field--full">
+                        <label class="mat-check">
+                            <input asp-for="Input.RemoveToken" type="checkbox" />
+                            <span class="mat-check__text">Forget the stored token</span>
+                        </label>
+                    </div>
+                }
+                <div class="mat-field mat-field--full">
+                    <label class="mat-check">
+                        <input asp-for="Input.Enabled" type="checkbox" />
+                        <span class="mat-check__text">On: fetched once a day, its apps in the store</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div class="mat-btn-row">
+            <button type="submit" class="mat-btn mat-btn--primary"><icon name="@(view is null ? "plus" : "save")" /><span>@(view is null ? "Add" : "Save")</span></button>
+            @if (view is { Source.Enabled: true })
+            {
+                <button type="submit" asp-page-handler="Fetch" asp-route-id="@view.Source.Id" formnovalidate class="mat-btn mat-btn--secondary" data-app-command="fetch-source"><icon name="download" /><span>Fetch now</span></button>
+            }
+            <a href="/Settings/Store" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+            @if (view is not null)
+            {
+                <span class="mat-btn-row__spacer"></span>
+                <button type="submit" asp-page-handler="Delete" asp-route-id="@view.Source.Id" formnovalidate class="mat-btn mat-btn--danger" data-confirm="Remove the source “@view.Source.Name”? Its apps leave the store.@(Model.Installed > 0 ? $" {Model.Installed} installed {(Model.Installed == 1 ? "app keeps" : "apps keep")} running, but cannot be updated or redeployed without it." : string.Empty)" data-confirm-ok="Remove" data-confirm-danger><icon name="trash" /><span>Remove</span></button>
+            }
+        </div>
+    </form>
+</div>

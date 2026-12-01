@@ -49,7 +49,7 @@
     <h2 class="mat-itemlist__header" id="sys-matos">MatOS</h2>
     <ul class="mat-itemlist mat-itemlist--inset mv-facts" aria-labelledby="sys-matos">
         <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Version</span></span><span class="mat-item__end"><span>@Model.Version</span></span></div></li>
-        <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Store</span></span><span class="mat-item__end"><a href="/Store">@Model.CatalogTotal apps@(Model.CatalogCustom > 0 ? $" ({Model.CatalogCustom} of your own)" : "")</a></span></div></li>
+        <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Store</span></span><span class="mat-item__end"><a href="/Settings/Store">@Model.CatalogTotal apps@(Model.CatalogCustom > 0 ? $" ({Model.CatalogCustom} from your files and sources)" : "")</a></span></div></li>
         <li class="mat-item mat-item--wrap"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Addresses of the apps</span><span class="mat-item__text">@(Model.ProxyActive ? "Matcad gives every app its own address under your domain." : "Every app has a port of this machine. A domain (General) or a free address (Address) gives each its own name.")</span></span></div></li>
     </ul>
 </section>

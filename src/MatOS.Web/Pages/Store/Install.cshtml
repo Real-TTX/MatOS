@@ -140,6 +140,14 @@
         </div>
     }
 
+    @if (app.SourceName is { } sourceName)
+    {
+        <div class="mat-alert mat-alert--info" data-store-source-note>
+            <icon name="git" />
+            <div class="mat-alert__body">@app.Name comes from the app source <strong>@sourceName</strong>, not from MatOS: its maker wrote the entry. Like every app it runs with access to this computer's Docker, so install it only when you trust them.</div>
+        </div>
+    }
+
     @foreach (var conflict in Model.PortConflicts)
     {
         <div class="mat-alert mat-alert--warning">
@@ -230,7 +238,12 @@
                 <dt>Made by</dt>
                 <dd><a href="@app.Homepage" target="_blank" rel="noopener">The project's page <icon name="external" /></a></dd>
             }
-            @if (!app.BuiltIn)
+            @if (app.SourceName is { } from)
+            {
+                <dt>Source</dt>
+                <dd><a href="/Settings/Source?id=@app.SourceId">@from</a></dd>
+            }
+            else if (app.IsOwn)
             {
                 <dt>Source</dt>
                 <dd>Your own catalog</dd>
