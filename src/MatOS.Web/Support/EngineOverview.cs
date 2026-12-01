@@ -21,7 +21,7 @@ public sealed record EngineRow(CatalogApp Catalog, InstalledApp? App, EngineStat
 }
 
 /// <summary>
-/// The engines (MatDock, Matcad, Matddns, MatIdentity, MatSMTP) for the pages that show them: the settings, the window of one engine, the home screen.
+/// The engines (MatDock, Matcad, Matddns, MatIdentity, MatSMTP, MatAi) for the pages that show them: the settings, the window of one engine, the home screen.
 /// The engines do not allow being framed, so MatOS shows them natively: their state, what they keep, and which apps they serve.
 /// </summary>
 public sealed class EngineOverview
@@ -33,18 +33,21 @@ public sealed class EngineOverview
         [EngineIds.Matddns] = "Keeps your domain pointing at this machine when its internet address changes.",
         [EngineIds.MatIdentity] = "One sign-in for all apps: the people, their groups and which apps each may open.",
         [EngineIds.MatSmtp] = "Sends the mail of your apps.",
+        [EngineIds.MatAi] = "The AI of your apps: one gateway in front of your AI accounts, with a chat and assistants.",
     };
 
     private readonly AppService _apps;
     private readonly CatalogService _catalog;
     private readonly AppUrls _urls;
     private readonly IReadOnlyDictionary<string, EngineClient> _clients;
+    private readonly AppManifests _manifests;
 
-    public EngineOverview(AppService apps, CatalogService catalog, AppUrls urls, MatDockClient matdock, MatcadClient matcad, MatddnsClient matddns, MatIdentityClient matidentity, MatSmtpClient matsmtp)
+    public EngineOverview(AppService apps, CatalogService catalog, AppUrls urls, AppManifests manifests, MatDockClient matdock, MatcadClient matcad, MatddnsClient matddns, MatIdentityClient matidentity, MatSmtpClient matsmtp)
     {
         _apps = apps;
         _catalog = catalog;
         _urls = urls;
+        _manifests = manifests;
         _clients = new Dictionary<string, EngineClient>
         {
             [EngineIds.MatDock] = matdock,
@@ -91,6 +94,7 @@ public sealed class EngineOverview
                 EngineIds.Matddns => host is null ? null : "Record " + host,
                 EngineIds.MatIdentity => catalog?.Identity is null ? null : "Signs in through MatIdentity",
                 EngineIds.MatSmtp => catalog?.Mail is null ? null : "Sends its mail through MatSMTP",
+                EngineIds.MatAi => catalog?.Uses(Capabilities.AiOpenAi) == true ? "Uses the AI of MatAi" : null,
                 _ => null,
             };
             if (what is not null)
@@ -116,8 +120,24 @@ public sealed class EngineOverview
         return new EngineRow(
             catalog,
             app,
-            installed && askApi ? await _clients[id].GetStatusAsync(ct) : null,
+            installed && askApi ? await StatusAsync(id, app!, ct) : null,
             installed ? await _urls.OpenUrlAsync(app!, request, ct) : null,
             OwnsText[id]);
+    }
+
+    /// <summary>
+    /// What the engine says of itself: <c>GET /api/v1/status</c> of its client, or, for an engine without a client of its own (MatAi), its definition of the
+    /// platform contract (<c>GET /api</c>): its version, and the version of the contract as the one of its API. Null when it does not answer.
+    /// </summary>
+    private async Task<EngineStatus?> StatusAsync(string id, InstalledApp app, CancellationToken ct)
+    {
+        if (_clients.TryGetValue(id, out var client))
+        {
+            return await client.GetStatusAsync(ct);
+        }
+
+        return await _manifests.GetAsync(app, fresh: false, ct) is { } definition
+            ? new EngineStatus(definition.App.Version ?? string.Empty, definition.Contract)
+            : null;
     }
 }

@@ -15,6 +15,9 @@ public static class AppRoles
 
     /// <summary>The mail relay of the family (MatSMTP).</summary>
     public const string Mail = "mail";
+
+    /// <summary>The AI of the apps (MatAi): it provides <c>ai.openai</c>.</summary>
+    public const string Ai = "ai";
 }
 
 /// <summary>

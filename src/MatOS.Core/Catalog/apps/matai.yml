@@ -1,16 +1,19 @@
-# MatAi – the AI of the Mat family (an OpenAI-compatible gateway, a chat, public assistants). It provides ai.openai (its /api says so): the broker binds every app
-# that consumes ai.openai to it, a binding is a client of MatAi's gateway with MATAI_URL, MATAI_KEY and MATAI_MODEL (MatAi docs/ARCHITECTURE.md "Bindings").
+# MatAi – the AI of the Mat family and the sixth engine of MatOS (an OpenAI-compatible gateway, a chat, public assistants). It provides ai.openai (its /api
+# says so): the broker binds every app that consumes ai.openai to it, a binding is a client of MatAi's gateway with MATAI_URL, MATAI_KEY and MATAI_MODEL (MatAi
+# docs/ARCHITECTURE.md "Bindings"). An engine (core): the first start installs it after MatIdentity and MatSMTP, the app list cannot remove it.
 x-matos:
   id: matai
   name: MatAi
   tagline: Chat with AI and build assistants
   description: One place for the AI of your apps - an OpenAI-compatible gateway in front of OpenAI, Anthropic, Gemini, Mistral, Azure OpenAI, your ChatGPT account and your own Ollama, with routing policies, fallbacks, instructions, limits and costs, a chat for the people of this MatOS and public assistants for websites. Every app that wants AI gets its own key here by itself.
-  category: Productivity
-  role: app
+  category: System
+  role: ai
   state: beta
   stateNote: Tested end to end through MatOS on 2026-11-29 (the published image, one sign-in, the reports through MatSMTP, its agents with MatOS's tools); no app consumes ai.openai yet.
   icon: matai.svg
   homepage: https://github.com/Real-TTX/MatAi
+  recommended: true
+  core: true
   # Pictures for its page in the store: files below wwwroot/img/store (taken from the app's repository).
   screenshots:
     - src: matai/chat.webp
@@ -19,7 +22,7 @@ x-matos:
       caption: Assistants
     - src: matai/models.webp
       caption: Models
-  # The platform contract (/api): MatOS fills MAT_API_KEY.
+  # The platform contract (/api) and the sign-in through MatIdentity: MatOS fills MAT_API_KEY, MAT_FRAME_ANCESTORS and MATIDENTITY_*.
   platform: true
   # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds each when its engine is installed.
   consumes:
@@ -63,6 +66,8 @@ services:
       MATAI_API_KEY: ${MATAI_API_KEY}
       MATAI_ADMIN_PASSWORD: ${MATAI_ADMIN_PASSWORD}
       MAT_API_KEY: ${MAT_API_KEY}
+      # The addresses of MatOS, which may show it in the window of its home screen (MatDesign docs/PLATFORM.md); empty: nobody may frame it.
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
       MATIDENTITY_AUTHORITY: ${MATIDENTITY_AUTHORITY:-}
       MATIDENTITY_INTERNAL_URL: ${MATIDENTITY_INTERNAL_URL:-}
       MATIDENTITY_CLIENT_ID: ${MATIDENTITY_CLIENT_ID:-}

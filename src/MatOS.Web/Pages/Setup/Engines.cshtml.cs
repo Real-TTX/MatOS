@@ -1,5 +1,4 @@
 using MatOS.Core.Apps;
-using MatOS.Core.Catalog;
 using MatOS.Core.Configuration;
 using MatOS.Core.Docker;
 using MatOS.Core.Engines;
@@ -13,8 +12,8 @@ namespace MatOS.Web.Pages.Setup;
 
 /// <summary>
 /// The first start, step 3 (docs/ARCHITECTURE.md "The first start"): the engines MatOS installs, as fixed rows in plain words (no box to tick: which further
-/// engines are needed follows from the answers of the next screen), and MatAi, the app the first start brings (<see cref="SetupPlan.StartApps"/>). Next queues
-/// MatDock, MatSMTP and MatAi (<see cref="SetupService.BeginAsync"/>, phase 1), so they
+/// engines are needed follows from the answers of the next screen), MatAi among them. Next queues
+/// MatDock, MatSMTP and MatAi (<see cref="SetupPlan.FirstEngines"/>, <see cref="SetupService.BeginAsync"/>, phase 1), so they
 /// install while the person answers how the apps are reached (<c>/Setup/Choose</c>). There is no Back: the account exists.
 /// </summary>
 public class EnginesModel : PageModel
@@ -23,12 +22,10 @@ public class EnginesModel : PageModel
     private readonly SetupService _setup;
     private readonly AppService _apps;
     private readonly DockerService _docker;
-    private readonly CatalogService _catalog;
     private readonly ILogger<EnginesModel> _log;
 
-    public EnginesModel(SystemConfigService config, SetupService setup, AppService apps, DockerService docker, CatalogService catalog, ILogger<EnginesModel> log)
+    public EnginesModel(SystemConfigService config, SetupService setup, AppService apps, DockerService docker, ILogger<EnginesModel> log)
     {
-        _catalog = catalog;
         _config = config;
         _setup = setup;
         _apps = apps;
@@ -36,19 +33,14 @@ public class EnginesModel : PageModel
         _log = log;
     }
 
-    /// <summary>The engines this screen names, in the order they are installed (the address engines follow from the next screen), then the apps of the first start.</summary>
-    public static readonly IReadOnlyList<string> Shown = [EngineIds.MatDock, EngineIds.MatIdentity, EngineIds.MatSmtp, .. SetupPlan.StartApps];
+    /// <summary>The engines this screen names, in the order they are installed (the address engines follow from the next screen).</summary>
+    public static readonly IReadOnlyList<string> Shown = [EngineIds.MatDock, EngineIds.MatIdentity, EngineIds.MatSmtp, EngineIds.MatAi];
 
-    /// <summary>
-    /// The rows of the screen: <see cref="Shown"/> without an app the first start does not install (<see cref="SetupPlan.StartAppsOf"/>: the catalog does not
-    /// have it, or has it as a preview), the same rule as the lines of phase 1.
-    /// </summary>
-    public IReadOnlyList<string> Rows { get; private set; } = [];
+    /// <summary>The rows of the screen: the engines of <see cref="Shown"/>, fixed (nothing to tick).</summary>
+    public IReadOnlyList<string> Rows => Shown;
 
-    /// <summary>The sentence under the title: the AI of the apps only when MatAi is one of the rows.</summary>
-    public string Lead => Rows.Contains(SetupPlan.MatAi)
-        ? "MatOS runs on a few engines of its own and brings the AI of your apps. It installs them for you; you do not have to choose anything."
-        : "MatOS runs on a few engines of its own. It installs them for you; you do not have to choose anything.";
+    /// <summary>The sentence under the title.</summary>
+    public string Lead => "MatOS runs on a few engines of its own, the AI of your apps among them. It installs them for you; you do not have to choose anything.";
 
     /// <summary>The check of Docker in plain words: without Docker nothing can be installed, and Next waits.</summary>
     public DockerAdvice Docker { get; private set; } = new(false, string.Empty, string.Empty);
@@ -123,8 +115,6 @@ public class EnginesModel : PageModel
         var ct = HttpContext.RequestAborted;
         Docker = IndexModel.AdviceFor(await _docker.GetEngineInfoAsync(ct));
         Updates ??= MatOS.Core.Updates.UpdateMode.Normalize((await _config.GetAsync(ct)).Updates.Mode) ?? MatOS.Core.Updates.UpdateMode.Recommended;
-        var apps = SetupPlan.StartAppsOf(_catalog.Get);
-        Rows = Shown.Where(id => EngineIds.IsEngine(id) || apps.Contains(id)).ToList();
         There = (await _apps.ListAsync(ct))
             .Where(a => Shown.Contains(a.CatalogId) && a.Lifecycle == AppLifecycle.Installed)
             .Select(a => a.CatalogId)

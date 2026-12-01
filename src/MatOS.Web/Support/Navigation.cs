@@ -103,7 +103,6 @@ public static class Navigation
                 new("Files", "/Files", "folder-open"),
                 new("Volumes", "/Volumes", "hard-drive"),
                 new("App Builder", "/Builder", "sparkles"),
-                new("App Builder", "/Builder", "sparkles"),
                 new("Activity", "/Jobs", "activity", activeJobs > 0 ? NavBadge.Count(activeJobs, "info", activeJobs == 1 ? "task running" : "tasks running") : null),
                 new("Task Manager", "/Tasks", "bar-chart"),
                 new("People", "/People", "users"),

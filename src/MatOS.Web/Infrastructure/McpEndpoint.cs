@@ -33,7 +33,7 @@ public static class McpEndpoint
     public const string ServerName = "matos";
 
     public const string Instructions =
-        "MatOS installs, updates and backs up Docker apps on this computer through its engines (MatDock, Matcad, Matddns, MatIdentity, MatSMTP). " +
+        "MatOS installs, updates and backs up Docker apps on this computer through its engines (MatDock, Matcad, Matddns, MatIdentity, MatSMTP, MatAi). " +
         "Start with whoami and list_apps. Name an app by its name (slug) from list_apps. Long work (install, update, start, stop, backup, restore, uninstall) runs as a job: " +
         "the tool answers at once with the job id, then call get_job until its status is succeeded or failed (it returns the log). " +
         "Tools that remove or overwrite data need confirm=true: ask the person first. A token of a user (not an administrator) can only read the apps the person may use.";

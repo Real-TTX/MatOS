@@ -97,6 +97,10 @@
                                         {
                                             <input asp-for="InstallMatSmtp" type="checkbox" disabled="@locked" />
                                         }
+                                        else if (app.Id == EngineIds.MatAi)
+                                        {
+                                            <input asp-for="InstallMatAi" type="checkbox" disabled="@locked" />
+                                        }
                                         else
                                         {
                                             <input type="checkbox" id="engine-@app.Id" checked disabled />

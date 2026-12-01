@@ -286,16 +286,17 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     expectEqual(await page.locator('.mat-nav').count(), 0, 'no menu of the toolkit');
     expectEqual(await page.locator('.os-status').count(), 1, 'the status bar');
     expectEqual(await page.locator('.os-desktop[data-wallpaper]').count(), 1, 'the wallpaper');
-    for (const href of ['/Store', '/Apps', '/Backups', '/Settings']) {
-      expectEqual(await page.locator(`.os-dock a[data-window="${href}"]`).count(), 1, href + ' in the dock');
+    // by their keys: Settings leads to Settings, Updates while an update waits (its address changes, its key does not)
+    for (const key of ['s:store', 's:apps', 's:backups', 's:settings']) {
+      expectEqual(await page.locator(`.os-dock a[data-dock-key="${key}"]`).count(), 1, key + ' in the dock');
     }
     for (const href of ['/Jobs', '/Tasks', '/People']) {
       expectEqual(await page.locator(`.os-grid .os-app[data-window="${href}"]`).count(), 1, href + ' on the screen');
     }
-    expectEqual(await page.locator('.os-engines .os-engine').count(), 5, 'the five engines in their widget');
+    expectEqual(await page.locator('.os-engines .os-engine').count(), 6, 'the six engines in their widget');
     await page.click('[data-os-folder="os-folder-system"]');
     expectTrue(await page.locator('#os-folder-system').isVisible(), 'the folder opens');
-    expectEqual(await page.locator('#os-folder-system .os-app[href^="/Engines?id="]').count(), 5, 'the engines are its apps');
+    expectEqual(await page.locator('#os-folder-system .os-app[href^="/Engines?id="]').count(), 6, 'the engines are its apps');
     await page.keyboard.press('Escape');
     expectTrue(!(await page.locator('#os-folder-system').isVisible()), 'Escape closes it');
   });
@@ -360,11 +361,13 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.evaluate(() => localStorage.removeItem('matos.os.geo.e2e-legacy'));
   });
   await check('several windows: the bar moves one, an edge sizes it, a click brings one to the front, the edge of the screen takes a half', async () => {
+    // no window of an earlier section: one that fills the screen behind keeps the taskbar (any window that fills the screen does), and this starts from the floating dock
     await page.goto(BASE + '/');
-    await page.evaluate(() => { Object.keys(localStorage).filter(k => k.startsWith('matos.os.geo.')).forEach(k => localStorage.removeItem(k)); });
+    await page.evaluate(() => { sessionStorage.removeItem('matos.os.windows'); Object.keys(localStorage).filter(k => k.startsWith('matos.os.geo.')).forEach(k => localStorage.removeItem(k)); });
+    await page.reload();
     await page.click('.os-dock a[data-window="/Store"]');
     await titled('Store');
-    await page.click('.os-dock a[data-window="/Settings"]');
+    await page.click('.os-dock a[data-dock-key="s:settings"]');
     await titled('Settings');
     expectEqual(await windows(), 2, 'two windows side by side');
     const store = await box('.os-window:not(.is-active)');
@@ -398,7 +401,9 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.dblclick('.os-window.is-active .os-window__bar', { position: { x: 300, y: 20 } });
     const full = await box('.os-window.is-active');
     expectEqual([full[0], full[2]], [0, 1360], 'as wide as the screen');
-    expectTrue(full[1] + full[3] < (await box('.os-dock'))[1], 'above the dock');
+    // filling the screen turns the dock into the taskbar, and the window reaches down to it (not under it)
+    expectTrue(await page.evaluate(() => document.body.classList.contains('os-taskbar')), 'the dock is the taskbar');
+    expectTrue(full[1] + full[3] <= (await box('.os-dock'))[1], 'down to the taskbar, not under it');
     await page.dblclick('.os-window.is-active .os-window__bar', { position: { x: 300, y: 20 } });
     expectEqual(await box('.os-window.is-active'), store, 'its own place again');
 
@@ -438,7 +443,8 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.click('#os-brand-menu [data-os-do="desktop"]');
     await page.waitForFunction(() => [...document.querySelectorAll('.os-window')].every(w => w.hidden));
     expectEqual(new URL(page.url()).hash, '', 'the desktop: the address is the home screen');
-    expectEqual(await page.locator('.is-running').count(), 4, 'the three apps still run (Activity on the screen and in the dock)');
+    // the screen and the dock (the drawer All apps, once filled, marks them too)
+    expectEqual(await page.locator('.os-grid .is-running, .os-dock .is-running').count(), 4, 'the three apps still run (Activity on the screen and in the dock)');
 
     await page.locator('.os-dock__win').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Close all 3 windows' }).click();
@@ -875,7 +881,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.locator('.mv-step.is-active [data-next]').click();
     expectTrue(!(await page.locator('[data-wizard-advanced]').evaluate(d => d.open)), 'Advanced is closed');
     await page.locator('[data-wizard-advanced] summary').click();
-    expectEqual(await page.locator('[data-wizard-advanced] [data-engine]').count(), 5, 'the five engines under Advanced');
+    expectEqual(await page.locator('[data-wizard-advanced] [data-engine]').count(), 6, 'the six engines under Advanced');
     for (let i = 0; i < 2; i++) {
       await page.locator('.mv-step.is-active [data-next]').click();
       await page.waitForTimeout(120);
@@ -2008,12 +2014,11 @@ async function firstStart(browser, errors) {
   });
   // A browser that came as localhost went on at 127.0.0.1 at Welcome (the cookie is made there): the rest of the first start stays on that origin.
   const origin = new URL(page.url()).origin;
-  // MatAi is a row (and a line of phase 1) only while its catalog entry installs (SetupPlan.CanStart: not as a preview); the rows and the lines agree.
-  let withMatAi = false;
-  await check('the engines: three fixed rows, MatAi a fourth when it installs, nothing to tick, no Back', async () => {
-    withMatAi = (await page.locator('.ob-engine').last().innerText()).includes('MatAi');
-    expectEqual(await page.locator('.ob-engine').count(), withMatAi ? 4 : 3, 'fixed rows');
-    expectEqual((await page.locator('.ob-lead').innerText()).includes('AI of your apps'), withMatAi, 'the lead names the AI only with MatAi');
+  // MatAi is an engine: always the fourth row, and a line of phase 1 after MatSMTP (SetupPlan.FirstEngines).
+  await check('the engines: four fixed rows, MatAi the last, nothing to tick, no Back', async () => {
+    expectTrue((await page.locator('.ob-engine').last().innerText()).includes('MatAi'), 'MatAi the last row');
+    expectEqual(await page.locator('.ob-engine').count(), 4, 'fixed rows');
+    expectTrue((await page.locator('.ob-lead').innerText()).includes('AI of your apps'), 'the lead names the AI');
     expectEqual(await page.locator('.ob-engines input').count(), 0, 'no box to tick');
     expectEqual(await page.locator('[data-ob-prev]').count(), 0, 'no Back');
   });
@@ -2036,16 +2041,16 @@ async function firstStart(browser, errors) {
     });
     await lookCtx.close();
   }
-  // Next starts real installs (MatDock, MatSMTP and MatAi when it is a row): only with MATOS_FIRST_START_INSTALL=1 (catalog copies with subnets of their own, CLAUDE.md).
+  // Next starts real installs (MatDock, MatSMTP and MatAi): only with MATOS_FIRST_START_INSTALL=1 (catalog copies with subnets of their own, CLAUDE.md).
   if (process.env.MATOS_FIRST_START_INSTALL === '1') {
     let first = [];
-    await check('Next on the engines queues MatDock, MatSMTP and MatAi (when it is a row), once', async () => {
+    await check('Next on the engines queues MatDock, MatSMTP and MatAi, once', async () => {
       // the token of the form as it is now: posted once more below, like a second tab that still shows the engines
       const token = await page.locator('form[data-ob-flow] input[name="__RequestVerificationToken"]').inputValue();
       await Promise.all([page.waitForURL(/\/Setup\/Choose/), page.click('.ob-step.is-active button[type=submit]')]);
       const progress = await (await page.request.get(origin + '/api/setup/progress')).json();
       first = progress.steps.map(s => s.key + '#' + s.jobId);
-      expectEqual(progress.steps.map(s => s.key), ['engine:matdock', 'engine:matsmtp', ...(withMatAi ? ['app:matai'] : [])], 'the first lines');
+      expectEqual(progress.steps.map(s => s.key), ['engine:matdock', 'engine:matsmtp', 'engine:matai'], 'the first lines');
       expectEqual(progress.phase, 1, 'phase 1');
       // a second visit (the back button, a second tab) does not start a second run
       await page.goto(origin + '/Setup/Engines');
@@ -2391,16 +2396,20 @@ async function notifications(signedIn, modes) {
       const id = after.items[0].id;
 
       await page.reload({ waitUntil: 'networkidle' });
-      const count = page.locator('[data-os-bell] [data-os-bell-count]');
-      expectTrue(await count.isVisible(), 'the bell shows a number');
-      expectEqual(await count.innerText(), after.unread > 99 ? '99+' : String(after.unread), 'the bell counts the unread ones');
-      expectTrue(/unread/.test(await page.locator('[data-os-bell]').getAttribute('aria-label')), 'the bell says it in words');
+      // A phone has no status bar and so no bell (the phone shows its own clock): the number is on the app MatOS in the dock, whose panel has the rest.
+      const phone = mode === 'phone';
+      const count = page.locator(phone ? '.os-dock__app--matos [data-os-bell-count]' : '[data-os-bell] [data-os-bell-count]');
+      expectTrue(await count.isVisible(), phone ? 'the app MatOS shows a number' : 'the bell shows a number');
+      expectEqual(await count.innerText(), after.unread > 99 ? '99+' : String(after.unread), 'it counts the unread ones');
+      if (!phone) {
+        expectTrue(/unread/.test(await page.locator('[data-os-bell]').getAttribute('aria-label')), 'the bell says it in words');
 
-      // The bell opens the center in a window.
-      await page.click('[data-os-bell]');
-      const frame = page.frameLocator('.os-window.is-active iframe');
-      await frame.locator(`[data-notification="${id}"]`).waitFor({ timeout: 15000 });
-      expectEqual(await frame.locator(`[data-notification="${id}"].is-unread`).count(), 1, 'unread in the center');
+        // The bell opens the center in a window.
+        await page.click('[data-os-bell]');
+        const frame = page.frameLocator('.os-window.is-active iframe');
+        await frame.locator(`[data-notification="${id}"]`).waitFor({ timeout: 15000 });
+        expectEqual(await frame.locator(`[data-notification="${id}"].is-unread`).count(), 1, 'unread in the center');
+      }
 
       // The page itself: one h1, no sideways scroll, no inline style.
       await page.goto(BASE + '/Notifications', { waitUntil: 'networkidle' });
@@ -3484,8 +3493,9 @@ async function homeMenuDockFolders(page, signedIn) {
         await p.keyboard.press('Escape');
         expectTrue(await inside(d.locator('.os-drawer__sheet')), mode + ': the sheet is on the screen');
         expectTrue(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 0, mode + ': nothing sideways');
-        // a swipe down on its head closes it
-        const head = await d.locator('.os-drawer__grip').boundingBox();
+        // full screen on a phone: the sheet has no rounded top and no grip, and a swipe down on its head closes it
+        expectEqual(await d.locator('.os-drawer__sheet').evaluate(e => getComputedStyle(e).borderTopLeftRadius), '0px', 'phone: All apps fills the screen');
+        const head = await d.locator('.os-drawer__title').boundingBox();
         await touch('touchStart', head.x + head.width / 2, head.y + 4);
         for (let y = head.y + 20; y <= head.y + 260; y += 20) { await touch('touchMove', head.x + head.width / 2, y); }
         await touch('touchEnd');
@@ -3518,7 +3528,7 @@ async function homeMenuDockFolders(page, signedIn) {
     await ctx.close();
   });
 
-  // ---- The taskbar: the dock while the window in front fills the screen
+  // ---- The taskbar: the dock while a window fills the screen (any that is not put away, not only the one in front)
   const still = p => p.waitForFunction(() => document.querySelector('.os-dock').getAnimations({ subtree: true }).every(a => a.playState === 'finished') && !document.querySelector('.os-window.is-settling'));
   const glassOf = p => p.evaluate(() => {
     const d = document.querySelector('.os-dock');
@@ -4177,7 +4187,7 @@ async function homeAppMenus(page, signedIn) {
     await page.click('#os-brand-menu [data-os-do="desktop"]');
     await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length === 0);
     expectTrue(await page.locator('[data-os-appmenu]').isHidden(), 'the desktop in front has no menus');
-    await page.locator('.os-dock [data-win-id], .os-dock [data-window="/Settings"]').first().click();
+    await page.locator('.os-dock [data-win-id], .os-dock [data-dock-key="s:settings"]').first().click();
     await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length === 4);
     await page.click('.os-status__brand');
     await page.click('#os-brand-menu [data-os-do="close-all"]');
@@ -4353,9 +4363,10 @@ async function builder(page, signedIn, modes) {
     await ctx.close();
   }
 
-  await check('builder: the App Builder is in the folder System of the home screen and in the menu', async () => {
+  await check('builder: the App Builder is an app of the home screen (All apps, a page, the dock) and in the menu', async () => {
     await page.goto(BASE + '/');
-    expectEqual(await page.locator('#os-folder-system a[href="/Builder"]').count(), 1, 'the tile in the folder System');
+    expectEqual(await page.locator('#os-folder-system a[href="/Builder"]').count(), 0, 'no longer only a tile in the folder System');
+    expectEqual(await page.locator('[data-home-key="s:builder"]').count(), 1, 'a thing of the home screen, so All apps lists it');
     await page.goto(BASE + '/Jobs');
     expectTrue(await page.locator('.mat-nav a[href="/Builder"]').count() >= 1, 'the item of the menu');
   });
