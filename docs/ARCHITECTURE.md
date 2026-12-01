@@ -933,6 +933,14 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     browser's Back shows the desktop. An address in the hash is a path of this MatOS only.
   - **The home screen refreshes itself in place** (`refresh()` in `js/os.js`: the things are fetched and exchanged; the rate is `data-autorefresh` while something
     runs, and a page that loads in a window asks for it once): a reload would take the windows with it.
+  - **The menu of an open app** (the owner, 2026-12-01: "a right click on an open app's icon should close the app, or a menu: to the front, full screen, close"):
+    a right click (a long press on a touch screen, the key for the menu or Shift+F10 on a focused icon) on the icon of an app that has a window open, in the dock
+    (the floating one and the taskbar), on the home screen and in *All apps*, starts its menu with the window's actions, like the dock of a Mac: Bring to the
+    front (Show when it is put away), Minimize, Fill the screen or Restore (not on a phone), Reload, Open in a new tab, Close window (Close all N windows when the
+    app has several); then a line and what the icon has besides (New window, Keep in Dock or Remove from Dock, Add to home screen, its quick actions, Details).
+    `windowsOfIcon()` finds them by the app of the icon (`data-window`), `windowEntries()` draws them (in the drawer the drawer goes first). An icon without a
+    window keeps Open. The arrows walk the menu, Escape closes it. The bar of a window and its icon in the taskbar keep the window's own menu (Back, the place on
+    the screen); before this it was shadowed by the phone's menu button of the same name and never opened.
   - **A window that loads** (the owner, 2026-12-01: "when the frames load one does not see that it does something, also when an app opens"; `js/os.js` "a window
     that loads", the parts in the template of `_Launcher`): opening shows at once the icon of the app in a ring that turns over the empty window (it fades in
     after a moment, so a page that comes at once does not flash), and a thin bar under the bar of the window; a page that loads in a window that shows one
