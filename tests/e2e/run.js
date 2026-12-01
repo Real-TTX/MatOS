@@ -283,8 +283,9 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     expectEqual(await page.locator('.mat-nav').count(), 0, 'no menu of the toolkit');
     expectEqual(await page.locator('.os-status').count(), 1, 'the status bar');
     expectEqual(await page.locator('.os-desktop[data-wallpaper]').count(), 1, 'the wallpaper');
-    for (const href of ['/Store', '/Apps', '/Backups', '/Settings']) {
-      expectEqual(await page.locator(`.os-dock a[data-window="${href}"]`).count(), 1, href + ' in the dock');
+    // by their keys: Settings leads to Settings, Updates while an update waits (its address changes, its key does not)
+    for (const key of ['s:store', 's:apps', 's:backups', 's:settings']) {
+      expectEqual(await page.locator(`.os-dock a[data-dock-key="${key}"]`).count(), 1, key + ' in the dock');
     }
     for (const href of ['/Jobs', '/Tasks', '/People']) {
       expectEqual(await page.locator(`.os-grid .os-app[data-window="${href}"]`).count(), 1, href + ' on the screen');
@@ -357,11 +358,13 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.evaluate(() => localStorage.removeItem('matos.os.geo.e2e-legacy'));
   });
   await check('several windows: the bar moves one, an edge sizes it, a click brings one to the front, the edge of the screen takes a half', async () => {
+    // no window of an earlier section: one that fills the screen behind keeps the taskbar (any window that fills the screen does), and this starts from the floating dock
     await page.goto(BASE + '/');
-    await page.evaluate(() => { Object.keys(localStorage).filter(k => k.startsWith('matos.os.geo.')).forEach(k => localStorage.removeItem(k)); });
+    await page.evaluate(() => { sessionStorage.removeItem('matos.os.windows'); Object.keys(localStorage).filter(k => k.startsWith('matos.os.geo.')).forEach(k => localStorage.removeItem(k)); });
+    await page.reload();
     await page.click('.os-dock a[data-window="/Store"]');
     await titled('Store');
-    await page.click('.os-dock a[data-window="/Settings"]');
+    await page.click('.os-dock a[data-dock-key="s:settings"]');
     await titled('Settings');
     expectEqual(await windows(), 2, 'two windows side by side');
     const store = await box('.os-window:not(.is-active)');
@@ -395,7 +398,9 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.dblclick('.os-window.is-active .os-window__bar', { position: { x: 300, y: 20 } });
     const full = await box('.os-window.is-active');
     expectEqual([full[0], full[2]], [0, 1360], 'as wide as the screen');
-    expectTrue(full[1] + full[3] < (await box('.os-dock'))[1], 'above the dock');
+    // filling the screen turns the dock into the taskbar, and the window reaches down to it (not under it)
+    expectTrue(await page.evaluate(() => document.body.classList.contains('os-taskbar')), 'the dock is the taskbar');
+    expectTrue(full[1] + full[3] <= (await box('.os-dock'))[1], 'down to the taskbar, not under it');
     await page.dblclick('.os-window.is-active .os-window__bar', { position: { x: 300, y: 20 } });
     expectEqual(await box('.os-window.is-active'), store, 'its own place again');
 
@@ -435,7 +440,8 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.click('#os-brand-menu [data-os-do="desktop"]');
     await page.waitForFunction(() => [...document.querySelectorAll('.os-window')].every(w => w.hidden));
     expectEqual(new URL(page.url()).hash, '', 'the desktop: the address is the home screen');
-    expectEqual(await page.locator('.is-running').count(), 4, 'the three apps still run (Activity on the screen and in the dock)');
+    // the screen and the dock (the drawer All apps, once filled, marks them too)
+    expectEqual(await page.locator('.os-grid .is-running, .os-dock .is-running').count(), 4, 'the three apps still run (Activity on the screen and in the dock)');
 
     await page.locator('.os-dock__win').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Close all 3 windows' }).click();
@@ -2385,16 +2391,20 @@ async function notifications(signedIn, modes) {
       const id = after.items[0].id;
 
       await page.reload({ waitUntil: 'networkidle' });
-      const count = page.locator('[data-os-bell] [data-os-bell-count]');
-      expectTrue(await count.isVisible(), 'the bell shows a number');
-      expectEqual(await count.innerText(), after.unread > 99 ? '99+' : String(after.unread), 'the bell counts the unread ones');
-      expectTrue(/unread/.test(await page.locator('[data-os-bell]').getAttribute('aria-label')), 'the bell says it in words');
+      // A phone has no status bar and so no bell (the phone shows its own clock): the number is on the app MatOS in the dock, whose panel has the rest.
+      const phone = mode === 'phone';
+      const count = page.locator(phone ? '.os-dock__app--matos [data-os-bell-count]' : '[data-os-bell] [data-os-bell-count]');
+      expectTrue(await count.isVisible(), phone ? 'the app MatOS shows a number' : 'the bell shows a number');
+      expectEqual(await count.innerText(), after.unread > 99 ? '99+' : String(after.unread), 'it counts the unread ones');
+      if (!phone) {
+        expectTrue(/unread/.test(await page.locator('[data-os-bell]').getAttribute('aria-label')), 'the bell says it in words');
 
-      // The bell opens the center in a window.
-      await page.click('[data-os-bell]');
-      const frame = page.frameLocator('.os-window.is-active iframe');
-      await frame.locator(`[data-notification="${id}"]`).waitFor({ timeout: 15000 });
-      expectEqual(await frame.locator(`[data-notification="${id}"].is-unread`).count(), 1, 'unread in the center');
+        // The bell opens the center in a window.
+        await page.click('[data-os-bell]');
+        const frame = page.frameLocator('.os-window.is-active iframe');
+        await frame.locator(`[data-notification="${id}"]`).waitFor({ timeout: 15000 });
+        expectEqual(await frame.locator(`[data-notification="${id}"].is-unread`).count(), 1, 'unread in the center');
+      }
 
       // The page itself: one h1, no sideways scroll, no inline style.
       await page.goto(BASE + '/Notifications', { waitUntil: 'networkidle' });
@@ -4172,7 +4182,7 @@ async function homeAppMenus(page, signedIn) {
     await page.click('#os-brand-menu [data-os-do="desktop"]');
     await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length === 0);
     expectTrue(await page.locator('[data-os-appmenu]').isHidden(), 'the desktop in front has no menus');
-    await page.locator('.os-dock [data-win-id], .os-dock [data-window="/Settings"]').first().click();
+    await page.locator('.os-dock [data-win-id], .os-dock [data-dock-key="s:settings"]').first().click();
     await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length === 4);
     await page.click('.os-status__brand');
     await page.click('#os-brand-menu [data-os-do="close-all"]');
