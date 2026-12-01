@@ -24,6 +24,7 @@ public sealed class AppPaths
         CatalogPath = Path.Combine(dataPath, "catalog");
         BuilderPath = Path.Combine(dataPath, "builder");
         BuilderCatalogPath = Path.Combine(BuilderPath, "catalog");
+        SourcesPath = Path.Combine(dataPath, "sources");
         DatabasePath = Path.Combine(dataPath, "matos.db");
     }
 
@@ -51,6 +52,9 @@ public sealed class AppPaths
     /// <summary>The catalog entries of the apps built here (<c>made-&lt;slug&gt;.yml</c>), the third source of the catalog.</summary>
     public string BuilderCatalogPath { get; }
 
+    /// <summary>The fetched app sources (docs/ARCHITECTURE.md "App sources"): <c>sources/&lt;id&gt;/repo</c> with the files of the last good fetch.</summary>
+    public string SourcesPath { get; }
+
     public string DatabasePath { get; }
 
     public string SqliteConnectionString => $"Data Source={DatabasePath}";
@@ -58,6 +62,12 @@ public sealed class AppPaths
     public string AppFolder(string slug) => Path.Combine(AppsPath, slug);
 
     public string BackupFolder(string slug) => Path.Combine(BackupsPath, slug);
+
+    /// <summary>The folder of one app source: <c>repo</c> (the files the catalog reads) and, while a fetch runs, <c>next</c>.</summary>
+    public string SourceFolder(long id) => Path.Combine(SourcesPath, id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>The files of the last good fetch of an app source.</summary>
+    public string SourceRepo(long id) => Path.Combine(SourceFolder(id), "repo");
 
     /// <summary>Creates the data directories if they do not yet exist.</summary>
     public void EnsureCreated()

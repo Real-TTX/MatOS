@@ -4,8 +4,9 @@ An app in the store is a normal **`docker compose` file** with one extra top-lev
 `x-*` keys, so the same file also runs with plain `docker compose up`.
 
 Built-in entries live in [`src/MatOS.Core/Catalog/apps`](../src/MatOS.Core/Catalog/apps) and are embedded in the
-image. Your own entries go to **`/data/catalog/*.yml`** (the data volume); use **Store → Reload catalog** to pick them up.
+image. Your own entries go to **`/data/catalog/*.yml`** (the data volume); use **Settings → Store → Read the catalog again** to pick them up.
 A file with the same `id` as a built-in entry **replaces** it, and a file that cannot be parsed is skipped and logged.
+Entries can also come from a **Git repository** added as an app source in *Settings → Store* (see "App sources" below).
 The apps of the **App Builder** are a third source, `/data/builder/catalog/made-<slug>.yml`, written by MatOS (docs/ARCHITECTURE.md "The App Builder"): their entries
 are marked `madeHere: true` and their ids start with `made-`; an entry so marked anywhere else, or one without the mark in that folder, is skipped. The store does not
 list them: they are installed and changed from the builder.
@@ -138,6 +139,42 @@ Pictures of a built-in entry are WebP files, at most 1280 px wide, in `src/MatOS
 `CatalogTests` checks that every icon and picture is there and that every Mat app has one to six. Categories in use: Productivity, Files, Media, Communication,
 Business, Finance, Developer, Fun, Monitoring, Tools, Websites, System.
 
+## App sources
+
+A Git repository of entries, yours or someone else's, added in **Settings → Store → Add a source** (docs/ARCHITECTURE.md "App sources"): its https address, a branch
+(empty: the default one), the folder of the entries (empty: the root) and, for a private repository, an access token. MatOS fetches it when it is added, on *Fetch now*
+and once a day; its apps show in the store with the name of the source as a pill. GitHub, GitLab, Bitbucket, Gitea, Forgejo and Codeberg work (MatOS reads the
+branch through git's HTTP protocol and downloads the host's archive of that commit).
+
+**One app**: a `matos.yml` in the folder. **Many apps**: `*.yml` entries in the folder (a YAML file without an `x-matos` block, such as a workflow, is not an entry),
+or one folder per app with its `matos.yml`, one level down. The icon (`icon`) and the pictures (`screenshots[].src`) are files of the repository **relative to the
+entry** (`../shared/logo.svg` works as long as it stays in the repository; svg, png, webp, jpg, gif), or https addresses. Only these files and the entries are kept of
+a fetch. A minimal repository:
+
+```
+my-apps/                     # https://github.com/me/my-apps, folder: apps
+  README.md
+  apps/
+    wiki/
+      matos.yml              # x-matos: { id: wiki, name: Wiki, icon: icon.svg, screenshots: [{ src: home.webp, caption: The start page }], ui: ... }
+      icon.svg
+      home.webp
+    notes.yml                # x-matos: { id: notes, name: Notes, icon: ../icons/notes.png, ... }
+  icons/
+    notes.png
+```
+
+The rules of a source:
+
+- **Its apps are `third-party`**, whatever their `state` says (only the official store keeps the states of its entries).
+- **It never replaces an entry before it**: an id of the built-in catalog, of an engine, of your own files or of a source added earlier stays as it is, and the source
+  lists the conflict. Change the id of the entry, or put a copy into `/data/catalog` to replace a built-in app on purpose.
+- **It offers apps only**: `core: true`, the role of an engine (`proxy`, `ddns`, `docker`, `identity`, `mail`, `ai`), a `provision`, `madeHere` and ids starting with `made-`
+  are refused.
+- An entry that cannot be parsed, a picture that is not there and every refusal are listed on the page of the source with the file and why; the other entries are offered.
+- An app installed from a source keeps it (its page names it) and gets the changes of its entry with the next fetch. Adding a source says it plainly: its apps run with
+  access to this computer's Docker, so add only repositories whose makers you trust.
+
 ## App states
 
 Every app has a `state`; the store shows it as a pill and filters by it, and the README lists every built-in app with it (`AppStateTests` keeps the table in step
@@ -151,7 +188,7 @@ with the catalog: run the tests with `MATOS_WRITE_README=1` after a change). The
 | `preview` | announced only (its image is not published): the store does not install it |
 | `third-party` | not a Mat app: it runs as its maker built it; where it can, the entry connects it to the one sign-in and the mail (see "Apps of other makers") |
 
-Every built-in entry names its state (a unit test checks); an entry in `/data/catalog` (or of Mattiverse) without one is `beta`. An unknown state is an error of the entry.
+Every built-in entry names its state (a unit test checks); an entry in `/data/catalog` (or of Mattiverse) without one is `beta`; an app of a source is `third-party` ("App sources"). An unknown state is an error of the entry.
 `stateNote` is one sentence on one line: what is missing for the next state (for an integrated app, what it does).
 
 ## The platform contract and what an app uses

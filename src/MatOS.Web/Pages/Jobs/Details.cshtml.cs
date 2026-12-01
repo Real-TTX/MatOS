@@ -60,6 +60,7 @@ public class DetailsModel : PageModel
                 JobKind.Provision => $"{name} is set up.",
                 JobKind.Files => "The files are done.",
                 JobKind.Volume => "The volume is copied.",
+                JobKind.Source => "The source is fetched: its apps are in the store.",
                 _ => "Done.",
             };
         }

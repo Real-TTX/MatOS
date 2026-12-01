@@ -43,7 +43,7 @@ public class SystemModel : PageModel
         Engine = await _runtime.GetEngineInfoAsync(ct);
         SelfContainer = await _docker.GetSelfContainerNameAsync(ct);
         CatalogTotal = _catalog.GetAll().Count;
-        CatalogCustom = _catalog.GetAll().Count(a => !a.BuiltIn);
+        CatalogCustom = _catalog.GetAll().Count(a => !a.BuiltIn && !a.MadeHere);
         ProxyActive = await _proxy.IsActiveAsync(ct);
     }
 }

@@ -29,8 +29,11 @@ public static partial class CatalogParser
         public CatalogApp? LegacyMeta { get; set; }
     }
 
-    /// <summary>Parses one file. Throws <see cref="FormatException"/> with a readable message when it is not a valid entry.</summary>
-    public static CatalogApp Parse(string yaml, string source)
+    /// <summary>
+    /// Parses one file. Throws <see cref="FormatException"/> with a readable message when it is not a valid entry. <paramref name="filesBesideEntry"/>: an entry of an
+    /// app source (docs/ARCHITECTURE.md "App sources"), whose pictures are files of its repository, relative to the entry (<see cref="Sources.SourceFolder"/> finds them).
+    /// </summary>
+    public static CatalogApp Parse(string yaml, string source, bool filesBesideEntry = false)
     {
         Document document;
         try
@@ -54,7 +57,7 @@ public static partial class CatalogParser
         }
 
         ReadState(app, source);
-        ReadScreenshots(app, source);
+        ReadScreenshots(app, source, filesBesideEntry);
         app.ComposeYaml = yaml;
         app.Source = source;
         ReadServices(app, yaml, source);
@@ -183,14 +186,20 @@ public static partial class CatalogParser
     }
 
     /// <summary>The pictures of the store page: a file below <c>wwwroot/img/store/</c> (no way out of it) or an https address, each with a caption.</summary>
-    private static void ReadScreenshots(CatalogApp app, string source)
+    private static void ReadScreenshots(CatalogApp app, string source, bool filesBesideEntry)
     {
         app.Screenshots ??= new List<CatalogScreenshot>();
         foreach (var shot in app.Screenshots)
         {
             shot.Src = shot.Src?.Trim() ?? string.Empty;
             shot.Caption = shot.Caption?.Trim() ?? string.Empty;
-            if (!shot.IsUrl && !ScreenshotRegex().IsMatch(shot.Src))
+            var https = shot.Src.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+            if (filesBesideEntry && !https && !Sources.SourceFolder.IsRelativeFile(shot.Src))
+            {
+                throw new FormatException($"{source}: screenshots: '{shot.Src}' is neither a picture of the repository beside the entry (like screenshots/home.webp) nor an https address.");
+            }
+
+            if (!filesBesideEntry && !https && !ScreenshotRegex().IsMatch(shot.Src))
             {
                 throw new FormatException($"{source}: screenshots: '{shot.Src}' is neither a picture below img/store (like app/home.webp) nor an https address.");
             }

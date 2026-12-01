@@ -112,6 +112,7 @@ public static class Navigation
                     new("Address", "/Settings/Address", null),
                     new("Engines", "/Settings/Engines", null),
                     new("Nodes", "/Settings/Nodes", null),
+                    new("Store", "/Settings/Store", null),
                     new("Updates", "/Settings/Updates", null, updateNotice is not null ? new NavBadge(string.Empty, "accent", updateNotice) : null),
                     new("System", "/Settings/System", null),
                     new("Setup wizard", "/Wizard", null),

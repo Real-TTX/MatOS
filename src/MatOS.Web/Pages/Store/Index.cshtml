@@ -70,7 +70,11 @@
                         {
                             <span class="mat-pill mat-pill--accent mat-pill--plain">Recommended</span>
                         }
-                        @if (!app.BuiltIn)
+                        @if (app.SourceName is { } sourceName)
+                        {
+                            <span class="mat-pill mat-pill--plain" data-tip="From the app source @sourceName" data-store-source>@sourceName</span>
+                        }
+                        else if (app.IsOwn)
                         {
                             <span class="mat-pill mat-pill--plain">Your own</span>
                         }
@@ -203,11 +207,11 @@
     <summary>Add an app of your own<icon name="chevron-down" class="mat-accordion__chev" /></summary>
     <div class="mat-accordion__body mat-stack">
         <p class="mat-muted">
-            An app of the store is a compose file with an <code>x-matos</code> block. Put yours into <code>/data/catalog</code> and read the catalog again:
-            it shows up here, marked as your own.
+            An app of the store is a compose file with an <code>x-matos</code> block. Put yours into <code>/data/catalog</code>, or add a Git repository of
+            catalog entries as an app source: its apps show up here with its name. Both are in Settings, Store.
         </p>
-        <form method="post" asp-page-handler="Reload">
-            <button type="submit" class="mat-btn mat-btn--secondary"><icon name="refresh" /><span>Read the catalog again</span></button>
-        </form>
+        <div class="mat-actions">
+            <a class="mat-btn mat-btn--secondary" href="/Settings/Store"><icon name="git" /><span>Sources of the store</span></a>
+        </div>
     </div>
 </details>

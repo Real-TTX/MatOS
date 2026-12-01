@@ -208,6 +208,8 @@ public sealed partial class AppService
             Name = name,
             Role = catalog.Role,
             IsCore = catalog.Core,
+            SourceId = catalog.SourceId,
+            SourceName = catalog.SourceName,
             ProjectName = _files.ProjectName(slug!),
             UiService = catalog.Ui?.Service,
             UiPort = catalog.Ui?.Port,

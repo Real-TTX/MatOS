@@ -1,25 +1,29 @@
-using System.Reflection;
 using MatOS.Core.Configuration;
+using MatOS.Core.Sources;
 using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Catalog;
 
 /// <summary>
-/// The app catalog: the built-in entries (embedded <c>catalog/*.yml</c>) plus any <c>*.yml</c> the user drops into
-/// <c>/data/catalog</c>. A user file with the same <c>id</c> replaces the built-in entry, so an app definition can be
-/// adjusted without rebuilding MatOS. Registered as a singleton; <see cref="Reload"/> picks up new files.
+/// The app catalog, in layers: the built-in entries (embedded <c>catalog/*.yml</c>), then any <c>*.yml</c> the user drops into <c>/data/catalog</c> (a file
+/// with the same <c>id</c> replaces the built-in entry, so an app definition can be adjusted without rebuilding MatOS), then the app sources in their order
+/// (docs/ARCHITECTURE.md "App sources": an entry of a source never replaces one before it, its conflict is listed on the source), then the App Builder's.
+/// Registered as a singleton; <see cref="Reload"/> picks up new files.
 /// </summary>
 public sealed class CatalogService
 {
     private readonly AppPaths _paths;
     private readonly ILogger<CatalogService> _logger;
+    private readonly CatalogSourceList? _sources;
     private readonly object _gate = new();
     private IReadOnlyList<CatalogApp>? _apps;
+    private Dictionary<long, SourceReport> _reports = new();
 
-    public CatalogService(AppPaths paths, ILogger<CatalogService> logger)
+    public CatalogService(AppPaths paths, ILogger<CatalogService> logger, CatalogSourceList? sources = null)
     {
         _paths = paths;
         _logger = logger;
+        _sources = sources;
     }
 
     public IReadOnlyList<CatalogApp> GetAll()
@@ -42,6 +46,16 @@ public sealed class CatalogService
 
     public IReadOnlyList<string> GetCategories()
         => GetAll().Where(a => a.Role == AppRoles.App).Select(a => a.Category).Distinct().Order().ToList();
+
+    /// <summary>What the catalog made of an app source: its apps and the problems of its files; null for a source that is off or not read.</summary>
+    public SourceReport? ReportOf(long sourceId)
+    {
+        GetAll();
+        lock (_gate)
+        {
+            return _reports.GetValueOrDefault(sourceId);
+        }
+    }
 
     public void Reload()
     {
@@ -70,6 +84,28 @@ public sealed class CatalogService
                 TryAdd(apps, File.ReadAllText(file), file, builtIn: false);
             }
         }
+
+        // The app sources, the first one first: an id that is there already stays (docs/ARCHITECTURE.md "App sources").
+        var reports = new Dictionary<long, SourceReport>();
+        foreach (var source in _sources?.Read() ?? [])
+        {
+            try
+            {
+                var scan = SourceFolder.Scan(source, _paths.SourceRepo(source.Id));
+                var added = SourceFolder.Merge(apps, scan);
+                reports[source.Id] = new SourceReport(source.Id, added, scan.Problems);
+                foreach (var problem in scan.Problems)
+                {
+                    _logger.LogWarning("App source {Source}: {File}: {Message}", source.Name, problem.File, problem.Message);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                reports[source.Id] = new SourceReport(source.Id, [], [new SourceProblem("/", "Its files could not be read: " + ex.Message)]);
+            }
+        }
+
+        _reports = reports;
 
         // The apps built here (docs/ARCHITECTURE.md "The App Builder"): their ids are made-<slug>, so they never replace an entry of the store.
         if (Directory.Exists(_paths.BuilderCatalogPath))

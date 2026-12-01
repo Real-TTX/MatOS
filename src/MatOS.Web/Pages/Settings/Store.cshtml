@@ -1,0 +1,103 @@
+@page
+@model MatOS.Web.Pages.Settings.StoreModel
+@{
+    ViewData["Title"] = "Store";
+    ViewData["PageSub"] = "Where the apps of the store come from: MatOS's own catalog, your files and the repositories you add.";
+    ViewData["Crumbs"] = Crumbs.Of(("Settings", "/Settings"), ("Store", null));
+    ViewData["Width"] = "narrow";
+    var busy = Model.Sources.Any(s => s.Fetching);
+}
+
+@{
+    ViewData["AppMenu"] = new MatOS.Core.Integrations.AppMenu("Store",
+    [
+        MatOS.Core.Integrations.AppMenuItem.Link("Add a source…", "/Settings/Source"),
+        Model.Sources.Count > 0 ? MatOS.Core.Integrations.AppMenuItem.Run("Fetch all now", "fetch-sources") : new MatOS.Core.Integrations.AppMenuItem { Hidden = true },
+        MatOS.Core.Integrations.AppMenuItem.Run("Read the catalog again", "reload-catalog"),
+        MatOS.Core.Integrations.AppMenuItem.Line,
+        MatOS.Core.Integrations.AppMenuItem.Link("Open the store", "/Store"),
+    ]);
+}
+<partial name="_SettingsTabs" model="@("store")" />
+
+@* docs/ARCHITECTURE.md "App sources": the catalog in its layers, in the order they win an id. *@
+<div class="mat-stack" data-sources @(busy ? "data-autorefresh=4000" : "")>
+    <section class="mat-stack mat-stack--sm" aria-labelledby="store-catalogs">
+        <h2 class="mat-itemlist__header" id="store-catalogs">Catalogs</h2>
+        <ul class="mat-itemlist mat-itemlist--inset mat-itemlist--lines-inset mv-facts" aria-labelledby="store-catalogs">
+            <li class="mat-item" data-source-row="built-in">
+                <a class="mat-item__main" href="/Store">
+                    <span class="mat-item__lead"><icon name="box" /></span>
+                    <span class="mat-item__body">
+                        <span class="mat-item__title">Built into MatOS</span>
+                        <span class="mat-item__text">@(Model.BuiltInCount == 1 ? "1 app" : $"{Model.BuiltInCount} apps") · made and checked for MatOS</span>
+                    </span>
+                    <span class="mat-item__end"><span class="mat-pill mat-pill--plain">Fixed</span><icon name="chevron-right" /></span>
+                </a>
+            </li>
+            <li class="mat-item mat-item--wrap" data-source-row="own">
+                <div class="mat-item__main">
+                    <span class="mat-item__lead"><icon name="folder" /></span>
+                    <span class="mat-item__body">
+                        <span class="mat-item__title">Your own files</span>
+                        <span class="mat-item__text">@(Model.OwnCount == 1 ? "1 app" : $"{Model.OwnCount} apps") · <span class="mat-mono">@Model.OwnFolder</span></span>
+                    </span>
+                    <span class="mat-item__end"><span class="mat-pill mat-pill--plain">Fixed</span></span>
+                </div>
+            </li>
+        </ul>
+    </section>
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="store-sources">
+        <h2 class="mat-itemlist__header" id="store-sources">App sources</h2>
+        @if (Model.Sources.Count == 0)
+        {
+            <div class="mat-empty">
+                <span class="mat-empty__icon"><icon name="git" /></span>
+                <div class="mat-empty__title">No app source yet</div>
+                <p>An app source is a Git repository with catalog entries, yours or someone else's: its apps show in the store with its name, and their updates come with its next fetch.</p>
+                <a class="mat-btn mat-btn--primary" href="/Settings/Source"><icon name="plus" /><span>Add a source</span></a>
+            </div>
+        }
+        else
+        {
+            <ul class="mat-itemlist mat-itemlist--inset mat-itemlist--lines-inset mv-facts" aria-labelledby="store-sources">
+                @foreach (var view in Model.Sources)
+                {
+                    var (state, pill) = StoreModel.StateOf(view);
+                    <li class="mat-item" data-source-row="@view.Source.Name">
+                        <a class="mat-item__main" href="/Settings/Source?id=@view.Source.Id">
+                            <span class="mat-item__lead"><icon name="git" /></span>
+                            <span class="mat-item__body">
+                                <span class="mat-item__title">@view.Source.Name</span>
+                                <span class="mat-item__text">@StoreModel.LineOf(view)</span>
+                            </span>
+                            <span class="mat-item__end"><span class="@pill" data-source-state>@state</span><icon name="chevron-right" /></span>
+                        </a>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <div class="mat-actions">
+        @if (Model.Sources.Count > 0)
+        {
+            <a class="mat-btn mat-btn--primary" href="/Settings/Source"><icon name="plus" /><span>Add a source</span></a>
+            <form method="post" asp-page-handler="FetchAll">
+                <button type="submit" class="mat-btn mat-btn--secondary" data-app-command="fetch-sources"><icon name="download" /><span>Fetch all now</span></button>
+            </form>
+        }
+        <form method="post" asp-page-handler="Reload">
+            <button type="submit" class="mat-btn mat-btn--secondary" data-app-command="reload-catalog"><icon name="refresh" /><span>Read the catalog again</span></button>
+        </form>
+    </div>
+</div>
+
+<details class="mat-collapse mv-details">
+    <summary><span>How the store is made</span><span class="mat-accordion__chev" aria-hidden="true"><icon name="chevron-down" /></span></summary>
+    <div class="mat-accordion__body mat-stack">
+        <p class="mat-muted">An app of the store is a compose file with an <code>x-matos</code> block. MatOS's own entries come first; a file of yours in <span class="mat-mono">@Model.OwnFolder</span> with the same id replaces one (read the catalog again after a change). Then come the sources, the first one added first: an app of a source never replaces one before it, and the source lists the conflict.</p>
+        <p class="mat-muted">A source is fetched when it is added, with Fetch now and once a day. An app installed from it gets its updates with the next fetch. Its apps run with access to this computer's Docker like every app: add only repositories whose makers you trust.</p>
+    </div>
+</details>

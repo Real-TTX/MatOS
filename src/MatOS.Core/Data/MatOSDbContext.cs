@@ -32,6 +32,7 @@ public class MatOSDbContext : DbContext
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<BuiltApp> BuiltApps => Set<BuiltApp>();
     public DbSet<BuiltVersion> BuiltVersions => Set<BuiltVersion>();
+    public DbSet<AppSource> AppSources => Set<AppSource>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -86,6 +87,7 @@ public class MatOSDbContext : DbContext
             e.Property(x => x.StatusMessage).HasMaxLength(1000);
             e.Property(x => x.Engine).HasMaxLength(16).IsRequired();
             e.Property(x => x.ComposeSha).HasMaxLength(64);
+            e.Property(x => x.SourceName).HasMaxLength(60);
             // The slug is the compose project key and the folder name; reusable after a soft delete.
             e.HasIndex(x => x.Slug).IsUnique().HasFilter("\"UpdateState\" <> 0");
             e.HasIndex(x => x.CatalogId);
@@ -195,6 +197,20 @@ public class MatOSDbContext : DbContext
             e.Ignore(x => x.Switches);
             e.HasIndex(x => x.Slug).IsUnique();
             e.HasMany(x => x.Versions).WithOne(v => v.BuiltApp).HasForeignKey(v => v.BuiltAppId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<AppSource>(e =>
+        {
+            e.ToTable("AppSource");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Url).HasMaxLength(500).IsRequired();
+            e.Property(x => x.Branch).HasMaxLength(200);
+            e.Property(x => x.Path).HasMaxLength(300);
+            e.Property(x => x.Commit).HasMaxLength(64);
+            e.Property(x => x.FetchedBranch).HasMaxLength(200);
+            e.Property(x => x.FetchError).HasMaxLength(2000);
             e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);
         });
 
