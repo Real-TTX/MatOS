@@ -31,6 +31,27 @@
 
   html.classList.add('mv-in-window');
 
+  // The page leaves for the next one (a link, a form, Back): the home screen shows a thin bar under the bar of the window until the next one has loaded
+  // (js/os.js, "a window that loads"). Not for a download (a link with download, or one of the addresses that send a file), which leaves nothing to load.
+  var downloading = false;
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    downloading = !!a && (a.hasAttribute('download') || /(?:[?&]handler=Download|\/download\b|\/api\/files\/download)/i.test(a.getAttribute('href') || ''));
+  }, true);
+  window.addEventListener('beforeunload', function () {
+    if (downloading) { downloading = false; return; }
+    try { window.top.postMessage({ type: 'mv-loading' }, location.origin); } catch (err) { /* the home screen went away */ }
+  });
+  // An app in Apps/Open (the frame #app-frame of another address): its Reload, and the moment it has loaded again.
+  document.addEventListener('click', function (e) {
+    if (e.target && e.target.closest && e.target.closest('[data-frame-reload]')) { window.top.postMessage({ type: 'mv-loading' }, location.origin); }
+  });
+  var watchApp = function () {
+    var appFrame = document.querySelector('iframe[data-app-menu-relay]');
+    if (appFrame) { appFrame.addEventListener('load', function () { window.top.postMessage({ type: 'mv-loading', on: false }, location.origin); }); }
+  };
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', watchApp); } else { watchApp(); }
+
   document.addEventListener('click', function (e) {
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a || e.defaultPrevented || a.target === '_blank' || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) { return; }
