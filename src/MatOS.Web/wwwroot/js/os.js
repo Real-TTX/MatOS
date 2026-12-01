@@ -672,7 +672,7 @@
     else if (b.hasAttribute('data-win-menu')) {
       // the menus of the window on a phone: the click must not reach the document, which closes the menus
       e.stopPropagation();
-      if (barOpen && barOpen.w === w && barOpen.index < 0) { closeMenus(); } else { closeMenus(); openWindowMenu(w, b); }
+      if (barOpen && barOpen.w === w && barOpen.index < 0) { closeMenus(); } else { closeMenus(); openWindowMenus(w, b); }
     }
   });
   layer.addEventListener('dblclick', function (e) {
@@ -2497,15 +2497,16 @@
   }
 
   // The entries of an app: open it here or in a tab, always in a tab, its quick actions, its details and settings in MatOS.
-  function appEntries(menu, el) {
+  // withWindows: the menu has the entries of its windows above (windowEntries): showing it and a new tab are there already.
+  function appEntries(menu, el, withWindows) {
     var name = el.getAttribute('data-title') || '';
     var tab = el.getAttribute('data-tab') || '';
     var key = el.getAttribute('data-app-key');
     var target = el.getAttribute('data-window');
     var has = windowOf(target);
-    menu.appendChild(item('monitor', has ? 'Show its window' : 'Open', { run: function () { open(target, { source: el, title: name }); } }));
+    if (!withWindows) { menu.appendChild(item('monitor', has ? 'Show its window' : 'Open', { run: function () { open(target, { source: el, title: name }); } })); }
     if (has) { menu.appendChild(item('plus', 'New window', { run: function () { open(target, { source: el, title: name, fresh: true }); } })); }
-    menu.appendChild(item('external', 'Open in a new tab', { run: function () { window.open(tab || target, '_blank', 'noopener'); } }));
+    if (!withWindows) { menu.appendChild(item('external', 'Open in a new tab', { run: function () { window.open(tab || target, '_blank', 'noopener'); } })); }
     if (key && tab) {
       var inTab = !prefersWindow(el);
       menu.appendChild(item('check', 'Always open in a new tab', {
@@ -2651,6 +2652,31 @@
     showMenu(menu, x, y);
   }
 
+  // The windows an icon has open (the owner's wish of 2026-12-01: "a right click on an open app's icon: close it, its menu, to the front, full screen"): the
+  // windows of its app (data-window is the app of a window), on the home screen, in the dock and the taskbar and in the drawer, like the dock of a Mac.
+  function windowsOfIcon(el) {
+    var app = el && el.getAttribute ? el.getAttribute('data-window') : null;
+    return app ? wins.filter(function (w) { return w.app === app && !w.leaving; }) : [];
+  }
+  // What the buttons of its window do, at the top of the menu of an icon: the window in front among them (else the first) is the one meant. before: what
+  // happens first (the drawer goes).
+  function windowEntries(menu, list, before) {
+    var w = list.filter(function (o) { return o === active(); })[0] || list[0];
+    var act = function (fn) { return function () { if (before) { before(); } fn(); }; };
+    heading(menu, list.length > 1 ? list.length + ' windows' : 'Window');
+    if (w.min || w !== active()) { menu.appendChild(item('monitor', w.min ? 'Show' : 'Bring to the front', { run: act(function () { show(w); }) })); }
+    if (!w.min) { menu.appendChild(item('minus', 'Minimize', { run: act(function () { minimize(w); }) })); }
+    if (!phone.matches) { menu.appendChild(item(w.mode === 'max' ? 'restore' : 'plus', w.mode === 'max' ? 'Restore' : 'Fill the screen', { run: act(function () { setMode(w, 'max'); }) })); }
+    menu.appendChild(item('refresh', 'Reload', { run: act(function () { reloadWindow(w); }) }));
+    menu.appendChild(item('external', 'Open in a new tab', { run: act(function () { windowInTab(w); }) }));
+    if (list.length > 1) {
+      menu.appendChild(item('x', 'Close all ' + list.length + ' windows', { run: act(function () { list.slice().forEach(close); }) }));
+    } else {
+      menu.appendChild(item('x', 'Close window', { run: act(function () { close(w); }) }));
+    }
+    sep(menu);
+  }
+
   var appSelector = '.os-app[data-window], .os-dock__app[data-window]';
   function openMenuFor(target, x, y) {
     var bar = target.closest('.os-window__bar');
@@ -2669,8 +2695,10 @@
     var sub = isApp ? (el.getAttribute('data-sub') || (el.getAttribute('title') ? el.getAttribute('title').split(' · ').slice(1).join(' · ') : 'MatOS')) : el.classList.contains('os-folderbtn') ? 'Folder' : 'Widget';
     if (fixed(el)) { sub = 'MatOS'; }
     var menu = newMenu(name, pic, sub);
+    var open = isApp ? windowsOfIcon(el) : [];
+    if (open.length) { windowEntries(menu, open); }
     if (isApp) {
-      appEntries(menu, el);
+      appEntries(menu, el, open.length > 0);
     } else if (el.hasAttribute('data-os-center')) {
       menu.appendChild(item('monitor', 'Open', { run: function () { openCenter(); } }));
     } else if (el.classList.contains('os-folderbtn')) {
@@ -3039,6 +3067,9 @@
     var pic = $('.os-app__icon > .mv-appicon, .os-app__icon > .os-ico', entry);
     var sub = where === 'page' ? 'On the home screen' : where === 'folder' ? 'In a folder' : kept ? 'In the Dock' : 'Not on the home screen';
     var menu = newMenu(titleOf(entry), pic, sub);
+    // its windows first (the drawer goes, so the window is seen)
+    var open = windowsOfIcon(entry);
+    if (open.length) { windowEntries(menu, open, function () { closeDrawer('quick'); }); }
     if (el && where === 'off') { menu.appendChild(item('plus', 'Add to home screen', { run: function () { addFromDrawer(el); } })); }
     if (el && where !== 'off') { menu.appendChild(item('home', 'Show on the home screen', { run: function () { showFromDrawer(el); } })); }
     // MatOS itself: it opens its panel, and stays in the dock
@@ -3055,7 +3086,7 @@
       }));
     }
     sep(menu);
-    appEntries(menu, entry);
+    appEntries(menu, entry, open.length > 0);
     showMenu(menu, x, y);
   }
 
@@ -3600,7 +3631,7 @@
   }
 
   // On a phone: the menu button of the window opens all of its menus as one list, each under its name (a submenu as its entries under its own name).
-  function openWindowMenu(w, btn) {
+  function openWindowMenus(w, btn) {
     if (!w.menus || !w.menus.length) { return; }
     var menu = newMenu(null);
     menu.id = 'os-bar-menu';
