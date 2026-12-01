@@ -423,6 +423,28 @@ public static partial class UpdateScreen
         return next < 0 ? log[from..] : log[from..(next + 1)];
     }
 
+    /// <summary>
+    /// Of the night (<see cref="AutoUpdate.JobTitle"/>) and *Update all* (<see cref="UpdateAll.JobTitle"/>), both with the parts this computer and MatOS: the one
+    /// that runs; else the one that waits (it runs next); else the newer of the two. A job that waits behind a running one is never taken for it: the screen
+    /// would read an empty log and miss the restart of the one that runs.
+    /// </summary>
+    public static UpdateJobInfo? Sequence(UpdateJobInfo? night, UpdateJobInfo? all)
+    {
+        if (night is null || all is null)
+        {
+            return night ?? all;
+        }
+
+        static int Rank(UpdateJobInfo job) => job.Status switch { JobStatus.Running => 0, JobStatus.Queued => 1, _ => 2 };
+        var (n, a) = (Rank(night), Rank(all));
+        if (n != a)
+        {
+            return n < a ? night : all;
+        }
+
+        return night.Id > all.Id ? night : all;
+    }
+
     /// <summary>The steps with the one <paramref name="current"/> running, those before it done.</summary>
     private static List<UpdateStep> Steps(string[] ids, string[] labels, string current)
     {
