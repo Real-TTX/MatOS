@@ -88,7 +88,7 @@ public sealed class BuilderAi
     public async Task<AiSettings> ConnectAsync(Action<string> log, bool renew, CancellationToken ct)
     {
         var provider = await ProviderAsync(ct)
-            ?? throw new InvalidOperationException("The App Builder writes with the AI of MatAi, and no installed app provides it (ai.openai). Install MatAi from the store, give it a model, then try again.");
+            ?? throw new InvalidOperationException("The App Builder writes with the AI of MatAi, and no installed app provides it (ai.openai). Install MatAi (Settings, Engines), give it a model, then try again.");
 
         var stored = renew ? new Dictionary<string, string>() : await StoredAsync(ct);
         if (!renew && AiSettings.Of(stored) is { } kept && stored.GetValueOrDefault(ProviderKey) == provider.Slug)

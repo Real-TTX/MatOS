@@ -19,14 +19,14 @@ x-matos:
   tagline: Notes for the family
   description: A longer text for the install page.
   category: Productivity      # groups the store
-  role: app                   # app | proxy | ddns | docker | identity | mail  (the role of an engine: Matcad, Matddns, MatDock, MatIdentity, MatSMTP)
+  role: app                   # app | proxy | ddns | docker | identity | mail | ai  (the role of an engine: Matcad, Matddns, MatDock, MatIdentity, MatSMTP, MatAi)
   icon: wiki.svg              # a file below wwwroot/img/apps/, an https URL, or leave out for a generated tile
   homepage: https://example.com/wiki
   screenshots:                # optional: the pictures of its page in the store (a file below wwwroot/img/store, or an https URL in an entry of your own)
     - src: wiki/home.webp
       caption: The start page   # what it shows, in a few words: its alt text and the line under it
   recommended: false          # offered first in the store (infrastructure roles only)
-  core: false                 # true for the five engines: installed by the wizard, cannot be uninstalled
+  core: false                 # true for the six engines: installed by the wizard, cannot be uninstalled
   state: beta                 # integrated | beta | alpha | preview | third-party: how far the app is along in MatOS (see "App states")
   stateNote: Not yet tested end to end through MatOS.   # optional, one sentence: what is missing for the next state
   signInNote: You sign in with your MatOS account.     # optional, one sentence: what the one sign-in means when the app asks for a password of its own afterwards
@@ -103,7 +103,8 @@ volumes:
 - A catalog entry with `provision: matcad` (or `matddns`, `matdock`, `matidentity`, `matsmtp`) connects the engine after the install; other provisioners are C# classes
   implementing `IAppProvisioner`. An engine also needs its API key as a generated, hidden variable (`MATCAD_API_KEY`, `MATDDNS_API_KEY`,
   `MATDOCK_API_KEY`, `MATSMTP_API_KEY`; MatIdentity uses `MAT_API_KEY`) that the compose file passes to the container the way the engine expects it (see [ENGINES.md](ENGINES.md)).
-  The five engines are `core: true` (the wizard installs them, the app list cannot remove them); `EngineIds.All` names them in the order they are installed.
+  The six engines are `core: true` (the wizard installs them, the app list cannot remove them); `EngineIds.All` names them in the order they are installed. MatAi
+  has no provisioner and no key of its own for MatOS: MatOS reaches it through the platform contract (`platform: true`, `MAT_API_KEY`) like any app.
 
 ## Data folders
 

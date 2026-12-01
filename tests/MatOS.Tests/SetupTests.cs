@@ -140,16 +140,13 @@ public class SetupTests
 
     // ------------------------------------------------------------------ the steps "Set up MatOS" queues
 
-    /// <summary>A catalog where every app has <paramref name="state"/> (<see cref="SetupPlan.FirstSteps"/> asks it for MatAi).</summary>
+    /// <summary>A catalog where every app has <paramref name="state"/> (<see cref="SetupPlan.Shown"/> asks it for the line of an app of an older run).</summary>
     private static Func<string, CatalogApp?> CatalogWith(string state) => id => new CatalogApp { Id = id, Name = id, State = state };
-
-    /// <summary>A catalog where MatAi installs (beta): the first start brings it.</summary>
-    private static readonly Func<string, CatalogApp?> Beta = CatalogWith(AppStates.Beta);
 
     /// <summary>Both phases as <c>SetupService.BeginAsync</c> and <c>ContinueAsync</c> plan them: the first engines, then the rest without them.</summary>
     private static IReadOnlyList<PlannedStep> BothPhases(SetupChoices choices, bool handOver = false)
     {
-        var first = SetupPlan.FirstSteps(new HashSet<string>(), Beta, choices.Engines.ToHashSet());
+        var first = SetupPlan.FirstSteps(new HashSet<string>(), choices.Engines.ToHashSet());
         var already = first.Select(s => s.Key).ToHashSet();
         return first.Concat(SetupPlan.Steps(choices, new HashSet<string>(), handOver, already)).ToList();
     }
@@ -159,7 +156,7 @@ public class SetupTests
     {
         var steps = BothPhases(Choices(Reach.Free, "anna"));
         Assert.Equal(
-            ["engine:matdock", "engine:matsmtp", "app:matai", "engine:matcad", "engine:matidentity", "connect", "address", "reach", "selfcheck"],
+            ["engine:matdock", "engine:matsmtp", "engine:matai", "engine:matcad", "engine:matidentity", "connect", "address", "reach", "selfcheck"],
             steps.Select(s => s.Key));
         Assert.Equal(
             ["App manager (MatDock)", "Mail (MatSMTP)", "AI for your apps (MatAi)", "Web addresses and HTTPS (Matcad)", "One sign-in for all apps (MatIdentity)",
@@ -182,7 +179,7 @@ public class SetupTests
     public void What_is_there_already_is_not_installed_again_but_connected()
     {
         var steps = SetupPlan.Steps(Choices(Reach.Home), new HashSet<string> { EngineIds.MatDock, "matfile" });
-        Assert.Equal(["engine:matcad", "engine:matidentity", "engine:matsmtp", "connect", "selfcheck"], steps.Select(s => s.Key));
+        Assert.Equal(["engine:matcad", "engine:matidentity", "engine:matsmtp", "engine:matai", "connect", "selfcheck"], steps.Select(s => s.Key));
         Assert.Equal("Connect what was there already", steps.Single(s => s.Key == SetupPlan.ConnectKey).Label);
         Assert.DoesNotContain(steps, s => s.Kind == SetupPlan.AddressKind);
     }
@@ -192,7 +189,7 @@ public class SetupTests
     {
         var steps = SetupPlan.Steps(Choices(Reach.Free, "anna"), new HashSet<string>(), handOver: true);
         Assert.Equal(
-            ["engine:matdock", "engine:matcad", "engine:matidentity", "engine:matsmtp", "signin", "address", "reach", "selfcheck"],
+            ["engine:matdock", "engine:matcad", "engine:matidentity", "engine:matsmtp", "engine:matai", "signin", "address", "reach", "selfcheck"],
             steps.Select(s => s.Key));
         Assert.Equal(SetupPlan.SignInKind, steps.Single(s => s.Key == SetupPlan.SignInKey).Kind);
         Assert.DoesNotContain(SetupPlan.Steps(Choices(Reach.Home), new HashSet<string>()), s => s.Kind == SetupPlan.SignInKind);
@@ -225,7 +222,7 @@ public class SetupTests
     [Fact]
     public void EnginesFor_free_and_home_have_Matcad_but_no_Matddns()
     {
-        string[] expected = [EngineIds.MatDock, EngineIds.Matcad, EngineIds.MatIdentity, EngineIds.MatSmtp];
+        string[] expected = [EngineIds.MatDock, EngineIds.Matcad, EngineIds.MatIdentity, EngineIds.MatSmtp, EngineIds.MatAi];
         Assert.Equal(expected, SetupPlan.EnginesFor(Reach.Free, null, null));
         Assert.Equal(expected, SetupPlan.EnginesFor(Reach.Home, null, null));
 
@@ -249,7 +246,7 @@ public class SetupTests
         var engines = SetupPlan.EnginesFor(Reach.Domain, provider, ipMode);
         Assert.Equal(matddns, engines.Contains(EngineIds.Matddns));
 
-        // Always the rest, in the order they are installed (MatDock first, MatSMTP last).
+        // Always the rest, in the order they are installed (MatDock first, MatAi last).
         Assert.Equal(EngineIds.All.Where(e => matddns || e != EngineIds.Matddns), engines);
     }
 
@@ -425,11 +422,11 @@ public class SetupTests
         // phase 1 and WizardCompleted false: /Setup/Choose and the Setup widget stay on the choices, so the person can correct the answer.
         var config = new SystemConfig
         {
-            Setup = new SetupRun { Phase = 1, Steps = Planned(SetupPlan.FirstSteps(new HashSet<string>(), Beta)) },
+            Setup = new SetupRun { Phase = 1, Steps = Planned(SetupPlan.FirstSteps(new HashSet<string>())) },
         };
         Assert.False(SetupPlan.Continued(config.Setup));
         Assert.False(config.WizardCompleted);
-        Assert.Equal(["engine:matdock", "engine:matsmtp", "app:matai"], config.Setup.Steps.Select(s => s.Key));
+        Assert.Equal(["engine:matdock", "engine:matsmtp", "engine:matai"], config.Setup.Steps.Select(s => s.Key));
 
         // Once the way is confirmed (phase 2), and for a run stored before the phases existed (its Phase defaults to 2), the progress screen takes over.
         Assert.True(SetupPlan.Continued(new SetupRun { Phase = 2 }));
@@ -457,7 +454,7 @@ public class SetupTests
         var steps = Planned(BothPhases(Choices(Reach.Free, "anna"), handOver: true));
         var keys = SetupPlan.Dependents(steps, "engine:matdock").Select(s => s.Key).ToList();
         Assert.Equal(
-            ["engine:matsmtp", "app:matai", "engine:matcad", "engine:matidentity", "connect", "signin", "address", "reach", "selfcheck"],
+            ["engine:matsmtp", "engine:matai", "engine:matcad", "engine:matidentity", "connect", "signin", "address", "reach", "selfcheck"],
             keys);
 
         // The order of the plan, the line itself left out, and only what follows from it.
@@ -521,36 +518,23 @@ public class SetupTests
     public void The_first_steps_are_MatDock_then_MatSMTP_then_MatAi()
     {
         var none = new HashSet<string>();
-        Assert.Equal(["engine:matdock", "engine:matsmtp", "app:matai"], SetupPlan.FirstSteps(none, Beta).Select(s => s.Key));
-        Assert.Equal(["App manager (MatDock)", "Mail (MatSMTP)", "AI for your apps (MatAi)"], SetupPlan.FirstSteps(none, Beta).Select(s => s.Label));
-        Assert.Equal(["engine:matsmtp", "app:matai"], SetupPlan.FirstSteps(new HashSet<string> { EngineIds.MatDock }, Beta).Select(s => s.Key));
-        // The choice names engines: MatDock is always one of them, and MatAi is an app of the first start, chosen or not.
-        Assert.Equal(["engine:matdock", "app:matai"], SetupPlan.FirstSteps(none, Beta, new HashSet<string> { EngineIds.MatDock }).Select(s => s.Key));
-        Assert.Equal(["engine:matdock", "app:matai"], SetupPlan.FirstSteps(none, Beta, new HashSet<string>()).Select(s => s.Key));
-        Assert.Empty(SetupPlan.FirstSteps(new HashSet<string> { EngineIds.MatDock, EngineIds.MatSmtp, SetupPlan.MatAi }, Beta));
+        Assert.Equal(["engine:matdock", "engine:matsmtp", "engine:matai"], SetupPlan.FirstSteps(none).Select(s => s.Key));
+        Assert.Equal(["App manager (MatDock)", "Mail (MatSMTP)", "AI for your apps (MatAi)"], SetupPlan.FirstSteps(none).Select(s => s.Label));
+        Assert.All(SetupPlan.FirstSteps(none), s => Assert.Equal(SetupPlan.EngineKind, s.Kind));
+        Assert.Equal(["engine:matsmtp", "engine:matai"], SetupPlan.FirstSteps(new HashSet<string> { EngineIds.MatDock }).Select(s => s.Key));
+        // The choice names engines: MatDock is always one of them, the others only when chosen.
+        Assert.Equal(["engine:matdock"], SetupPlan.FirstSteps(none, new HashSet<string> { EngineIds.MatDock }).Select(s => s.Key));
+        Assert.Equal(["engine:matdock", "engine:matai"], SetupPlan.FirstSteps(none, new HashSet<string> { EngineIds.MatAi }).Select(s => s.Key));
+        Assert.Empty(SetupPlan.FirstSteps(new HashSet<string> { EngineIds.MatDock, EngineIds.MatSmtp, EngineIds.MatAi }));
     }
 
     [Fact]
-    public void MatAi_as_a_preview_is_no_line_of_the_first_start()
+    public void The_first_engines_keep_the_order_of_installing()
     {
-        // The release of 2026-11-29 queued "Install MatAi" while its entry was a preview: AppService refused it, and the first start ended with "Almost there".
-        var none = new HashSet<string>();
-        Assert.Equal(["engine:matdock", "engine:matsmtp"], SetupPlan.FirstSteps(none, CatalogWith(AppStates.Preview)).Select(s => s.Key));
-        Assert.Empty(SetupPlan.StartAppsOf(CatalogWith(AppStates.Preview)));
-
-        // Beta (and integrated, alpha) installs: the line is there. Neither a third-party entry nor one the catalog does not have comes by itself.
-        Assert.Equal(["engine:matdock", "engine:matsmtp", "app:matai"], SetupPlan.FirstSteps(none, CatalogWith(AppStates.Beta)).Select(s => s.Key));
-        Assert.Equal([SetupPlan.MatAi], SetupPlan.StartAppsOf(CatalogWith(AppStates.Integrated)));
-        Assert.Equal([SetupPlan.MatAi], SetupPlan.StartAppsOf(CatalogWith(AppStates.Alpha)));
-        Assert.Empty(SetupPlan.StartAppsOf(CatalogWith(AppStates.ThirdParty)));
-        Assert.Empty(SetupPlan.StartAppsOf(_ => null));
+        Assert.Equal(EngineIds.All.Where(SetupPlan.FirstEngines.Contains), SetupPlan.FirstEngines);
+        Assert.Equal(EngineIds.MatDock, SetupPlan.FirstEngines[0]);
+        Assert.All(SetupPlan.FirstEngines, e => Assert.True(EngineIds.IsEngine(e), e));
         Assert.False(SetupPlan.CanStart(null));
-
-        // The shipped catalog decides: MatAi is a line exactly when its entry installs (it is a preview while its image is not published).
-        var catalog = CatalogTests.CreateCatalog();
-        var matai = catalog.Get(SetupPlan.MatAi);
-        Assert.NotNull(matai);
-        Assert.Equal(SetupPlan.CanStart(matai), SetupPlan.FirstSteps(none, catalog.Get).Any(s => s.Key == SetupPlan.AppKey(SetupPlan.MatAi)));
     }
 
     [Fact]
@@ -585,25 +569,45 @@ public class SetupTests
     }
 
     [Fact]
-    public void MatAi_is_an_app_of_the_first_start_not_an_engine()
+    public void MatAi_is_an_engine_of_the_first_start()
     {
-        // Installed like MatSMTP while the person answers the next screen, but removable: nothing of MatOS needs it.
-        var line = SetupPlan.FirstSteps(new HashSet<string>(), Beta).Single(s => s.CatalogId == SetupPlan.MatAi);
-        Assert.Equal(SetupPlan.AppKind, line.Kind);
-        Assert.Equal(SetupPlan.AppKey(SetupPlan.MatAi), line.Key);
-        Assert.False(EngineIds.IsEngine(SetupPlan.MatAi));
+        // Installed like MatSMTP while the person answers the next screen, as an engine: a fixed part of MatOS, the last in the order.
+        var line = SetupPlan.FirstSteps(new HashSet<string>()).Single(s => s.CatalogId == EngineIds.MatAi);
+        Assert.Equal(SetupPlan.EngineKind, line.Kind);
+        Assert.Equal(SetupPlan.EngineKey(EngineIds.MatAi), line.Key);
+        Assert.True(EngineIds.IsEngine(EngineIds.MatAi));
         Assert.Equal(["engine:matdock"], SetupPlan.NeedsOf(line.Key, line.Kind));
-        Assert.NotEmpty(SetupPlan.EngineDoes(SetupPlan.MatAi));
+        Assert.Equal("AI for your apps (MatAi)", SetupPlan.EngineLabel(EngineIds.MatAi));
+        Assert.NotEmpty(SetupPlan.EngineDoes(EngineIds.MatAi));
 
-        // In the catalog, an app of the store (not core) that provides ai.openai: the connection of the engines gives it its sign-in and address.
-        var matai = CatalogTests.CreateCatalog().Get(SetupPlan.MatAi);
-        Assert.NotNull(matai);
-        Assert.False(matai.Core);
+        // Every way to the apps has it, and connecting the engines waits for it.
+        Assert.All(Reach.All, r => Assert.Contains(EngineIds.MatAi, Choices(r).Engines));
+        Assert.Contains("engine:matai", SetupPlan.NeedsOf(SetupPlan.ConnectKey, SetupPlan.ConnectKind));
 
         // The phase 2 lines do not install it again.
-        var steps = SetupPlan.Steps(Choices(Reach.Home), new HashSet<string> { EngineIds.MatDock, EngineIds.MatSmtp, SetupPlan.MatAi },
-            already: new HashSet<string> { "engine:matdock", "engine:matsmtp", "app:matai" });
-        Assert.DoesNotContain(steps, s => s.CatalogId == SetupPlan.MatAi);
+        var steps = SetupPlan.Steps(Choices(Reach.Home), new HashSet<string> { EngineIds.MatDock, EngineIds.MatSmtp },
+            already: new HashSet<string> { "engine:matdock", "engine:matsmtp", "engine:matai" });
+        Assert.DoesNotContain(steps, s => s.CatalogId == EngineIds.MatAi);
+    }
+
+    [Fact]
+    public void A_run_that_queued_MatAi_as_an_app_gets_no_second_line_of_it()
+    {
+        // A MatOS before MatAi was an engine queued app:matai in phase 1; its job may still run (not installed yet) or have failed. Phase 2 of the new MatOS adds
+        // no engine:matai beside it: the old line installs it (its Try again too), and the engines it connects count it.
+        var already = new HashSet<string> { "engine:matdock", "engine:matsmtp", "app:matai" };
+        var steps = SetupPlan.Steps(Choices(Reach.Home), new HashSet<string> { EngineIds.MatDock, EngineIds.MatSmtp }, already: already);
+        Assert.DoesNotContain(steps, s => s.CatalogId == EngineIds.MatAi);
+        Assert.Equal(["engine:matcad", "engine:matidentity", "connect", "selfcheck"], steps.Select(s => s.Key));
+        Assert.Equal("Connect the engines to each other", steps.Single(s => s.Key == SetupPlan.ConnectKey).Label);
+
+        // Installed meanwhile: it is not "what was there already" either.
+        var done = SetupPlan.Steps(Choices(Reach.Home), new HashSet<string> { EngineIds.MatDock, EngineIds.MatSmtp, EngineIds.MatAi }, already: already);
+        Assert.Equal("Connect the engines to each other", done.Single(s => s.Key == SetupPlan.ConnectKey).Label);
+
+        // Its old line still installs it after the first engine, and stays on the progress screen while its entry installs (Try again works).
+        Assert.Equal(["engine:matdock"], SetupPlan.NeedsOf("app:matai", SetupPlan.AppKind));
+        Assert.Equal(EngineIds.MatAi, SetupPlan.CatalogIdOf("app:matai"));
     }
 
     [Fact]
@@ -613,8 +617,9 @@ public class SetupTests
         var already = new HashSet<string> { "engine:matdock", "engine:matsmtp" };
         var steps = SetupPlan.Steps(Choices(Reach.Home), installed, already: already);
 
+        // A run of phase 1 without MatAi (before it was a line at all, or left out as a preview): phase 2 brings it, the last engine.
         Assert.DoesNotContain(steps, s => s.Key is "engine:matdock" or "engine:matsmtp");
-        Assert.Equal(["engine:matcad", "engine:matidentity", "connect", "selfcheck"], steps.Select(s => s.Key));
+        Assert.Equal(["engine:matcad", "engine:matidentity", "engine:matai", "connect", "selfcheck"], steps.Select(s => s.Key));
         Assert.Equal("Connect the engines to each other", steps.Single(s => s.Key == SetupPlan.ConnectKey).Label);
         Assert.Equal(SetupPlan.SelfCheckKey, steps[^1].Key);
         Assert.Equal(SetupPlan.SelfCheckLabel(Reach.Home), steps[^1].Label);

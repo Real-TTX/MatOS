@@ -35,11 +35,12 @@ public class MailTests
     // ------------------------------------------------------------------ the engines
 
     [Fact]
-    public void The_five_engines_are_installed_MatDock_first_and_MatSMTP_after_MatIdentity()
+    public void The_six_engines_are_installed_MatDock_first_MatSMTP_after_MatIdentity_and_MatAi_last()
     {
-        Assert.Equal(["matdock", "matcad", "matddns", "matidentity", "matsmtp"], EngineIds.All);
+        Assert.Equal(["matdock", "matcad", "matddns", "matidentity", "matsmtp", "matai"], EngineIds.All);
         Assert.True(EngineIds.IsEngine("matsmtp"));
         Assert.True(EngineIds.IsEngine("matidentity"));
+        Assert.True(EngineIds.IsEngine("matai"));
         Assert.False(EngineIds.IsEngine("matsplit"));
         Assert.False(EngineIds.IsEngine(null));
         Assert.Equal(EngineIds.MatIdentity, MatIdentityClient.CatalogIdValue);
@@ -47,7 +48,7 @@ public class MailTests
     }
 
     [Fact]
-    public void Every_engine_is_a_core_entry_of_the_catalog_with_a_provisioner_and_an_icon()
+    public void Every_engine_is_a_core_entry_of_the_catalog_with_its_provisioner_and_an_icon()
     {
         var catalog = CreateCatalog();
         foreach (var id in EngineIds.All)
@@ -55,7 +56,8 @@ public class MailTests
             var app = catalog.Get(id);
             Assert.NotNull(app);
             Assert.True(app.Core, $"{id}: core");
-            Assert.Equal(id, app.Provision);
+            // MatAi has no REST client in MatOS and needs no setup after its install: the broker binds it through its /api like any app.
+            Assert.Equal(id == EngineIds.MatAi ? null : id, app.Provision);
             Assert.Equal(id + ".svg", app.Icon);
         }
 

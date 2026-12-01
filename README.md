@@ -8,9 +8,9 @@
 
 MatOS is a home screen for your server, like the one on your phone: widgets on a wallpaper, your apps as icons, a dock,
 and windows for everything else. Pick an app in the store and MatOS installs it, gives it an address, keeps it up to date and backs it up.
-Underneath, five programs do the real work and keep their own part of the configuration: [MatDock](https://github.com/Real-TTX/MatDock) (stacks, backups),
+Underneath, six programs do the real work and keep their own part of the configuration: [MatDock](https://github.com/Real-TTX/MatDock) (stacks, backups),
 [Matcad](https://github.com/Real-TTX/Matcad) (addresses, HTTPS), [Matddns](https://github.com/Real-TTX/Matddns) (DNS records),
-[MatIdentity](https://github.com/Real-TTX/MatIdentity) (one sign-in) and [MatSMTP](https://github.com/Real-TTX/MatSMTP) (the mail of all apps).
+[MatIdentity](https://github.com/Real-TTX/MatIdentity) (one sign-in) [MatSMTP](https://github.com/Real-TTX/MatSMTP) (the mail of all apps) and [MatAi](https://github.com/Real-TTX/MatAi) (the AI of all apps).
 They live in the folder *System*; open one and you see what MatOS set up there.
 
 </div>
@@ -54,7 +54,7 @@ you can edit it there, and MatOS keeps your change when it updates the app.
 
 **First start**, and the **setup wizard** to change it later
 - One calm assistant: Welcome (is this computer ready?), your account, how you reach your apps (a free address `<name>.my.mattiverse.de`, your own domain, or only at home), one button, and a live progress screen with *Try again*
-- Installs its **engines** by itself: MatDock, Matcad, MatIdentity (one sign-in) and MatSMTP (the mail of all apps), and Matddns when your own domain needs an address updater; which ones follows from your answers
+- Installs its **engines** by itself: MatDock, Matcad, MatIdentity (one sign-in), MatSMTP (the mail of all apps) and MatAi (the AI of all apps), and Matddns when your own domain needs an address updater; which ones follows from your answers
 - The account of the first start is the one sign-in afterwards: MatIdentity gets the same e-mail and password
 - A short tour of the home screen on the first visit
 - Your **domain** and your **DNS provider** (Cloudflare, Hetzner, Netcup), asked once: Matcad gets one wildcard certificate through the
@@ -255,7 +255,7 @@ the addresses, the engines and the DNS account. It warns when a port it needs is
 ## Quick start
 
 MatOS is for people who do not want to deal with Docker: you start **one** container, and MatOS sets up everything else itself (its
-five engines, then your apps). One command; the Docker socket is how MatOS installs and manages your apps.
+six engines, then your apps). One command; the Docker socket is how MatOS installs and manages your apps.
 
 ```bash
 docker run -d --name matos --restart unless-stopped -p 8030:8030 \
@@ -583,7 +583,7 @@ GitHub Action, which also builds the multi-arch image (`amd64`, `arm64`).
 | Stack edited in MatDock survives an update | ✅ |
 | Single sign-on through MatIdentity (installed and wired by MatOS: the apps and MatOS itself) | ✅ |
 | Mail through MatSMTP (installed by the first start; a relay user and the `MATSMTP_*` variables for every app that sends mail) | ✅ (the apps still have to read the variables) |
-| AI through MatAi (installed by the first start as an app; a client and the `MATAI_*` variables for every app that consumes `ai.openai`) | ✅ in MatOS; no app consumes `ai.openai` yet |
+| AI through MatAi (an engine since 2026-12-01, installed by the first start; a client and the `MATAI_*` variables for every app that consumes `ai.openai`) | ✅ in MatOS; no app consumes `ai.openai` yet |
 | Apps that describe themselves (platform contract): the tab Manage with their tiles, settings and buttons | ✅ |
 | The engines inside a window (`MAT_FRAME_ANCESTORS`, MatPlatform 1.5.0) | ✅ in MatOS; the engines on their `feature/frame-ancestors` branches, in their images with the next release |
 | Apps that connect themselves (bindings) and bring their own icons, widgets and menu entries (contract 2, MatPlatform 2.0) | ✅ MatOffice and MatDrive; the engines move onto the bindings next |

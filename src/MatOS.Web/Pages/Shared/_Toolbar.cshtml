@@ -29,6 +29,15 @@
         }
     }
 
+    void Links()
+    {
+        foreach (var link in Model.Links)
+        {
+            <a class="mat-btn mat-btn--ghost mat-toolbar__btn" href="@link.Href">
+                @Ui.Icon(link.Icon)<span>@link.Label</span>@if (link.Count is > 0) { <span class="mat-badge">@link.Count</span> }
+            </a>
+        }
+    }
 }
 
 <div class="mat-toolbar" role="toolbar" aria-label="@Model.Label tools">
@@ -42,7 +51,7 @@
         <span class="mat-toolbar__spacer"></span>
         <span class="mat-toolbar__info" aria-live="polite">@count</span>
         <div class="mat-toolbar__end">
-            @{ FilterAndSort(); }
+            @{ FilterAndSort(); Links(); }
         </div>
     }
     else
@@ -54,6 +63,7 @@
 
         <span class="mat-toolbar__spacer"></span>
         <span class="mat-toolbar__info" aria-live="polite">@count</span>
+        Links();
     }
 </div>
 

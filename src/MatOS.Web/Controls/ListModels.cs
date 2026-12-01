@@ -9,6 +9,9 @@ public sealed record FilterField(string Name, string Label, IReadOnlyList<Filter
 
 public sealed record SortOption(string Value, string Label);
 
+/// <summary>A link at the right end of a toolbar: its words, where it leads, its icon of the sprite and, where it tells something, a count.</summary>
+public sealed record ToolbarLink(string Label, string Href, string Icon, int? Count = null);
+
 /// <summary>
 /// Everything the toolbar partial needs (<c>_Toolbar</c>). Filter and sort are buttons that open a dialog, and so is the search, unless <see cref="SearchField"/> puts
 /// the search into the toolbar as a field with the dialog buttons at the right end (rule LIST-03). All their fields
@@ -48,6 +51,9 @@ public sealed class ToolbarModel
     public int Matching { get; init; }
 
     public string Noun { get; init; } = "items";
+
+    /// <summary>Links at the right end of the toolbar, after Filter and Sort (the Store: Installed). Each is a button that leads to another page.</summary>
+    public IReadOnlyList<ToolbarLink> Links { get; init; } = [];
 
     /// <summary>Query values that are neither search, filter nor sort (for example the id of an app) and must survive an "Apply".</summary>
     public IReadOnlyDictionary<string, string?> Keep { get; init; } = new Dictionary<string, string?>();

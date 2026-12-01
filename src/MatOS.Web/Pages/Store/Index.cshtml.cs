@@ -116,6 +116,8 @@ public class IndexModel : PageModel
             Search = q,
             SearchPlaceholder = "Search apps",
             SearchField = true,
+            // What is installed has its own place, the app Apps: the Store leads there at the top right, like the store of a phone.
+            Links = [new ToolbarLink("Installed", "/Apps", "apps", Installed.Values.Sum(i => i.Count))],
             Filters =
             [
                 new FilterField("category", "Category", categories.Select(c => new FilterOption(c, c)).ToList(), category),

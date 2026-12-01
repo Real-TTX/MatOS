@@ -220,6 +220,9 @@ public sealed class WizardSelection
 
     /// <summary>Catalog id of the mail relay (<c>matsmtp</c>), or <c>null</c>.</summary>
     public string? MailAppId { get; set; }
+
+    /// <summary>Catalog id of the AI of the apps (<c>matai</c>), or <c>null</c> (also on a MatOS set up before MatAi was an engine).</summary>
+    public string? AiAppId { get; set; }
 }
 
 public sealed class BackupDefaults

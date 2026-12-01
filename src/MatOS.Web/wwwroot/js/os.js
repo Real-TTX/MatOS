@@ -334,18 +334,19 @@
     } catch (e) { /* private mode */ }
   }
 
-  // The taskbar (the owner's wish of 2026-11-30, the taskbar of Windows 11 the model): while the window in front fills the screen the dock is a flat bar along
+  // The taskbar (the owner's wish of 2026-11-30, the taskbar of Windows 11 the model): while a window fills the screen (any, not only the one in front) the dock is a flat bar along
   // the bottom edge (body.os-taskbar, css/os.css draws both forms and the change), and every window that fills the screen reaches down to it. Not on a phone,
   // where every window fills the screen over the dock. The windows that fill the screen take the new bottom: at once for the bar (its height is known), and
   // once the dock is back for the floating dock (its place is measured).
   function taskbarHeight() { return parseFloat(getComputedStyle(body).getPropertyValue('--os-taskbar-h')) || 54; }
   var taskbarTimer = null;
   function updateTaskbar() {
-    var top = active();
-    var on = !!top && top.mode === 'max' && !phone.matches;
+    // Any window that fills the screen and is not put away keeps the bar, not only the one in front: opening a second app over it does not take the bar away.
+    var on = !phone.matches && wins.some(function (w) { return w.mode === 'max' && !w.min && !w.leaving; });
     if (body.classList.contains('os-taskbar') === on) { return; }
     body.classList.toggle('os-taskbar', on);
-    var settle = function () { wins.forEach(function (w) { if (w.mode === 'max' && !w.leaving) { place(w, !w.min && !restoring); } }); };
+    // a window on a half takes the new bottom too: with the bar staying for a window behind it, a half beside or over it reaches down to the bar
+    var settle = function () { wins.forEach(function (w) { if ((w.mode === 'max' || w.mode === 'left' || w.mode === 'right') && !w.leaving) { place(w, !w.min && !restoring); } }); };
     clearTimeout(taskbarTimer);
     if (on) { settle(); } else { taskbarTimer = setTimeout(settle, reduced ? 0 : 360); }
   }
