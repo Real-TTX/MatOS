@@ -970,7 +970,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-dock__all:hover { transform: none; }
 }
 
-/* ---- The taskbar: while the window in front fills the screen, the dock turns into a flat bar along the bottom edge (js/os.js updateTaskbar: .os-taskbar) ----
+/* ---- The taskbar: while a window fills the screen (any that is not put away, not only the one in front), the dock turns into a flat bar along the bottom edge (js/os.js updateTaskbar: .os-taskbar) ----
    The shape and place of the taskbar of Windows 11, in the shell's own look: the glass of the whole width, no gap to the edge, square, lower than the dock with
    its margin, the icons in the middle and smaller, a short bar under an app with a window (a longer one in the accent for the window in front). The window then
    fills everything down to it (--os-taskbar-h). On a large screen only: on a phone every window fills the screen over the dock and has its own bar to go home.

@@ -1013,7 +1013,7 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
 - **Everything is an app.** The parts of MatOS (`Support/Launcher.cs`): Activity and Users on the screen, Store, Apps, Backups and Settings in the dock as it comes (a user gets
   Apps and the account); each of them, and each engine, is in *All apps* and can be put on the screen or into the dock. An installed app opens in a new tab by default (its own address); its menu (a right click, a long press) opens it in the window instead
   (`/Apps/Open`, which falls back to a button when the app forbids a frame) and can make that its default in this browser (localStorage).
-- **The engines are part of the system**, not apps between the others: a widget with the five and their state (from Docker), and the folder *System* with them as apps.
+- **The engines are part of the system**, not apps between the others: a widget with the six and their state (from Docker), and the folder *System* with them as apps.
   An engine opens its own window in MatOS (`/Engines?id=`, `Support/EngineOverview.cs`): its state and version (its API), what it keeps for MatOS and which of
   your apps it serves (a stack, a route, a DNS record, the sign-in, a relay user), and its own pages: **here in the window** when the engine lets MatOS frame it,
   else in a new tab. An engine allows the addresses in `MAT_FRAME_ANCESTORS` (MatDesign docs/PLATFORM.md, "Shown inside another app"), which MatOS fills before
@@ -1109,7 +1109,7 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     copies of the app things of the home screen (their `data-home-key`, icon, `data-window` and menu), painted when it opens, so it is always as the home screen is
     and needs no list of its own. It opens from the button in the dock (left of the apps kept there; the grid of dots of a phone, drawn in `os.css`), a swipe up on the
     home screen (touch), the search above the dock (what is typed goes on in the drawer's search), and *All apps* in the menu of MatOS and of the screen. It slides up as
-    a sheet of glass over the veiled screen (no motion with `prefers-reduced-motion`) and closes with Escape (a search with text is cleared first), a swipe down from
+    a sheet of glass over the veiled screen (on a phone it fills the whole screen, without a grip, clear of the phone's clock) (no motion with `prefers-reduced-motion`) and closes with Escape (a search with text is cleared first), a swipe down from
     the top of its grid or its head, a click beside the apps (the veil, the sheet around the grid, below the last row), Back (opening it is a step of the tab's
     history with the same address; closing it otherwise takes that step back), and when an app opens from it. The keys: down from the search into the grid, the
     arrows in it (one app holds the Tab), up from the first row back to the search, Enter in the search opens the first app; Tab stays in the drawer.
@@ -1186,8 +1186,8 @@ A system app (an app of the home screen and of All apps, `s:builder` in `Support
 it into an image and installs it like an app of the store, and the person keeps prompting on it ("add a field", "make the list sortable"). Every prompt is a new
 **version** with its diff, and any earlier version can be taken back. The pieces and who does what:
 
-- **All AI goes through MatAi.** MatOS consumes `ai.openai` itself, as the consumer `matos`, like it consumes `mail.smtp` for its mail (`Builder/BuilderAi`:
-  `PUT /api/bindings/ai.openai/matos` at the installed app that provides it, the values `MATAI_URL`, `MATAI_KEY`, `MATAI_MODEL` kept protected in `system.json`).
+- **All AI goes through MatAi.** MatOS consumes `ai.openai` itself, as the consumer `matos-builder` (`BuilderAi.Consumer`), like it consumes `mail.smtp` for its mail (`Builder/BuilderAi`:
+  `PUT /api/bindings/ai.openai/matos-builder` at the installed app that provides it, the values `MATAI_URL`, `MATAI_KEY`, `MATAI_MODEL` kept protected in `system.json`).
   MatOS never calls a provider of a model; without an app that provides `ai.openai` (MatAi, an engine since 2026-12-01, "MatAi") the builder says to set MatAi up
   (`/Engines?id=matai`). Which model and provider (an API key, the
   ChatGPT account, Ollama) is MatAi's business: its routing policies see the requests with the tag `app-builder`.

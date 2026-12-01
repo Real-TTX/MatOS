@@ -345,7 +345,8 @@
     var on = !phone.matches && wins.some(function (w) { return w.mode === 'max' && !w.min && !w.leaving; });
     if (body.classList.contains('os-taskbar') === on) { return; }
     body.classList.toggle('os-taskbar', on);
-    var settle = function () { wins.forEach(function (w) { if (w.mode === 'max' && !w.leaving) { place(w, !w.min && !restoring); } }); };
+    // a window on a half takes the new bottom too: with the bar staying for a window behind it, a half beside or over it reaches down to the bar
+    var settle = function () { wins.forEach(function (w) { if ((w.mode === 'max' || w.mode === 'left' || w.mode === 'right') && !w.leaving) { place(w, !w.min && !restoring); } }); };
     clearTimeout(taskbarTimer);
     if (on) { settle(); } else { taskbarTimer = setTimeout(settle, reduced ? 0 : 360); }
   }

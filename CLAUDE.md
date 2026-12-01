@@ -13,7 +13,7 @@ consumes `ai.openai`, docs/ARCHITECTURE.md "MatAi"). `EngineIds.All` names them 
 (MatDock first, MatSMTP after MatIdentity, MatAi last); all are `core: true`. MatOS calls their REST APIs (`docs/ENGINES.md`; MatAi has none of its own: MatOS reaches it
 through the platform contract, its `/api` and the bindings); the wizard
 installs them and asks once for the domain and the DNS account. They are fixed parts, not options. Every app is a compose project.
-The **App Builder** (`/Builder`, a system app in the folder System) writes apps with the AI of MatAi (MatOS consumes `ai.openai` itself), builds them into images
+The **App Builder** (`/Builder`, a system app of the home screen: All apps, a page, the dock; `s:builder` in `Support/Launcher.cs`) writes apps with the AI of MatAi (MatOS consumes `ai.openai` itself), builds them into images
 and installs them like store apps; its instructions are files in `src/MatOS.Core/Builder/Instructions` (docs/ARCHITECTURE.md "The App Builder").
 
 Stack: ASP.NET Core on **.NET 10**, C#, **Razor Pages** + TagHelper controls, EF Core + **SQLite**, the `docker` CLI against the mounted

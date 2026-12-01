@@ -292,7 +292,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     expectEqual(await page.locator('.os-engines .os-engine').count(), 6, 'the six engines in their widget');
     await page.click('[data-os-folder="os-folder-system"]');
     expectTrue(await page.locator('#os-folder-system').isVisible(), 'the folder opens');
-    expectEqual(await page.locator('#os-folder-system .os-app[href^="/Engines?id="]').count(), 5, 'the engines are its apps');
+    expectEqual(await page.locator('#os-folder-system .os-app[href^="/Engines?id="]').count(), 6, 'the engines are its apps');
     await page.keyboard.press('Escape');
     expectTrue(!(await page.locator('#os-folder-system').isVisible()), 'Escape closes it');
   });
@@ -3478,8 +3478,9 @@ async function homeMenuDockFolders(page, signedIn) {
         await p.keyboard.press('Escape');
         expectTrue(await inside(d.locator('.os-drawer__sheet')), mode + ': the sheet is on the screen');
         expectTrue(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 0, mode + ': nothing sideways');
-        // a swipe down on its head closes it
-        const head = await d.locator('.os-drawer__grip').boundingBox();
+        // full screen on a phone: the sheet has no rounded top and no grip, and a swipe down on its head closes it
+        expectEqual(await d.locator('.os-drawer__sheet').evaluate(e => getComputedStyle(e).borderTopLeftRadius), '0px', 'phone: All apps fills the screen');
+        const head = await d.locator('.os-drawer__title').boundingBox();
         await touch('touchStart', head.x + head.width / 2, head.y + 4);
         for (let y = head.y + 20; y <= head.y + 260; y += 20) { await touch('touchMove', head.x + head.width / 2, y); }
         await touch('touchEnd');
@@ -3512,7 +3513,7 @@ async function homeMenuDockFolders(page, signedIn) {
     await ctx.close();
   });
 
-  // ---- The taskbar: the dock while the window in front fills the screen
+  // ---- The taskbar: the dock while a window fills the screen (any that is not put away, not only the one in front)
   const still = p => p.waitForFunction(() => document.querySelector('.os-dock').getAnimations({ subtree: true }).every(a => a.playState === 'finished') && !document.querySelector('.os-window.is-settling'));
   const glassOf = p => p.evaluate(() => {
     const d = document.querySelector('.os-dock');
@@ -4347,9 +4348,10 @@ async function builder(page, signedIn, modes) {
     await ctx.close();
   }
 
-  await check('builder: the App Builder is in the folder System of the home screen and in the menu', async () => {
+  await check('builder: the App Builder is an app of the home screen (All apps, a page, the dock) and in the menu', async () => {
     await page.goto(BASE + '/');
-    expectEqual(await page.locator('#os-folder-system a[href="/Builder"]').count(), 1, 'the tile in the folder System');
+    expectEqual(await page.locator('#os-folder-system a[href="/Builder"]').count(), 0, 'no longer only a tile in the folder System');
+    expectEqual(await page.locator('[data-home-key="s:builder"]').count(), 1, 'a thing of the home screen, so All apps lists it');
     await page.goto(BASE + '/Jobs');
     expectTrue(await page.locator('.mat-nav a[href="/Builder"]').count() >= 1, 'the item of the menu');
   });

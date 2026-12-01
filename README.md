@@ -8,9 +8,9 @@
 
 MatOS is a home screen for your server, like the one on your phone: widgets on a wallpaper, your apps as icons, a dock,
 and windows for everything else. Pick an app in the store and MatOS installs it, gives it an address, keeps it up to date and backs it up.
-Underneath, five programs do the real work and keep their own part of the configuration: [MatDock](https://github.com/Real-TTX/MatDock) (stacks, backups),
+Underneath, six programs do the real work and keep their own part of the configuration: [MatDock](https://github.com/Real-TTX/MatDock) (stacks, backups),
 [Matcad](https://github.com/Real-TTX/Matcad) (addresses, HTTPS), [Matddns](https://github.com/Real-TTX/Matddns) (DNS records),
-[MatIdentity](https://github.com/Real-TTX/MatIdentity) (one sign-in) and [MatSMTP](https://github.com/Real-TTX/MatSMTP) (the mail of all apps).
+[MatIdentity](https://github.com/Real-TTX/MatIdentity) (one sign-in) [MatSMTP](https://github.com/Real-TTX/MatSMTP) (the mail of all apps) and [MatAi](https://github.com/Real-TTX/MatAi) (the AI of all apps).
 They live in the folder *System*; open one and you see what MatOS set up there.
 
 </div>
