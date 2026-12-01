@@ -14,6 +14,9 @@ public sealed record SortOption(string Value, string Label);
 /// the search into the toolbar as a field with the dialog buttons at the right end (rule LIST-03). All their fields
 /// belong to ONE GET form, so every dialog sends the complete state and nothing the user set in another dialog is lost.
 /// </summary>
+/// <summary>A link at the right end of a toolbar: its words, where it leads, its icon of the sprite and, where it tells something, a count.</summary>
+public sealed record ToolbarLink(string Label, string Href, string Icon, int? Count = null);
+
 public sealed class ToolbarModel
 {
     public required string Id { get; init; }
@@ -48,6 +51,9 @@ public sealed class ToolbarModel
     public int Matching { get; init; }
 
     public string Noun { get; init; } = "items";
+
+    /// <summary>Links at the right end of the toolbar, after Filter and Sort (the Store: Installed). Each is a button that leads to another page.</summary>
+    public IReadOnlyList<ToolbarLink> Links { get; init; } = [];
 
     /// <summary>Query values that are neither search, filter nor sort (for example the id of an app) and must survive an "Apply".</summary>
     public IReadOnlyDictionary<string, string?> Keep { get; init; } = new Dictionary<string, string?>();

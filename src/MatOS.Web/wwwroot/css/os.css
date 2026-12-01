@@ -952,8 +952,10 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 @keyframes os-fade-out { to { opacity: 0; } }
 @media (max-width: 700px) {
   .os-dock__all { width: 60px; height: 60px; }
-  .os-drawer { padding-top: calc(var(--os-status-h) + 6px); }
-  .os-drawer__sheet { gap: 12px; padding: 8px 14px calc(12px + env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; }
+  /* on a phone All apps is the whole screen, like the app drawer of a phone: no sheet over the wallpaper, only clear of the clock of the phone */
+  .os-drawer { padding-top: 0; }
+  .os-drawer__sheet { gap: 12px; padding: calc(var(--os-status-h) + 8px) 14px calc(12px + env(safe-area-inset-bottom)); border: 0; border-radius: 0; box-shadow: none; }
+  .os-drawer__grip { display: none; }
   .os-drawer__head { flex-wrap: wrap; gap: 10px; }
   .os-drawer__title { font-size: 20px; }
   .os-drawer__close { margin-left: auto; }

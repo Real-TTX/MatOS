@@ -919,7 +919,7 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     window whose app is not in the dock, for as long as it is open. A click brings the window to the front; a click on the one in front puts it away. The menu of
     MatOS (the logo) shows the desktop (every window is put away) and closes all windows, and the status bar names the window in front.
   - **The taskbar** (the owner's wish of 2026-11-30: "when the current window is full screen, the taskbar should change into a Windows 11 taskbar, so that the window
-    really is full screen; it may be a little narrower than the dock with its margin now"): while the window in front fills the screen (the green light, a double
+    really is full screen; it may be a little narrower than the dock with its margin now"): while a window fills the screen (any that is not put away, not only the one in front) (the green light, a double
     click on its bar, let go at the top of the screen, *Fill the screen* in its menu), the floating dock turns into a flat bar along the bottom edge: its glass the
     whole width, square, no gap to the edge, lower than the dock with its margin (`--os-taskbar-h`), the icons smaller and in the middle, a short bar under an app with
     a window and a longer one in the accent under the window in front. The window then reaches down to it (`area()` takes the height of the bar). Restored, put
@@ -1181,7 +1181,7 @@ class for every capability and no code that knows an app (`Core/Integrations/Bin
 
 ## The App Builder
 
-A system app (the folder *System* of the home screen, `/Builder`, administrators only): a person describes an app in plain words, the AI writes it, MatOS builds
+A system app (an app of the home screen and of All apps, `s:builder` in `Support/Launcher.cs`, `/Builder`, administrators only): a person describes an app in plain words, the AI writes it, MatOS builds
 it into an image and installs it like an app of the store, and the person keeps prompting on it ("add a field", "make the list sortable"). Every prompt is a new
 **version** with its diff, and any earlier version can be taken back. The pieces and who does what:
 
