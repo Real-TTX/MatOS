@@ -67,7 +67,7 @@ you can edit it there, and MatOS keeps your change when it updates the app.
   with See all, a search, filters and sorting; every app a card with its icon, its line, marks for **the one sign-in** and **mail through MatOS**, and Get or Open
 - The page of an app: its **pictures**, what it gets from MatOS, its facts, Open and **Update** when it is installed, and more apps of its category
 - Catalog of the Mat apps (MatAi, MatBoard, MatBu, MatCloud, MatCMS with MatCMS Cloud, MatContactHub, MatDo, MatDown, MatDrive, MatFile, MatGame, MatGit, MatMail, MatOffice, MatPaper, MatPhoto,
-  MatPlay, MatRegistry, MatShape, MatSplit, MatTrakr, and as first versions MatBill, MatCan, Matmon, MatNotes, MatPhone, MatTicket; announced: MatBiz),
+  MatPlay, MatRegistry, MatShape, MatSplit, MatTrakr, MatVote, and as first versions MatBill, MatCan, Matmon, MatNotes, MatPhone, MatTicket; announced: MatBiz),
   [MatDesign](https://github.com/Real-TTX/MatDesign) (the design and identity of all of them), a few infrastructure apps, and **well-known apps**: Nextcloud,
   Immich, Jellyfin, Vaultwarden, Paperless-ngx, Uptime Kuma and Home Assistant (Nextcloud, Vaultwarden and Paperless-ngx sign in with your MatOS account, Nextcloud only under https, and mail through MatOS)
 - Every app has a **state** (Integrated, Beta, Alpha, Preview, Third-party; see [Apps and their state](#apps-and-their-state)); the store shows it where it tells something
@@ -508,6 +508,7 @@ before you install it, and a preview cannot be installed yet. Your own apps in `
 | [MatShape](https://github.com/Real-TTX/MatShape) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatSplit](https://github.com/Real-TTX/MatSplit) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatTrakr](https://github.com/Real-TTX/MatTrakr) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
+| [MatVote](https://github.com/Real-TTX/MatVote) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatBill](https://github.com/Real-TTX/MatBill) | Alpha | Installs and runs; no sign-in through MatIdentity and no platform contract yet. |
 | [MatCan](https://github.com/Real-TTX/MatCan) | Alpha | Installs and runs; no sign-in through MatIdentity and no platform contract yet. |
 | [MatDesign](https://github.com/Real-TTX/MatDesign) | Alpha | Installs, no MatOS integration yet. |

@@ -1,0 +1,99 @@
+# MatVote – polls, surveys and random draws through an anonymous link.
+x-matos:
+  id: matvote
+  name: MatVote
+  tagline: Polls, surveys and draws by a link
+  description: Ask one question or a whole survey - yes or no, single and multiple choice, points, stars, rankings, free text and random draws - and share the link, the QR code or an invitation by mail. Voters need no account and vote once per device; the results appear live as charts and can be presented on a screen.
+  category: Productivity
+  role: app
+  state: beta
+  stateNote: Works with one sign-in; not yet tested end to end through MatOS.
+  icon: matvote.svg
+  homepage: https://github.com/Real-TTX/MatVote
+  # Pictures for its page in the store: files below wwwroot/img/store (taken from the app's repository).
+  screenshots:
+    - src: matvote/results.webp
+      caption: Live results
+    - src: matvote/ballot.webp
+      caption: The ballot of the link
+    - src: matvote/link.webp
+      caption: The link and its QR code
+    - src: matvote/present.webp
+      caption: Presenting
+    - src: matvote/draw.webp
+      caption: A random draw
+  # The platform contract (/api): MatOS fills MAT_API_KEY.
+  platform: true
+  # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds each when its engine is installed and passes the variables
+  # of the binding to the web service by itself. MatVote on MatPlatform 2.4 says the same in its /api (both optional).
+  consumes:
+    - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*) for the owners of polls
+    - capability: mail.smtp       # invitations to a poll through MatSMTP (MATSMTP_*)
+  ui:
+    service: web
+    port: 7083
+    hostPort: 7083
+    # With MatIdentity the app is opened here: its sign-in goes straight on to MatIdentity and back into the app, so nobody meets the start page with its buttons.
+    # The pages of a poll's link (/v/<token>, its results and QR code) are anonymous by design: MatVote serves them without a sign-in, and the route of MatOS puts none in front.
+    signIn: /Account/Login
+  variables:
+    # Seeds the administrator, so nothing is set up after the install: with MatIdentity nobody needs it, without it is the first sign-in.
+    - key: MATVOTE_ADMIN_PASSWORD
+      label: Administrator password
+      type: secret
+      generate: true
+      hidden: true
+    - key: DB_PASSWORD
+      label: Database password
+      type: secret
+      generate: true
+      hidden: true
+    - key: TIMEZONE
+      label: Time zone
+      default: Europe/Berlin
+      advanced: true
+  notes:
+    - Voters need no account - anybody with the link of a poll can vote. For people outside your network give MatVote a public address (your own domain, or the free address of MatOS); its links and invitations name that address.
+    - The PostgreSQL database is only reachable inside the stack; back up the volume matvote-db together with matvote-data.
+  credentials:
+    - label: E-mail (without MatIdentity)
+      value: admin@matvote.local
+    - label: Password
+      value: ${MATVOTE_ADMIN_PASSWORD}
+      secret: true
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: matvote
+      POSTGRES_USER: matvote
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: ${TIMEZONE:-Europe/Berlin}
+    volumes:
+      - matvote-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U matvote -d matvote"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    image: ghcr.io/real-ttx/matvote:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=matvote;Username=matvote;Password=${DB_PASSWORD}"
+      TZ: ${TIMEZONE:-Europe/Berlin}
+      MAT_API_KEY: ${MAT_API_KEY}
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
+      MATVOTE_ADMIN_PASSWORD: ${MATVOTE_ADMIN_PASSWORD}
+    volumes:
+      - matvote-data:/data
+
+volumes:
+  matvote-db:
+  matvote-data:
