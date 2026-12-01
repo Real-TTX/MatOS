@@ -25,9 +25,12 @@ public class UpdatesModel : PageModel
     private readonly UpdateScreenCache _screen;
     private readonly AppUpdateService _appUpdates;
     private readonly MatOS.Core.Catalog.CatalogService _catalog;
+    private readonly UpdateBatches _batches;
 
-    public UpdatesModel(SystemConfigService config, SelfUpdateService self, JobService jobs, MatOSDbContext db, HostUpdateService host, UpdateScreenCache screen, AppUpdateService appUpdates, MatOS.Core.Catalog.CatalogService catalog)
+    public UpdatesModel(SystemConfigService config, SelfUpdateService self, JobService jobs, MatOSDbContext db, HostUpdateService host, UpdateScreenCache screen, AppUpdateService appUpdates,
+        MatOS.Core.Catalog.CatalogService catalog, UpdateBatches batches)
     {
+        _batches = batches;
         _config = config;
         _self = self;
         _jobs = jobs;
@@ -88,7 +91,19 @@ public class UpdatesModel : PageModel
     /// <summary>The computer restarts: the page waits for it (data-await-restart).</summary>
     public bool HostRestarting => Host.Restarting(DateTime.UtcNow);
 
-    public bool HostBusy => HostJob is not null || HostInstalling || HostRestarting;
+    public bool HostBusy => HostJob is not null || HostInstalling || HostRestarting || HostInLine;
+
+    /// <summary>A job of several updates that waits or runs (*Update all*, the night) will update this computer: it is not offered on its own meanwhile.</summary>
+    public bool HostInLine { get; private set; }
+
+    /// <summary>A job of several updates that waits or runs will update MatOS last: *Update MatOS* waits for it.</summary>
+    public bool SelfInLine { get; private set; }
+
+    /// <summary>*Update all* waits or runs (whichever job the page follows): not a second one.</summary>
+    public bool UpdateAllActive { get; private set; }
+
+    /// <summary>Why MatOS cannot update this computer, in plain words, or null (<see cref="UpdateBadges.HostReason"/>).</summary>
+    public string? HostReason => UpdateBadges.HostReason(Host);
 
     /// <summary>The last install of this computer that ended, for its log.</summary>
     public Job? LastHostInstall { get; private set; }
@@ -96,7 +111,8 @@ public class UpdatesModel : PageModel
     /// <summary>An app or engine with what was last found about its updates, what the automatic updates do with it, and its state on the page.</summary>
     public sealed record AppRow(InstalledApp App, AppUpdateState? State, string Policy, string Effective, string? Icon, UpdateBadge Badge)
     {
-        public bool Pending => State?.Pending == true && Effective != AppUpdatePolicy.Off;
+        /// <summary>Something new was found (whatever its choice for the night: off is about the night, this page shows what is there).</summary>
+        public bool Pending => State?.Pending == true;
 
         /// <summary>Its update waits or runs: no second one.</summary>
         public bool Busy => Badge.Key is UpdateBadges.Updating or UpdateBadges.Queued;
@@ -131,6 +147,12 @@ public class UpdatesModel : PageModel
     public UpdateBadge HostBadge { get; private set; } = new(UpdateBadges.Unknown, string.Empty, string.Empty);
 
     public UpdateBadge AppsBadge { get; private set; } = new(UpdateBadges.Unknown, string.Empty, string.Empty);
+
+    /// <summary>The headline of the summary: updates, else what went wrong, else up to date (<see cref="UpdateAll.Headline"/>).</summary>
+    public UpdateHeadline Headline { get; private set; } = new(string.Empty, string.Empty);
+
+    /// <summary>The lines under the headline: what did not work or could not be checked, and where to look (<see cref="UpdateAll.Notes"/>).</summary>
+    public List<string> Notes { get; private set; } = [];
 
     /// <summary>The oldest of the three looks (MatOS, this computer, the apps), or null when one never looked.</summary>
     public DateTime? CheckedAt { get; private set; }
@@ -199,17 +221,18 @@ public class UpdatesModel : PageModel
     public async Task<IActionResult> OnPostUpdateAllAsync()
     {
         await LoadAsync();
-        if (BatchJob is { Title: UpdateAll.JobTitle })
+        if (UpdateAllActive)
         {
             Say("Update all runs already; this page follows it.", true);
         }
         else if (Plan.Empty)
         {
-            Say("Nothing waits: everything is up to date. Check now looks again.", false);
+            Say("Nothing to update. Check now looks again.", false);
         }
         else
         {
-            await _jobs.EnqueueAsync(JobKind.Update, UpdateAll.JobTitle, null, UpdateAll.Job(Plan, Settings.BackupFirst), HttpContext.RequestAborted);
+            var job = await _jobs.EnqueueAsync(JobKind.Update, UpdateAll.JobTitle, null, UpdateAll.Job(Plan, Settings.BackupFirst), HttpContext.RequestAborted);
+            _batches.Set(job, Plan.Batch);
             if (Plan.LocksScreen)
             {
                 _screen.Invalidate();
@@ -226,9 +249,9 @@ public class UpdatesModel : PageModel
     public async Task<IActionResult> OnPostUpdateAsync()
     {
         await LoadAsync();
-        if (Restarting)
+        if (Restarting || SelfInLine)
         {
-            Say("MatOS updates itself already.", true);
+            Say(Restarting ? "MatOS updates itself already." : "MatOS is updated last by the update that runs now; this page follows it.", true);
         }
         else
         {
@@ -343,7 +366,8 @@ public class UpdatesModel : PageModel
         }
         else if (take.Count > 1)
         {
-            await _jobs.EnqueueAsync(JobKind.Update, AppUpdateService.UpdateJobTitle, null, AppUpdateService.UpdateJob(take, Settings.BackupFirst), ct);
+            var job = await _jobs.EnqueueAsync(JobKind.Update, AppUpdateService.UpdateJobTitle, null, AppUpdateService.UpdateJob(take, Settings.BackupFirst), ct);
+            _batches.Set(job, new UpdateBatch(take));
             Say($"Updating {take.Count} apps." + later, false);
         }
 
@@ -437,51 +461,79 @@ public class UpdatesModel : PageModel
         HostJob = active.FirstOrDefault(j => j.Title is HostUpdateService.InstallJobTitle or HostUpdateService.CheckJobTitle);
         AppsCheckJob = active.FirstOrDefault(j => j.Title == AppUpdateService.CheckJobTitle && j.AppId is null);
         var checkingOne = active.Where(j => j.Title == AppUpdateService.CheckJobTitle && j.AppId is not null).Select(j => j.AppId!.Value).ToHashSet();
-        BatchJob = active.Where(j => j.AppId is null && j.Title is AppUpdateService.UpdateJobTitle or UpdateAll.JobTitle or AutoUpdate.JobTitle)
-            .OrderBy(j => j.Status == JobStatus.Running ? 0 : 1).FirstOrDefault();
+        var batchJobs = active.Where(j => j.AppId is null && j.Title is AppUpdateService.UpdateJobTitle or UpdateAll.JobTitle or AutoUpdate.JobTitle).ToList();
+        UpdateAllActive = batchJobs.Any(j => j.Title == UpdateAll.JobTitle);
+        BatchJob = batchJobs.OrderBy(j => j.Status == JobStatus.Running ? 0 : 1).FirstOrDefault();
+        var installed = (await _appUpdates.InstalledAsync(ct)).Where(a => a.Lifecycle == AppLifecycle.Installed).ToList();
         string? current = null;
+        var started = new HashSet<string>(StringComparer.Ordinal);
         if (BatchJob is { Status: JobStatus.Running } batch)
         {
             var log = (await _jobs.ReadLogAsync(batch.Id, 0, ct))?.Text ?? string.Empty;
             AppsProgress = AppUpdateRules.Progress(log);
             BatchPhase = batch.Title == AppUpdateService.UpdateJobTitle ? "apps" : UpdateAll.Phase(log);
             current = BatchPhase == "apps" ? AppsProgress.Current : null;
+            started.UnionWith(AppUpdateRules.Started(log));
         }
         else if (BatchJob is not null)
         {
             BatchPhase = "apps";
         }
 
+        // What the jobs of several updates still have to do (UpdateBatches): every app of a job that waits; of the one that runs, the apps it has not begun yet
+        // (none once it is past its apps), this computer before its part, MatOS before its part. None of it is offered a second time meanwhile.
+        var inLine = new HashSet<long>();
+        foreach (var job in batchJobs)
+        {
+            if (_batches.Get(job.Id) is not { } parts)
+            {
+                continue;
+            }
+
+            var running = job.Status == JobStatus.Running && job.Id == BatchJob?.Id;
+            var phase = running ? BatchPhase : null;
+            if (!running || phase == "apps")
+            {
+                inLine.UnionWith(parts.Apps.Where(id => !running || installed.FirstOrDefault(a => a.Id == id) is not { } app || !started.Contains(app.Name)));
+            }
+
+            HostInLine |= parts.Host && phase is null or "apps";
+            SelfInLine |= parts.Self && phase is not "matos";
+        }
+
         var own = active.Where(j => j.AppId is not null && j.Title != AppUpdateService.CheckJobTitle).GroupBy(j => j.AppId!.Value).ToDictionary(g => g.Key, g => g.Any(j => j.Status == JobStatus.Running));
         var checking = AppsCheckJob is not null;
-        var installed = await _appUpdates.InstalledAsync(ct);
         Apps = installed
-            .Where(a => a.Lifecycle == AppLifecycle.Installed)
             .Select(a =>
             {
                 var state = Settings.Apps.GetValueOrDefault(AppUpdatePolicy.Key(a.Id));
                 var effective = AppUpdatePolicy.Effective(Settings, a.Id);
                 var updating = (own.TryGetValue(a.Id, out var running) && running) || (current is not null && current == a.Name);
-                var queued = !updating && own.ContainsKey(a.Id);
+                var queued = !updating && (own.ContainsKey(a.Id) || inLine.Contains(a.Id));
+                // Check now looks at the apps that are looked for (not off); Check this app at that one, off or not.
+                var looking = (checking && effective != AppUpdatePolicy.Off) || checkingOne.Contains(a.Id);
                 return new AppRow(a, state, AppUpdatePolicy.Normalize(Settings.AppPolicies.GetValueOrDefault(AppUpdatePolicy.Key(a.Id))), effective,
-                    _catalog.Get(a.CatalogId)?.Icon, UpdateBadges.ForApp(state, effective, updating, queued, checking || checkingOne.Contains(a.Id)));
+                    _catalog.Get(a.CatalogId)?.Icon, UpdateBadges.ForApp(state, effective, updating, queued, looking));
             })
             .ToList();
 
         LastHostInstall = HostJob is not null ? null
             : await _db.Jobs.AsNoTracking().Where(j => j.Title == HostUpdateService.InstallJobTitle).OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
 
-        SelfBadge = UpdateBadges.ForSelf(Settings, Running is not null || BatchPhase == "matos");
-        HostBadge = UpdateBadges.ForHost(Host, now, HostInstalling, HostJob is { Title: HostUpdateService.CheckJobTitle });
-        AppsBadge = UpdateBadges.ForApps(Apps.Select(a => a.Badge).ToList(), checking, Settings.AppsCheckedAt is not null);
+        SelfBadge = UpdateBadges.ForSelf(Settings, Running is not null || BatchPhase == "matos", SelfInLine);
+        HostBadge = UpdateBadges.ForHost(Host, now, HostInstalling, HostJob is { Title: HostUpdateService.CheckJobTitle }, HostInLine);
+        var badges = Apps.Select(a => a.Badge).ToList();
+        AppsBadge = UpdateBadges.ForApps(badges, checking, Settings.AppsCheckedAt is not null);
         Plan = UpdateAll.Plan(new UpdateAllInput
         {
             Installed = Apps.Select(a => a.App.Id).ToList(),
             Settings = Settings,
             BusyApps = Apps.Where(a => a.Busy).Select(a => a.App.Id).ToHashSet(),
             HostBusy = HostBusy,
-            SelfBusy = Restarting,
+            SelfBusy = Restarting || SelfInLine || BatchPhase == "matos",
         });
+        Headline = UpdateAll.Headline(Plan, SelfBadge, HostBadge, AppsBadge);
+        Notes = UpdateAll.Notes(Plan, SelfBadge, HostBadge, badges.Count(b => b.Key == UpdateBadges.Failed), badges.Count(b => b.Key == UpdateBadges.Unsure), HostReason);
         // This computer counts only when MatOS can look at it at all.
         var looks = new List<DateTime?> { Settings.Check?.CheckedAt, Settings.AppsCheckedAt };
         if (Host.Reach == HostReach.Ok && Host.Supported)

@@ -27,9 +27,17 @@
 
     @if (Model.Frame.Embeddable)
     {
-        <iframe id="app-frame" class="mv-appview__frame" src="@Model.OpenUrl" title="@app.Name" data-app-menu-relay data-app-origin="@appOrigin" data-app-window="/Apps/Open?id=@app.Id"
-                allow="clipboard-read; clipboard-write; fullscreen; camera; microphone; geolocation"
-                referrerpolicy="same-origin"></iframe>
+        @* While the app comes (its first page, Reload) its icon and a spinner cover the empty frame: js/matos.js [data-frame-loading]. *@
+        <div class="mv-appview__stage">
+            <iframe id="app-frame" class="mv-appview__frame" src="@Model.OpenUrl" title="@app.Name" data-app-menu-relay data-app-origin="@appOrigin" data-app-window="/Apps/Open?id=@app.Id"
+                    allow="clipboard-read; clipboard-write; fullscreen; camera; microphone; geolocation"
+                    referrerpolicy="same-origin" aria-busy="true"></iframe>
+            <div class="mv-appview__loading" data-frame-loading="app-frame" role="status">
+                <app-icon name="@app.Name" icon="@Model.Icon" size="lg" />
+                <span class="mat-spinner" aria-hidden="true"></span>
+                <span class="mat-small mat-muted">Opening @app.Name ...</span>
+            </div>
+        </div>
     }
     else
     {

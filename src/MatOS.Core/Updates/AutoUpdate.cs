@@ -58,7 +58,9 @@ public static class AutoUpdate
             var found = await updates.CheckAsync(null, ctx.Log, ct);
             var settings = (await config.GetAsync(ct)).Updates;
             var installed = (await updates.InstalledAsync(ct)).Where(a => a.Lifecycle == AppLifecycle.Installed).Select(a => a.Id).ToList();
-            var run = await updates.UpdateManyAsync(AppUpdateRules.NightApps(installed, found, settings), backupFirst, ctx.Log, ct);
+            var night = AppUpdateRules.NightApps(installed, found, settings);
+            services.GetService<UpdateBatches>()?.Set(ctx.JobId, new UpdateBatch(night, hostUpdates, mode == UpdateMode.All));
+            var run = await updates.UpdateManyAsync(night, backupFirst, ctx.Log, ct, found);
             failed.AddRange(run.Failed);
             var updated = run.Updated;
             var waiting = AppUpdateRules.Told(installed, found, settings);

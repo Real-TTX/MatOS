@@ -270,6 +270,20 @@ public static class AppUpdateRules
         return found;
     }
 
+    /// <summary>
+    /// Whether an update is backed up first (when the automatic updates say so): only an app with something new, or one whose look could not tell (a problem, or
+    /// not looked at); an app the look found up to date is not, because a backup may stop it and the engine changes nothing then.
+    /// </summary>
+    public static bool BackupNeeded(AppUpdateState? found) => found?.CheckedAt is null || found.Pending || found.Problems.Count > 0;
+
+    /// <summary>
+    /// An app whose look could not tell (no update found, but a problem: a private image, a registry that did not answer) and that is looked for (not
+    /// <see cref="AppUpdatePolicy.Off"/>): *Update all* takes it, as the night does (<see cref="NightApps"/>).
+    /// </summary>
+    public static bool Unsure(UpdateSettings settings, long id)
+        => settings.Apps.GetValueOrDefault(AppUpdatePolicy.Key(id)) is { CheckedAt: not null, Pending: false, Problems.Count: > 0 }
+           && AppUpdatePolicy.Effective(settings, id) != AppUpdatePolicy.Off;
+
     /// <summary>The apps with something to install that are looked for (not <see cref="AppUpdatePolicy.Off"/>), by id.</summary>
     public static List<long> Waiting(UpdateSettings settings, IEnumerable<long> installed)
         => installed.Where(id => settings.Apps.TryGetValue(AppUpdatePolicy.Key(id), out var s) && s.Pending
@@ -336,6 +350,13 @@ public static class AppUpdateRules
         total = Math.Max(total, started);
         return (Math.Max(0, started - 1), total, current);
     }
+
+    /// <summary>The apps an update of several has begun so far, from its log (<see cref="AppUpdateService.AppMark"/> and the name), in order; the last one runs.</summary>
+    public static List<string> Started(string log)
+        => log.Split('\n').Select(l => l.TrimEnd('\r'))
+            .Where(l => l.StartsWith(AppUpdateService.AppMark, StringComparison.Ordinal) && !Sections.Contains(l.Trim()))
+            .Select(l => l[AppUpdateService.AppMark.Length..].Trim())
+            .ToList();
 
     private static readonly HashSet<string> Sections = new([AutoUpdate.HostSection, AutoUpdate.SelfSection, AutoUpdate.AppsSection], StringComparer.Ordinal);
 

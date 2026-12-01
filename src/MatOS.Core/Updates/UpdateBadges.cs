@@ -7,7 +7,7 @@ namespace MatOS.Core.Updates;
 public sealed record UpdateBadge(string Key, string Label, string Tone)
 {
     /// <summary>A block with something to do or to read opens by itself.</summary>
-    public bool Opens => Key is UpdateBadges.Waiting or UpdateBadges.Failed or UpdateBadges.Updating or UpdateBadges.Restart;
+    public bool Opens => Key is UpdateBadges.Waiting or UpdateBadges.Failed or UpdateBadges.Updating or UpdateBadges.Queued or UpdateBadges.Restart;
 }
 
 /// <summary>
@@ -29,8 +29,9 @@ public static class UpdateBadges
     public const string Unavailable = "unavailable";
 
     /// <summary>
-    /// One app: what runs for it first (its update, then a look), then how its last update ended when that failed, then what the last look found (a policy of
-    /// off is said as such: it is not looked for).
+    /// One app: what runs for it first (its update, in line in a job of several, a look of it), then how its last update ended when that failed, then what the
+    /// last look found, whatever the app's choice for the night (an app set to off is not looked for by itself, but *Check this app* looks, and what it found
+    /// shows). Only an app set to off that was never looked at says so instead of a state.
     /// </summary>
     public static UpdateBadge ForApp(AppUpdateState? state, string effective, bool updating, bool queued, bool checking)
     {
@@ -41,10 +42,10 @@ public static class UpdateBadges
 
         if (queued)
         {
-            return new(Queued, "Queued", "busy");
+            return new(Queued, "In line", "busy");
         }
 
-        if (checking && effective != AppUpdatePolicy.Off)
+        if (checking)
         {
             return new(Checking, "Checking", "busy");
         }
@@ -54,14 +55,9 @@ public static class UpdateBadges
             return new(Failed, "Failed", "error");
         }
 
-        if (effective == AppUpdatePolicy.Off)
-        {
-            return new(Off, "Off", string.Empty);
-        }
-
         if (state?.CheckedAt is null)
         {
-            return new(Unknown, "Not checked yet", string.Empty);
+            return effective == AppUpdatePolicy.Off ? new(Off, "Not looked for", string.Empty) : new(Unknown, "Not checked yet", string.Empty);
         }
 
         if (state.Pending)
@@ -104,12 +100,52 @@ public static class UpdateBadges
         return apps.Any(a => a.Key == Unsure) ? new(Unsure, "Could not check all", "warn") : new(UpToDate, "Up to date", "ok");
     }
 
+    /// <summary>
+    /// The apps in one line under the block's head, only what the pill does not say: <c>2 with updates, 1 failed, 1 could not be checked</c>; null when every
+    /// app is up to date (the pill says that already).
+    /// </summary>
+    public static string? AppsLine(IReadOnlyCollection<UpdateBadge> apps)
+    {
+        var parts = new List<string>();
+        void Add(int n, string text)
+        {
+            if (n > 0)
+            {
+                parts.Add($"{n} {text}");
+            }
+        }
+
+        Add(apps.Count(a => a.Key is Updating), "updating");
+        Add(apps.Count(a => a.Key is Queued), "in line");
+        Add(apps.Count(a => a.Key == Waiting), "with updates");
+        Add(apps.Count(a => a.Key == Failed), "failed");
+        Add(apps.Count(a => a.Key == Unsure), "could not be checked");
+        Add(apps.Count(a => a.Key == Unknown), "not checked yet");
+        return parts.Count == 0 ? null : char.ToUpperInvariant(parts[0][0]) + string.Join(", ", parts)[1..] + ".";
+    }
+
+    /// <summary>
+    /// Why MatOS cannot update this computer, in plain words, or null when it can: the engines are too old, MatDock does not answer, another MatDock looks after
+    /// it, or it is not Debian or Ubuntu.
+    /// </summary>
+    public static string? HostReason(HostUpdateState host)
+        => host.Reach == HostReach.Outdated ? "This computer's updates show once the engines are up to date: update MatDock under Apps."
+            : host.Reach != HostReach.Ok ? "MatDock does not answer right now, so this computer's updates cannot be read."
+            : !host.Supported ? "This computer's system is looked after by another MatDock."
+            : host.CheckedAt is not null && !host.Apt ? $"{host.Os ?? "This system"} is not updated by MatOS (it updates Debian and Ubuntu)."
+            : null;
+
     /// <summary>MatOS: updating itself, a newer version, the last update failed or was put back (until a newer look), could not check, up to date.</summary>
-    public static UpdateBadge ForSelf(UpdateSettings settings, bool updating)
+    public static UpdateBadge ForSelf(UpdateSettings settings, bool updating, bool queued = false)
     {
         if (updating || settings.Pending is not null)
         {
             return new(Updating, "Updating", "busy");
+        }
+
+        if (queued)
+        {
+            return new(Queued, "In line", "busy");
         }
 
         var check = settings.Check;
@@ -135,7 +171,7 @@ public static class UpdateBadges
     /// This computer: restarting or installing, a look that runs, the updates that wait (for security first), a failed install, a restart that is needed, or
     /// why MatOS cannot say (the engines, another MatDock, no apt).
     /// </summary>
-    public static UpdateBadge ForHost(HostUpdateState host, DateTime nowUtc, bool installing, bool checking)
+    public static UpdateBadge ForHost(HostUpdateState host, DateTime nowUtc, bool installing, bool checking, bool queued = false)
     {
         if (host.Restarting(nowUtc))
         {
@@ -147,6 +183,11 @@ public static class UpdateBadges
             return new(Updating, "Installing", "busy");
         }
 
+        if (queued)
+        {
+            return new(Queued, "In line", "busy");
+        }
+
         if (checking)
         {
             return new(Checking, "Checking", "busy");
@@ -154,7 +195,7 @@ public static class UpdateBadges
 
         if (host.Reach != HostReach.Ok || !host.Supported)
         {
-            return new(Unavailable, "Not available", string.Empty);
+            return new(Unavailable, host.Reach == HostReach.Outdated ? "Engines too old" : host.Reach != HostReach.Ok ? "No answer" : "Another MatDock", string.Empty);
         }
 
         if (host.CheckedAt is null)

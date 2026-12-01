@@ -422,6 +422,26 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-window__icon:empty { display: none; }
 .os-window__end { margin-left: auto; display: flex; align-items: center; gap: 2px; }
 .os-window__frame { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; border-radius: 0 0 var(--os-win-r) var(--os-win-r); background: var(--os-window-bg); }
+/* the page on its way (js/os.js loading()): the first time the app's icon and a spinner cover the empty frame, shown after a moment so a quick page never
+   flashes it; later a thin bar runs under the title and the page stays readable */
+.os-window__stage { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.os-window__loading {
+  position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  border-radius: 0 0 var(--os-win-r) var(--os-win-r); background: var(--os-window-bg); color: var(--os-fg-soft); pointer-events: none;
+}
+.os-window.is-loading-first .os-window__loading { display: flex; animation: os-fade .25s ease .15s both; }
+.os-window.is-max .os-window__loading { border-radius: 0 0 12px 12px; }
+.os-window__loading-icon { display: grid; width: 64px; height: 64px; border-radius: 22.5%; overflow: hidden; box-shadow: var(--os-shadow-icon); animation: os-breathe 1.6s ease-in-out infinite; }
+.os-window__loading-icon > * { width: 100%; height: 100%; border-radius: 22.5%; font-size: 24px; }
+.os-window__loading-icon .mat-icon { font-size: 30px; }
+.os-window__loading-icon:empty { display: none; }
+.os-window__spinner { width: 22px; height: 22px; border: 2.5px solid var(--os-line); border-top-color: var(--os-accent); border-radius: 50%; animation: os-spin .8s linear infinite; }
+.os-window__progress { position: absolute; top: 0; left: 0; right: 0; z-index: 1; height: 3px; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+.os-window__progress::before { content: ""; position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; border-radius: 3px; background: var(--os-accent); }
+.os-window.is-loading:not(.is-loading-first) .os-window__progress { opacity: 1; transition-delay: .15s; }
+.os-window.is-loading:not(.is-loading-first) .os-window__progress::before { animation: os-progress 1.1s var(--os-ease) infinite; }
+@keyframes os-progress { to { left: 100%; } }
+@keyframes os-breathe { 50% { transform: scale(.94); opacity: .82; } }
 /* a window behind the one in front: its bar is quiet */
 .os-window:not(.is-active) .os-window__title, .os-window:not(.is-active) .os-wbtn { opacity: .5; }
 .os-window:not(.is-active) .os-lights:not(:hover) .os-light { background: var(--os-light-off); }
@@ -516,7 +536,9 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-app__icon, .os-dock__app, .os-widget[data-window], .os-search { transition: none; }
   /* nothing grows, lifts or spins by itself */
   .os-app:hover .os-app__icon, .os-dock__app:hover, .os-widget[data-window]:hover { transform: none; }
-  .os-status__busy .mat-icon, .os-badge--busy .mat-icon { animation: none; }
+  .os-status__busy .mat-icon, .os-badge--busy .mat-icon, .os-window__loading-icon { animation: none; }
+  .os-window__spinner { animation-duration: 2.4s; }
+  .os-window.is-loading:not(.is-loading-first) .os-window__progress::before { left: 0; width: 100%; opacity: .55; animation: none; }
 }
 .os-has-window { overflow: hidden; }
 
@@ -552,7 +574,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-dock__app { width: 60px; height: 60px; }
   .os-windows { z-index: 56; }
   .os-window, .os-window.is-max, .os-window.is-active { left: 0 !important; top: var(--os-status-h) !important; width: 100% !important; height: calc(100% - var(--os-status-h)) !important; --os-win-r: 0px; border-radius: 0; box-shadow: none; }
-  .os-window .os-window__frame, .os-window.is-max .os-window__frame { border-radius: 0; }
+  .os-window .os-window__frame, .os-window.is-max .os-window__frame, .os-window .os-window__loading, .os-window.is-max .os-window__loading { border-radius: 0; }
   .os-window__grip, .os-snap { display: none; }
   .os-status__app { display: none; }
   .os-dock { overflow-x: auto; scrollbar-width: none; }
@@ -1005,7 +1027,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   .os-taskbar .os-dock__app:hover, .os-taskbar .os-dock__all:hover { transform: none; filter: brightness(1.08); }
   .os-taskbar .os-dock__app.is-running::before { bottom: -6px; width: 6px; height: 3px; opacity: .55; }
   .os-taskbar .os-dock__app.is-front::before { width: 16px; background: var(--os-accent); opacity: 1; }
-  .os-taskbar .os-window.is-max, .os-taskbar .os-window.is-max .os-window__frame { border-radius: 0; }
+  .os-taskbar .os-window.is-max, .os-taskbar .os-window.is-max .os-window__frame, .os-taskbar .os-window.is-max .os-window__loading { border-radius: 0; }
 }
 @media (min-width: 701px) and (prefers-reduced-motion: reduce) {
   .os-bottom, .os-dock, .os-dock::before, .os-dock__app, .os-dock__all, .os-dock__slot, .os-dock__kept, .os-dock__open, .os-dock__sep { transition: none; }

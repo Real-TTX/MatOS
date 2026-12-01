@@ -425,7 +425,8 @@ public static partial class UpdateScreen
 
     /// <summary>
     /// Of the night (<see cref="AutoUpdate.JobTitle"/>) and *Update all* (<see cref="UpdateAll.JobTitle"/>), both with the parts this computer and MatOS: the one
-    /// that waits or runs (the newer when both do), else the newer of the two.
+    /// that runs; else the one that waits (it runs next); else the newer of the two. A job that waits behind a running one is never taken for it: the screen
+    /// would read an empty log and miss the restart of the one that runs.
     /// </summary>
     public static UpdateJobInfo? Sequence(UpdateJobInfo? night, UpdateJobInfo? all)
     {
@@ -434,9 +435,11 @@ public static partial class UpdateScreen
             return night ?? all;
         }
 
-        if (night.Active != all.Active)
+        static int Rank(UpdateJobInfo job) => job.Status switch { JobStatus.Running => 0, JobStatus.Queued => 1, _ => 2 };
+        var (n, a) = (Rank(night), Rank(all));
+        if (n != a)
         {
-            return night.Active ? night : all;
+            return n < a ? night : all;
         }
 
         return night.Id > all.Id ? night : all;

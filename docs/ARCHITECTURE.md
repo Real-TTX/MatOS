@@ -76,24 +76,43 @@ the stack carries everything (catalog block, compose, variables).
 The owner, 2026-12-01: "Update Seite vereinheitlichen ... Mehr Zusammenfassen ... Einzelne Apps kann man auch nicht [updaten] ... es sollte ein Update ALL geben".
 One page for every update (`Pages/Settings/Updates`), built from the toolkit's card, accordion and list (`mv-upd-*` in `css/matos.css`):
 
-- **On top, the summary**: *N updates available* or *Everything is up to date*, what waits (*2 apps, this computer (12 updates), MatOS*), when the oldest of the
-  three looks was, a restart this computer needs, apps whose last update failed. **Check now** looks at all three at once (MatOS at once, this computer and the
-  apps as jobs; it keeps `data-app-command="check-updates"` for the app menu). **Update all** is the one primary button.
-- **Update all** (`Core/Updates/UpdateAll.cs`, pure apart from its job, `UpdateAllTests`) is one job *Update all* in a safe order: the apps with something new that
-  are looked for (`AppUpdateRules.Waiting`, the engines first, as the night), then this computer (only when MatOS can update it unattended: apt, MatDock answered,
-  the check worked, nothing runs there; **never a restart**: when one is needed the question says so and it stays a click under *This computer*), then MatOS
-  itself last, because it restarts. Apps that update already, and MatOS while it updates itself, are left out. The question before it says the order. The job
-  has the lines of the night (`AutoUpdate.HostSection`, `SelfSection`), so the update screen locks for this computer and MatOS as it does at night
-  (`UpdateScreen.Sequence` picks the night or *Update all*, whichever runs) and the page says which part runs (`UpdateAll.Phase`; `AppUpdateRules.Progress`
-  does not count those parts as apps). If Docker is among the updates of this computer, MatOS restarts with it and its own part waits for the next click.
+- **On top, the summary**: the headline (`UpdateAll.Headline`) counts what is known to be new (*N updates available*); without any it says what is wrong before
+  it ever says *Everything is up to date*: *An update did not work*, *Not everything could be checked*, *This computer needs a restart*, *Not checked yet*, and
+  *MatOS and your apps are up to date* when this computer is one MatOS cannot update. Under it what Update all takes (*3 apps (1 could not be checked), this
+  computer (12 updates), MatOS*), when the oldest of the three looks was, and a line for each thing that did not work or could not be checked, with where to look
+  (`UpdateAll.Notes`: failed apps, MatOS put back, apps or MatOS not checked, why this computer is left out (`UpdateBadges.HostReason`), a restart). **Check now**
+  looks at all three at once (MatOS at once, this computer and the apps as jobs; it keeps `data-app-command="check-updates"` for the app menu). **Update all** is
+  the one primary button.
+- **Update all** (`Core/Updates/UpdateAll.cs`, pure apart from its job, `UpdateAllTests`) is one job *Update all* in a safe order: the apps with something new
+  (whatever their choice for the night: off is about the night, a click takes what the page shows) and those whose look could not tell (`AppUpdateRules.Unsure`,
+  a private image such as MatDock's, MatIdentity's or MatSMTP's; not when set to off), the engines first, as the night does; then this computer (only when MatOS can
+  update it unattended: apt, MatDock answered, the check worked, nothing runs there; **never a restart**: whether its updates will need one is known only once
+  they are in, so the question says *if* they need one it stays a click under *This computer*, and *already* when one is needed now), then MatOS itself last,
+  because it restarts. The question before it says the order. The job has the lines of the night (`AutoUpdate.HostSection`, `SelfSection`), so the update
+  screen locks for this computer and MatOS as it does at night (`UpdateScreen.Sequence` follows the one of the night and *Update all* that runs, then the one that
+  waits, never a waiting one over a running one) and the page says which part runs (`UpdateAll.Phase`; `AppUpdateRules.Progress` does not count those parts as
+  apps). If Docker is among the updates of this computer, MatOS restarts with it and its own part waits for the next click.
+- **Nothing twice**: what a job of several updates takes (*Update selected*, *Update all*, the night) is kept by the id of the job (`UpdateBatches`, a singleton in
+  memory like the queue of the jobs; set when the page queues it and by the job itself). While it waits every part of it is *In line*; while it runs, the apps
+  it has not begun yet (`AppUpdateRules.Started` reads its log), this computer before its part and MatOS before its part. Their Update, *Install updates*,
+  *Update MatOS* and Update all leave them out, and a second *Update all* is refused while one waits or runs (any of them, not only the one the page follows).
+- **A backup only when it is needed**: with *back it up first* an app is backed up before its update only when it has something new or its look could not tell
+  (`AppUpdateRules.BackupNeeded`); an update of one or several apps looks at them first (`AppUpdateService.UpdateManyAsync`; the night has just looked), so an
+  Update of an app that is up to date neither backs it up nor stops it, and the engine changes nothing.
 - **Below, a folding block each** (`details.mat-accordion__item`): *MatOS*, *This computer*, *Apps*, *Automatic updates*. Folded, a block says its state in one
-  word (`UpdateBadges`: up to date, N waiting, failed, checking, updating, restart needed, not available); a block with something waiting, failed, running or a
-  restart needed opens by itself. While anything runs, the summary and the blocks read themselves again (`data-live`; the `open` of a block stays).
+  word (`UpdateBadges`: up to date, N waiting, failed, checking, updating, in line, restart needed; this computer MatOS cannot update says why: *Engines too old*,
+  *No answer*, *Another MatDock*, *Not by MatOS*, with the reason as the line beside it); a block with something waiting, failed, running or a restart needed
+  opens by itself. While anything runs only the marked parts read themselves again (`data-live` on the head of a block, what MatOS and this computer show, the
+  line of the apps, and each app's words and its state with Update), never a part with a choice of the person in it: the selection, an open *Details* and a
+  folded log stay as they were.
 - **Apps**: every installed app and engine as a row (its icon, what is new: `web: caddy:2.10 → caddy:2.11`, a newer image, one downloaded that waits to be
-  started; problems in plain words; how the last update ended), its state, and **its own Update** (also for an app that looks up to date, could not be checked or
-  is off: `AppUpdateRules.Request`). One app is the app's own job (`Update <name>`, with the app: its page and the Apps list see it); a check per app for
-  *Update selected* (`data-selectable`, the toolkit's bulk bar), one job for the chosen. A click while that app updates already says so instead of doing nothing.
-  *Details* under a row: when and by whom it was looked for, the last update, *At night* (the app's `AppUpdatePolicy`) and *Check this app*.
+  started; problems in plain words; how the last update ended; for an app set to off that it is not looked for at night and when it was last checked), its state,
+  and **its own Update** (also for an app that looks up to date, could not be checked or is off: `AppUpdateRules.Request`). What a look found for an app set to
+  off is shown like any other (*Check this app* looks at it); only one never looked at says *Not looked for*. One app is the app's own job (`Update <name>`, with
+  the app: its page and the Apps list see it); a check per app for *Update selected* (*Select all*, *N selected*: the toolkit's bulk bar), one job for the
+  selected. A click while that app updates already says so instead of doing nothing. The line under the head says only what the pill does not (*2 with updates,
+  1 failed, 1 could not be checked*: `UpdateBadges.AppsLine`). *Details* under a row, across its width: when and by whom it was checked, the last update, *At
+  night* (the app's `AppUpdatePolicy`) and *Check this app*; on a phone the state and Update stay right under the app's words, above *Details*.
 - **Why single apps could not be updated before**: the page offered a choice only to the apps whose last look had found something (and that were not off),
   pre-ticked, behind one *Update the chosen*; every other row was only a link. An app that looked up to date, could not be checked (a private image) or was off had
   no Update here at all, and a click while any look or update ran did nothing without a word. The job of the page also had no app, so the app's page did not
@@ -890,6 +909,15 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   the menu, the header and the breadcrumb (`js/window-mode.js` sets `mv-in-window` on `<html>` before the page is drawn; `mv-window-only` shows what only makes sense
   there, such as the tabs of the settings). A window has a title (the page's), Back (inside the window), Reload, Open in a new tab, and three lights: red closes it,
   yellow puts it away and keeps the app as it is, green fills the screen.
+  - **A page on its way shows it** (the owner, 2026-12-01: "Wenn die iFrames sich laden etc. sollte eine Loading Animation irgendwo kommen, man sieht nicht, dass
+    er was macht ... Auch beim Öffnen einer App"). The frame of a window sits in `.os-window__stage` with a cover and a bar (`_Launcher`); `loading()` and `loaded()`
+    in `js/os.js`. The first page of a window (an app opened from the home screen, the dock, a menu) covers the empty frame with the app's icon and a spinner, shown
+    after a short moment so a quick page never flashes it; a later page (a link or form of the page: its `beforeunload`, not a download), *Reload*, a link of the
+    window's menu or a window brought to another page shows a thin bar in the accent under the title and leaves the page readable. Both end with the frame's
+    `load` (the empty `about:blank` a new frame starts with does not count), at the latest after 30 seconds; the frame has `aria-busy` meanwhile. An app of another
+    origin shows its first page and a reload this way (its own links cannot be seen from outside). The page of an installed app (`Apps/Open`, also in a tab of its
+    own) covers its frame with the app's icon, a spinner and *Opening <app> ...* until the app is there, and again on its *Reload* (`[data-frame-loading]` in
+    `js/matos.js`). `prefers-reduced-motion`: the icon does not breathe, the spinner turns slowly, the bar stands.
   - **A page looks like a part of its window** (`css/matos.css`, under `.mv-in-window`): rounder and tighter through the tokens of the toolkit, the title of the layout is
     left to the bar of the window (it stays for a screen reader), tabs are a segmented control, and the tabs of the settings and of the account (`mv-winnav`) are the
     sidebar of a window at least 720 px wide, like the settings of a desktop.

@@ -11,39 +11,52 @@ public sealed class UpdateAllInput
 
     public UpdateSettings Settings { get; init; } = new();
 
-    /// <summary>The apps with an update of their own queued or running: they are not taken twice.</summary>
+    /// <summary>The apps with an update queued or running (their own, or in a job of several): they are not taken twice.</summary>
     public IReadOnlySet<long> BusyApps { get; init; } = new HashSet<long>();
 
-    /// <summary>A check or an install of this computer waits or runs, or it restarts.</summary>
+    /// <summary>A check or an install of this computer waits or runs, or it restarts, or a job of several updates it.</summary>
     public bool HostBusy { get; init; }
 
-    /// <summary>MatOS updates itself already (its job, or the helper has not reported yet).</summary>
+    /// <summary>MatOS updates itself already (its job, the helper has not reported yet, or a job of several updates it last).</summary>
     public bool SelfBusy { get; init; }
 }
 
 /// <summary>What *Update all* does, in this order: the apps (engines first), this computer, MatOS itself last.</summary>
-/// <param name="Apps">The apps with something new that are looked for (not off), in the order of the night.</param>
+/// <param name="Apps">The apps it updates, in the order of the night: those with something new, and those whose look could not tell (<see cref="Unsure"/>).</param>
 /// <param name="Host">The updates of this computer are installed: MatOS can (apt, MatDock answered, the check worked) and some wait.</param>
 /// <param name="HostPending">How many updates wait on this computer.</param>
-/// <param name="HostRestart">This computer needs a restart afterwards (now already, or it will once the updates are in): never done by Update all.</param>
+/// <param name="HostRestart">This computer needs a restart already (an update before asked for it). Update all never restarts it; whether the updates it installs
+/// will need one is known only once they are in, so the question says that it may.</param>
 /// <param name="Self">A newer MatOS is there: it updates itself last and restarts.</param>
 public sealed record UpdateAllPlan(IReadOnlyList<long> Apps, bool Host, int HostPending, bool HostRestart, bool Self)
 {
-    /// <summary>How many things wait: each app, this computer, MatOS.</summary>
+    /// <summary>How many of <see cref="Apps"/> could not be checked (a private image, a registry that did not answer): updated all the same, as at night.</summary>
+    public int Unsure { get; init; }
+
+    /// <summary>How many things it takes: each app, this computer, MatOS (the number on its button).</summary>
     public int Count => Apps.Count + (Host ? 1 : 0) + (Self ? 1 : 0);
+
+    /// <summary>How many of them are known to have something new (the headline counts these).</summary>
+    public int Updates => Count - Unsure;
 
     public bool Empty => Count == 0;
 
     /// <summary>The screen locks while it runs (MatOS or this computer are updated; apps alone never lock it).</summary>
     public bool LocksScreen => Host || Self;
+
+    /// <summary>What the job takes, for the page while it waits or runs (<see cref="UpdateBatches"/>).</summary>
+    public UpdateBatch Batch => new(Apps, Host, Self);
 }
+
+/// <summary>The headline of Settings, Updates and the tone of its mark (<c>accent</c> updates, <c>ok</c>, <c>warn</c>, <c>error</c>, or none).</summary>
+public sealed record UpdateHeadline(string Text, string Tone);
 
 /// <summary>
 /// *Update all* on Settings, Updates (docs/ARCHITECTURE.md "Settings, Updates"), pure apart from <see cref="Job"/>: one job that updates everything that waits, in a
-/// safe order. First the apps and engines (each as *Update* does it, a backup first when chosen; one that fails does not stop the others), then this computer
-/// (only when MatOS can update it unattended: apt on the host, MatDock answered, the check worked; a restart it needs afterwards stays a click of its own, it stops
-/// every app), and MatOS itself last, because it restarts. If Docker is among the updates of this computer, Docker restarts with MatOS in it and the part of
-/// MatOS is left for the next click.
+/// safe order. First the apps and engines with something new, and those whose look could not tell (a private image: as the night does), each as *Update* does it
+/// (a backup first when chosen and it has something new; one that fails does not stop the others), then this computer (only when MatOS can update it unattended:
+/// apt on the host, MatDock answered, the check worked; a restart it needs afterwards stays a click of its own, it stops every app), and MatOS itself last, because
+/// it restarts. If Docker is among the updates of this computer, Docker restarts with MatOS in it and the part of MatOS is left for the next click.
 /// </summary>
 public static class UpdateAll
 {
@@ -52,29 +65,122 @@ public static class UpdateAll
     public static UpdateAllPlan Plan(UpdateAllInput input)
     {
         var settings = input.Settings;
-        var apps = AppUpdateRules.Waiting(settings, input.Installed).Where(id => !input.BusyApps.Contains(id)).ToList();
+        var apps = new List<long>();
+        var unsure = 0;
+        foreach (var id in input.Installed.Where(id => !input.BusyApps.Contains(id)))
+        {
+            // Something new is taken whatever the app's choice for the night (off is about the night; this is a click, and the page shows it as waiting).
+            if (settings.Apps.GetValueOrDefault(AppUpdatePolicy.Key(id))?.Pending == true)
+            {
+                apps.Add(id);
+            }
+            else if (AppUpdateRules.Unsure(settings, id))
+            {
+                apps.Add(id);
+                unsure++;
+            }
+        }
+
         var host = settings.Host;
         var takeHost = !input.HostBusy && host.Manageable && host.Pending > 0;
         var self = !input.SelfBusy && settings.Pending is null && settings.Check?.Available == true;
-        return new UpdateAllPlan(apps, takeHost, takeHost ? host.Pending : 0, host.Manageable && host.RebootRequired, self);
+        return new UpdateAllPlan(apps, takeHost, takeHost ? host.Pending : 0, host.Manageable && host.RebootRequired, self) { Unsure = unsure };
     }
 
-    /// <summary>The headline of the page: <c>3 updates available</c>, <c>Everything is up to date</c>.</summary>
-    public static string Headline(UpdateAllPlan plan)
-        => plan.Count switch
+    /// <summary>
+    /// The headline of the page from the plan and the state of the blocks (<see cref="UpdateBadges"/>): updates first, then what went wrong or could not be
+    /// checked, a restart, never looked; only when nothing of that is left <c>Everything is up to date</c>. A computer MatOS cannot update (the engines, another
+    /// MatDock, not Debian or Ubuntu) is said as such instead of counted as up to date.
+    /// </summary>
+    public static UpdateHeadline Headline(UpdateAllPlan plan, UpdateBadge self, UpdateBadge host, UpdateBadge apps)
+    {
+        if (plan.Updates > 0)
         {
-            0 => "Everything is up to date",
-            1 => "1 update available",
-            var n => $"{n} updates available",
-        };
+            return new(plan.Updates == 1 ? "1 update available" : $"{plan.Updates} updates available", "accent");
+        }
 
-    /// <summary>What waits, in the order it is done: <c>2 apps, this computer (12 updates), MatOS</c>; null when nothing does.</summary>
+        UpdateBadge[] blocks = [self, host, apps];
+        if (blocks.Any(b => b.Key == UpdateBadges.Failed))
+        {
+            return new("An update did not work", "error");
+        }
+
+        if (plan.Unsure > 0 || blocks.Any(b => b.Key == UpdateBadges.Unsure))
+        {
+            return new("Not everything could be checked", "warn");
+        }
+
+        if (host.Key == UpdateBadges.Restart)
+        {
+            return new("This computer needs a restart", "warn");
+        }
+
+        if (blocks.Any(b => b.Key == UpdateBadges.Unknown))
+        {
+            return new("Not checked yet", string.Empty);
+        }
+
+        return host.Key is UpdateBadges.Unavailable or UpdateBadges.Off
+            ? new("MatOS and your apps are up to date", "ok")
+            : new("Everything is up to date", "ok");
+    }
+
+    /// <summary>
+    /// The lines under the headline: what did not work, what could not be checked, why this computer is left out, a restart; each says where to look. Empty when
+    /// all is well.
+    /// </summary>
+    public static List<string> Notes(UpdateAllPlan plan, UpdateBadge self, UpdateBadge host, int failedApps, int unsureApps, string? hostReason)
+    {
+        var notes = new List<string>();
+        if (failedApps > 0)
+        {
+            notes.Add((failedApps == 1 ? "The last update of 1 app did not work" : $"The last updates of {failedApps} apps did not work") + ": see Apps; Update tries again.");
+        }
+
+        if (self.Key == UpdateBadges.Failed)
+        {
+            notes.Add($"The last update of MatOS did not work ({self.Label.ToLowerInvariant()}): see MatOS.");
+        }
+
+        if (unsureApps > 0)
+        {
+            notes.Add((unsureApps == 1 ? "1 app could not be checked" : $"{unsureApps} apps could not be checked")
+                      + (plan.Unsure > 0 ? "; Update all updates " + (plan.Unsure == 1 ? "it" : "them") + " anyway, as the night does." : "; see Apps."));
+        }
+
+        if (self.Key == UpdateBadges.Unsure)
+        {
+            notes.Add("MatOS could not look for a newer version of itself: see MatOS.");
+        }
+
+        if (host.Key == UpdateBadges.Unsure)
+        {
+            notes.Add("This computer could not be checked: see This computer.");
+        }
+        else if (host.Key == UpdateBadges.Failed)
+        {
+            notes.Add("The last install on this computer did not work: see This computer.");
+        }
+        else if (host.Key is UpdateBadges.Unavailable or UpdateBadges.Off && hostReason is not null)
+        {
+            notes.Add(hostReason);
+        }
+        else if (host.Key == UpdateBadges.Restart)
+        {
+            notes.Add("This computer needs a restart to finish its updates: your click, under This computer.");
+        }
+
+        return notes;
+    }
+
+    /// <summary>What it takes, in the order it is done: <c>2 apps, this computer (12 updates), MatOS</c>; null when nothing.</summary>
     public static string? Parts(UpdateAllPlan plan)
     {
         var parts = new List<string>();
         if (plan.Apps.Count > 0)
         {
-            parts.Add(plan.Apps.Count == 1 ? "1 app" : $"{plan.Apps.Count} apps");
+            parts.Add((plan.Apps.Count == 1 ? "1 app" : $"{plan.Apps.Count} apps")
+                      + (plan.Unsure == 0 ? string.Empty : plan.Apps.Count == 1 ? " (it could not be checked)" : $" ({plan.Unsure} could not be checked)"));
         }
 
         if (plan.Host)
@@ -96,7 +202,13 @@ public static class UpdateAll
         var steps = new List<string>();
         if (plan.Apps.Count > 0)
         {
-            steps.Add((plan.Apps.Count == 1 ? "the app" : $"the {plan.Apps.Count} apps") + (backupFirst ? ", each backed up first" : string.Empty));
+            var apps = plan.Apps.Count == 1 ? "the app" : $"the {plan.Apps.Count} apps";
+            if (plan.Unsure > 0)
+            {
+                apps += plan.Apps.Count == 1 ? " (it could not be checked)" : $" ({plan.Unsure} of them could not be checked)";
+            }
+
+            steps.Add(apps + (backupFirst ? ", each backed up first when it has something new" : string.Empty));
         }
 
         if (plan.Host)
@@ -110,9 +222,11 @@ public static class UpdateAll
         }
 
         var text = "Update everything that waits? " + Order(steps) + ".";
-        if (plan.HostRestart)
+        if (plan.Host)
         {
-            text += " This computer needs a restart afterwards: that stays your click, it stops every app for a few minutes.";
+            text += plan.HostRestart
+                ? " This computer needs a restart already; Update all does not restart it: that stays your click, it stops every app for a few minutes."
+                : " If its updates need a restart, Update all does not do it: that stays your click, it stops every app for a few minutes.";
         }
 
         return text;
@@ -134,11 +248,13 @@ public static class UpdateAll
         return self > host ? "matos" : host >= 0 ? "host" : "apps";
     }
 
+
     /// <summary>The job: the parts of <paramref name="plan"/> one after the other, with the lines of the night (the update screen reads them).</summary>
     public static Func<JobContext, Task> Job(UpdateAllPlan plan, bool backupFirst)
         => async ctx =>
         {
             var services = ctx.Services;
+            services.GetService<UpdateBatches>()?.Set(ctx.JobId, plan.Batch);
             var ct = ctx.Cancellation;
             var failed = new List<string>();
             var updated = 0;

@@ -45,35 +45,44 @@ else if (Model.HostRestarting)
 @* The summary: how many wait, Update all (the apps, this computer, MatOS last: Core/Updates/UpdateAll.cs) and Check now (all three). While anything runs it reads itself again. *@
 <section class="mat-card mv-upd-hero" id="upd-summary" aria-labelledby="upd-title" data-live="@live" data-upd-summary>
     <div class="mat-card__body mv-upd-hero__body">
+        @{
+            var headline = Model.Headline;
+            var (markIcon, markTone) = headline.Tone switch
+            {
+                "accent" => ("download", "accent"),
+                "warn" => ("alert", "warn"),
+                "error" => ("x-circle", "error"),
+                "ok" => ("check-circle", "ok"),
+                _ => ("refresh", "none"),
+            };
+        }
         @if (batch is not null || Model.Restarting || Model.HostInstalling)
         {
             <span class="mv-upd-hero__mark mv-upd-hero__mark--busy" aria-hidden="true"><span class="mat-spinner"></span></span>
         }
-        else if (plan.Empty)
-        {
-            <span class="mv-upd-hero__mark" aria-hidden="true"><icon name="check-circle" /></span>
-        }
         else
         {
-            <span class="mv-upd-hero__mark mv-upd-hero__mark--accent" aria-hidden="true"><icon name="download" /></span>
+            <span class="mv-upd-hero__mark mv-upd-hero__mark--@markTone" aria-hidden="true"><icon name="@markIcon" /></span>
         }
         <div class="mv-upd-hero__text">
-            <h2 class="mv-upd-hero__title" id="upd-title" data-upd-headline>@(batch is { Title: UpdateAll.JobTitle } ? "Updating everything" : UpdateAll.Headline(plan))</h2>
+            <h2 class="mv-upd-hero__title" id="upd-title" data-upd-headline="@headline.Tone">@(batch is { Title: UpdateAll.JobTitle } ? "Updating everything" : headline.Text)</h2>
             @if (UpdateAll.Parts(plan) is { } parts && batch is null)
             {
                 <p class="mv-upd-hero__parts">@char.ToUpperInvariant(parts[0])@parts[1..]</p>
             }
             <p class="mat-small mat-muted">@(Model.CheckedAt is { } looked ? $"Last checked {Format.Ago(looked)}." : "Not everything was checked yet: Check now looks.")</p>
-            @if (Model.Apps.Count(a => a.Badge.Key == UpdateBadges.Failed) is > 0 and var failedApps)
-            {
-                <p class="mat-small mat-muted" data-upd-failed>@(failedApps == 1 ? "The last update of 1 app did not work" : $"The last updates of {failedApps} apps did not work"): see Apps below, Update tries again.</p>
-            }
-            @if (plan.HostRestart)
-            {
-                <p class="mat-small mat-muted">This computer needs a restart to finish its updates; it is your click, under This computer.</p>
-            }
         </div>
     </div>
+    @if (Model.Notes.Count > 0)
+    {
+        @* What did not work or could not be checked, in plain words: the summary never says "up to date" over a block that says otherwise. *@
+        <ul class="mv-upd-notes" data-upd-notes>
+            @foreach (var note in Model.Notes)
+            {
+                <li><icon name="info" /><span>@note</span></li>
+            }
+        </ul>
+    }
 
     @if (batch is not null)
     {
@@ -101,7 +110,7 @@ else if (Model.HostRestarting)
                 <p class="mat-small"><strong>@(total == 0 ? "Updating the apps ..." : $"Updating {(total == 1 ? "1 app" : $"{total} apps")}: {done} of {total} done")</strong>@(current is null ? string.Empty : $" Now: {current}.")</p>
                 <div class="mat-meter mat-meter--striped mat-meter--animated" role="progressbar" aria-label="Updating the apps" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@percent"><div class="mat-meter__fill" data-value="@percent"></div></div>
             }
-            <p class="mat-small mat-muted">Each app is backed up first when it has something new, then checked that it starts; one that does not is put back. <a href="/Jobs/Details?id=@batch.Id">Show the log</a></p>
+            <p class="mat-small mat-muted">@(Model.Settings.BackupFirst ? "An app with something new is backed up first, then" : "Each app is") checked that it starts; one that does not is put back. <a href="/Jobs/Details?id=@batch.Id">Show the log</a></p>
         </div>
     }
 
@@ -109,7 +118,7 @@ else if (Model.HostRestarting)
         @if (!plan.Empty)
         {
             <form method="post" asp-page-handler="UpdateAll">
-                <button type="submit" class="mat-btn mat-btn--primary" disabled="@(batch is { Title: UpdateAll.JobTitle })" data-update-all data-confirm-title="Update all?" data-confirm="@UpdateAll.Confirm(plan, Model.Settings.BackupFirst)" data-confirm-ok="Update all"><icon name="download" /><span>Update all (@plan.Count)</span></button>
+                <button type="submit" class="mat-btn mat-btn--primary" disabled="@Model.UpdateAllActive" data-update-all data-confirm-title="Update all?" data-confirm="@UpdateAll.Confirm(plan, Model.Settings.BackupFirst)" data-confirm-ok="Update all"><icon name="download" /><span>Update all (@plan.Count)</span></button>
             </form>
         }
         <form method="post" asp-page-handler="CheckAll">
@@ -120,14 +129,17 @@ else if (Model.HostRestarting)
 
 <div class="mat-accordion mv-upd-blocks">
     @* MatOS itself (docs/ARCHITECTURE.md "How MatOS updates itself"). *@
-    <details class="mat-accordion__item" id="upd-matos" open="@Model.SelfBadge.Opens" data-live="@live" data-upd-block="matos">
-        <summary>
+    @* While anything runs only the marked parts read themselves again (data-live: the head of a block and what it shows), never a part with a choice of the
+       person in it (a folded log, the selection of the apps, the details of a row), so nothing closes or forgets under the hand. *@
+    <details class="mat-accordion__item" id="upd-matos" open="@Model.SelfBadge.Opens" data-upd-block="matos">
+        <summary id="upd-matos-head" data-live="@live">
             <span class="mat-item__tile mat-item__tile--accent" aria-hidden="true"><icon name="layers" /></span>
             <span class="mv-upd-sum"><span class="mv-upd-sum__title">MatOS</span><span class="mv-upd-sum__sub">Version @Model.Version@(check is null ? string.Empty : $", checked {Format.Ago(check.CheckedAt)}")</span></span>
             <span class="mat-pill @(Model.SelfBadge.Tone.Length > 0 ? "mat-pill--" + Model.SelfBadge.Tone : string.Empty)" data-upd-state="@Model.SelfBadge.Key">@Model.SelfBadge.Label</span>
             <icon name="chevron-down" class="mat-accordion__chev" />
         </summary>
         <div class="mat-accordion__body mat-stack mat-stack--sm">
+          <div class="mat-stack mat-stack--sm" id="upd-matos-live" data-live="@live">
             <ul class="mat-itemlist mat-itemlist--inset mv-facts" aria-label="MatOS">
                 <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">This version</span></span><span class="mat-item__end"><span>@Model.Version</span></span></div></li>
                 <li class="mat-item mat-item--wrap">
@@ -159,11 +171,16 @@ else if (Model.HostRestarting)
             {
                 <p class="mat-small mat-muted">@error</p>
             }
+            @if (Model.SelfInLine)
+            {
+                <p class="mat-small mat-muted" data-self-in-line>The update that runs now updates MatOS last; this page follows it.</p>
+            }
             <div class="mat-actions">
                 <form method="post" asp-page-handler="Update">
-                    <button type="submit" class="mat-btn mat-btn--secondary" disabled="@Model.Restarting" data-confirm="@(check?.Available == true ? "Update MatOS now? It restarts and is away for a minute; your apps keep running." : "Download the newest MatOS and restart on it, if there is one? Your apps keep running.")" data-confirm-ok="Update"><icon name="download" /><span>Update MatOS</span></button>
+                    <button type="submit" class="mat-btn mat-btn--secondary" disabled="@(Model.Restarting || Model.SelfInLine)" data-confirm="@(check?.Available == true ? "Update MatOS now? It restarts and is away for a minute; your apps keep running." : "Download the newest MatOS and restart on it, if there is one? Your apps keep running.")" data-confirm-ok="Update"><icon name="download" /><span>Update MatOS</span></button>
                 </form>
             </div>
+          </div>
             @if (Model.HelperLog is { Length: > 0 } helperLog)
             {
                 <details class="mat-collapse mv-details">
@@ -180,7 +197,9 @@ else if (Model.HostRestarting)
     <details class="mat-accordion__item" id="upd-host" open="@Model.HostBadge.Opens" data-live="@live" data-upd-block="host" data-host-updates>
         <summary>
             <span class="mat-item__tile mat-item__tile--info" aria-hidden="true"><icon name="server" /></span>
-            <span class="mv-upd-sum"><span class="mv-upd-sum__title">This computer</span><span class="mv-upd-sum__sub">@(host.Os ?? "Its system")@(host.CheckedAt is { } hostAt ? $", checked {Format.Ago(hostAt)}" : string.Empty)</span></span>
+            @* Folded, a computer MatOS cannot update says why (not its system and an old "checked"), so the pill and the line never disagree. *@
+            <span class="mv-upd-sum"><span class="mv-upd-sum__title">This computer</span><span class="mv-upd-sum__sub" data-host-sub>@(Model.HostBadge.Key == UpdateBadges.Unavailable && Model.HostReason is { } why ? why
+                : $"{host.Os ?? "Its system"}{(host.CheckedAt is { } hostAt ? $", checked {Format.Ago(hostAt)}" : string.Empty)}")</span></span>
             <span class="mat-pill @(Model.HostBadge.Tone.Length > 0 ? "mat-pill--" + Model.HostBadge.Tone : string.Empty)" data-upd-state="@Model.HostBadge.Key">@Model.HostBadge.Label</span>
             <icon name="chevron-down" class="mat-accordion__chev" />
         </summary>
@@ -198,6 +217,10 @@ else if (Model.HostRestarting)
                         }
                     </div>
                 </div>
+            }
+            else if (Model.HostInLine)
+            {
+                <p class="mat-small mat-muted" data-host-in-line>The update that runs now installs the updates of this computer after the apps; this page follows it.</p>
             }
             else if (Model.HostJob is { } checkJob)
             {
@@ -324,38 +347,37 @@ else if (Model.HostRestarting)
     </details>
 
     @{
-        var waiting = Model.Waiting;
         var appsChecked = Model.Settings.AppsCheckedAt;
+        var appsLine = UpdateBadges.AppsLine(Model.Apps.Select(a => a.Badge).ToList());
+        var backupWords = Model.Settings.BackupFirst ? " It is looked at first and backed up when it has something new." : string.Empty;
     }
     @* The apps and the engines (docs/ARCHITECTURE.md "The updates of the apps"): every one with its own Update, a choice for Update selected, and its automatic
-       choice in its details. An app's update never locks the screen. *@
-    <details class="mat-accordion__item" id="upd-apps" open="@(Model.AppsBadge.Opens)" data-live="@live" data-upd-block="apps" data-app-updates>
-        <summary>
+       choice in its details. An app's update never locks the screen. Only the head, the line under it and each row's state and words read themselves again
+       (data-live); the selection and an open Details stay as the person left them. *@
+    <details class="mat-accordion__item" id="upd-apps" open="@(Model.AppsBadge.Opens)" data-upd-block="apps" data-app-updates>
+        <summary id="upd-apps-head" data-live="@live">
             <span class="mat-item__tile mat-item__tile--ok" aria-hidden="true"><icon name="apps" /></span>
-            <span class="mv-upd-sum"><span class="mv-upd-sum__title">Apps</span><span class="mv-upd-sum__sub">@(Model.Apps.Count == 1 ? "1 app" : $"{Model.Apps.Count} apps and engines")@(appsChecked is { } at ? $", checked {Format.Ago(at)}" : string.Empty)</span></span>
+            <span class="mv-upd-sum"><span class="mv-upd-sum__title">Apps</span><span class="mv-upd-sum__sub" data-apps-checked="@(appsChecked is null ? "never" : "yes")">@(Model.Apps.Count == 1 ? "1 app" : $"{Model.Apps.Count} apps and engines")@(appsChecked is { } at ? $", checked {Format.Ago(at)}" : ", not checked yet")</span></span>
             <span class="mat-pill @(Model.AppsBadge.Tone.Length > 0 ? "mat-pill--" + Model.AppsBadge.Tone : string.Empty)" data-upd-state="@Model.AppsBadge.Key">@Model.AppsBadge.Label</span>
             <icon name="chevron-down" class="mat-accordion__chev" />
         </summary>
         <div class="mat-accordion__body mat-stack mat-stack--sm">
-            @if (Model.AppsCheckJob is { } appsCheck)
-            {
-                <div class="mat-alert mat-alert--info" role="status" data-apps-checking>
-                    <span class="mat-spinner mat-spinner--sm" aria-hidden="true"></span>
-                    <div class="mat-alert__body">
-                        <strong>Looking for updates of the apps ...</strong>
-                        <p class="mat-small">The registries are asked; this can take a minute. <a href="/Jobs/Details?id=@appsCheck.Id">Show the log</a></p>
-                    </div>
-                </div>
-            }
-
-            <p class="mat-small mat-muted" data-apps-summary>
-                @(waiting.Count switch { 0 => appsChecked is null ? "Not looked for yet." : "Every app is up to date.", 1 => "1 app has an update.", var n => $"{n} apps have updates." })
-                @if (appsChecked is { } lookedAt)
+            <div class="mat-stack mat-stack--sm" id="upd-apps-status" data-live="@live">
+                @if (Model.AppsCheckJob is { } appsCheck)
                 {
-                    @:Looked for @Format.Ago(lookedAt).
+                    <div class="mat-alert mat-alert--info" role="status" data-apps-checking>
+                        <span class="mat-spinner mat-spinner--sm" aria-hidden="true"></span>
+                        <div class="mat-alert__body">
+                            <strong>Looking for updates of the apps ...</strong>
+                            <p class="mat-small">The registries are asked; this can take a minute. <a href="/Jobs/Details?id=@appsCheck.Id">Show the log</a></p>
+                        </div>
+                    </div>
                 }
-                Update works for every app, also one that looks up to date.
-            </p>
+                @if (appsLine is not null)
+                {
+                    <p class="mat-small mat-muted" data-apps-summary>@appsLine</p>
+                }
+            </div>
 
             @if (Model.Apps.Count == 0)
             {
@@ -371,12 +393,12 @@ else if (Model.HostRestarting)
                 <div class="mat-stack mat-stack--sm" data-selectable>
                     <div class="mv-upd-tools">
                         <label class="mat-check">
-                            <input type="checkbox" data-select-all aria-label="Choose every app" />
-                            <span class="mat-check__text">Choose all</span>
+                            <input type="checkbox" data-select-all aria-label="Select every app" />
+                            <span class="mat-check__text">Select all</span>
                         </label>
                         <div class="mat-bulk" data-bulk-bar hidden role="status">
-                            <span class="mat-bulk__count"><strong data-bulk-count>0</strong> chosen</span>
-                            <button type="submit" form="upd-apps-chosen" class="mat-btn mat-btn--secondary mat-btn--sm" data-update-selected data-confirm="Update the chosen apps now, one after the other? @(Model.Settings.BackupFirst ? "Each one is backed up first when it has something new" : "They are not backed up first (Automatic updates, below)") and is away for a moment while it restarts." data-confirm-ok="Update"><icon name="download" /><span>Update selected</span></button>
+                            <span class="mat-bulk__count"><strong data-bulk-count>0</strong> selected</span>
+                            <button type="submit" form="upd-apps-chosen" class="mat-btn mat-btn--secondary mat-btn--sm" data-update-selected data-confirm="Update the selected apps now, one after the other? @(Model.Settings.BackupFirst ? "Each is looked at first and backed up when it has something new. " : string.Empty)An app with something new is away for a moment while it restarts; one with nothing new is left as it is." data-confirm-ok="Update"><icon name="download" /><span>Update selected</span></button>
                         </div>
                     </div>
                     <ul class="mat-itemlist mat-itemlist--inset mat-itemlist--lines-inset mv-facts mv-upd-apps" aria-label="The apps and engines">
@@ -384,67 +406,68 @@ else if (Model.HostRestarting)
                         {
                             var state = row.State;
                             var badge = row.Badge;
+                            var off = row.Effective == AppUpdatePolicy.Off;
                             <li class="mat-item mat-item--wrap mv-upd-app" data-app-update="@row.App.Slug" data-app-state="@badge.Key" data-select-item>
                                 <div class="mat-item__main">
                                     <span class="mat-item__lead mv-upd-app__lead">
-                                        <input class="mat-item__check" type="checkbox" form="upd-apps-chosen" name="Chosen" value="@row.App.Id" data-select-row aria-label="Choose @row.App.Name" disabled="@row.Busy" />
+                                        <input class="mat-item__check" type="checkbox" form="upd-apps-chosen" name="Chosen" value="@row.App.Id" data-select-row aria-label="Select @row.App.Name" />
                                         <app-icon name="@row.App.Name" icon="@row.Icon" />
                                     </span>
                                     <div class="mat-item__body">
                                         <a class="mat-item__title" href="/Apps/Details?id=@row.App.Id">@row.App.Name</a>
-                                        @if (row.Effective == AppUpdatePolicy.Off)
-                                        {
-                                            <span class="mat-item__text">Not looked for: its automatic updates are off.</span>
-                                        }
-                                        else
-                                        {
+                                        <div class="mv-upd-app__words" id="upd-app-@row.App.Id-words" data-live="@live">
                                             @foreach (var item in state?.Items ?? [])
                                             {
                                                 <span class="mat-item__text">@item.Text</span>
                                             }
                                             @foreach (var problem in state?.Problems ?? [])
                                             {
-                                                <span class="mat-item__text mat-muted">@problem</span>
+                                                <span class="mat-item__text">@problem</span>
                                             }
-                                        }
-                                        @if (state is { UpdateOk: false, UpdateMessage: { } failed })
-                                        {
-                                            <span class="mat-item__text">The last update did not work: @failed</span>
-                                        }
-                                        <details class="mat-collapse mv-upd-app__more">
-                                            <summary><span>Details</span><span class="mat-accordion__chev" aria-hidden="true"><icon name="chevron-down" /></span></summary>
-                                            <div class="mat-accordion__body mat-stack mat-stack--sm">
-                                                <p class="mat-small mat-muted">
-                                                    @(state?.CheckedAt is { } rowChecked ? $"Looked for {Format.Ago(rowChecked)}{(state.Source == "registry" ? " at the registries by MatOS" : " by the engine")}." : "Not looked for yet.")
-                                                    @if (state is { UpdatedAt: { } tried })
-                                                    {
-                                                        @:Last update @Format.Ago(tried): @state.UpdateMessage
-                                                    }
-                                                </p>
-                                                <form method="post" class="mv-upd-policy" asp-page-handler="AppPolicy" asp-route-id="@row.App.Id">
-                                                    <label class="mat-label" for="upd-policy-@row.App.Id">At night</label>
-                                                    <select class="mat-select mat-select--sm" id="upd-policy-@row.App.Id" name="Policy">
-                                                        @foreach (var choice in AppUpdatePolicy.Choices)
-                                                        {
-                                                            <option value="@choice" selected="@(choice == row.Policy)">@(choice == AppUpdatePolicy.Default
-                                                                ? $"As the automatic updates say ({(Model.Settings.EffectiveMode == UpdateMode.Off ? "only tell me" : "install")})"
-                                                                : AppUpdatePolicy.Label(choice))</option>
-                                                        }
-                                                    </select>
-                                                    <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm"><icon name="save" /><span>Save</span></button>
-                                                </form>
-                                                <form method="post" asp-page-handler="AppCheck" asp-route-id="@row.App.Id">
-                                                    <button type="submit" class="mat-btn mat-btn--ghost mat-btn--sm" disabled="@(badge.Key == UpdateBadges.Checking)"><icon name="refresh" /><span>Check this app</span></button>
-                                                </form>
-                                            </div>
-                                        </details>
+                                            @if (state is { UpdateOk: false, UpdateMessage: { } failed })
+                                            {
+                                                <span class="mat-item__text">The last update did not work: @failed</span>
+                                            }
+                                            @if (off)
+                                            {
+                                                @* The choice for the night, said as such: not a state of the app. *@
+                                                <span class="mat-item__text">Not looked for by itself (at night: off)@(state?.CheckedAt is { } offAt ? $"; checked {Format.Ago(offAt)}" : string.Empty).</span>
+                                            }
+                                        </div>
                                     </div>
-                                    <span class="mat-item__end mv-upd-app__end">
-                                        <span class="mat-pill @(badge.Tone.Length > 0 ? "mat-pill--" + badge.Tone : string.Empty)">@badge.Label</span>
+                                    <span class="mat-item__end mv-upd-app__end" id="upd-app-@row.App.Id-end" data-live="@live">
+                                        <span class="mat-pill @(badge.Tone.Length > 0 ? "mat-pill--" + badge.Tone : string.Empty)" data-app-pill="@badge.Key">@badge.Label</span>
                                         <form method="post" asp-page-handler="AppUpdate" asp-route-id="@row.App.Id">
-                                            <button type="submit" class="mat-btn mat-btn--@(row.Pending ? "secondary" : "ghost") mat-btn--sm" disabled="@row.Busy" data-app-update-now data-confirm="Update @row.App.Name now? @(Model.Settings.BackupFirst ? "It is backed up first when it has something new, " : string.Empty)it is away for a moment while it restarts; when nothing is newer, nothing changes." data-confirm-ok="Update"><icon name="download" /><span>Update</span></button>
+                                            <button type="submit" class="mat-btn mat-btn--@(row.Pending ? "secondary" : "ghost") mat-btn--sm" disabled="@row.Busy" data-app-update-now data-confirm="Update @row.App.Name now?@backupWords When something is newer it is away for a moment while it restarts; when nothing is, it is left as it is." data-confirm-ok="Update"><icon name="download" /><span>Update</span></button>
                                         </form>
                                     </span>
+                                    <details class="mat-collapse mv-upd-app__more">
+                                        <summary><span>Details</span><span class="mat-accordion__chev" aria-hidden="true"><icon name="chevron-down" /></span></summary>
+                                        <div class="mat-accordion__body mat-stack mat-stack--sm">
+                                            <p class="mat-small mat-muted">
+                                                @(state?.CheckedAt is { } rowChecked ? $"Checked {Format.Ago(rowChecked)}{(state.Source == "registry" ? " at the registries by MatOS" : " by the engine")}." : "Not checked yet.")
+                                                @if (state is { UpdatedAt: { } tried })
+                                                {
+                                                    @:Last update @Format.Ago(tried): @state.UpdateMessage
+                                                }
+                                            </p>
+                                            <form method="post" class="mv-upd-policy" asp-page-handler="AppPolicy" asp-route-id="@row.App.Id">
+                                                <label class="mat-label" for="upd-policy-@row.App.Id">At night</label>
+                                                <select class="mat-select mat-select--sm" id="upd-policy-@row.App.Id" name="Policy">
+                                                    @foreach (var choice in AppUpdatePolicy.Choices)
+                                                    {
+                                                        <option value="@choice" selected="@(choice == row.Policy)">@(choice == AppUpdatePolicy.Default
+                                                            ? $"As the automatic updates say ({(Model.Settings.EffectiveMode == UpdateMode.Off ? "only tell me" : "install")})"
+                                                            : AppUpdatePolicy.Label(choice))</option>
+                                                    }
+                                                </select>
+                                                <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm"><icon name="save" /><span>Save</span></button>
+                                            </form>
+                                            <form method="post" asp-page-handler="AppCheck" asp-route-id="@row.App.Id">
+                                                <button type="submit" class="mat-btn mat-btn--ghost mat-btn--sm" disabled="@(badge.Key == UpdateBadges.Checking)"><icon name="refresh" /><span>Check this app</span></button>
+                                            </form>
+                                        </div>
+                                    </details>
                                 </div>
                             </li>
                         }

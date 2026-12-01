@@ -266,11 +266,28 @@
 
   // ------------------------------------------------------------------ app view: reload the frame
 
+  // While an app comes into its frame, its icon and a spinner cover it: <div data-frame-loading="frame-id"> over the frame, hidden at the frame's load (or
+  // after half a minute: an app that never says it is there still gets its frame shown). Reload covers it again.
+  var frameCover = function (frame, on) {
+    var cover = $('[data-frame-loading="' + frame.id + '"]');
+    if (!cover) { return; }
+    clearTimeout(cover.mvTimer);
+    cover.hidden = !on;
+    if (on) { frame.setAttribute('aria-busy', 'true'); cover.mvTimer = setTimeout(function () { frameCover(frame, false); }, 30000); } else { frame.removeAttribute('aria-busy'); }
+  };
+  $$('[data-frame-loading]').forEach(function (cover) {
+    var frame = document.getElementById(cover.getAttribute('data-frame-loading'));
+    if (!frame) { return; }
+    frame.addEventListener('load', function () { frameCover(frame, false); });
+    // the page's own load waits for its frames: when it is through, the app is there already
+    frameCover(frame, document.readyState !== 'complete');
+  });
+
   document.addEventListener('click', function (e) {
     var btn = e.target.closest('[data-frame-reload]');
     if (!btn) { return; }
     var frame = document.getElementById(btn.getAttribute('data-frame-reload'));
-    if (frame) { frame.src = frame.src; }
+    if (frame) { frameCover(frame, true); frame.src = frame.src; }
   });
 
   // ------------------------------------------------------------------ the name of a free address, checked while typing: <input data-name-check="/api/address/name">
