@@ -71,11 +71,41 @@ Engines tab in the settings says which engine is connected.
 **After a lost database or a restore in MatDock**, `AppReconciler` takes the stacks that MatDock holds with `managedBy: matos` back as apps:
 the stack carries everything (catalog block, compose, variables).
 
+## Settings, Updates
+
+The owner, 2026-12-01: "Update Seite vereinheitlichen ... Mehr Zusammenfassen ... Einzelne Apps kann man auch nicht [updaten] ... es sollte ein Update ALL geben".
+One page for every update (`Pages/Settings/Updates`), built from the toolkit's card, accordion and list (`mv-upd-*` in `css/matos.css`):
+
+- **On top, the summary**: *N updates available* or *Everything is up to date*, what waits (*2 apps, this computer (12 updates), MatOS*), when the oldest of the
+  three looks was, a restart this computer needs, apps whose last update failed. **Check now** looks at all three at once (MatOS at once, this computer and the
+  apps as jobs; it keeps `data-app-command="check-updates"` for the app menu). **Update all** is the one primary button.
+- **Update all** (`Core/Updates/UpdateAll.cs`, pure apart from its job, `UpdateAllTests`) is one job *Update all* in a safe order: the apps with something new that
+  are looked for (`AppUpdateRules.Waiting`, the engines first, as the night), then this computer (only when MatOS can update it unattended: apt, MatDock answered,
+  the check worked, nothing runs there; **never a restart**: when one is needed the question says so and it stays a click under *This computer*), then MatOS
+  itself last, because it restarts. Apps that update already, and MatOS while it updates itself, are left out. The question before it says the order. The job
+  has the lines of the night (`AutoUpdate.HostSection`, `SelfSection`), so the update screen locks for this computer and MatOS as it does at night
+  (`UpdateScreen.Sequence` picks the night or *Update all*, whichever runs) and the page says which part runs (`UpdateAll.Phase`; `AppUpdateRules.Progress`
+  does not count those parts as apps). If Docker is among the updates of this computer, MatOS restarts with it and its own part waits for the next click.
+- **Below, a folding block each** (`details.mat-accordion__item`): *MatOS*, *This computer*, *Apps*, *Automatic updates*. Folded, a block says its state in one
+  word (`UpdateBadges`: up to date, N waiting, failed, checking, updating, restart needed, not available); a block with something waiting, failed, running or a
+  restart needed opens by itself. While anything runs, the summary and the blocks read themselves again (`data-live`; the `open` of a block stays).
+- **Apps**: every installed app and engine as a row (its icon, what is new: `web: caddy:2.10 → caddy:2.11`, a newer image, one downloaded that waits to be
+  started; problems in plain words; how the last update ended), its state, and **its own Update** (also for an app that looks up to date, could not be checked or
+  is off: `AppUpdateRules.Request`). One app is the app's own job (`Update <name>`, with the app: its page and the Apps list see it); a check per app for
+  *Update selected* (`data-selectable`, the toolkit's bulk bar), one job for the chosen. A click while that app updates already says so instead of doing nothing.
+  *Details* under a row: when and by whom it was looked for, the last update, *At night* (the app's `AppUpdatePolicy`) and *Check this app*.
+- **Why single apps could not be updated before**: the page offered a choice only to the apps whose last look had found something (and that were not off),
+  pre-ticked, behind one *Update the chosen*; every other row was only a link. An app that looked up to date, could not be checked (a private image) or was off had
+  no Update here at all, and a click while any look or update ran did nothing without a word. The job of the page also had no app, so the app's page did not
+  see it. An app whose engine finds nothing newer now says *Nothing new to install* (`AppUpdateRules.NothingNew`) instead of a bare "up to date".
+- Checked in the browser with simulations (`POST /api/updates/screen/simulate?kind=apps|all`, Development only) and, against a running stack, the Update of one
+  app with nothing new (`MATOS_E2E_UPDATE_APP`, `tests/e2e/run.js`, `MATOS_E2E_ONLY=updates`).
+
 ## How MatOS updates itself
 
 The apps and the engines update through their engine (above). MatOS itself runs from the release compose file (or one `docker run`), outside MatDock,
 and a container cannot re-create itself: stopping it ends the process that would start the new one. Settings, *Updates* (`Pages/Settings/Updates`,
-`Core/Updates`) has the three parts.
+`Core/Updates`, "Settings, Updates" above) has its block.
 
 - **Is there a newer MatOS?** (`SelfUpdateService.CheckAsync`, every six hours from `AutoUpdateService` and by *Check now*.) MatOS reads the image its
   container was created from (`Config.Image`, e.g. `ghcr.io/real-ttx/matos:latest`: the tag is the channel, `latest` on main, `nightly` on dev), the digest
@@ -177,7 +207,7 @@ quasi das Update sehe"). The updates of apps and engines do not lock it: they ar
   only a page that watched an update of that kind tells it. A success says so and unlocks by itself (a new MatOS: the page loads again, into it; the home
   screen brings its windows back). A failure (the job's reason, *MatOS was put back* with the helper's message) stays until *Close* and offers *Show what
   happened* to an administrator: the job's log, or Settings, Updates with the helper's log; on the home screen in a window.
-- **Checked** with simulated updates: in Development `POST /api/updates/screen/simulate?kind=matos|host&fail=1&delay=<ms>` queues a job with the title and the
+- **Checked** with simulated updates: in Development `POST /api/updates/screen/simulate?kind=matos|host|apps|all&fail=1&delay=<ms>` queues a job with the title and the
   log lines of the real one that installs nothing (`tests/e2e/run.js`, `MATOS_E2E_ONLY=updates`).
 
 ## The updates of the apps
@@ -201,15 +231,15 @@ Updaten können". Settings, *Updates* is the one place for every update: MatOS i
   the last update ended. MatDock keeps its look in memory only; MatOS's copy survives its restarts. A removed app is forgotten.
 - **When**: *Check now* on Settings, Updates (all) and on the app's page (that app), both jobs; every six hours by itself (`AutoUpdateService`, for the marks); and the
   night looks first before it installs.
-- **Updating** (`AppUpdateService.UpdateManyAsync`): one app (*Update* on its page, `AppJobs.Update`), the chosen ones or *Update all* (the apps with something new) as
-  one job, one after the other (the engines first), each as `AppService.RunUpdateAsync` does it (a backup first when it has something new), one that fails does not
+- **Updating** (`AppUpdateService.UpdateManyAsync`): one app (*Update* on its page or on its row of Settings, Updates, `AppJobs.Update`, any installed app:
+  `AppUpdateRules.Request`), the chosen ones (*Update selected*) or the apps part of *Update all* ("Settings, Updates" above) as one job, one after the other (the engines first), each as `AppService.RunUpdateAsync` does it (a backup first when it has something new), one that fails does not
   stop the others, the outcome is kept per app. Settings, Updates follows the job: *Updating 3 apps: 1 of 3 done*, a meter, the app now (`AppUpdateRules.Progress`
   reads the job's log: `Apps to update: n.` and `--- <name>` per app). An app's update never locks the screen (that is for MatOS and this computer, "The update screen").
 - **Never half updated** (fixed 2026-11-30): a newer catalog entry used to be written to MatDock (or the local files) before the pull; when the pull or the start
   failed the engine kept the new definition beside the old containers, MatOS took that for a stack the person had changed and never applied a newer entry again. Now
   MatDock's `update` action brings a new definition (pull, `up -d`, and by its rule the health check that puts the old images back) instead of a bare pull and
   redeploy, and when it fails the old definition goes back and runs (`MatDockEngine.UpdateAsync`, `LocalComposeEngine.UpdateAsync`); the job says "put back".
-- **What the night does with each app** (`AppUpdatePolicy`, `SystemConfig.Updates.AppPolicies`, on the app's page): *as the automatic updates say* (installed at night
+- **What the night does with each app** (`AppUpdatePolicy`, `SystemConfig.Updates.AppPolicies`, on the app's page and in its details on Settings, Updates): *as the automatic updates say* (installed at night
   when they are on, else only told), *install automatically*, *only tell me*, *off* (not looked for, not told; *Update* still works). The night (`AutoUpdate.Run`)
   looks at every app first and installs those set to install that have something new or whose look was unsure (`AppUpdateRules.NightApps`); the night runs when an
   app is set to install by itself although the automatic updates are off (`AppUpdateRules.NightRuns`). Its summary names the apps that wait for a click.

@@ -627,7 +627,8 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.goto(BASE + '/Settings/Updates');
     const section = page.locator('[data-host-updates]');
     expectEqual(await section.count(), 1, 'the section');
-    expectEqual(await section.locator('h2').innerText(), 'This computer', 'its heading');
+    expectEqual(await section.locator('.mv-upd-sum__title').innerText(), 'This computer', 'its heading');
+    if (!(await section.evaluate(d => d.open))) { await section.locator('summary').click(); } // a block folds when nothing waits there
     const states = await section.locator('[data-host-state]').count();
     const facts = await section.locator('.mv-facts').count();
     expectTrue(states + facts >= 1, 'a state in words or the facts');
@@ -645,11 +646,12 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
       expectTrue(await restart.getAttribute('data-confirm-danger') !== null, 'the restart is asked as a danger');
       expectTrue((await restart.getAttribute('data-confirm') || '').includes('every app stop'), 'and says what stops');
     }
-    expectEqual(await page.getByText('MatDock', { exact: false }).count(), 0, 'the engine stays out of sight');
+    expectEqual(await section.getByText('MatDock', { exact: false }).count(), 0, 'the engine stays out of sight'); // (the block Apps names it as an app)
   });
   await check('Settings, Updates: the night may take this computer too, its restart only when chosen', async () => {
     await page.goto(BASE + '/Settings/Updates');
     const box = page.locator('#Input_HostUpdates');
+    if (!(await page.locator('#upd-auto').evaluate(d => d.open))) { await page.locator('#upd-auto > summary').click(); } // the automatic updates are a folded block at the end
     const restart = page.locator('#Input_HostRestart');
     expectEqual(await box.count(), 1, 'the choice of this computer');
     if (!(await box.isVisible())) {
@@ -2247,41 +2249,118 @@ async function notifications(signedIn, modes) {
   await ctx.close();
 }
 
-// The updates of the apps (docs/ARCHITECTURE.md "The updates of the apps"): Check now on Settings, Updates really asks MatDock (read only) and every app gets
-// its state; a simulated update of three apps (Development only, nothing is touched) shows its progress there, light, dark and on a phone; the page of an
-// app shows its updates and keeps its own choice (put back as it was).
+// Settings, Updates as one page (docs/ARCHITECTURE.md "Settings, Updates", "The updates of the apps"): the summary on top with Update all and Check now, a
+// folding block each for MatOS, this computer, the apps and the automatic updates (a block opens and closes, one with something waiting is open); Check now
+// really asks MatDock (read only) and every app gets its state; a simulated update of three apps and a simulated Update all (Development only, nothing is
+// touched) show their progress, light, dark and on a phone; the Update of one app posts and its job appears (an app with nothing new: MATOS_E2E_UPDATE_APP
+// names it, else the first app that is up to date and no engine; the engine pulls, finds nothing newer and changes nothing); the page of an app shows its
+// updates and keeps its own choice (put back as it was).
 async function appUpdates(signedIn, modes) {
   const shots = process.env.MATOS_E2E_SHOTS || '';
   const shot = async (page, name) => { if (shots) { await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); } };
   const theme = async (page, mode) => page.evaluate(t => document.documentElement.setAttribute('data-theme', t), mode === 'dark' ? 'dark' : 'light');
   const token = page => page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
   const idle = async page => {
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 150; i++) {
       const v = await page.request.get(BASE + '/api/updates/screen').then(r => r.json());
-      const jobs = await page.request.get(BASE + '/Settings/Updates').then(r => r.text());
-      if (!v.active && !/data-apps-progress|data-apps-checking/.test(jobs)) { return; }
+      const html = await page.request.get(BASE + '/Settings/Updates').then(r => r.text());
+      if (!v.active && !/data-apps-progress|data-apps-checking|data-app-state="(updating|queued)"/.test(html)) { return; }
       await page.waitForTimeout(2000);
     }
     throw new Error('an update still runs');
+  };
+  const open = async (page, id) => {
+    const block = page.locator('#' + id);
+    if (!(await block.evaluate(d => d.open))) { await block.locator(':scope > summary').click(); }
+    return block;
   };
 
   for (const [mode, options] of modes) {
     const { ctx, page } = await signedIn(options);
     if (mode === 'light') {
-      await check('updates of the apps: Check now asks MatDock and every app gets its state in plain words', async () => {
+      await check('Settings, Updates: the summary, Update all and Check now on top, a folding block each below', async () => {
         await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
         await idle(page);
         await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
-        const section = page.locator('[data-app-updates]');
-        expectTrue(await section.isVisible(), 'the section of the apps is there');
-        await Promise.all([page.waitForNavigation(), page.locator('form[action*="handler=AppsCheck"] button').click()]);
-        // the look runs as a job; the section follows it and ends with the time it looked
-        await page.waitForFunction(() => !document.querySelector('[data-apps-checking]') && /Looked for/.test(document.querySelector('[data-apps-summary]').textContent), null, { timeout: 300000, polling: 2000 });
+        const headline = await page.locator('[data-upd-headline]').innerText();
+        expectTrue(/^(Everything is up to date|\d+ updates? available)$/.test(headline), 'the headline: ' + headline);
+        const all = page.locator('button[data-update-all]');
+        if (/available/.test(headline)) {
+          expectEqual(await all.count(), 1, 'Update all when something waits');
+          expectTrue(await all.evaluate(b => b.classList.contains('mat-btn--primary')), 'and it is the one primary button');
+          expectTrue(/^Update everything that waits\?/.test(await all.getAttribute('data-confirm')), 'it asks first, saying the order');
+        } else {
+          expectEqual(await all.count(), 0, 'no Update all when nothing waits');
+        }
+        expectEqual(await page.locator('[data-app-command="check-updates"]').count(), 1, 'one Check now');
+        expectEqual(await page.locator('.mat-btn--primary:visible').count(), /available/.test(headline) ? 1 : 0, 'no other primary button');
+        for (const id of ['upd-matos', 'upd-host', 'upd-apps', 'upd-auto']) {
+          const block = page.locator('#' + id);
+          expectEqual(await block.count(), 1, 'the block ' + id);
+          const state = await block.locator(':scope > summary [data-upd-state]').getAttribute('data-upd-state').catch(() => null);
+          const wasOpen = await block.evaluate(d => d.open);
+          if (state && /^(waiting|failed|updating|restart)$/.test(state)) { expectTrue(wasOpen, id + ' opens by itself: ' + state); }
+          await block.locator(':scope > summary').click();
+          expectEqual(await block.evaluate(d => d.open), !wasOpen, id + ' opens and closes');
+          await block.locator(':scope > summary').click();
+        }
+        await open(page, 'upd-apps');
         const rows = page.locator('[data-app-updates] [data-app-update]');
         expectTrue(await rows.count() > 0, 'the installed apps and engines are listed');
-        const pills = await page.locator('[data-app-updates] [data-app-update] .mat-pill').allInnerTexts();
-        expectTrue(pills.every(p => /^(Up to date|Could not check|Off|\d+ updates?)$/.test(p.trim())), 'each app says where it is: ' + pills.join(' | '));
+        expectEqual(await page.locator('[data-app-updates] [data-app-update] form[action*="handler=AppUpdate"] button').count(), await rows.count(), 'every app has its own Update');
+        // the choice for Update selected: the bar shows with the first one chosen
+        expectTrue(await page.locator('[data-bulk-bar]').isHidden(), 'no bar while nothing is chosen');
+        await rows.first().locator('input[data-select-row]').check();
+        expectTrue(await page.locator('[data-bulk-bar]').isVisible(), 'the bar of Update selected shows');
+        expectEqual(await page.locator('[data-bulk-count]').innerText(), '1', 'and counts');
+        await rows.first().locator('input[data-select-row]').uncheck();
+        for (const [name, scheme, viewport] of [['light', 'light', null], ['dark', 'dark', null], ['phone', 'light', { width: 390, height: 844 }]]) {
+          if (viewport) { await page.setViewportSize(viewport); }
+          await theme(page, scheme);
+          await shot(page, `updates-${name}`);
+          if (viewport) {
+            expectTrue(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'nothing scrolls sideways on a phone');
+            await page.setViewportSize({ width: 1280, height: 900 });
+          }
+        }
+        await theme(page, 'light');
+      });
+
+      await check('updates of the apps: Check now asks MatOS, this computer and MatDock, every app gets its state in plain words', async () => {
+        await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+        await Promise.all([page.waitForNavigation(), page.locator('[data-app-command="check-updates"]').click()]);
+        // the looks run as jobs; the page follows them and ends with the time it looked
+        await page.waitForFunction(() => !document.querySelector('[data-apps-checking]') && /Looked for/.test(document.querySelector('[data-apps-summary]').textContent), null, { timeout: 300000, polling: 2000 });
+        const pills = await page.locator('[data-app-updates] [data-app-update] .mat-item__end .mat-pill').allTextContents(); // (the block may be folded)
+        expectTrue(pills.every(p => /^(Up to date|Could not check|Off|Not checked yet|Failed|\d+ updates?)$/.test(p.trim())), 'each app says where it is: ' + pills.join(' | '));
         await shot(page, 'apps-checked-light');
+      });
+
+      await check('updates of the apps: the Update of one app posts and its job appears', async () => {
+        await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+        await idle(page);
+        await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+        await open(page, 'upd-apps');
+        const named = process.env.MATOS_E2E_UPDATE_APP;
+        const engines = ['matdock', 'matcad', 'matddns', 'matidentity', 'matsmtp'];
+        const candidates = await page.locator('[data-app-updates] [data-app-update]').evaluateAll(rows => rows.map(r => ({ slug: r.getAttribute('data-app-update'), state: r.getAttribute('data-app-state') })));
+        const pick = named ? candidates.find(c => c.slug === named) : candidates.find(c => c.state === 'uptodate' && !engines.some(e => c.slug.startsWith(e)));
+        if (!pick) { console.log('      (no app that is up to date and no engine: set MATOS_E2E_UPDATE_APP to check the Update of one app)'); return; }
+        const row = page.locator(`[data-app-update="${pick.slug}"]`);
+        const name = (await row.locator('.mat-item__title').innerText()).trim();
+        await row.locator('form[action*="handler=AppUpdate"] button').click();
+        await page.locator('dialog[open] button[value="ok"]').waitFor({ timeout: 5000 });
+        await Promise.all([page.waitForNavigation(), page.locator('dialog[open] button[value="ok"]').click()]);
+        const said = (await page.locator('.mat-toast, .mat-alert').allInnerTexts()).join(' | ');
+        expectTrue(said.includes(`Updating ${name}.`), 'it says so: ' + said);
+        const jobs = await page.request.get(BASE + '/Jobs').then(r => r.text());
+        expectTrue(jobs.includes(`Update ${name}`), 'the job of the app is there');
+        const state = await page.locator(`[data-app-update="${pick.slug}"]`).getAttribute('data-app-state');
+        console.log(`      ${name}: ${state} after the click`);
+        await idle(page);
+        await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+        const after = await page.locator(`[data-app-update="${pick.slug}"]`).getAttribute('data-app-state');
+        expectTrue(/^(uptodate|unsure|waiting)$/.test(after), `${name} ends without a failure: ${after}`);
       });
     }
 
@@ -2299,16 +2378,35 @@ async function appUpdates(signedIn, modes) {
       expectTrue(/Now: .*simulated/i.test(await progress.innerText()), 'and the app now');
       expectTrue(await progress.locator('[role=progressbar]').getAttribute('aria-valuenow') !== null, 'the meter has a value');
       expectEqual(await page.locator('dialog[data-update-screen][open]').count(), 0, 'an update of apps does not lock the screen');
-      await progress.locator('a[href^="/Jobs/Details"]').first().scrollIntoViewIfNeeded();
-      await page.locator('#upd-apps').scrollIntoViewIfNeeded();
       await page.screenshot({ path: shots ? `${shots}/apps-progress-${mode}.png` : undefined });
       await progress.waitFor({ state: 'detached', timeout: 30000 });
+    });
+
+    await check(`Update all (${mode}): the summary follows its parts, the apps, this computer, MatOS`, async () => {
+      await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+      await idle(page);
+      const r = await page.request.post(BASE + '/api/updates/screen/simulate?kind=all&delay=600', { headers: { RequestVerificationToken: await token(page) } });
+      expectEqual(r.status(), 200, 'the simulation starts (Development only)');
+      await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+      await theme(page, mode);
+      expectEqual(await page.locator('[data-upd-headline]').innerText(), 'Updating everything', 'the headline says it');
+      const seen = new Set();
+      for (let i = 0; i < 60 && !seen.has('matos'); i++) {
+        const text = await page.locator('[data-apps-progress]').innerText().catch(() => '');
+        if (/Updating \d apps/.test(text)) { seen.add('apps'); }
+        if (/Updating this computer/.test(text)) { seen.add('host'); if (mode === 'phone') { await shot(page, 'update-all-phone'); } }
+        if (/Updating MatOS/.test(text)) { seen.add('matos'); }
+        await page.waitForTimeout(700);
+      }
+      expectTrue(seen.has('host') && seen.has('matos'), 'the parts in turn: ' + [...seen].join(', '));
+      expectEqual(await page.locator('dialog[data-update-screen][open]').count(), 0, 'a simulation without a download locks nothing');
+      await page.locator('[data-apps-progress]').waitFor({ state: 'detached', timeout: 30000 });
     });
 
     if (mode !== 'dark') {
       await check(`updates of the apps (${mode}): the page of an app shows its updates and keeps its own choice`, async () => {
         await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
-        const link = page.locator('[data-app-updates] a.mat-item__main[href^="/Apps/Details"]').first();
+        const link = page.locator('[data-app-updates] a.mat-item__title[href^="/Apps/Details"]').first();
         const href = await link.getAttribute('href');
         await page.goto(BASE + href, { waitUntil: 'networkidle' });
         const section = page.locator('#app-updates');
@@ -2324,6 +2422,25 @@ async function appUpdates(signedIn, modes) {
         await page.locator('#app-updates select[name="Policy"]').selectOption(before);
         await Promise.all([page.waitForNavigation(), page.locator('#app-updates form[action*="handler=UpdatePolicy"] button[type=submit]').click()]);
         expectEqual(await page.locator('#app-updates select[name="Policy"]').inputValue(), before, 'put back as it was');
+      });
+
+      await check(`Settings, Updates (${mode}): the automatic choice of an app in its details is kept`, async () => {
+        await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
+        await open(page, 'upd-apps');
+        const row = page.locator('[data-app-updates] [data-app-update]').first();
+        await row.locator('.mv-upd-app__more > summary').click();
+        const select = row.locator('select[name="Policy"]');
+        const before = await select.inputValue();
+        const slug = await row.getAttribute('data-app-update');
+        await select.selectOption('notify');
+        await Promise.all([page.waitForNavigation(), row.locator('form[action*="handler=AppPolicy"] button[type=submit]').click()]);
+        const again = page.locator(`[data-app-update="${slug}"] select[name="Policy"]`);
+        expectEqual(await again.inputValue(), 'notify', 'the choice is kept');
+        await open(page, 'upd-apps');
+        await page.locator(`[data-app-update="${slug}"] .mv-upd-app__more > summary`).click();
+        await again.selectOption(before);
+        await Promise.all([page.waitForNavigation(), page.locator(`[data-app-update="${slug}"] form[action*="handler=AppPolicy"] button[type=submit]`).click()]);
+        expectEqual(await page.locator(`[data-app-update="${slug}"] select[name="Policy"]`).inputValue(), before, 'put back as it was');
       });
     }
     await ctx.close();

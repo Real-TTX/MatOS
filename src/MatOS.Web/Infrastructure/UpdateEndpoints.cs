@@ -62,6 +62,7 @@ public static class UpdateEndpoints
                 {
                     UpdateScreenKind.Host => await jobs.EnqueueAsync(JobKind.Update, HostUpdateService.InstallJobTitle, null, SimulateHost(pause, failed), ct),
                     "apps" => await jobs.EnqueueAsync(JobKind.Update, AppUpdateService.UpdateJobTitle, null, SimulateApps(pause, failed), ct),
+                    "all" => await jobs.EnqueueAsync(JobKind.Update, UpdateAll.JobTitle, null, SimulateAll(pause, failed), ct),
                     _ => await jobs.EnqueueAsync(JobKind.Update, AutoUpdate.SelfJobTitle, null, SimulateSelf(pause, failed), ct),
                 };
                 screen.Invalidate();
@@ -125,6 +126,31 @@ public static class UpdateEndpoints
             throw new InvalidOperationException("Not updated: Another simulated app.");
         }
     };
+
+    /// <summary>
+    /// *Update all* with its parts (the apps, this computer, MatOS) as the real one logs them, but neither the screen lock's lines (no download of MatOS, no
+    /// upgrade on the host) nor any change: Settings, Updates follows it from part to part.
+    /// </summary>
+    private static Func<JobContext, Task> SimulateAll(TimeSpan pause, bool fail) => async ctx =>
+    {
+        await SimulateApps(pause, fail: false)(ctx);
+        ctx.Log(AutoUpdate.HostSection);
+        ctx.Log("Simulated (Development): nothing is installed on this computer.");
+        await Task.Delay(Part(pause), ctx.Cancellation);
+        ctx.Log("This computer: up to date (simulated).");
+        ctx.Log(AutoUpdate.SelfSection);
+        ctx.Log("Simulated (Development): MatOS does not restart.");
+        await Task.Delay(Part(pause), ctx.Cancellation);
+        if (fail)
+        {
+            throw new InvalidOperationException("Simulated: Not updated: MatOS.");
+        }
+
+        ctx.Log(AutoUpdate.Summary(3, [], false, "This computer was updated."));
+    };
+
+    /// <summary>A part of the simulated Update all lasts longer than one look of the page (it reads itself every three seconds).</summary>
+    private static TimeSpan Part(TimeSpan pause) => TimeSpan.FromTicks(Math.Max(pause.Ticks * 3, TimeSpan.FromSeconds(4).Ticks));
 
     private static Func<JobContext, Task> SimulateHost(TimeSpan pause, bool fail) => async ctx =>
     {

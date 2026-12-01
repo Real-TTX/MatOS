@@ -289,7 +289,7 @@ public sealed class AppUpdateService
                 await _apps.RunUpdateAsync(app.Id, backupFirst, log, ct);
                 var changed = (await _db.InstalledApps.AsNoTracking().Where(a => a.Id == app.Id).Select(a => a.LastUpdatedAt).FirstOrDefaultAsync(ct)) != before;
                 updated += changed ? 1 : 0;
-                await RecordAsync(app.Id, true, changed ? "Updated." : "Already up to date.", ct);
+                await RecordAsync(app.Id, true, changed ? "Updated." : AppUpdateRules.NothingNew, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

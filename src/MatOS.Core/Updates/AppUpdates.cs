@@ -315,6 +315,12 @@ public static class AppUpdateRules
         foreach (var raw in log.Split('\n'))
         {
             var line = raw.TrimEnd('\r');
+            if (Sections.Contains(line.Trim()))
+            {
+                // the parts of Update all and of the night (this computer, MatOS) are not apps
+                continue;
+            }
+
             if (line.StartsWith(AppUpdateService.CountLine, StringComparison.Ordinal)
                 && int.TryParse(line[AppUpdateService.CountLine.Length..].Trim().TrimEnd('.'), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n))
             {
@@ -330,6 +336,26 @@ public static class AppUpdateRules
         total = Math.Max(total, started);
         return (Math.Max(0, started - 1), total, current);
     }
+
+    private static readonly HashSet<string> Sections = new([AutoUpdate.HostSection, AutoUpdate.SelfSection, AutoUpdate.AppsSection], StringComparer.Ordinal);
+
+    /// <summary>
+    /// Which of the apps asked for an *Update* takes (Settings, Updates: the button of a row, Update selected; the page of an app): every installed one asked
+    /// for, whatever its last look found and whatever the automatic updates do with it. An app that looked up to date, could not be checked, was never looked
+    /// for or is set to off is updated all the same (the engine pulls and re-creates only what changed); before, Settings, Updates offered an update only to
+    /// the apps its last look had found something for. Only one that already has an update of its own queued or running is left out (<paramref name="busy"/>).
+    /// In the order of the night (<paramref name="installed"/>: the engines first); an id that is not installed is dropped.
+    /// </summary>
+    public static (List<long> Take, List<long> Busy) Request(IReadOnlyList<long> installed, IEnumerable<long> requested, IReadOnlySet<long> busy)
+    {
+        var asked = requested.ToHashSet();
+        var take = installed.Where(id => asked.Contains(id) && !busy.Contains(id)).ToList();
+        var left = installed.Where(id => asked.Contains(id) && busy.Contains(id)).ToList();
+        return (take, left);
+    }
+
+    /// <summary>What a finished update of an app says when the engine had nothing to change (it pulled, and nothing was newer).</summary>
+    public const string NothingNew = "Nothing new to install: it already runs the newest images.";
 
     private static DateTime? Date(JsonNode? node)
         => node is null ? null : node.GetValueKind() == System.Text.Json.JsonValueKind.String && DateTime.TryParse(node.GetValue<string>(),
