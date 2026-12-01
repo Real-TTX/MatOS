@@ -456,6 +456,9 @@
 
     // Every page that loads in the window: its title, whether Back has somewhere to go, the address, the theme.
     w.frame.addEventListener('load', function () {
+      // (the empty document a new frame has before its page: nothing loaded yet)
+      if (blankFrame(w)) { return; }
+      loaded(w);
       // its menus in the status bar: forgotten, and the new page asked (an app of another origin too)
       askMenus(w);
       var path = pathOf(w);
@@ -479,6 +482,7 @@
       if (!restoring && s.length > 1) { refreshIn(1500); }
     });
     w.frame.setAttribute('src', url);
+    setLoading(w, 'open');
 
     if (opts.min) {
       w.min = true;
@@ -520,14 +524,90 @@
     var app = opts.app || url;
     var w = opts.fresh ? null : windowOf(app);
     if (w) {
-      if (opts.navigate && (pathOf(w) || w.url) !== url) { w.url = url; w.frame.setAttribute('src', url); }
-      if (opts.source) { w.source = opts.source; }
+      if (opts.navigate && (pathOf(w) || w.url) !== url) { w.url = url; w.frame.setAttribute('src', url); setLoading(w, 'nav'); }
+      if (opts.source) { w.source = opts.source; launch(opts.source); }
       show(w, opts);
       return w;
     }
+    if (opts.source) { launch(opts.source); }
     w = create(app, url, opts);
     sync(!opts.fromAddress);
     return w;
+  }
+
+  // ------------------------------------------------------------------ a window that loads (the owner's wish of 2026-12-01: "one does not see that it does something")
+
+  // Opening: the icon of the app over the empty window, in a ring that turns (no motion: still), at once. A page that loads in a window that shows one already
+  // (a link in it, Back, Reload, a page of a menu): a thin bar under the bar of the window. A page of MatOS says when it leaves (js/window-mode.js, the message
+  // mv-loading), an app of another address only when it has loaded (the frame's load); an app is opened through Apps/Open, whose load waits for the app in
+  // it, its sign-in at MatIdentity included. After a while it says "Still loading" and offers Reload and Open in a new tab; a page that could not be loaded
+  // (no answer: the browser's error page, which this MatOS cannot read) says so instead of an empty window.
+  var SLOW_MS = 10000;
+  function loadingParts(w) {
+    if (!w.loadEl) {
+      w.loadEl = $('[data-win-loading]', w.el);
+      w.progressEl = $('[data-win-progress]', w.el);
+    }
+    return w.loadEl;
+  }
+  function blankFrame(w) {
+    try { return w.frame.contentWindow.location.href === 'about:blank'; } catch (e) { return false; }
+  }
+  function loadText(w, text, actions) {
+    var box = loadingParts(w);
+    if (!box) { return; }
+    $('[data-win-loading-text]', box).textContent = text;
+    $('[data-win-loading-actions]', box).hidden = !actions;
+  }
+  // kind: 'open' (the window shows nothing yet) or 'nav' (it shows the page before).
+  function setLoading(w, kind) {
+    var box = loadingParts(w);
+    if (!box) { return; }
+    clearTimeout(w.loadTimer);
+    w.loading = kind;
+    w.el.classList.add('is-loading');
+    box.classList.remove('is-slow', 'is-failed');
+    var pic = $('[data-win-loading-icon]', box);
+    pic.innerHTML = '';
+    if (w.iconEl.firstElementChild) { pic.appendChild(w.iconEl.firstElementChild.cloneNode(true)); }
+    loadText(w, w.title ? 'Loading ' + w.title + '…' : 'Loading…', false);
+    box.hidden = kind !== 'open';
+    w.progressEl.hidden = false;
+    w.loadTimer = setTimeout(function () {
+      if (!w.loading || w.leaving) { return; }
+      box.hidden = false;
+      box.classList.add('is-slow');
+      loadText(w, (w.title ? w.title + ' is still loading' : 'Still loading') + '. It may take a moment, or try again.', true);
+    }, SLOW_MS);
+  }
+  function loaded(w) {
+    var box = loadingParts(w);
+    if (!box) { return; }
+    clearTimeout(w.loadTimer);
+    w.loading = null;
+    w.el.classList.remove('is-loading');
+    w.progressEl.hidden = true;
+    // every window shows a page of this MatOS (an app through Apps/Open): one it cannot read is the browser's own page of an error
+    if (!pathOf(w)) {
+      box.hidden = false;
+      box.classList.remove('is-slow');
+      box.classList.add('is-failed');
+      loadText(w, (w.title || 'The page') + ' could not be loaded. Check the connection to ' + instance + ', then try again.', true);
+      return;
+    }
+    box.hidden = true;
+    box.classList.remove('is-slow', 'is-failed');
+  }
+  // A click on an icon is never ignored: it gives a short bounce, like the dock of a Mac (no motion: it dims a moment), also while the window takes a moment.
+  function launch(el) {
+    var pic = el && (el.querySelector('.os-app__icon') || (el.matches && el.matches('.os-dock__app, .os-dock__win') ? el : null));
+    if (!pic || !body.contains(pic)) { return; }
+    pic.classList.remove('is-launching');
+    void pic.offsetWidth;
+    pic.classList.add('is-launching');
+    var done = function () { pic.classList.remove('is-launching'); pic.removeEventListener('animationend', done); };
+    pic.addEventListener('animationend', done);
+    setTimeout(done, 900);
   }
 
   // Puts a window away: the app stays as it is, its icon in the dock brings it back.
@@ -560,7 +640,13 @@
   function closeAll() { wins.slice().forEach(close); }
 
   function goBack(w) { try { w.frame.contentWindow.history.back(); } catch (e) { /* nothing to go back to */ } }
-  function reloadWindow(w) { try { w.frame.contentWindow.location.reload(); } catch (e) { w.frame.src = w.frame.src; } }
+  function reloadWindow(w) {
+    // a page that could not be loaded (the browser's error page) is asked for again from its address
+    var failed = w.loadEl && w.loadEl.classList.contains('is-failed');
+    setLoading(w, failed ? 'open' : 'nav');
+    if (failed) { w.frame.setAttribute('src', w.stack[w.stack.length - 1] || w.url); return; }
+    try { w.frame.contentWindow.location.reload(); } catch (e) { w.frame.setAttribute('src', w.frame.getAttribute('src')); }
+  }
   function windowInTab(w) { window.open(w.tab || pathOf(w) || w.url, '_blank', 'noopener'); }
   function setMode(w, mode) {
     if (w.min) { show(w); }
@@ -731,9 +817,14 @@
   // of one of the windows.
   // A page in a window names the saved wallpaper (mv-wallpaper, the page Account): the home screen takes it at once, it never reloads by itself.
   window.addEventListener('message', function (e) {
-    if (e.origin !== location.origin || !e.data || (e.data.type !== 'mv-home' && e.data.type !== 'mv-open' && e.data.type !== 'mv-wallpaper')) { return; }
+    if (e.origin !== location.origin || !e.data || (e.data.type !== 'mv-home' && e.data.type !== 'mv-open' && e.data.type !== 'mv-wallpaper' && e.data.type !== 'mv-loading')) { return; }
     var w = wins.filter(function (o) { return o.frame.contentWindow === e.source; })[0];
     if (!w) { return; }
+    // A page of the window leaves for the next one (a link, a form, Back), or the app in Apps/Open reloads (on: false when it has): the bar under the bar.
+    if (e.data.type === 'mv-loading') {
+      if (e.data.on === false) { if (w.loading === 'nav') { loaded(w); } } else if (!w.loading) { setLoading(w, 'nav'); }
+      return;
+    }
     if (e.data.type === 'mv-wallpaper') {
       var desk = document.querySelector('.os-desktop');
       if (!desk || typeof e.data.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(e.data.id)) { return; }
@@ -3379,7 +3470,7 @@
   function choose(w, it) {
     if (!w || w.leaving || !it || it.disabled) { return; }
     closeMenus();
-    if (it.href) { w.frame.setAttribute('src', it.href); }
+    if (it.href) { w.frame.setAttribute('src', it.href); setLoading(w, 'nav'); }
     else if (it.command && w.menuOrigin) {
       try { w.frame.contentWindow.postMessage({ type: 'mat-app-command', version: 1, command: it.command }, w.menuOrigin); } catch (err) { /* the frame went away */ }
     }

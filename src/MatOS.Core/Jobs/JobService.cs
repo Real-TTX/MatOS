@@ -64,7 +64,20 @@ public sealed class JobService
             Status = JobStatus.Queued,
         };
         _db.Jobs.Add(job);
-        await _db.SaveChangesAsync(ct);
+        // The worker writes the job before it the moment it is queued (two jobs queued by one click: Check now): SQLite can answer "database is locked" at once
+        // then instead of waiting. The row is written again a moment later rather than failing the click.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await _db.SaveChangesAsync(ct);
+                break;
+            }
+            catch (DbUpdateException ex) when (attempt < 5 && ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 6 })
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(150 * attempt), ct);
+            }
+        }
 
         _logs.Start(job.Id);
         _queue.Enqueue(job.Id, work, lane);

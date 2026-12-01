@@ -92,6 +92,17 @@
                 </div>
             </div>
             <iframe class="os-window__frame" title="Window"></iframe>
+            @* Loading (js/os.js "a window that loads"): a thin bar under the bar while a page of the window loads, the icon of the app over the content while the
+               window opens; after a while "Still loading" with Reload and Open in a new tab, and a page that could not be loaded says so. *@
+            <span class="os-window__progress" data-win-progress aria-hidden="true" hidden></span>
+            <div class="os-window__loading" data-win-loading role="status" aria-live="polite" hidden>
+                <span class="os-window__loadicon" data-win-loading-icon aria-hidden="true"></span>
+                <p class="os-window__loadtext" data-win-loading-text>Loading…</p>
+                <div class="os-window__loadactions" data-win-loading-actions hidden>
+                    <button type="button" class="os-loadbtn os-loadbtn--main" data-win-reload>@Ui.Icon("refresh")<span>Reload</span></button>
+                    <button type="button" class="os-loadbtn" data-win-tab>@Ui.Icon("external")<span>Open in a new tab</span></button>
+                </div>
+            </div>
             <button type="button" class="os-homebar" data-win-min aria-label="Home screen"></button>
             <span class="os-window__grip os-window__grip--n" data-win-resize="n" aria-hidden="true"></span>
             <span class="os-window__grip os-window__grip--e" data-win-resize="e" aria-hidden="true"></span>

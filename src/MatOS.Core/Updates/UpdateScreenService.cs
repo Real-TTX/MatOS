@@ -120,7 +120,8 @@ public sealed class UpdateScreenService
         await _self.TakeOverResultAsync(ct);
         var settings = (await _config.GetAsync(ct)).Updates;
         var selfJob = await LatestAsync(AutoUpdate.SelfJobTitle, now, ct);
-        var night = await LatestAsync(AutoUpdate.JobTitle, now, ct);
+        // Update all has the parts of the night (this computer, MatOS): the screen reads whichever of the two runs.
+        var night = UpdateScreen.Sequence(await LatestAsync(AutoUpdate.JobTitle, now, ct), await LatestAsync(UpdateAll.JobTitle, now, ct));
         var hostJob = await LatestAsync(HostUpdateService.InstallJobTitle, now, ct);
 
         // The host restarts, or upgrades without a job of this MatOS that follows it (Docker restarted MatOS): MatDock is asked how it is going.

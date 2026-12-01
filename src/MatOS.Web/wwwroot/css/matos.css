@@ -313,3 +313,59 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 .mv-diff__line--add { background: var(--mat-success-bg); color: var(--mat-success-text); }
 .mv-diff__line--del { background: var(--mat-danger-bg); color: var(--mat-danger-text); }
 .mv-builder-entry { max-height: 60vh; margin: 0; overflow: auto; white-space: pre; }
+
+/* ---- Settings, Updates (Pages/Settings/Updates.cshtml): the summary on top, a folding block each for MatOS, this computer, the apps and the automatic updates ---- */
+.mv-upd-hero__body { display: flex; align-items: center; gap: var(--mat-space-4); }
+.mv-upd-hero__mark { display: grid; flex: none; place-items: center; width: 3rem; height: 3rem; border-radius: var(--mat-radius-lg); background: var(--mat-surface-3); color: var(--mat-text-muted); font-size: 1.5rem; }
+.mv-upd-hero__mark--ok { background: var(--mat-success-bg); color: var(--mat-success-text); }
+.mv-upd-hero__mark--accent { background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); }
+.mv-upd-hero__mark--warn { background: var(--mat-warning-bg); color: var(--mat-warning-text); }
+.mv-upd-hero__mark--error { background: var(--mat-danger-bg); color: var(--mat-danger-text); }
+.mv-upd-hero__mark--busy { background: var(--mat-info-bg); color: var(--mat-info-text); }
+.mv-upd-hero__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mv-upd-hero__title { margin: 0; font-size: var(--mat-fs-xl); font-weight: 700; line-height: 1.25; }
+.mv-upd-hero__parts { margin: 0; color: var(--mat-text); }
+.mv-upd-hero__text .mat-small { margin: 0; }
+.mv-upd-hero__progress { display: flex; flex-direction: column; gap: var(--mat-space-2); padding: 0 var(--mat-card-pad, var(--mat-space-6)) var(--mat-space-4); }
+.mv-upd-hero__progress p { margin: 0; }
+/* what did not work or could not be checked, under the headline */
+.mv-upd-notes { display: flex; flex-direction: column; gap: var(--mat-space-1); margin: 0; padding: 0 var(--mat-card-pad, var(--mat-space-6)) var(--mat-space-4); list-style: none; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mv-upd-notes > li { display: flex; align-items: flex-start; gap: var(--mat-space-2); }
+.mv-upd-notes .mat-icon { flex: none; margin-top: 2px; color: var(--mat-warning-text); }
+
+.mv-upd-blocks > .mat-accordion__item > summary { padding-inline: var(--mat-space-4); }
+.mv-upd-blocks > .mat-accordion__item > .mat-accordion__body { padding-inline: var(--mat-space-4); }
+.mv-upd-blocks > .mat-accordion__item > summary > .mat-pill { flex: none; }
+.mv-upd-blocks > .mat-accordion__item > summary > .mat-accordion__chev { margin-left: 0; }
+.mv-upd-blocks > .mat-accordion__item[open] > summary { color: var(--mat-text); }
+.mv-upd-sum { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.mv-upd-sum__title { font-weight: 600; }
+.mv-upd-sum__sub { overflow: hidden; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.mv-upd-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-3); }
+.mv-upd-tools > .mat-check { min-height: var(--mat-control-h); align-items: center; padding-inline: var(--mat-space-4); }
+.mv-upd-tools > .mat-bulk { flex: 1 1 16rem; }
+
+/* a row of an app: the choice and its icon, its name and what is new, its state and Update; Details under the words, across. On a phone the state and Update
+   stay right under the name (above Details), so a row reads top-down and an open Details never pushes them away. */
+.mv-facts .mv-upd-app > .mat-item__main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "lead body end" ". more more"; align-items: start; column-gap: var(--mat-space-3); row-gap: 0; }
+.mv-upd-app__lead { grid-area: lead; gap: var(--mat-space-3); }
+.mv-upd-app__lead > .mat-item__check { margin: 0; }
+.mv-facts .mv-upd-app > .mat-item__main > .mat-item__body { grid-area: body; min-width: 0; }
+.mv-facts .mv-upd-app .mv-upd-app__end { grid-area: end; flex-wrap: nowrap; align-items: center; gap: var(--mat-space-2); margin-left: 0; }
+.mv-upd-app__words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mv-upd-app__words:empty { display: none; }
+.mv-upd-app .mat-item__title { text-decoration: none; }
+.mv-upd-app .mat-item__title:hover { text-decoration: underline; }
+.mv-upd-app__end form { display: contents; }
+.mv-upd-app__more { grid-area: more; min-width: 0; }
+.mv-upd-app__more > summary { min-height: 0; padding-block: 2px; font-size: var(--mat-fs-sm); font-weight: 500; }
+.mv-upd-app__more > .mat-accordion__body { padding-block: var(--mat-space-2) var(--mat-space-1); }
+.mv-upd-app__more .mat-small { margin: 0; }
+.mv-upd-policy { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2); }
+.mv-upd-policy .mat-select { width: auto; max-width: 100%; }
+@media (max-width: 600px) {
+  .mv-upd-hero__body { align-items: flex-start; }
+  .mv-upd-hero__mark { width: 2.5rem; height: 2.5rem; font-size: 1.25rem; }
+  .mv-facts .mv-upd-app > .mat-item__main { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "lead body" ". end" ". more"; }
+  .mv-facts .mv-upd-app .mv-upd-app__end { justify-content: flex-start; padding-top: var(--mat-space-2); }
+}

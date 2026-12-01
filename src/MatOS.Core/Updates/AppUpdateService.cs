@@ -271,13 +271,31 @@ public sealed class AppUpdateService
         => digest is null ? "newer" : digest.StartsWith("sha256:", StringComparison.Ordinal) && digest.Length > 19 ? digest[..19] : digest;
 
     /// <summary>
-    /// Updates the apps one after the other (the engines first), each as <i>Update</i> does, with a backup first when <paramref name="backupFirst"/>. One that
-    /// fails does not stop the others; each one's outcome is kept. The log has <see cref="AppMark"/> and the name before each app.
+    /// Updates the apps one after the other (the engines first), each as <i>Update</i> does. With <paramref name="backupFirst"/> an app is backed up first only
+    /// when it has something new, or when that could not be found out (<see cref="AppUpdateRules.BackupNeeded"/>): from <paramref name="found"/> (the night has
+    /// just looked), else from a look at these apps now. One that fails does not stop the others; each one's outcome is kept. The log has <see cref="AppMark"/>
+    /// and the name before each app.
     /// </summary>
-    public async Task<AppUpdateRun> UpdateManyAsync(IReadOnlyCollection<long> ids, bool backupFirst, Action<string> log, CancellationToken ct)
+    public async Task<AppUpdateRun> UpdateManyAsync(IReadOnlyCollection<long> ids, bool backupFirst, Action<string> log, CancellationToken ct,
+        IReadOnlyDictionary<long, AppUpdateState>? found = null)
     {
         var apps = (await InstalledAsync(ct)).Where(a => ids.Contains(a.Id)).ToList();
         log($"{CountLine} {apps.Count}.");
+        if (backupFirst && found is null && apps.Count > 0)
+        {
+            // A backup may stop the app for a while: only one with something new needs it, and the last look may be hours old.
+            log("Looking what is new (only an app with something new is backed up first) ...");
+            try
+            {
+                found = await CheckAsync(apps.Select(a => a.Id).ToList(), log, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log($"Could not look ({ex.Message.TrimEnd('.')}): every app is backed up first.");
+                _logger.LogInformation(ex, "The look before an update failed; every app is backed up.");
+            }
+        }
+
         var failed = new List<string>();
         var updated = 0;
         foreach (var app in apps)
@@ -286,10 +304,16 @@ public sealed class AppUpdateService
             try
             {
                 var before = app.LastUpdatedAt;
-                await _apps.RunUpdateAsync(app.Id, backupFirst, log, ct);
+                var backup = backupFirst && AppUpdateRules.BackupNeeded(found?.GetValueOrDefault(app.Id));
+                if (backupFirst && !backup)
+                {
+                    log("Nothing newer was found: no backup is needed first.");
+                }
+
+                await _apps.RunUpdateAsync(app.Id, backup, log, ct);
                 var changed = (await _db.InstalledApps.AsNoTracking().Where(a => a.Id == app.Id).Select(a => a.LastUpdatedAt).FirstOrDefaultAsync(ct)) != before;
                 updated += changed ? 1 : 0;
-                await RecordAsync(app.Id, true, changed ? "Updated." : "Already up to date.", ct);
+                await RecordAsync(app.Id, true, changed ? "Updated." : AppUpdateRules.NothingNew, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -343,6 +367,7 @@ public sealed class AppUpdateService
     public static Func<JobContext, Task> UpdateJob(IReadOnlyCollection<long> ids, bool backupFirst)
         => async ctx =>
         {
+            ctx.Services.GetService<UpdateBatches>()?.Set(ctx.JobId, new UpdateBatch(ids.ToList()));
             var run = await ctx.Services.GetRequiredService<AppUpdateService>().UpdateManyAsync(ids, backupFirst, ctx.Log, ctx.Cancellation);
             if (ids.Count > 1)
             {
