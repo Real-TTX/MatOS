@@ -153,5 +153,41 @@ public class ThirdPartyAppTests
     public void An_app_of_another_maker_learns_its_public_address_when_its_entry_names_it(string id, bool names)
         => Assert.Equal(names, BindingBroker.NamesPublicUrl(Entry(id)));
 
+    [Fact]
+    public void Vaultwarden_asks_for_https_a_refresh_token_the_window_and_says_what_its_sign_in_means()
+    {
+        var entry = Entry("vaultwarden");
+        var text = entry.ComposeYaml;
+
+        // Bitwarden's web vault and apps refuse a server on plain HTTP: the store and its page say so without a domain.
+        Assert.True(entry.Ui!.Https);
+        Assert.Contains("master password", entry.SignInNote, StringComparison.Ordinal);
+
+        // Without offline_access MatIdentity gives no refresh token, and a session would end with the access token.
+        Assert.Contains("SSO_SCOPES=\"email profile offline_access\"", text, StringComparison.Ordinal);
+
+        // The issuer exactly as MatIdentity's discovery names it, with the slash.
+        Assert.Contains("SSO_AUTHORITY=\"$${MATIDENTITY_AUTHORITY%/}/\"", text, StringComparison.Ordinal);
+
+        // In MatOS's window: Vaultwarden adds MatOS's addresses to its own frame-ancestors, so the broker passes them (and the route adds no headers).
+        Assert.True(FrameHeaders.TakesOrigins(entry));
+        Assert.Contains("ALLOWED_IFRAME_ANCESTORS=\"$$MAT_FRAME_ANCESTORS\"", text, StringComparison.Ordinal);
+
+        // The admin page with a generated token that only the administrators see; the visitor's address from Caddy.
+        var token = Assert.Single(entry.Variables, v => v.Key == "ADMIN_TOKEN");
+        Assert.True(token.Generate && token.Hidden);
+        Assert.True(Assert.Single(entry.Credentials, c => c.Value == "${ADMIN_TOKEN}").Secret);
+        Assert.Contains("IP_HEADER: X-Forwarded-For", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("vaultwarden", null, false, true)]
+    [InlineData("vaultwarden", "example.org", false, true)]
+    [InlineData("vaultwarden", "example.org", true, false)]
+    [InlineData("vaultwarden", "matos.localhost", true, true)]
+    [InlineData("nextcloud", null, false, false)]
+    public void An_app_that_needs_https_says_so_without_a_domain(string id, string? domain, bool proxyActive, bool missing)
+        => Assert.Equal(missing, AppAddresses.HttpsMissing(Entry(id), domain, proxyActive));
+
     private static string Serialize(object? node) => new SerializerBuilder().Build().Serialize(node);
 }

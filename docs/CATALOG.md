@@ -29,12 +29,14 @@ x-matos:
   core: false                 # true for the five engines: installed by the wizard, cannot be uninstalled
   state: beta                 # integrated | beta | alpha | preview | third-party: how far the app is along in MatOS (see "App states")
   stateNote: Not yet tested end to end through MatOS.   # optional, one sentence: what is missing for the next state
+  signInNote: You sign in with your MatOS account.     # optional, one sentence: what the one sign-in means when the app asks for a password of its own afterwards
   ui:
     service: wiki             # the compose service with the web UI
     port: 3000                # its port inside the container
     hostPort: 3000            # tried first on the host; a free port from the pool is used when taken
     path: /login              # optional: appended when the app is opened
     signIn: /Account/Login    # optional: where its sign-in starts; with MatIdentity the app is opened here, so the person lands in it without a click
+    https: false              # optional: true when the app works only over HTTPS; without a domain the store and its page say so ("Apps of other makers")
   shared: [proxy]             # more services that must be reachable by the reverse proxy (the UI service always is)
   routes:                     # only for the reverse proxy (a provider of web.route): the service that listens for the routes;
     service: caddy            # without a domain MatOS publishes the port of every app here (the apps publish none)
@@ -184,8 +186,18 @@ so the entry translates; no code of MatOS knows the app:
 - **Settings only a command sets** (Nextcloud's `occ`): a script as a top-level `configs:` entry with `content:` (compose writes it), mounted into the service and run by
   the app's own hook at every start, so it follows the bindings.
 - **What a sign-in of another maker needs**: the apps ask MatIdentity at its public address, server to server (they know no internal address). That address has to be
-  reachable from the containers: a domain whose name resolves to this machine from inside, or the address of this machine in the settings (not `localhost`). MatIdentity asks
-  every app for PKCE; the entries switch it on where the app has a setting for it.
+  reachable from the containers: a domain whose name resolves to this machine from inside, or the address of this machine in the settings (not `localhost`). A container
+  does not know the name of this machine (`pc-terminal`, `server.local`: only the LAN's resolver or mDNS knows it), so MatOS gives every service that name as
+  `extra_hosts: <name>:host-gateway` ("What MatOS adds"); an IP address needs nothing. MatIdentity asks every app for PKCE; the entries switch it on where the app has a
+  setting for it.
+- **An app that works only over HTTPS** (Vaultwarden: Bitwarden's web vault, browser extensions and apps refuse a server on plain HTTP, also on `localhost`) says so with
+  `ui.https: true`. Without a domain MatOS serves an app at this machine and its port over HTTP: the store and the page of the app then warn (`AppAddresses.HttpsMissing`),
+  and while MatOS itself is opened over plain HTTP it opens in a new tab rather than the window (a frame is a secure context only when the page around it is one:
+  `FramePolicy.SecurePageMissing`).
+- **What the one sign-in means** for an app that still asks for a password of its own afterwards (Vaultwarden's master password): `signInNote`, one sentence the store
+  shows instead of "No new password to remember".
+- **The window**: an app that sets its own `frame-ancestors` from a setting gets MatOS's addresses when its compose file names `${MAT_FRAME_ANCESTORS:-}` (Vaultwarden's
+  `ALLOWED_IFRAME_ANCESTORS`); its route then carries no frame headers of MatOS.
 
 - **A first start that takes long** (Nextcloud installs itself for a minute or two): MatOS deploys the stack again a few seconds after the install, once the
   bindings are there, and that recreates the web service. `stop_grace_period` long enough for the first start lets it finish (the start script runs as process 1,
@@ -194,6 +206,8 @@ so the entry translates; no code of MatOS knows the app:
   `MATIDENTITY_AUTHORITY` came without it, so an app that compares the two (Vaultwarden) gets `${MATIDENTITY_AUTHORITY%/}/` (right with either); Vaultwarden lets in only a person whose e-mail is confirmed in MatIdentity; Nextcloud's
   user_oidc and the Bitwarden web vault need https; Home Assistant (2026.8 and later) keeps its proxy settings in `.storage/http`, and undoes a change no administrator
   confirms, so its entry writes that store on the first start.
+- **What the test of Vaultwarden showed** (the dev stack, 2026-12-01; docs/INTEGRATION.md "Vaultwarden"): without `offline_access` MatIdentity gives no refresh token, and
+  an app that ties its session to the provider's tokens (Vaultwarden) signs the person out with the access token (30 minutes): ask for it where the app takes a list of scopes.
 
 An app whose sign-in can only be set in its own administration or in a file that locks every other setting (Immich) is not connected; its note says how to do it by hand.
 
@@ -218,4 +232,5 @@ MatOS renders the entry into one compose file (`ComposeRenderer`). For every ser
 | labels | `matos.managed`, `matos.app`, `matos.instance`, `matos.service` |
 | networks | `default` plus the shared `matos` network, for the UI service and the services listed in `shared` |
 | `ports` | `<host port>:<ui.port>` for the UI service, **only while no reverse proxy routes the app**; with Matcad the app publishes no port: under a domain it is `<app>.<domain>` on 80/443, without one Matcad's route service (`routes.service`) publishes `<host port>:<host port>` for it. The host port is picked by MatOS (`ui.hostPort` first, else a free one of the pool); nobody chooses it |
+| `extra_hosts` | `<name>:host-gateway` when the settings name this machine by a DNS name (not an IP address, not `localhost`) and the service does not map that name itself: the apps reach each other's public addresses by it (an app of another maker asks MatIdentity at `http://<name>:8100/`). None for an app on another node |
 | `x-matdock` | one block for the stack (name, description, category), so MatDock's launchpad shows it as an app |

@@ -42,6 +42,11 @@
 // (MATOS_E2E_SHOTS=<folder> keeps pictures).
 // The App Builder: its pages, its tile, and with MATOS_E2E_AI_STUB=aistub (tests/e2e/builder-stub, playing MatAi) an app written, built, installed, changed, taken
 // back, backed up and removed. MATOS_E2E_ONLY=builder runs only that section.
+// Vaultwarden (docs/INTEGRATION.md "Vaultwarden"): MATOS_E2E_VAULTWARDEN=1 installs it from the store (on this PC a catalog copy with a subnet in /data/catalog), checks
+// its container, its page (the window, the warning without https), its API, the admin page with its token, a test mail through MatSMTP, and a throwaway person of People
+// (invited, the link of the invitation read from MatSMTP's spool) who signs in through the single sign-on, sets a master password and unlocks the vault in a second
+// browser; then removes the person and the app with its data. Without a domain the app is http, which Bitwarden's web vault refuses: the browser then sees it over
+// https and the requests go to http (route), as a domain would serve it. MATOS_E2E_ONLY=vaultwarden runs only that section.
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
 
@@ -140,8 +145,11 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder'].includes(process.env.MATOS_E2E_ONLY)) {
-    if (process.env.MATOS_E2E_ONLY === 'builder') {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'vaultwarden') {
+      console.log('Vaultwarden');
+      await vaultwarden(browser, page);
+    } else if (process.env.MATOS_E2E_ONLY === 'builder') {
       console.log('The App Builder');
       await builder(page, signedIn, modes);
     } else if (process.env.MATOS_E2E_ONLY === 'updates') {
@@ -913,6 +921,11 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   console.log('The single sign-on');
   await singleSignOn();
 
+  if (process.env.MATOS_E2E_VAULTWARDEN === '1') {
+    console.log('Vaultwarden');
+    await vaultwarden(browser, page);
+  }
+
   // MatOS's sign-in looks like MatOS (docs/ARCHITECTURE.md): no word of MatIdentity on the way in or out; the sign-out ends on MatOS's own page.
   console.log('The sign-in and the sign-out');
   await check('the signed-out page is MatOS\'s and names no MatIdentity', async () => {
@@ -1093,6 +1106,203 @@ async function jobEnds(page, minutes = 6) {
 
     await page.waitForTimeout(2000);
   }
+}
+
+// Vaultwarden, an app of another maker (docs/INTEGRATION.md "Vaultwarden"): installed from the store, its page, its API, the admin page, a test mail, a person who
+// signs in through the single sign-on and unlocks the vault with a master password, then all of it removed again. Opt-in: MATOS_E2E_VAULTWARDEN=1.
+async function vaultwarden(browser, page) {
+  const docker = (...args) => execFileSync('docker', args, { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+  const containerOf = app => docker('ps', '--filter', `label=matos.app=${app}`, '--format', '{{.Names}}').split('\n').find(Boolean);
+  const name = 'e2e-vw-' + Date.now().toString(36);
+  const email = name + '@example.com';
+  const password = 'Quiet-Harbor-4711';
+  const master = 'Correct-Horse-Battery-Staple-9';
+  let appId = null;
+  let subject = null;
+  let publicUrl = null;
+  let container = null;
+
+  await check('vaultwarden: it installs from the store and its container is healthy', async () => {
+    await page.goto(BASE + '/Store');
+    // a catalog copy in /data/catalog (an own subnet on this PC) is read again
+    await page.evaluate(async () => {
+      const token = document.querySelector('input[name=__RequestVerificationToken]').value;
+      await fetch('/Store?handler=Reload', { method: 'POST', body: new URLSearchParams({ __RequestVerificationToken: token }) });
+    });
+    await page.goto(BASE + '/Store/Install?id=vaultwarden');
+    expectTrue(/master password/.test(await page.locator('main').innerText()), 'the store says the vault keeps its master password');
+    await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('button.mv-storepage__install:not([disabled])').first().click()]);
+    const log = await jobEnds(page, 10);
+    expectTrue(/Vaultwarden uses MatIdentity for identity\.oidc/.test(log), 'bound to MatIdentity');
+    expectTrue(/Vaultwarden uses MatSMTP for mail\.smtp/.test(log), 'bound to MatSMTP');
+    appId = new URL(BASE + await page.locator('a[href^="/Apps/Details?id="]').first().getAttribute('href')).searchParams.get('id');
+    container = containerOf('vaultwarden');
+    expectTrue(!!container, 'its container runs');
+    for (let i = 0; i < 30 && !/healthy/.test(docker('inspect', '-f', '{{.State.Health.Status}}', container)); i++) {
+      await page.waitForTimeout(2000);
+    }
+    expectEqual(docker('inspect', '-f', '{{.State.Health.Status}}', container).trim(), 'healthy', 'its health');
+    // the start script filled Vaultwarden's own settings from the bindings; MatIdentity's public address answers from inside (the name of this machine is known there)
+    const seen = docker('exec', container, 'sh', '-c', 'echo "$MAT_PUBLIC_URL"; curl -s -o /dev/null -w "%{http_code}" "${MATIDENTITY_AUTHORITY%/}/.well-known/openid-configuration"').split('\n');
+    publicUrl = seen[0].trim();
+    expectTrue(/^https?:\/\//.test(publicUrl), 'it knows its public address: ' + publicUrl);
+    expectEqual(seen[1].trim(), '200', 'MatIdentity\'s discovery at its public address, from the container');
+  });
+  if (!appId) {
+    return;
+  }
+
+  await check('vaultwarden: its page says how it opens, and warns without https', async () => {
+    await page.goto(BASE + '/Apps/Details?id=' + appId);
+    const http = publicUrl.startsWith('http://');
+    expectEqual(await page.locator('[data-https-missing]').count(), http ? 1 : 0, 'the warning of an app that needs https');
+    const window = (await page.locator('li', { hasText: 'Window' }).last().innerText()).replace(/\s+/g, ' ');
+    const secure = new URL(BASE).protocol === 'https:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(BASE).hostname);
+    expectTrue(secure ? /Opens in the window/.test(window) : /Opens in a new tab/.test(window), 'the window: ' + window);
+  });
+
+  await check('vaultwarden: the API of the Bitwarden apps, the notifications and the admin page with its token', async () => {
+    const out = docker('exec', container, 'sh', '-c', [
+      'B=http://localhost:80',
+      'echo "config $(curl -s $B/api/config | grep -c \\"vault\\":\\"$MAT_PUBLIC_URL\\")"',
+      'echo "token $(curl -s -o /dev/null -w %{http_code} -X POST $B/identity/connect/token -d "grant_type=password&username=nobody@example.com&password=x&scope=api%20offline_access&client_id=desktop&deviceType=7&deviceIdentifier=e2e&deviceName=e2e")"',
+      'echo "hub $(curl -s -o /dev/null -w %{http_code} -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" "$B/notifications/anonymous-hub?token=x")"',
+      'echo "admin $(curl -s -c /tmp/e2e -o /dev/null -w %{http_code} -X POST --data-urlencode "token=$ADMIN_TOKEN" $B/admin)"',
+      `echo "mail $(curl -s -b /tmp/e2e -o /dev/null -w %{http_code} -X POST -H "Content-Type: application/json" -d '{"email":"${email}"}' $B/admin/test/smtp)"`,
+      'rm -f /tmp/e2e',
+    ].join('; '));
+    const said = Object.fromEntries(out.trim().split('\n').map(l => l.split(' ')));
+    expectEqual(said.config, '1', 'the vault of /api/config is its public address');
+    expectEqual(said.token, '400', 'the token endpoint answers (a wrong password)');
+    expectEqual(said.hub, '101', 'the notifications hub takes a WebSocket');
+    expectEqual(said.admin, '200', 'the admin page takes the generated token');
+    expectEqual(said.mail, '200', 'the test mail is sent through MatSMTP');
+    const smtp = containerOf('matsmtp');
+    const spooled = docker('exec', smtp, 'sh', '-c', `grep -rl "${email}" /data/spool | head -1 | xargs -r grep -m1 "^Subject:"`);
+    expectTrue(/Vaultwarden SMTP Test/.test(spooled), 'MatSMTP took the mail: ' + spooled.trim());
+  });
+
+  await check('vaultwarden: a person invited in People confirms the address by the link of the invitation and is given Vaultwarden', async () => {
+    await page.goto(BASE + '/People/Edit');
+    await page.fill('#Input_DisplayName', 'E2E Vaultwarden');
+    await page.fill('#Input_UserName', name);
+    await page.fill('#Input_Email', email);
+    await Promise.all([page.waitForURL(/\/People\/Edit\?id=/), page.click('form.mat-form button[type=submit]:not([formnovalidate])')]);
+    subject = new URL(page.url()).searchParams.get('id');
+    const smtp = containerOf('matsmtp');
+    let link = null;
+    for (let i = 0; i < 20 && !link; i++) {
+      const mail = docker('exec', smtp, 'sh', '-c', `grep -rl "To:.*${email}" /data/spool | head -1 | xargs -r cat`).replace(/=\r?\n/g, '');
+      link = (mail.match(/https?:\/\/\S+\/Account\/Reset\?\S+/) || [])[0] || null;
+      if (!link) {
+        await page.waitForTimeout(1000);
+      }
+    }
+    expectTrue(!!link, 'the invitation reached MatSMTP');
+    const ctx = await browser.newContext();
+    const invited = await ctx.newPage();
+    await invited.goto(link);
+    await invited.locator('input[type=password]').nth(0).fill(password);
+    await invited.locator('input[type=password]').nth(1).fill(password);
+    await Promise.all([invited.waitForURL(/passwordSet/), invited.locator('button[type=submit]').first().click()]);
+    await ctx.close();
+    await page.goto(BASE + '/People/Edit?id=' + encodeURIComponent(subject));
+    expectEqual(await page.locator('[data-email-unconfirmed]').count(), 0, 'the address counts as confirmed now');
+    const give = page.locator('table.mat-table tbody tr', { hasText: 'Vaultwarden' }).locator('a[href*="/People/Access"]').first();
+    await Promise.all([page.waitForURL(/\/People\/Access/), give.click()]);
+    await page.check('input[name="Given"]');
+    await Promise.all([page.waitForURL(u => u.pathname !== '/People/Access'), page.click('form.mat-form button[type=submit]')]);
+  });
+
+  // The web vault refuses every address that is not https. Without a domain MatOS serves the app over http: the browser then sees https at the same host and port,
+  // and the requests go to the app over http, as a domain would serve it (MatIdentity and the app see the real address).
+  async function vaultContext() {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-GB' });
+    const origin = new URL(publicUrl).origin;
+    if (!origin.startsWith('http://')) {
+      return { ctx, vault: origin, plain: null };
+    }
+
+    const secure = origin.replace(/^http:/, 'https:');
+    const down = t => t.split(secure).join(origin).split(encodeURIComponent(secure)).join(encodeURIComponent(origin));
+    const up = t => t.split(origin).join(secure).split(encodeURIComponent(origin)).join(encodeURIComponent(secure));
+    await ctx.route(u => u.origin === origin, route => route.fulfill({ status: 302, headers: { location: up(route.request().url()) } }));
+    await ctx.route(u => u.origin === secure, async route => {
+      const request = route.request();
+      const headers = { ...request.headers() };
+      if (headers.origin) { headers.origin = origin; }
+      if (headers.referer) { headers.referer = down(headers.referer); }
+      const body = request.postData();
+      const response = await route.fetch({ url: down(request.url()), headers, postData: body == null ? undefined : down(body), maxRedirects: 0 });
+      const answer = { ...response.headers() };
+      if (answer.location && answer.location.startsWith(origin)) { answer.location = secure + answer.location.slice(origin.length); }
+      let content = await response.body();
+      if (/json|html|javascript|text/.test(answer['content-type'] || '')) { content = Buffer.from(up(content.toString('utf8'))); delete answer['content-length']; }
+      await route.fulfill({ status: response.status(), headers: answer, body: content });
+    });
+    return { ctx, vault: secure, plain: origin };
+  }
+
+  async function singleSignOn(vault, plain, p) {
+    await p.goto(vault + '/');
+    await p.locator('input[type=email]:visible').first().fill(email);
+    await p.getByRole('button', { name: /single sign-on/i }).click();
+    await p.waitForURL(u => u.origin !== vault, { waitUntil: 'commit', timeout: 20000 });
+    await p.locator('input[type=email], input[name*="user" i], input[name*="mail" i]').first().fill(email);
+    await p.locator('input[type=password]').first().fill(password);
+    await p.locator('button[type=submit]').first().click();
+    await p.waitForURL(u => u.origin === vault || u.origin === plain, { timeout: 20000 });
+    if (plain && p.url().startsWith(plain)) {
+      // the redirect of MatIdentity is followed by the browser itself: on to the same page as https
+      await p.goto(vault + p.url().slice(plain.length));
+    }
+  }
+
+  await check('vaultwarden: the person signs in through the single sign-on, sets a master password and has a vault', async () => {
+    const { ctx, vault, plain } = await vaultContext();
+    const p = await ctx.newPage();
+    await singleSignOn(vault, plain, p);
+    await p.waitForURL(/set-initial-password/, { timeout: 30000 });
+    const fields = p.locator('input[type=password]:visible');
+    await fields.nth(0).fill(master);
+    await fields.nth(1).fill(master);
+    const breach = p.getByRole('checkbox', { name: /breach/i });
+    if (await breach.count()) { await breach.uncheck(); }
+    await p.getByRole('button', { name: /create account/i }).click();
+    await p.waitForURL(u => !/set-initial-password|login/.test(u.hash), { timeout: 30000 });
+    await ctx.close();
+  });
+
+  await check('vaultwarden: in a second browser the single sign-on leads to the lock, and the master password opens the vault', async () => {
+    const { ctx, vault, plain } = await vaultContext();
+    const p = await ctx.newPage();
+    await singleSignOn(vault, plain, p);
+    await p.waitForURL(/#\/lock/, { timeout: 30000 });
+    await p.locator('input[type=password]:visible').first().fill(master);
+    await p.getByRole('button', { name: /unlock/i }).first().click();
+    await p.waitForURL(u => !/#\/(lock|login)/.test(u.hash), { timeout: 30000 });
+    await ctx.close();
+  });
+
+  await check('vaultwarden: the person and the app with its data are removed, and nothing of it is left', async () => {
+    if (subject) {
+      await page.goto(BASE + '/People/Edit?id=' + encodeURIComponent(subject));
+      await page.click('button[formaction*="handler=Delete"]');
+      await page.locator('dialog.mat-dialog[open] .mat-btn--danger').click();
+      await page.waitForURL(u => !u.pathname.startsWith('/People/Edit'));
+    }
+    await page.goto(BASE + '/Apps/Uninstall?id=' + appId);
+    await page.check('#DeleteData');
+    if (await page.locator('#BackupFirst').count() === 1) { await page.uncheck('#BackupFirst'); }
+    await page.click('form.mat-form button[type=submit]');
+    await page.locator('dialog.mat-dialog[open] button[value=ok]').click();
+    await page.waitForURL(/\/Jobs\/Details/);
+    const log = await jobEnds(page);
+    expectTrue(/no longer uses identity\.oidc/.test(log) && /no longer uses mail\.smtp/.test(log), 'its client in MatIdentity and its sender in MatSMTP go: ' + log.split('\n').slice(0, 4).join(' | '));
+    expectTrue(!containerOf('vaultwarden'), 'no container is left');
+    const volumes = docker('volume', 'ls', '-q', '--filter', 'label=com.docker.compose.project').split('\n').filter(v => /-vaultwarden_vaultwarden-data$/.test(v));
+    expectEqual(volumes, [], 'its volume is gone');
+  });
 }
 
 // The nodes: the list, adding one with its key, the test, (with a real node) an app installed there, seen in the Task Manager, moved here and removed, then the node removed.

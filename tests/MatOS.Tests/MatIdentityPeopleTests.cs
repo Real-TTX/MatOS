@@ -46,6 +46,17 @@ public sealed class MatIdentityPeopleTests
         Assert.Equal("the-key", handler.Requests.Single().Key);
     }
 
+    [Theory]
+    [InlineData("", null)]
+    [InlineData(", \"verified\": false", false)]
+    [InlineData(", \"verified\": true", true)]
+    public async Task Whether_the_address_is_confirmed_is_read_when_MatIdentity_says_it(string verified, bool? expected)
+    {
+        var json = Anna.Replace("\"primary\": true }", "\"primary\": true" + verified + " }", StringComparison.Ordinal);
+        var anna = await People(new ScimHandler { Answer = _ => (HttpStatusCode.OK, json) }).PersonAsync("sub-anna");
+        Assert.Equal(expected, anna!.EmailVerified);
+    }
+
     [Fact]
     public async Task Every_page_of_a_list_is_read()
     {

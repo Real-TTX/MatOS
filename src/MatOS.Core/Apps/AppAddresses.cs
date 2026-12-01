@@ -64,6 +64,18 @@ public sealed class AppAddresses
         return result;
     }
 
+    /// <summary>
+    /// The app works only over HTTPS (<see cref="CatalogUi.Https"/>) and MatOS would serve it over plain HTTP: no domain behind the reverse proxy (an app is then reached at
+    /// this machine and its port), or a development domain <c>*.localhost</c> (<see cref="ProxyPublisher.UrlFor"/>).
+    /// </summary>
+    public static bool HttpsMissing(CatalogApp? catalog, string? baseDomain, bool proxyActive)
+        => catalog?.Ui?.Https == true
+            && !(proxyActive && !string.IsNullOrWhiteSpace(baseDomain) && ProxyPublisher.UrlFor(ProxyPublisher.HostFor(catalog.Id, baseDomain)).StartsWith("https://", StringComparison.Ordinal));
+
+    /// <summary><see cref="HttpsMissing(CatalogApp?, string?, bool)"/> from the settings now.</summary>
+    public async Task<bool> HttpsMissingAsync(CatalogApp? catalog, CancellationToken ct)
+        => catalog?.Ui?.Https == true && HttpsMissing(catalog, (await _config.GetAsync(ct)).BaseDomain, await _proxy.IsActiveAsync(ct));
+
     private static string HttpUrl(string host, int port) => $"http://{(host.Contains(':') && !host.StartsWith('[') ? $"[{host}]" : host)}:{port}";
 
     /// <summary>

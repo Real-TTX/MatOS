@@ -85,6 +85,9 @@ public class DetailsModel : PageModel
     public List<ContainerInfo> Containers { get; private set; } = new();
     public string? OpenUrl { get; private set; }
 
+    /// <summary>The app works only over HTTPS (<see cref="CatalogUi.Https"/>) and opens at a plain-HTTP address: no domain behind the reverse proxy.</summary>
+    public bool HttpsMissing => Catalog?.Ui?.Https == true && OpenUrl?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true;
+
     /// <summary>Whether the window of the home screen may show the app (its frame headers, through the route), for the page of MatOS that asks; null: not asked.</summary>
     public FrameCheck? Frame { get; private set; }
     public string InternalAddress { get; private set; } = string.Empty;

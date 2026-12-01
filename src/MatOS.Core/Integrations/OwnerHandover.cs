@@ -56,6 +56,9 @@ public sealed class OwnerHandover
         }
     }
 
+    /// <summary>The action of MatIdentity that counts a person's address as confirmed (docs/ENGINES.md "MatIdentity").</summary>
+    public const string ConfirmEmailAction = "confirmEmail";
+
     /// <summary>What MatIdentity gets: an administrator with the e-mail as the user name and the password of the first start.</summary>
     public static IdentityPersonInput PersonFor(PendingOwner owner, string password)
         => new(owner.Username, string.IsNullOrWhiteSpace(owner.DisplayName) ? owner.Username : owner.DisplayName, owner.Email, Active: true, Administrator: true, password);
@@ -103,6 +106,25 @@ public sealed class OwnerHandover
                 person = await _people.UpdatePersonAsync(existing.Subject, AdministratorOf(existing), actor: null, ct);
                 _logger.LogInformation("{Email} was in MatIdentity already and is made an administrator there.", owner.Email);
                 log($"{owner.Email} was in MatIdentity already and is an administrator there now, so they keep the administration of MatOS.");
+            }
+
+            if (existing is null && !string.IsNullOrWhiteSpace(owner.Email))
+            {
+                // The owner gave this address at the first start of their own MatOS and never gets a link to confirm it (no invitation; often no mail server yet):
+                // MatOS, the administrator, vouches for it, so an app that lets in only a confirmed address (Vaultwarden) lets them in. A person MatIdentity knew keeps
+                // what they have there. An older MatIdentity has no such action: the person confirms it in their account there.
+                try
+                {
+                    var (confirmed, message) = await _people.RunActionAsync(person.Subject, ConfirmEmailAction, actor: null, ct);
+                    if (!confirmed)
+                    {
+                        _logger.LogInformation("The address of {Email} is not confirmed in MatIdentity: {Message}", owner.Email, message);
+                    }
+                }
+                catch (InvalidOperationException ex)
+                {
+                    _logger.LogInformation("MatIdentity did not confirm the address of {Email}: {Message}", owner.Email, ex.Message);
+                }
             }
 
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == owner.UserId, ct);

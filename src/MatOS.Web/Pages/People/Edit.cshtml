@@ -130,8 +130,15 @@
     <div class="mat-card">
         <div class="mat-card__head"><icon name="wrench" /><span class="mat-card__title">Account</span></div>
         <div class="mat-card__body">
+            @if (Model.Person is { EmailVerified: false, Email.Length: > 0 } unconfirmed)
+            {
+                <div class="mat-alert mat-alert--info" data-email-unconfirmed>
+                    <icon name="info" />
+                    <div class="mat-alert__body">@unconfirmed.Email is not confirmed yet. Apps that let a person in by the address (Vaultwarden) wait for it: the link of the invitation confirms it, or count it as confirmed here.</div>
+                </div>
+            }
             <div class="mat-btn-row mat-btn-row--plain">
-                @foreach (var (action, label, icon, confirm) in MatOS.Web.Pages.People.EditModel.Actions)
+                @foreach (var (action, label, icon, confirm) in Model.ShownActions)
                 {
                     @if (confirm is null)
                     {

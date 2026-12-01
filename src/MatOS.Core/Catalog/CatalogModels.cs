@@ -132,6 +132,12 @@ public sealed class CatalogApp
     [YamlIgnore]
     public bool StateDefaulted { get; set; }
 
+    /// <summary>
+    /// What the one sign-in means for this app, one sentence: the store shows it instead of "No new password to remember" (an app that still asks for a password of its
+    /// own after the sign-in, as Vaultwarden its master password).
+    /// </summary>
+    public string? SignInNote { get; set; }
+
     /// <summary>Short notes shown on the install page (limits, hints).</summary>
     public List<string> Notes { get; set; } = new();
 
@@ -236,6 +242,12 @@ public sealed class CatalogUi
     /// and they land in the app without a click. Without MatIdentity it is not used.
     /// </summary>
     public string? SignIn { get; set; }
+
+    /// <summary>
+    /// The app works only over HTTPS (Bitwarden's web vault and apps refuse a server on plain HTTP, also on <c>localhost</c>). MatOS serves an app over HTTPS only under
+    /// a domain (<see cref="Apps.AppAddresses.HttpsMissing"/>): without one the store and the page of the app say so, before the person finds it broken.
+    /// </summary>
+    public bool Https { get; set; }
 }
 
 /// <summary>One question of the install form; the answer reaches compose as <c>${KEY}</c> from the <c>.env</c> file.</summary>

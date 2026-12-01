@@ -16,6 +16,19 @@ public class FrameTests
     private static CatalogService CreateCatalog()
         => new(new AppPaths(Path.Combine(Path.GetTempPath(), "matos-tests-" + Guid.NewGuid().ToString("N"))), NullLogger<CatalogService>.Instance);
 
+    // ------------------------------------------------------------------ an app that works only over HTTPS
+
+    [Theory]
+    [InlineData(true, "http://pc-terminal:8030", false)]
+    [InlineData(true, "http://192.168.1.10:8030", false)]
+    [InlineData(true, "https://matos.example.org", true)]
+    [InlineData(true, "http://localhost:8030", true)]
+    [InlineData(true, "http://127.0.0.1:8030", true)]
+    [InlineData(true, "http://[::1]:8030", true)]
+    [InlineData(false, "http://pc-terminal:8030", true)]
+    public void An_app_that_needs_https_opens_in_the_window_only_on_a_secure_page(bool needsHttps, string page, bool frame)
+        => Assert.Equal(frame, FramePolicy.SecurePageMissing(needsHttps, page) is null);
+
     // ------------------------------------------------------------------ the port MatOS is published on
 
     [Fact]

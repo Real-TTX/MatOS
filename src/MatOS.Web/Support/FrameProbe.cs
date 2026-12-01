@@ -21,9 +21,11 @@ public sealed class FrameProbe
     private readonly AppUrls _urls;
     private readonly RouteFrameHeaders _routes;
     private readonly IMemoryCache _cache;
+    private readonly MatOS.Core.Catalog.CatalogService _catalog;
 
-    public FrameProbe(AppUrls urls, RouteFrameHeaders routes, IMemoryCache cache)
+    public FrameProbe(AppUrls urls, RouteFrameHeaders routes, IMemoryCache cache, MatOS.Core.Catalog.CatalogService catalog)
     {
+        _catalog = catalog;
         _urls = urls;
         _routes = routes;
         _cache = cache;
@@ -36,6 +38,12 @@ public sealed class FrameProbe
         if (pageOrigin.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && openUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
         {
             return new FrameCheck(false, "The app is served over plain HTTP, which a secure page cannot embed. Give the app a domain with the reverse proxy to embed it here.");
+        }
+
+        // An app that works only over HTTPS needs a secure page around it (the browser's secure context covers the whole chain of frames).
+        if (FramePolicy.SecurePageMissing(_catalog.Get(app.CatalogId)?.Ui?.Https == true, pageOrigin) is { } insecure)
+        {
+            return new FrameCheck(false, insecure);
         }
 
         var key = $"frame:{app.Slug}:{app.HostPort}:{app.PublicUrl}:{pageOrigin}";

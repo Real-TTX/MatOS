@@ -299,6 +299,12 @@ the person in; `brand` (MatOS's own client id, the brand it set) shows them in M
 `?brand`, never from the cookie of a sign-in; a MatIdentity without that change, or a client without a brand, shows its own account. MatIdentity says nothing about whether a person's second step is on
 (neither SCIM nor `/api/v1`), so MatOS does not show it; an administrator resets it with the action `resetSecondStep`.
 
+**A confirmed address** (MatIdentity branch `claude/confirm-email`, Real-TTX/MatIdentity#1, 2026-12-01, not merged yet). SCIM shows whether a person proved their address (the claim
+`email_verified`) as `emails[].verified`; MatOS reads it (`IdentityPerson.EmailVerified`, null when MatIdentity does not say). The action `POST /api/v1/people/{subject}/actions/confirmEmail`
+lets an administrator vouch for it (409 without an address; 404 "There is no action" from an older MatIdentity). People (Edit) offers it while the address is not confirmed,
+and the hand-over of the owner (`OwnerHandover`) runs it once for the person it created: the owner gave the address at the first start and never gets a link to confirm it,
+and a strict app (Vaultwarden) lets in only a confirmed address. A person invited from People confirms it with the link of the invitation (it sets the password).
+
 ## MatSMTP (`ghcr.io/real-ttx/matsmtp`)
 
 The mail relay of the family (MatDesign docs/PLATFORM.md, "Mail through MatSMTP"). Image tags `latest` and `release` from `main`, `nightly` from `dev`. In the container: web **2525**,
