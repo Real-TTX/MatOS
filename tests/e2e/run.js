@@ -28,7 +28,8 @@
 // on a phone no status bar, the app MatOS first in the dock, never removed, its panel; the theme changed in place by the button, the device and another tab:
 // the windows and the theme-color follow, no reload), and free positioning (an app dragged to an empty cell with a gap before it, after a reload still there,
 // another dropped on it moves it aside, the arrow keys, a phone shows everything), and a window that loads (its icon in a ring while it opens, the thin bar of a
-// link in it, "still loading", a page that cannot load says so, an icon clicked bounces). MATOS_E2E_ONLY=home runs only that section.
+// link in it, "still loading", a page that cannot load says so, an icon clicked bounces), and the menu of an open app's icon (its window first: Fill the
+// screen, Restore, Close; the bar's menu; Shift+F10 and the arrows). MATOS_E2E_ONLY=home runs only that section.
 // The backup plans: MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:none|explicit|implicit]" (a throwaway FTP server in the shared network) and
 // MATOS_E2E_BACKUP_APP=<slug of an installed app> make an FTP target, a volume and a plan for the app and the volume, run it, restore the volume as a copy and
 // remove all of it again. MATOS_E2E_ONLY=backups runs only that section.
@@ -41,6 +42,11 @@
 // (MATOS_E2E_SHOTS=<folder> keeps pictures).
 // The App Builder: its pages, its tile, and with MATOS_E2E_AI_STUB=aistub (tests/e2e/builder-stub, playing MatAi) an app written, built, installed, changed, taken
 // back, backed up and removed. MATOS_E2E_ONLY=builder runs only that section.
+// Vaultwarden (docs/INTEGRATION.md "Vaultwarden"): MATOS_E2E_VAULTWARDEN=1 installs it from the store (on this PC a catalog copy with a subnet in /data/catalog), checks
+// its container, its page (the window, the warning without https), its API, the admin page with its token, a test mail through MatSMTP, and a throwaway person of People
+// (invited, the link of the invitation read from MatSMTP's spool) who signs in through the single sign-on, sets a master password and unlocks the vault in a second
+// browser; then removes the person and the app with its data. Without a domain the app is http, which Bitwarden's web vault refuses: the browser then sees it over
+// https and the requests go to http (route), as a domain would serve it. MATOS_E2E_ONLY=vaultwarden runs only that section.
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
 
@@ -139,8 +145,11 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder'].includes(process.env.MATOS_E2E_ONLY)) {
-    if (process.env.MATOS_E2E_ONLY === 'builder') {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'vaultwarden') {
+      console.log('Vaultwarden');
+      await vaultwarden(browser, page);
+    } else if (process.env.MATOS_E2E_ONLY === 'builder') {
       console.log('The App Builder');
       await builder(page, signedIn, modes);
     } else if (process.env.MATOS_E2E_ONLY === 'updates') {
@@ -165,6 +174,8 @@ const pages = [
       await homeCells(signedIn);
       console.log('A window that loads');
       await homeLoading(signedIn);
+      console.log('The menu of an open app');
+      await homeIconMenu(signedIn);
     } else if (process.env.MATOS_E2E_ONLY === 'notifications') {
       console.log('Notifications');
       await notifications(signedIn, modes);
@@ -910,6 +921,11 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   console.log('The single sign-on');
   await singleSignOn();
 
+  if (process.env.MATOS_E2E_VAULTWARDEN === '1') {
+    console.log('Vaultwarden');
+    await vaultwarden(browser, page);
+  }
+
   // MatOS's sign-in looks like MatOS (docs/ARCHITECTURE.md): no word of MatIdentity on the way in or out; the sign-out ends on MatOS's own page.
   console.log('The sign-in and the sign-out');
   await check('the signed-out page is MatOS\'s and names no MatIdentity', async () => {
@@ -1090,6 +1106,203 @@ async function jobEnds(page, minutes = 6) {
 
     await page.waitForTimeout(2000);
   }
+}
+
+// Vaultwarden, an app of another maker (docs/INTEGRATION.md "Vaultwarden"): installed from the store, its page, its API, the admin page, a test mail, a person who
+// signs in through the single sign-on and unlocks the vault with a master password, then all of it removed again. Opt-in: MATOS_E2E_VAULTWARDEN=1.
+async function vaultwarden(browser, page) {
+  const docker = (...args) => execFileSync('docker', args, { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+  const containerOf = app => docker('ps', '--filter', `label=matos.app=${app}`, '--format', '{{.Names}}').split('\n').find(Boolean);
+  const name = 'e2e-vw-' + Date.now().toString(36);
+  const email = name + '@example.com';
+  const password = 'Quiet-Harbor-4711';
+  const master = 'Correct-Horse-Battery-Staple-9';
+  let appId = null;
+  let subject = null;
+  let publicUrl = null;
+  let container = null;
+
+  await check('vaultwarden: it installs from the store and its container is healthy', async () => {
+    await page.goto(BASE + '/Store');
+    // a catalog copy in /data/catalog (an own subnet on this PC) is read again
+    await page.evaluate(async () => {
+      const token = document.querySelector('input[name=__RequestVerificationToken]').value;
+      await fetch('/Store?handler=Reload', { method: 'POST', body: new URLSearchParams({ __RequestVerificationToken: token }) });
+    });
+    await page.goto(BASE + '/Store/Install?id=vaultwarden');
+    expectTrue(/master password/.test(await page.locator('main').innerText()), 'the store says the vault keeps its master password');
+    await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('button.mv-storepage__install:not([disabled])').first().click()]);
+    const log = await jobEnds(page, 10);
+    expectTrue(/Vaultwarden uses MatIdentity for identity\.oidc/.test(log), 'bound to MatIdentity');
+    expectTrue(/Vaultwarden uses MatSMTP for mail\.smtp/.test(log), 'bound to MatSMTP');
+    appId = new URL(BASE + await page.locator('a[href^="/Apps/Details?id="]').first().getAttribute('href')).searchParams.get('id');
+    container = containerOf('vaultwarden');
+    expectTrue(!!container, 'its container runs');
+    for (let i = 0; i < 30 && !/healthy/.test(docker('inspect', '-f', '{{.State.Health.Status}}', container)); i++) {
+      await page.waitForTimeout(2000);
+    }
+    expectEqual(docker('inspect', '-f', '{{.State.Health.Status}}', container).trim(), 'healthy', 'its health');
+    // the start script filled Vaultwarden's own settings from the bindings; MatIdentity's public address answers from inside (the name of this machine is known there)
+    const seen = docker('exec', container, 'sh', '-c', 'echo "$MAT_PUBLIC_URL"; curl -s -o /dev/null -w "%{http_code}" "${MATIDENTITY_AUTHORITY%/}/.well-known/openid-configuration"').split('\n');
+    publicUrl = seen[0].trim();
+    expectTrue(/^https?:\/\//.test(publicUrl), 'it knows its public address: ' + publicUrl);
+    expectEqual(seen[1].trim(), '200', 'MatIdentity\'s discovery at its public address, from the container');
+  });
+  if (!appId) {
+    return;
+  }
+
+  await check('vaultwarden: its page says how it opens, and warns without https', async () => {
+    await page.goto(BASE + '/Apps/Details?id=' + appId);
+    const http = publicUrl.startsWith('http://');
+    expectEqual(await page.locator('[data-https-missing]').count(), http ? 1 : 0, 'the warning of an app that needs https');
+    const window = (await page.locator('li', { hasText: 'Window' }).last().innerText()).replace(/\s+/g, ' ');
+    const secure = new URL(BASE).protocol === 'https:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(BASE).hostname);
+    expectTrue(secure ? /Opens in the window/.test(window) : /Opens in a new tab/.test(window), 'the window: ' + window);
+  });
+
+  await check('vaultwarden: the API of the Bitwarden apps, the notifications and the admin page with its token', async () => {
+    const out = docker('exec', container, 'sh', '-c', [
+      'B=http://localhost:80',
+      'echo "config $(curl -s $B/api/config | grep -c \\"vault\\":\\"$MAT_PUBLIC_URL\\")"',
+      'echo "token $(curl -s -o /dev/null -w %{http_code} -X POST $B/identity/connect/token -d "grant_type=password&username=nobody@example.com&password=x&scope=api%20offline_access&client_id=desktop&deviceType=7&deviceIdentifier=e2e&deviceName=e2e")"',
+      'echo "hub $(curl -s -o /dev/null -w %{http_code} -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" "$B/notifications/anonymous-hub?token=x")"',
+      'echo "admin $(curl -s -c /tmp/e2e -o /dev/null -w %{http_code} -X POST --data-urlencode "token=$ADMIN_TOKEN" $B/admin)"',
+      `echo "mail $(curl -s -b /tmp/e2e -o /dev/null -w %{http_code} -X POST -H "Content-Type: application/json" -d '{"email":"${email}"}' $B/admin/test/smtp)"`,
+      'rm -f /tmp/e2e',
+    ].join('; '));
+    const said = Object.fromEntries(out.trim().split('\n').map(l => l.split(' ')));
+    expectEqual(said.config, '1', 'the vault of /api/config is its public address');
+    expectEqual(said.token, '400', 'the token endpoint answers (a wrong password)');
+    expectEqual(said.hub, '101', 'the notifications hub takes a WebSocket');
+    expectEqual(said.admin, '200', 'the admin page takes the generated token');
+    expectEqual(said.mail, '200', 'the test mail is sent through MatSMTP');
+    const smtp = containerOf('matsmtp');
+    const spooled = docker('exec', smtp, 'sh', '-c', `grep -rl "${email}" /data/spool | head -1 | xargs -r grep -m1 "^Subject:"`);
+    expectTrue(/Vaultwarden SMTP Test/.test(spooled), 'MatSMTP took the mail: ' + spooled.trim());
+  });
+
+  await check('vaultwarden: a person invited in People confirms the address by the link of the invitation and is given Vaultwarden', async () => {
+    await page.goto(BASE + '/People/Edit');
+    await page.fill('#Input_DisplayName', 'E2E Vaultwarden');
+    await page.fill('#Input_UserName', name);
+    await page.fill('#Input_Email', email);
+    await Promise.all([page.waitForURL(/\/People\/Edit\?id=/), page.click('form.mat-form button[type=submit]:not([formnovalidate])')]);
+    subject = new URL(page.url()).searchParams.get('id');
+    const smtp = containerOf('matsmtp');
+    let link = null;
+    for (let i = 0; i < 20 && !link; i++) {
+      const mail = docker('exec', smtp, 'sh', '-c', `grep -rl "To:.*${email}" /data/spool | head -1 | xargs -r cat`).replace(/=\r?\n/g, '');
+      link = (mail.match(/https?:\/\/\S+\/Account\/Reset\?\S+/) || [])[0] || null;
+      if (!link) {
+        await page.waitForTimeout(1000);
+      }
+    }
+    expectTrue(!!link, 'the invitation reached MatSMTP');
+    const ctx = await browser.newContext();
+    const invited = await ctx.newPage();
+    await invited.goto(link);
+    await invited.locator('input[type=password]').nth(0).fill(password);
+    await invited.locator('input[type=password]').nth(1).fill(password);
+    await Promise.all([invited.waitForURL(/passwordSet/), invited.locator('button[type=submit]').first().click()]);
+    await ctx.close();
+    await page.goto(BASE + '/People/Edit?id=' + encodeURIComponent(subject));
+    expectEqual(await page.locator('[data-email-unconfirmed]').count(), 0, 'the address counts as confirmed now');
+    const give = page.locator('table.mat-table tbody tr', { hasText: 'Vaultwarden' }).locator('a[href*="/People/Access"]').first();
+    await Promise.all([page.waitForURL(/\/People\/Access/), give.click()]);
+    await page.check('input[name="Given"]');
+    await Promise.all([page.waitForURL(u => u.pathname !== '/People/Access'), page.click('form.mat-form button[type=submit]')]);
+  });
+
+  // The web vault refuses every address that is not https. Without a domain MatOS serves the app over http: the browser then sees https at the same host and port,
+  // and the requests go to the app over http, as a domain would serve it (MatIdentity and the app see the real address).
+  async function vaultContext() {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-GB' });
+    const origin = new URL(publicUrl).origin;
+    if (!origin.startsWith('http://')) {
+      return { ctx, vault: origin, plain: null };
+    }
+
+    const secure = origin.replace(/^http:/, 'https:');
+    const down = t => t.split(secure).join(origin).split(encodeURIComponent(secure)).join(encodeURIComponent(origin));
+    const up = t => t.split(origin).join(secure).split(encodeURIComponent(origin)).join(encodeURIComponent(secure));
+    await ctx.route(u => u.origin === origin, route => route.fulfill({ status: 302, headers: { location: up(route.request().url()) } }));
+    await ctx.route(u => u.origin === secure, async route => {
+      const request = route.request();
+      const headers = { ...request.headers() };
+      if (headers.origin) { headers.origin = origin; }
+      if (headers.referer) { headers.referer = down(headers.referer); }
+      const body = request.postData();
+      const response = await route.fetch({ url: down(request.url()), headers, postData: body == null ? undefined : down(body), maxRedirects: 0 });
+      const answer = { ...response.headers() };
+      if (answer.location && answer.location.startsWith(origin)) { answer.location = secure + answer.location.slice(origin.length); }
+      let content = await response.body();
+      if (/json|html|javascript|text/.test(answer['content-type'] || '')) { content = Buffer.from(up(content.toString('utf8'))); delete answer['content-length']; }
+      await route.fulfill({ status: response.status(), headers: answer, body: content });
+    });
+    return { ctx, vault: secure, plain: origin };
+  }
+
+  async function singleSignOn(vault, plain, p) {
+    await p.goto(vault + '/');
+    await p.locator('input[type=email]:visible').first().fill(email);
+    await p.getByRole('button', { name: /single sign-on/i }).click();
+    await p.waitForURL(u => u.origin !== vault, { waitUntil: 'commit', timeout: 20000 });
+    await p.locator('input[type=email], input[name*="user" i], input[name*="mail" i]').first().fill(email);
+    await p.locator('input[type=password]').first().fill(password);
+    await p.locator('button[type=submit]').first().click();
+    await p.waitForURL(u => u.origin === vault || u.origin === plain, { timeout: 20000 });
+    if (plain && p.url().startsWith(plain)) {
+      // the redirect of MatIdentity is followed by the browser itself: on to the same page as https
+      await p.goto(vault + p.url().slice(plain.length));
+    }
+  }
+
+  await check('vaultwarden: the person signs in through the single sign-on, sets a master password and has a vault', async () => {
+    const { ctx, vault, plain } = await vaultContext();
+    const p = await ctx.newPage();
+    await singleSignOn(vault, plain, p);
+    await p.waitForURL(/set-initial-password/, { timeout: 30000 });
+    const fields = p.locator('input[type=password]:visible');
+    await fields.nth(0).fill(master);
+    await fields.nth(1).fill(master);
+    const breach = p.getByRole('checkbox', { name: /breach/i });
+    if (await breach.count()) { await breach.uncheck(); }
+    await p.getByRole('button', { name: /create account/i }).click();
+    await p.waitForURL(u => !/set-initial-password|login/.test(u.hash), { timeout: 30000 });
+    await ctx.close();
+  });
+
+  await check('vaultwarden: in a second browser the single sign-on leads to the lock, and the master password opens the vault', async () => {
+    const { ctx, vault, plain } = await vaultContext();
+    const p = await ctx.newPage();
+    await singleSignOn(vault, plain, p);
+    await p.waitForURL(/#\/lock/, { timeout: 30000 });
+    await p.locator('input[type=password]:visible').first().fill(master);
+    await p.getByRole('button', { name: /unlock/i }).first().click();
+    await p.waitForURL(u => !/#\/(lock|login)/.test(u.hash), { timeout: 30000 });
+    await ctx.close();
+  });
+
+  await check('vaultwarden: the person and the app with its data are removed, and nothing of it is left', async () => {
+    if (subject) {
+      await page.goto(BASE + '/People/Edit?id=' + encodeURIComponent(subject));
+      await page.click('button[formaction*="handler=Delete"]');
+      await page.locator('dialog.mat-dialog[open] .mat-btn--danger').click();
+      await page.waitForURL(u => !u.pathname.startsWith('/People/Edit'));
+    }
+    await page.goto(BASE + '/Apps/Uninstall?id=' + appId);
+    await page.check('#DeleteData');
+    if (await page.locator('#BackupFirst').count() === 1) { await page.uncheck('#BackupFirst'); }
+    await page.click('form.mat-form button[type=submit]');
+    await page.locator('dialog.mat-dialog[open] button[value=ok]').click();
+    await page.waitForURL(/\/Jobs\/Details/);
+    const log = await jobEnds(page);
+    expectTrue(/no longer uses identity\.oidc/.test(log) && /no longer uses mail\.smtp/.test(log), 'its client in MatIdentity and its sender in MatSMTP go: ' + log.split('\n').slice(0, 4).join(' | '));
+    expectTrue(!containerOf('vaultwarden'), 'no container is left');
+    const volumes = docker('volume', 'ls', '-q', '--filter', 'label=com.docker.compose.project').split('\n').filter(v => /-vaultwarden_vaultwarden-data$/.test(v));
+    expectEqual(volumes, [], 'its volume is gone');
+  });
 }
 
 // The nodes: the list, adding one with its key, the test, (with a real node) an app installed there, seen in the Task Manager, moved here and removed, then the node removed.
@@ -3384,6 +3597,74 @@ async function homeMenuDockFolders(page, signedIn) {
 // The Mattiverse account (docs/SERVICES.md "Linking a MatOS"): against a local dotnet run of MatOS Services on MATOS_E2E_CLOUD_PORT, which the MatOS under test
 // reaches as http://host.docker.internal:<port>. An account is made and confirmed in the portal, MatOS signs in with it (the code, confirmed in the portal: MatOS
 // never sees the password), gets a free address of the account, the portal shows both, MatOS unlinks, and the account is deleted (its address goes with it).
+// The menu of an icon with a window open (docs/ARCHITECTURE.md "The home screen", "The menu of an open app"): its window's actions first, then the icon's own;
+// Fill the screen, Restore and Close from the dock; the window's own menu on its bar; the keys (Shift+F10, the arrows, Escape); an icon without a window keeps Open.
+async function homeIconMenu(signedIn) {
+  await check('the menu of an open app\'s icon: its window first (to the front, minimize, fill the screen or restore, reload, a new tab, close), then the icon\'s own; the bar of a window has its menu; the keys', async () => {
+    const { ctx, page: p } = await signedIn({ viewport: { width: 1360, height: 900 } });
+    try {
+      await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+      await p.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+      await p.reload({ waitUntil: 'networkidle' });
+      const icon = p.locator('[data-os-dock] > [data-dock-key="s:store"]');
+      const menu = p.locator('.os-menu[role=menu]:not([id])');
+      const entries = () => menu.locator('.os-menu__item').allTextContents().then(l => l.map(t => t.trim()));
+      const choose = async text => { await menu.locator('.os-menu__item', { hasText: text }).first().click(); await menu.waitFor({ state: 'detached' }).catch(() => {}); };
+
+      // without a window: Open, as before
+      await icon.click({ button: 'right' });
+      await menu.waitFor();
+      let list = await entries();
+      expectTrue(list.includes('Open') && !list.includes('Close window'), 'no window: Open (' + list.join(', ') + ')');
+      await p.keyboard.press('Escape');
+
+      // with its window: the window first, then the icon's own
+      await icon.click();
+      await p.waitForFunction(() => location.hash === '#/Store');
+      await icon.click({ button: 'right' });
+      await menu.waitFor();
+      list = await entries();
+      const want = ['Minimize', 'Fill the screen', 'Reload', 'Open in a new tab', 'Close window'];
+      expectEqual(want.map(w => list.indexOf(w) >= 0), want.map(() => true), 'the window\'s actions (' + list.join(', ') + ')');
+      expectTrue(list.indexOf('Close window') < list.indexOf('Remove from Dock'), 'then the icon\'s own (Remove from Dock)');
+      expectEqual(list.filter(t => t === 'Open in a new tab').length, 1, 'Open in a new tab once');
+      await choose('Fill the screen');
+      await p.waitForFunction(() => document.querySelector('.os-window.is-active.is-max'));
+      await icon.click({ button: 'right' });
+      await menu.waitFor();
+      expectTrue((await entries()).includes('Restore'), 'filling the screen: Restore');
+      await choose('Restore');
+      await p.waitForFunction(() => !document.querySelector('.os-window.is-max'));
+
+      // the bar of the window: its own menu (where it goes)
+      await p.locator('.os-window.is-active .os-window__bar').click({ button: 'right', position: { x: 300, y: 20 } });
+      await menu.waitFor();
+      expectTrue((await entries()).includes('Left half'), 'the menu of the bar of the window');
+      await p.keyboard.press('Escape');
+
+      // the keys: Shift+F10 on the icon, the arrows, Escape
+      await icon.focus();
+      await p.keyboard.press('Shift+F10');
+      await menu.waitFor();
+      const first = await p.evaluate(() => document.activeElement.textContent.trim());
+      await p.keyboard.press('ArrowDown');
+      const second = await p.evaluate(() => document.activeElement.textContent.trim());
+      expectTrue(first && second && first !== second, 'the arrows walk the menu (' + first + ' → ' + second + ')');
+      await p.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached' });
+
+      // Close window from the menu of the icon: the window and the dot under the icon go
+      await icon.click({ button: 'right' });
+      await menu.waitFor();
+      await choose('Close window');
+      await p.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+      expectEqual(await p.locator('[data-os-dock] > [data-dock-key="s:store"].is-running').count(), 0, 'the dot under the icon goes');
+    } finally {
+      await ctx.close();
+    }
+  });
+}
+
 // A window that loads (docs/ARCHITECTURE.md "The home screen", "A window that loads"): pages slowed down or refused by the browser's own routing (no change to
 // MatOS): the icon of the app over the window while it opens, gone once the page is there; a page that cannot load says so and Reload brings it; a page that takes
 // long says "still loading"; a link inside a window shows the thin bar until the next page is there; a click on an icon bounces it.

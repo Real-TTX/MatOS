@@ -29,10 +29,12 @@ public class InstallModel : PageModel
     private readonly MatOS.Core.Nodes.NodeService _nodes;
 
     private readonly MatOS.Core.Volumes.VolumeService _volumes;
+    private readonly AppAddresses _addresses;
 
     public InstallModel(CatalogService catalog, AppService apps, JobService jobs, PortPlanner ports, MatOSDbContext db, SystemConfigService config,
-        MatOS.Core.Nodes.NodeService nodes, MatOS.Core.Volumes.VolumeService volumes)
+        MatOS.Core.Nodes.NodeService nodes, MatOS.Core.Volumes.VolumeService volumes, AppAddresses addresses)
     {
+        _addresses = addresses;
         _volumes = volumes;
         _nodes = nodes;
         _catalog = catalog;
@@ -64,6 +66,9 @@ public class InstallModel : PageModel
     public CatalogApp? App { get; private set; }
     public List<string> Errors { get; private set; } = new();
     public List<PortConflict> PortConflicts { get; private set; } = new();
+
+    /// <summary>The app works only over HTTPS and MatOS has no domain to serve it so (<see cref="AppAddresses.HttpsMissing(CatalogApp?, string?, bool)"/>).</summary>
+    public bool HttpsMissing { get; private set; }
 
     /// <summary>The copies of this app that are installed already, oldest first.</summary>
     public List<InstalledApp> Installed { get; private set; } = new();
@@ -156,6 +161,7 @@ public class InstallModel : PageModel
         // The defaults are enough to find the fixed ports (80/443, the mail ports ...).
         var defaults = app.Variables.Where(v => v.Default is not null).ToDictionary(v => v.Key, v => v.Default!);
         PortConflicts = await _ports.FindConflictsAsync(app, defaults, ownProject: "\0", ct);
+        HttpsMissing = await _addresses.HttpsMissingAsync(app, ct);
 
         More = _catalog.GetAll()
             .Where(a => !a.Core && !a.MadeHere && a.Id != app.Id && a.Category.Equals(app.Category, StringComparison.OrdinalIgnoreCase))
@@ -177,7 +183,7 @@ public class InstallModel : PageModel
 
         if (app.Uses(Capabilities.IdentityOidc))
         {
-            result.Add(new("key", "One sign-in", "You sign in with your MatOS account. No new password to remember."));
+            result.Add(new("key", "One sign-in", app.SignInNote is { Length: > 0 } note ? note : "You sign in with your MatOS account. No new password to remember."));
         }
         else if (app.Role == AppRoles.App && app.Ui is not null)
         {

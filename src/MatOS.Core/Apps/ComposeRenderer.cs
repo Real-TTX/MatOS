@@ -54,10 +54,15 @@ public sealed partial class ComposeRenderer
     /// The chosen volumes that are network shares: mounted with <c>nocopy</c>, so Docker never copies the files of the image onto the share (it cannot keep their
     /// times and owners there, and the install would fail).
     /// </param>
+    /// <param name="thisHost">
+    /// The name of this machine in the settings (<see cref="SystemConfig.PublicHost"/>). The apps reach each other's public addresses by it (an app of another maker
+    /// asks MatIdentity at its public address), but a container does not know the name: every service gets it as <c>extra_hosts</c> on the host (<see cref="HostAlias"/>).
+    /// </param>
     public string Render(CatalogApp catalog, InstalledApp app, IEnumerable<string>? injected = null, ComposePorts? ports = null,
-        IReadOnlyDictionary<string, string>? folders = null, IReadOnlyList<AppMount>? mounts = null, IReadOnlySet<string>? shares = null)
+        IReadOnlyDictionary<string, string>? folders = null, IReadOnlyList<AppMount>? mounts = null, IReadOnlySet<string>? shares = null, string? thisHost = null)
     {
         var names = injected?.ToList() ?? [];
+        var alias = app.NodeId is null ? HostAlias(thisHost) : null;
         IReadOnlyList<AppMount> extra = app.NodeId is not null ? [] : mounts ?? [];
         var stream = new YamlStream();
         using (var reader = new StringReader(catalog.ComposeYaml))
@@ -114,6 +119,11 @@ public sealed partial class ComposeRenderer
             }
 
             MergeLabels(service, labels);
+
+            if (alias is not null && !HasExtraHost(service, alias))
+            {
+                AppendToSequence(service, "extra_hosts", $"{alias}:host-gateway");
+            }
 
             if (shared)
             {
@@ -288,6 +298,29 @@ public sealed partial class ComposeRenderer
 
         service.Children[key] = sequence;
     }
+
+    /// <summary>
+    /// The name of this machine as a container must learn it (<c>extra_hosts</c> to <c>host-gateway</c>): a DNS name of the settings, such as <c>pc-terminal</c> or
+    /// <c>server.local</c>, that only the LAN's resolver (or mDNS, which no container asks) knows. Null for none, <c>localhost</c> (inside a container that is the
+    /// container itself, and a name Docker may not map) and an IP address (it needs no name).
+    /// </summary>
+    public static string? HostAlias(string? host)
+    {
+        var name = host?.Trim().TrimEnd('.');
+        return string.IsNullOrEmpty(name) || Uri.CheckHostName(name) != UriHostNameType.Dns
+            || name.Equals("localhost", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : name.ToLowerInvariant();
+    }
+
+    /// <summary>The service names the host itself in <c>extra_hosts</c> (a list of <c>name:address</c>, or a map), so its own answer stays.</summary>
+    private static bool HasExtraHost(YamlMappingNode service, string name)
+        => service.Children.TryGetValue(new YamlScalarNode("extra_hosts"), out var node) && node switch
+        {
+            YamlSequenceNode list => list.Children.OfType<YamlScalarNode>().Any(e => (e.Value ?? string.Empty).Split(new[] { ':', '=' }, 2)[0].Trim().Equals(name, StringComparison.OrdinalIgnoreCase)),
+            YamlMappingNode map => map.Children.Keys.OfType<YamlScalarNode>().Any(k => string.Equals(k.Value, name, StringComparison.OrdinalIgnoreCase)),
+            _ => false,
+        };
 
     private static void AppendToSequence(YamlMappingNode service, string key, string value)
     {

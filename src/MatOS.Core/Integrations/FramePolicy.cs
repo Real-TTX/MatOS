@@ -7,6 +7,24 @@ namespace MatOS.Core.Integrations;
 public static class FramePolicy
 {
     /// <summary>
+    /// An app that works only over HTTPS (<see cref="Catalog.CatalogUi.Https"/>) needs a secure page around it as well: the browser counts a frame as a secure
+    /// context only when every page around it is one, so in MatOS opened over plain HTTP (other than <c>localhost</c>) its encryption would not work. Null when the
+    /// frame is fine, else why the app opens in a new tab.
+    /// </summary>
+    public static string? SecurePageMissing(bool appNeedsHttps, string pageOrigin)
+    {
+        if (!appNeedsHttps || !Uri.TryCreate(pageOrigin, UriKind.Absolute, out var page) || page.Scheme == Uri.UriSchemeHttps)
+        {
+            return null;
+        }
+
+        var host = page.Host.Trim('[', ']');
+        var local = host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+            || (System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip));
+        return local ? null : "The app works only on a secure page, and MatOS is opened over plain HTTP here: it opens in a new tab.";
+    }
+
+    /// <summary>
     /// Whether the page at <paramref name="pageOrigin"/> may frame an app whose answer carries these headers, and why not. <paramref name="appOrigin"/> is the
     /// app's own origin (for <c>'self'</c> and <c>SAMEORIGIN</c>).
     /// </summary>

@@ -10,6 +10,7 @@ x-matos:
   role: app
   state: third-party
   stateNote: Signs in through MatIdentity and sends its mail through MatSMTP; the vault itself still opens with each person's master password, as Bitwarden's design asks.
+  signInNote: You sign in with your MatOS account. The vault itself opens with a master password only you know, which you choose at the first sign-in.
   icon: vaultwarden.svg
   homepage: https://github.com/dani-garcia/vaultwarden
   screenshots:
@@ -29,20 +30,30 @@ x-matos:
     service: vaultwarden
     port: 80
     hostPort: 8222
+    # Bitwarden's web vault, browser extensions and apps refuse a server on plain HTTP (also on localhost): it works only under a domain.
+    https: true
   variables:
     - key: SIGNUPS_ALLOWED
       label: Anybody may create an account
       default: "true"
       help: true or false. With MatIdentity a person signs up through the one sign-in; false keeps strangers out of the form of Vaultwarden.
       advanced: true
+    # The admin page (/admin): a long random token, shown to the administrators of MatOS on the page of the app.
+    - key: ADMIN_TOKEN
+      type: secret
+      generate: true
+      hidden: true
   notes:
-    - The web vault needs https (or the address localhost), since the browser encrypts only there. Reach it under the domain of MatOS.
-    - With MatIdentity the sign-in page of Vaultwarden has "Use single sign-on" (any word as the SSO identifier); the vault is then unlocked with the master password the person sets on the first sign-in.
-    - Vaultwarden lets in only a person whose e-mail address is confirmed in MatIdentity (the link in its mail), so nobody takes over an account by its address.
-    - Its own sign-in needs MatOS to know its public address (a domain, or the address of this machine in the settings) and MatIdentity to be reachable at its public address from the apps.
+    - Vaultwarden works only over https, since Bitwarden's web vault and apps refuse a server on plain http (also on localhost). Reach it under the domain or the free address of MatOS.
+    - With MatIdentity the sign-in page of Vaultwarden has "Use single sign-on"; the vault is then unlocked with the master password the person sets on the first sign-in.
+    - Vaultwarden lets in only a person whose e-mail address is confirmed in MatIdentity (the link in its mail, or an invitation the person accepted), so nobody takes over an account by its address.
+    - In a Bitwarden app or browser extension choose "self-hosted" and give the address of Vaultwarden as the server URL.
   credentials:
-    - label: First sign-in
-      value: Create an account in Vaultwarden (or use single sign-on). The first account has no special rights; the admin page is off.
+    - label: Admin page
+      value: The address of Vaultwarden with /admin at the end
+    - label: Admin token
+      value: ${ADMIN_TOKEN}
+      secret: true
 
 services:
   vaultwarden:
@@ -58,19 +69,27 @@ services:
         if [ -n "$$MAT_PUBLIC_URL" ]; then export DOMAIN="$$MAT_PUBLIC_URL"; fi
         # The authority exactly as MatIdentity's discovery names its issuer (with the slash at the end): Vaultwarden compares the two. MatIdentity hands it out
         # that way since its dev of 2026-11-27; an older one leaves the slash off, so the start adds it either way.
+        # offline_access: MatIdentity gives a refresh token only for it, and without one a session of Vaultwarden ends with the access token (30 minutes):
+        # the apps and the browser extension would ask for the sign-in again and again.
         if [ -n "$$MATIDENTITY_CLIENT_ID" ] && [ -n "$$MAT_PUBLIC_URL" ]; then
           export SSO_ENABLED=true SSO_PKCE=true SSO_AUTHORITY="$${MATIDENTITY_AUTHORITY%/}/" \
-            SSO_CLIENT_ID="$$MATIDENTITY_CLIENT_ID" SSO_CLIENT_SECRET="$$MATIDENTITY_CLIENT_SECRET" SSO_SCOPES="email profile"
+            SSO_CLIENT_ID="$$MATIDENTITY_CLIENT_ID" SSO_CLIENT_SECRET="$$MATIDENTITY_CLIENT_SECRET" SSO_SCOPES="email profile offline_access"
         fi
         if [ -n "$$MATSMTP_HOST" ]; then
           case "$$MATSMTP_TLS" in tls) SMTP_SECURITY=force_tls ;; starttls) SMTP_SECURITY=starttls ;; *) SMTP_SECURITY=off ;; esac
           export SMTP_SECURITY SMTP_HOST="$$MATSMTP_HOST" SMTP_PORT="$$MATSMTP_PORT" SMTP_USERNAME="$$MATSMTP_USERNAME" \
             SMTP_PASSWORD="$$MATSMTP_PASSWORD" SMTP_FROM="$$MATSMTP_FROM" SMTP_FROM_NAME=Vaultwarden
         fi
+        # MatOS in its window: Vaultwarden adds these addresses to its frame-ancestors (an empty one adds nothing).
+        if [ -n "$$MAT_FRAME_ANCESTORS" ]; then export ALLOWED_IFRAME_ANCESTORS="$$MAT_FRAME_ANCESTORS"; fi
         exec /start.sh
     environment:
       SIGNUPS_ALLOWED: ${SIGNUPS_ALLOWED:-true}
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+      # Matcad (Caddy) names the visitor in X-Forwarded-For: the log and the lockout of failed sign-ins see the person, not the proxy.
+      IP_HEADER: X-Forwarded-For
       MAT_PUBLIC_URL: ${MAT_PUBLIC_URL:-}
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
       MATIDENTITY_AUTHORITY: ${MATIDENTITY_AUTHORITY:-}
       MATIDENTITY_CLIENT_ID: ${MATIDENTITY_CLIENT_ID:-}
       MATIDENTITY_CLIENT_SECRET: ${MATIDENTITY_CLIENT_SECRET:-}

@@ -21,7 +21,15 @@ public class EditModel : PageModel
         ("signOut", "Sign out everywhere", "logout", "Sign this person out of MatIdentity and every app?"),
         ("unlock", "Unlock", "lock", null),
         ("resetSecondStep", "Reset the second step", "shield", "Turn off the authenticator app and remove the passkeys of this person?"),
+        (ConfirmEmail, "Count the e-mail as confirmed", "check-circle", "Count the address as confirmed? Do it only for an address you know is this person's: apps such as Vaultwarden then let them in by it."),
     ];
+
+    /// <summary>The action that counts the address as confirmed: offered only while it is not (<see cref="IdentityPerson.EmailVerified"/> false).</summary>
+    public const string ConfirmEmail = "confirmEmail";
+
+    /// <summary>The actions to show for the person: <see cref="ConfirmEmail"/> only while MatIdentity says the address is not confirmed.</summary>
+    public IEnumerable<(string Action, string Label, string Icon, string? Confirm)> ShownActions
+        => Actions.Where(a => a.Action != ConfirmEmail || (Person is { EmailVerified: false, Email.Length: > 0 }));
 
     private readonly MatIdentityPeople _people;
     private readonly UserService _users;

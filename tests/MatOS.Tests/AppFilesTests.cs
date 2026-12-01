@@ -36,6 +36,50 @@ public class AppFilesTests
     private static IDictionary<object, object> Service(Dictionary<string, object> compose, string name)
         => (IDictionary<object, object>)((IDictionary<object, object>)compose["services"])[name];
 
+    [Theory]
+    [InlineData("pc-terminal", "pc-terminal")]
+    [InlineData("Server.local.", "server.local")]
+    [InlineData("matos.example.org", "matos.example.org")]
+    [InlineData("localhost", null)]
+    [InlineData("matos.localhost", null)]
+    [InlineData("192.168.1.10", null)]
+    [InlineData("fd00::10", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Only_a_name_of_this_machine_is_given_to_the_containers(string? host, string? alias)
+        => Assert.Equal(alias, ComposeRenderer.HostAlias(host));
+
+    [Fact]
+    public void Every_service_finds_this_machine_by_the_name_of_the_settings()
+    {
+        // An app of another maker asks MatIdentity at its public address (http://pc-terminal:8100/): a container does not know the name of the machine.
+        var rendered = Parse(Renderer().Render(Entry("vaultwarden"), AppOf("vaultwarden", "vaultwarden", 80, 8222), thisHost: "pc-terminal"));
+        Assert.Equal(["pc-terminal:host-gateway"], ((IEnumerable<object>)Service(rendered, "vaultwarden")["extra_hosts"]).Select(h => h.ToString()));
+
+        // Every service, not only the web one (a worker that signs in or sends mail).
+        var paperless = Parse(Renderer().Render(Entry("paperless-ngx"), AppOf("paperless-ngx", "webserver", 8000, 8000), thisHost: "pc-terminal"));
+        foreach (var service in ((IDictionary<object, object>)paperless["services"]).Values.Cast<IDictionary<object, object>>())
+        {
+            Assert.Contains("pc-terminal:host-gateway", ((IEnumerable<object>)service["extra_hosts"]).Select(h => h.ToString()));
+        }
+
+        // An address or localhost needs none, and an app on another node is not on this machine.
+        Assert.False(Service(Parse(Renderer().Render(Entry("vaultwarden"), AppOf("vaultwarden", "vaultwarden", 80, 8222), thisHost: "192.168.1.10")), "vaultwarden").ContainsKey("extra_hosts"));
+        var remote = AppOf("vaultwarden", "vaultwarden", 80, 8222);
+        remote.NodeId = 3;
+        Assert.False(Service(Parse(Renderer().Render(Entry("vaultwarden"), remote, thisHost: "pc-terminal")), "vaultwarden").ContainsKey("extra_hosts"));
+    }
+
+    [Fact]
+    public void A_name_the_entry_maps_itself_stays_its_own()
+    {
+        var entry = CatalogParser.Parse(
+            "x-matos:\n  id: own\n  name: Own\n  ui:\n    service: web\n    port: 80\nservices:\n  web:\n    image: nginx:1\n    extra_hosts:\n      - \"pc-terminal:10.0.0.5\"\n",
+            "own.yml");
+        var hosts = ((IEnumerable<object>)Service(Parse(Renderer().Render(entry, AppOf("own", "web", 80, 8080), thisHost: "PC-Terminal")), "web")["extra_hosts"]).Select(h => h.ToString());
+        Assert.Equal(["pc-terminal:10.0.0.5"], hosts);
+    }
+
     [Fact]
     public void An_app_the_proxy_routes_publishes_no_port_and_the_proxy_publishes_its_port_routes()
     {

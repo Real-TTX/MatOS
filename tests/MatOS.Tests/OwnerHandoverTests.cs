@@ -34,10 +34,24 @@ public sealed class OwnerHandoverTests
         Assert.Null(config.Owner);
         Assert.Equal(HandOverOutcome.Created, config.HandOver?.Outcome);
         Assert.Equal(Email, config.HandOver?.Email);
-        var created = scim.Requests.Single(r => r.Method == "POST");
+        var created = scim.Requests.Single(r => r.Method == "POST" && r.Url.Contains("/scim/v2/Users", StringComparison.Ordinal));
         Assert.Equal("blue-river-42", created.Body?["password"]?.GetValue<string>());
         Assert.True(created.Body?[MatIdentityPeople.UserAccess]?["administrator"]?.GetValue<bool>());
         Assert.DoesNotContain(scim.Requests, r => r.Method == "PATCH");
+        Assert.Equal("sub-new", (await setup.UserAsync()).ExternalSubject);
+
+        // The address the owner gave at the first start counts as confirmed (a strict app such as Vaultwarden lets in only a confirmed one).
+        Assert.Contains(scim.Requests, r => r.Method == "POST" && r.Url.EndsWith("/api/v1/people/sub-new/actions/confirmEmail", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_older_MatIdentity_without_the_action_still_takes_the_owner()
+    {
+        var scim = new FakeScim { NoConfirm = true };
+        await using var setup = await Setup.CreateAsync(scim, "blue-river-42");
+
+        Assert.True(await setup.Handover.HandOverAsync(_ => { }, CancellationToken.None));
+        Assert.Equal(HandOverOutcome.Created, (await setup.Config.GetAsync()).HandOver?.Outcome);
         Assert.Equal("sub-new", (await setup.UserAsync()).ExternalSubject);
     }
 
@@ -156,6 +170,9 @@ public sealed class OwnerHandoverTests
     {
         public string? Existing { get; init; }
 
+        /// <summary>An older MatIdentity: no action confirmEmail (404).</summary>
+        public bool NoConfirm { get; init; }
+
         public List<(string Method, string Url, JsonNode? Body)> Requests { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -164,6 +181,13 @@ public sealed class OwnerHandoverTests
             var method = request.Method.Method;
             var url = request.RequestUri!.AbsoluteUri;
             Requests.Add((method, url, string.IsNullOrEmpty(text) ? null : JsonNode.Parse(text)));
+            if (url.Contains("/actions/", StringComparison.Ordinal))
+            {
+                return NoConfirm
+                    ? new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("""{ "errors": { "action": "There is no action." } }""", Encoding.UTF8, "application/json") }
+                    : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{ "ok": true, "message": "confirmed" }""", Encoding.UTF8, "application/json") };
+            }
+
             var body = method switch
             {
                 "GET" => Existing is null ? """{ "totalResults": 0, "Resources": [] }""" : $$"""{ "totalResults": 1, "Resources": [ {{Existing}} ] }""",
