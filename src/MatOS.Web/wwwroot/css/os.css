@@ -1141,3 +1141,60 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .os-center, .os-center__sheet { animation: none; }
 }
+
+/* ---- A window that loads (js/os.js "a window that loads") ----
+   A thin bar under the bar of the window while a page loads in it; over an empty window (it opens, or its page could not be loaded) the icon of the app in a
+   ring that turns, a line of text, and after a while (or on an error) Reload and Open in a new tab. Calm: no flash for a page that comes at once. */
+.os-window__progress {
+  position: absolute; left: 0; right: 0; top: 43px; z-index: 2; height: 2px; overflow: hidden; pointer-events: none;
+  background: var(--os-tint);
+}
+.os-window__progress[hidden] { display: none; }
+.os-window__progress::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 35%; border-radius: 2px; background: var(--os-accent);
+  animation: os-progress 1.1s var(--os-ease) infinite;
+}
+@keyframes os-progress { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+.os-window__loading {
+  position: absolute; left: 0; right: 0; top: 44px; bottom: 0; z-index: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px;
+  border-radius: 0 0 var(--os-win-r) var(--os-win-r); background: var(--os-window-bg); color: var(--os-fg); text-align: center;
+  animation: os-fade .3s ease .15s both;
+}
+.os-window__loading[hidden] { display: none; }
+.os-window__loadicon { position: relative; display: grid; place-items: center; width: 64px; height: 64px; }
+.os-window__loadicon > * { width: 52px; height: 52px; border-radius: 22.5%; box-shadow: var(--os-shadow-icon); overflow: hidden; }
+.os-window__loadicon > .os-ico .mat-icon { font-size: 26px; }
+.os-window__loadicon::after {
+  content: ""; position: absolute; inset: -6px; border-radius: 50%;
+  border: 2px solid var(--os-tint); border-top-color: var(--os-accent);
+  animation: os-spin 1s linear infinite;
+}
+.os-window__loadtext { max-width: 34em; margin: 0; color: var(--os-fg-soft); font-size: 13.5px; font-weight: 500; }
+.os-window__loadactions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.os-window__loadactions[hidden] { display: none; }
+.os-loadbtn {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border: 1px solid var(--os-line); border-radius: 10px;
+  background: var(--os-tile); color: var(--os-fg); font-weight: 600; font-size: 13px; cursor: pointer;
+}
+.os-loadbtn:hover { background: var(--os-hover); }
+.os-loadbtn--main { border-color: transparent; background: var(--os-accent); color: var(--os-on-accent); }
+.os-loadbtn--main:hover { background: var(--os-accent); filter: brightness(1.08); }
+.os-loadbtn .mat-icon { font-size: 15px; }
+/* slow, or could not be loaded: the ring stops */
+.os-window__loading.is-slow .os-window__loadicon::after, .os-window__loading.is-failed .os-window__loadicon::after { animation: none; border-top-color: var(--os-tint); }
+.os-window__loading.is-failed .os-window__loadicon::after { border-color: var(--os-danger); }
+.os-window__loading.is-slow, .os-window__loading.is-failed { animation: none; }
+/* a click on an icon: a short bounce, like the dock of a Mac */
+.os-app__icon.is-launching, .os-dock__app.is-launching, .os-dock__win.is-launching { animation: os-launch .62s var(--os-ease); }
+@keyframes os-launch { 0% { transform: none; } 25% { transform: translateY(-12px) scale(1.04); } 50% { transform: none; } 70% { transform: translateY(-5px); } 100% { transform: none; } }
+@media (max-width: 700px) {
+  .os-window__loading { bottom: calc(22px + env(safe-area-inset-bottom)); border-radius: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .os-window__progress::before { animation: none; left: 0; width: 100%; opacity: .55; }
+  .os-window__loadicon::after { animation: none; }
+  .os-window__loading { animation: none; }
+  .os-app__icon.is-launching, .os-dock__app.is-launching, .os-dock__win.is-launching { animation: os-launch-still .5s ease; }
+  @keyframes os-launch-still { 0%, 100% { opacity: 1; } 40% { opacity: .55; } }
+}
