@@ -382,6 +382,11 @@
                         <li class="mat-item" data-runs-on><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Runs on</span></span><span class="mat-item__end">@if (isAdmin) {<a href="/Settings/Nodes">@Model.RunsOn</a>} else {<span>@Model.RunsOn</span>}</span></div></li>
                     }
                     <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Installed</span></span><span class="mat-item__end"><span>@Format.DateTimeLocal(app.CreateDate)</span></span></div></li>
+                    @if (app.SourceName is { } sourceName)
+                    {
+                        @* docs/ARCHITECTURE.md "App sources": the source its entry came from; its updates come with that source's fetch. *@
+                        <li class="mat-item" data-app-source><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">From the source</span></span><span class="mat-item__end">@if (isAdmin) {<a href="/Settings/Source?id=@app.SourceId">@sourceName</a>} else {<span>@sourceName</span>}</span></div></li>
+                    }
                     @if (app.LastUpdatedAt is { } updated)
                     {
                         <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Last update</span></span><span class="mat-item__end"><span>@Format.DateTimeLocal(updated)</span></span></div></li>

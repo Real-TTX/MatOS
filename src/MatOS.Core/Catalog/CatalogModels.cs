@@ -206,6 +206,18 @@ public sealed class CatalogApp
 
     [YamlIgnore]
     public string Source { get; set; } = "built-in";
+
+    /// <summary>The app source the entry came from (docs/ARCHITECTURE.md "App sources"); null for the built-in catalog, the owner's own files and the App Builder.</summary>
+    [YamlIgnore]
+    public long? SourceId { get; set; }
+
+    /// <summary>The name of that source: the pill of the store and its filter.</summary>
+    [YamlIgnore]
+    public string? SourceName { get; set; }
+
+    /// <summary>An entry of the owner's own files in <c>/data/catalog</c>: the pill "Your own".</summary>
+    [YamlIgnore]
+    public bool IsOwn => !BuiltIn && SourceId is null && !MadeHere;
 }
 
 /// <summary>One picture of an app on its page in the store.</summary>
@@ -217,9 +229,9 @@ public sealed class CatalogScreenshot
     /// <summary>What it shows, in a few words: the alt text and the line under it.</summary>
     public string Caption { get; set; } = string.Empty;
 
-    /// <summary>True when <see cref="Src"/> is an address of its own, not a file of MatOS.</summary>
+    /// <summary>True when <see cref="Src"/> is an address of its own (https, or a file of an app source as MatOS serves it), not a file of MatOS.</summary>
     [YamlIgnore]
-    public bool IsUrl => Src.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+    public bool IsUrl => Src.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || Src.StartsWith(Sources.SourceFolder.UrlPrefix, StringComparison.Ordinal);
 }
 
 public sealed class CatalogUi

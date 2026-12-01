@@ -76,6 +76,8 @@ public class IndexModel : PageModel
         var category = ListQuery.Text(Request, "category") is { } c ? categories.FirstOrDefault(x => x.Equals(c, Ic)) ?? c : null;
         Category = category;
         var state = ListQuery.Text(Request, "state") is { } st && AppStates.IsKnown(st) ? st : null;
+        var origins = OriginsOf(all);
+        var origin = ListQuery.Text(Request, "source") is { } o && origins.Any(x => x.Value == o) ? o : null;
         var chosenSort = ListQuery.Text(Request, "sort") is { } s && SortKeys.Contains(s) ? s : null;
         var sort = chosenSort ?? "name";
         var descending = ListQuery.Descending(Request, defaultDescending: false);
@@ -91,13 +93,18 @@ public class IndexModel : PageModel
             query = query.Where(a => a.Category.Equals(category, Ic));
         }
 
+        if (origin is not null)
+        {
+            query = query.Where(a => OriginOf(a) == origin);
+        }
+
         if (q is not null)
         {
             query = query.Where(a => a.Name.Contains(q, Ic) || a.Tagline.Contains(q, Ic) || a.Description.Contains(q, Ic) || a.Category.Contains(q, Ic) || AppStates.Label(a.State).Contains(q, Ic));
         }
 
         // The plain look (no search, no filter, no sort of one's own): the spotlight, the Mat apps, then a shelf per category.
-        var plain = q is null && category is null && state is null && chosenSort is null;
+        var plain = q is null && category is null && state is null && origin is null && chosenSort is null;
         Plain = plain;
 
         Func<CatalogApp, string> key = sort switch
@@ -120,6 +127,7 @@ public class IndexModel : PageModel
             [
                 new FilterField("category", "Category", categories.Select(c => new FilterOption(c, c)).ToList(), category),
                 new FilterField("state", "State", AppStates.All.Select(s => new FilterOption(s, AppStates.Label(s))).ToList(), state),
+                new FilterField("source", "Source", origins, origin),
             ],
             SortOptions = [new("name", "Name"), new("category", "Category"), new("state", "State")],
             Sort = sort,
@@ -226,12 +234,21 @@ public class IndexModel : PageModel
             : new StoreAction(StoreActionKind.Soon, "Soon", $"/Store/Install?id={app.Id}", $"{app.Name}: coming soon");
     }
 
-    /// <summary>Picks up catalog files that were added to <c>/data/catalog</c> without a restart.</summary>
-    public IActionResult OnPostReload()
+    /// <summary>Where an app comes from, as the filter Source names it: <c>matos</c> (built in), <c>own</c> (<c>/data/catalog</c>) or <c>source-&lt;id&gt;</c>.</summary>
+    public static string OriginOf(CatalogApp app) => app.SourceId is { } id ? "source-" + id.ToString(CultureInfo.InvariantCulture) : app.BuiltIn ? "matos" : "own";
+
+    /// <summary>The choices of the filter Source: MatOS, your own (when there are any) and each app source with apps in the store (docs/ARCHITECTURE.md "App sources").</summary>
+    public static List<FilterOption> OriginsOf(IReadOnlyCollection<CatalogApp> apps)
     {
-        _catalog.Reload();
-        StatusMessage = $"Catalog reloaded: {_catalog.GetAll().Count} apps.";
-        return RedirectToPage();
+        var options = new List<FilterOption> { new("matos", "MatOS") };
+        if (apps.Any(a => a.IsOwn))
+        {
+            options.Add(new FilterOption("own", "Your own"));
+        }
+
+        options.AddRange(apps.Where(a => a.SourceId is not null).GroupBy(a => a.SourceId!.Value).OrderBy(g => g.Key)
+            .Select(g => new FilterOption(OriginOf(g.First()), g.First().SourceName ?? "A source")));
+        return options;
     }
 }
 

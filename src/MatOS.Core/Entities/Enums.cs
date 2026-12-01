@@ -59,6 +59,9 @@ public enum JobKind
 
     /// <summary>The App Builder writes and builds a version of an app (docs/ARCHITECTURE.md "The App Builder"); runs in a lane of its own.</summary>
     Build = 13,
+
+    /// <summary>An app source is fetched: its entries and pictures for the store (docs/ARCHITECTURE.md "App sources").</summary>
+    Source = 14,
 }
 
 public enum JobStatus
