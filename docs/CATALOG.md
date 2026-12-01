@@ -169,7 +169,7 @@ The rules of a source:
 - **Its apps are `third-party`**, whatever their `state` says (only the official store keeps the states of its entries).
 - **It never replaces an entry before it**: an id of the built-in catalog, of an engine, of your own files or of a source added earlier stays as it is, and the source
   lists the conflict. Change the id of the entry, or put a copy into `/data/catalog` to replace a built-in app on purpose.
-- **It offers apps only**: `core: true`, the role of an engine (`proxy`, `ddns`, `docker`, `identity`, `mail`), a `provision`, `madeHere` and ids starting with `made-`
+- **It offers apps only**: `core: true`, the role of an engine (`proxy`, `ddns`, `docker`, `identity`, `mail`, `ai`), a `provision`, `madeHere` and ids starting with `made-`
   are refused.
 - An entry that cannot be parsed, a picture that is not there and every refusal are listed on the page of the source with the file and why; the other entries are offered.
 - An app installed from a source keeps it (its page names it) and gets the changes of its entry with the next fetch. Adding a source says it plainly: its apps run with

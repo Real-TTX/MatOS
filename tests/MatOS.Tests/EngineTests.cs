@@ -92,10 +92,15 @@ public class EngineTests
             await using (var db = new MatOSDbContext(new DbContextOptionsBuilder<MatOSDbContext>().UseSqlite("Data Source=" + file).Options, new SystemCurrentUserAccessor()))
             {
                 await db.GetService<IMigrator>().MigrateAsync("20261130160549_AppBuilder");
-                db.InstalledApps.AddRange(
-                    new InstalledApp { Slug = "matai", Name = "MatAi", CatalogId = EngineIds.MatAi, Role = AppRoles.App, IsCore = false, Lifecycle = AppLifecycle.Installed, ProjectName = "p1" },
-                    new InstalledApp { Slug = "matdrive", Name = "MatDrive", CatalogId = "matdrive", Role = AppRoles.App, Lifecycle = AppLifecycle.Installed, ProjectName = "p2" });
-                await db.SaveChangesAsync();
+                // The rows as that schema has them (SQL, not the entity: a column added later, as SourceId, is not there yet).
+                foreach (var (slug, name, catalogId, project) in new[] { ("matai", "MatAi", EngineIds.MatAi, "p1"), ("matdrive", "MatDrive", "matdrive", "p2") })
+                {
+                    await db.Database.ExecuteSqlAsync($"""
+                        INSERT INTO InstalledApp (Slug, Name, CatalogId, Role, IsCore, Lifecycle, ProjectName, VariablesJson, Pinned, SortOrder, Engine, CreateDate, UpdateDate, UpdateState)
+                        VALUES ({slug}, {name}, {catalogId}, {AppRoles.App}, 0, {(int)AppLifecycle.Installed}, {project}, {"{}"}, 1, 0, 'local', {DateTime.UtcNow}, {DateTime.UtcNow}, 1)
+                        """);
+                }
+
                 await db.Database.MigrateAsync();
             }
 
