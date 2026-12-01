@@ -135,7 +135,7 @@ deleted, its relay user in MatSMTP deleted (soft, `UpdateState` 0); MatDock keep
 - *The admin page was off*: a generated `ADMIN_TOKEN`; `IP_HEADER: X-Forwarded-For`, so its log and lockout see the visitor, not Caddy.
 - *The owner could not use the single sign-on*: Vaultwarden lets in only `email_verified: true` ("You need to verify your email with your provider"), and the owner's account
   from the first start (the dev account `admin` too) was never confirmed, with no mail server often no way to. MatIdentity's action `confirmEmail` (branch
-  `claude/confirm-email`) lets an administrator vouch for it: the hand-over of the owner runs it, and People offers it while an address is not confirmed. A person invited
+  `claude/confirm-email`, Real-TTX/MatIdentity#1) lets an administrator vouch for it: the hand-over of the owner runs it, and People offers it while an address is not confirmed. A person invited
   from People confirms it by the link of the invitation.
 
 **Still limited**:
