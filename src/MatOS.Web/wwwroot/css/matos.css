@@ -202,11 +202,6 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 .mv-appview__title { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--mat-space-3); font-weight: 650; }
 .mv-appview__title span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mv-appview__frame { flex: 1 1 0; min-height: 0; width: 100%; border: 0; background: var(--mat-thumb); }
-.mv-appview__stage { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-.mv-appview__loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--mat-space-4); background: var(--mat-bg); animation: mv-fade-in .25s ease .15s both; }
-.mv-appview__loading[hidden] { display: none; }
-@keyframes mv-fade-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .mv-appview__loading { animation: none; } }
 .mv-appview__fallback { flex: 1 1 0; display: grid; place-items: center; padding: var(--mat-space-6) var(--mat-content-pad); }
 
 /* How busy the host is (Settings, System): a meter and its number in one line. */

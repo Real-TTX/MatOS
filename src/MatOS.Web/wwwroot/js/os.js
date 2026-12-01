@@ -422,32 +422,6 @@
   if (standalone.addEventListener) { standalone.addEventListener('change', refit); }
   if (document.fonts && document.fonts.ready) { document.fonts.ready.then(refit); }
 
-  // A window shows that its page is on its way (the owner: "Wenn die iFrames sich laden ... sollte eine Loading Animation kommen ... auch beim Öffnen einer
-  // App"). The first page of a window covers the frame with the app's icon and a spinner (after a short moment, so a quick page never flashes it); a later
-  // page, a reload or a link of the page shows a thin bar under the title instead, so the page stays readable. It ends with the frame's load, or after
-  // LOAD_MAX at the latest (an app of another origin says nothing until then). A page of MatOS says when it leaves (beforeunload); an app of another origin
-  // shows its first page and a reload this way.
-  var LOAD_MAX = 30000;
-  function loading(w, first) {
-    w.el.classList.add('is-loading');
-    w.el.classList.toggle('is-loading-first', !!first);
-    w.frame.setAttribute('aria-busy', 'true');
-    if (first) {
-      var mark = $('[data-win-loading-icon]', w.el);
-      if (mark) { mark.innerHTML = w.iconEl.innerHTML; }
-    }
-    clearTimeout(w.loadTimer);
-    w.loadTimer = setTimeout(function () { loaded(w); }, LOAD_MAX);
-  }
-  function loaded(w) {
-    clearTimeout(w.loadTimer);
-    w.el.classList.remove('is-loading', 'is-loading-first');
-    w.frame.removeAttribute('aria-busy');
-  }
-  function blankFrame(w) {
-    try { return w.frame.contentWindow.location.href === 'about:blank'; } catch (e) { return false; }
-  }
-
   function create(app, url, opts) {
     var el = template.content.firstElementChild.cloneNode(true);
     var w = {
@@ -482,9 +456,6 @@
 
     // Every page that loads in the window: its title, whether Back has somewhere to go, the address, the theme.
     w.frame.addEventListener('load', function () {
-      // the empty page a new frame starts with is not the page on its way
-      if (blankFrame(w)) { return; }
-      loaded(w);
       // its menus in the status bar: forgotten, and the new page asked (an app of another origin too)
       askMenus(w);
       var path = pathOf(w);
@@ -500,11 +471,6 @@
         syncTheme(w);
         // A press inside the page brings its window to the front.
         doc.addEventListener('pointerdown', function () { closeMenus(); if (active() !== w && !w.min && !w.leaving) { show(w); } }, true);
-        // The page leaves for another (a link, a form): the bar under the title shows it is on its way. A download leaves nothing, so it shows nothing.
-        doc.addEventListener('click', function (e) {
-          if (e.target.closest && e.target.closest('a[download], a[href*="handler=Download"], a[href*="handler=Raw"]')) { w.downloadAt = Date.now(); }
-        }, true);
-        try { w.frame.contentWindow.addEventListener('beforeunload', function () { if (Date.now() - (w.downloadAt || 0) > 1500) { loading(w, false); } }); } catch (e) { /* gone already */ }
       }
       if (w === active()) { address(w, false); }
       persist();
@@ -512,7 +478,6 @@
       bell();
       if (!restoring && s.length > 1) { refreshIn(1500); }
     });
-    loading(w, true);
     w.frame.setAttribute('src', url);
 
     if (opts.min) {
@@ -555,7 +520,7 @@
     var app = opts.app || url;
     var w = opts.fresh ? null : windowOf(app);
     if (w) {
-      if (opts.navigate && (pathOf(w) || w.url) !== url) { w.url = url; loading(w, false); w.frame.setAttribute('src', url); }
+      if (opts.navigate && (pathOf(w) || w.url) !== url) { w.url = url; w.frame.setAttribute('src', url); }
       if (opts.source) { w.source = opts.source; }
       show(w, opts);
       return w;
@@ -595,7 +560,7 @@
   function closeAll() { wins.slice().forEach(close); }
 
   function goBack(w) { try { w.frame.contentWindow.history.back(); } catch (e) { /* nothing to go back to */ } }
-  function reloadWindow(w) { loading(w, false); try { w.frame.contentWindow.location.reload(); } catch (e) { w.frame.src = w.frame.src; } }
+  function reloadWindow(w) { try { w.frame.contentWindow.location.reload(); } catch (e) { w.frame.src = w.frame.src; } }
   function windowInTab(w) { window.open(w.tab || pathOf(w) || w.url, '_blank', 'noopener'); }
   function setMode(w, mode) {
     if (w.min) { show(w); }
@@ -3414,7 +3379,7 @@
   function choose(w, it) {
     if (!w || w.leaving || !it || it.disabled) { return; }
     closeMenus();
-    if (it.href) { loading(w, false); w.frame.setAttribute('src', it.href); }
+    if (it.href) { w.frame.setAttribute('src', it.href); }
     else if (it.command && w.menuOrigin) {
       try { w.frame.contentWindow.postMessage({ type: 'mat-app-command', version: 1, command: it.command }, w.menuOrigin); } catch (err) { /* the frame went away */ }
     }

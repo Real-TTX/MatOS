@@ -909,15 +909,6 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   the menu, the header and the breadcrumb (`js/window-mode.js` sets `mv-in-window` on `<html>` before the page is drawn; `mv-window-only` shows what only makes sense
   there, such as the tabs of the settings). A window has a title (the page's), Back (inside the window), Reload, Open in a new tab, and three lights: red closes it,
   yellow puts it away and keeps the app as it is, green fills the screen.
-  - **A page on its way shows it** (the owner, 2026-12-01: "Wenn die iFrames sich laden etc. sollte eine Loading Animation irgendwo kommen, man sieht nicht, dass
-    er was macht ... Auch beim Öffnen einer App"). The frame of a window sits in `.os-window__stage` with a cover and a bar (`_Launcher`); `loading()` and `loaded()`
-    in `js/os.js`. The first page of a window (an app opened from the home screen, the dock, a menu) covers the empty frame with the app's icon and a spinner, shown
-    after a short moment so a quick page never flashes it; a later page (a link or form of the page: its `beforeunload`, not a download), *Reload*, a link of the
-    window's menu or a window brought to another page shows a thin bar in the accent under the title and leaves the page readable. Both end with the frame's
-    `load` (the empty `about:blank` a new frame starts with does not count), at the latest after 30 seconds; the frame has `aria-busy` meanwhile. An app of another
-    origin shows its first page and a reload this way (its own links cannot be seen from outside). The page of an installed app (`Apps/Open`, also in a tab of its
-    own) covers its frame with the app's icon, a spinner and *Opening <app> ...* until the app is there, and again on its *Reload* (`[data-frame-loading]` in
-    `js/matos.js`). `prefers-reduced-motion`: the icon does not breathe, the spinner turns slowly, the bar stands.
   - **A page looks like a part of its window** (`css/matos.css`, under `.mv-in-window`): rounder and tighter through the tokens of the toolkit, the title of the layout is
     left to the bar of the window (it stays for a screen reader), tabs are a segmented control, and the tabs of the settings and of the account (`mv-winnav`) are the
     sidebar of a window at least 720 px wide, like the settings of a desktop.

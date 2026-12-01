@@ -97,8 +97,7 @@ const pages = [
     const ctx = await browser.newContext(options);
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push(page.url() + ': ' + e.message));
-    // (the browser refusing an autofocus inside an app of another origin in its frame is the app's page, not a script error of MatOS)
-    page.on('console', m => { if (m.type() === 'error' && !/status of 40[34]|Blocked autofocusing on .* cross-origin subframe/.test(m.text())) { errors.push(page.url() + ': ' + m.text()); } });
+    page.on('console', m => { if (m.type() === 'error' && !/status of 40[34]/.test(m.text())) { errors.push(page.url() + ': ' + m.text()); } });
     // MatOS's own form (?local=1): with MatIdentity connected the page would go there, and its address may not be reachable from this browser
     if (SSO) {
       // MatOS's sign-in goes on to MatIdentity, which brings the person back
@@ -148,8 +147,6 @@ const pages = [
       await updateScreen(signedIn, modes);
       console.log('The updates of the apps');
       await appUpdates(signedIn, modes);
-      console.log('A window shows its page on the way');
-      await windowLoading(signedIn, modes);
     } else if (process.env.MATOS_E2E_ONLY === 'backups') {
       console.log('Backup plans');
       await backupPlans(page);
@@ -165,8 +162,6 @@ const pages = [
       await homeInstalled(signedIn);
       console.log('Free positioning: the cells');
       await homeCells(signedIn);
-      console.log('A window shows its page on the way');
-      await windowLoading(signedIn, modes);
     } else if (process.env.MATOS_E2E_ONLY === 'notifications') {
       console.log('Notifications');
       await notifications(signedIn, modes);
@@ -951,8 +946,6 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   await updateScreen(signedIn, modes);
       console.log('The updates of the apps');
       await appUpdates(signedIn, modes);
-  console.log('A window shows its page on the way');
-  await windowLoading(signedIn, modes);
 
   await check('no script errors on any page', async () => { expectEqual(errors, [], 'errors'); });
 
@@ -2473,85 +2466,7 @@ async function appUpdates(signedIn, modes) {
         expectEqual(await page.locator(`[data-app-update="${slug}"] select[name="Policy"]`).inputValue(), before, 'put back as it was');
       });
     }
-    await ctx.close();
-  }
-}
-
-
-// A window shows that its page is on its way (the owner: "Wenn die iFrames sich laden ... sollte eine Loading Animation kommen ... auch beim Öffnen einer
-// App"): the first page of a window covers the frame with the app's icon and a spinner, a reload or a link inside a thin bar under the title; both end with the
-// page. The page of an installed app (/Apps/Open) covers its frame the same way until the app is there. The pages are held back on purpose (page.route) so
-// the loader can be seen; light, dark and on a phone; pictures to MATOS_E2E_SHOTS.
-async function windowLoading(signedIn, modes) {
-  const shots = process.env.MATOS_E2E_SHOTS || '';
-  const hold = async (page, pattern, ms) => page.route(pattern, async route => {
-    if (route.request().resourceType() === 'document') { await new Promise(r => setTimeout(r, ms)); }
-    await route.continue();
-  });
-  for (const [mode, options] of modes) {
-    const { ctx, page } = await signedIn(options);
-    await check(`a window shows its page on the way (${mode}): the app's icon and a spinner first, a thin bar later, gone with the page`, async () => {
-      await page.goto(BASE + '/', { waitUntil: 'networkidle' });
-      await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
-      await page.goto(BASE + '/', { waitUntil: 'networkidle' });
-      await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), mode === 'dark' ? 'dark' : 'light');
-      await hold(page, '**/Store', 2500);
-      await page.locator('.os-dock a[data-window="/Store"]').first().click();
-      const win = page.locator('.os-window.is-active');
-      await page.waitForSelector('.os-window.is-active.is-loading-first', { timeout: 2000 });
-      const cover = win.locator('.os-window__loading');
-      await cover.waitFor({ state: 'visible', timeout: 2000 });
-      expectTrue(await win.locator('.os-window__frame').getAttribute('aria-busy') === 'true', 'the frame says it is busy');
-      await page.waitForTimeout(500); // past the fade-in
-      expectTrue(await win.locator('[data-win-loading-icon] > *').count() > 0, 'the cover shows the icon of the app');
-      expectTrue(await win.locator('.os-window__spinner').isVisible(), 'and a spinner');
-      if (shots) { await page.screenshot({ path: `${shots}/window-loading-${mode}.png` }); }
-      await page.waitForFunction(() => !document.querySelector('.os-window.is-loading'), null, { timeout: 15000 });
-      expectTrue(await cover.isHidden(), 'the cover is gone with the page');
-      expectEqual(await win.locator('.os-window__frame').getAttribute('aria-busy'), null, 'the frame is not busy any more');
-
-      // a reload: the page stays, a thin bar runs under the title
-      await win.locator('[data-win-reload]').first().click({ force: true }).catch(async () => {
-        await page.evaluate(() => document.querySelector('.os-window.is-active [data-win-reload]').click());
-      });
-      await page.waitForSelector('.os-window.is-active.is-loading:not(.is-loading-first)', { timeout: 2000 });
-      await page.waitForTimeout(400);
-      expectTrue(await cover.isHidden(), 'no cover over a page that is there already');
-      expectEqual(await win.locator('.os-window__progress').evaluate(e => getComputedStyle(e).opacity), '1', 'the bar shows');
-      if (shots) { await page.screenshot({ path: `${shots}/window-reload-${mode}.png` }); }
-      await page.waitForFunction(() => !document.querySelector('.os-window.is-loading'), null, { timeout: 15000 });
-
-      // a link of the page (it leaves: beforeunload) shows the bar too
-      await hold(page, '**/Jobs', 1500);
-      await win.locator('.os-window__frame').evaluate(f => { f.contentWindow.location.href = '/Jobs'; });
-      await page.waitForSelector('.os-window.is-active.is-loading:not(.is-loading-first)', { timeout: 2000 });
-      await page.waitForFunction(() => !document.querySelector('.os-window.is-loading'), null, { timeout: 15000 });
-      await page.unrouteAll({ behavior: 'ignoreErrors' });
-    });
-
     if (mode === 'light') {
-      await check('the page of an installed app covers its frame until the app is there', async () => {
-        await page.goto(BASE + '/Apps', { waitUntil: 'networkidle' });
-        const ids = await page.locator('a[href^="/Apps/Details?id="]').evaluateAll(as => [...new Set(as.map(a => new URL(a.href).searchParams.get('id')))]);
-        let tried = 0;
-        for (const id of ids) {
-          await page.goto(BASE + '/Apps/Open?id=' + id, { waitUntil: 'domcontentloaded' });
-          const cover = page.locator('[data-frame-loading]');
-          if (!(await cover.count())) { continue; }
-          tried++;
-          await page.waitForFunction(() => document.querySelector('[data-frame-loading]').hidden, null, { timeout: 35000 });
-          // Reload covers it again, until the app answers
-          const reload = page.locator('[data-frame-reload]');
-          if (await reload.isVisible()) {
-            await reload.click();
-            expectTrue(!(await cover.evaluate(c => c.hidden)), 'Reload covers the frame again');
-            await page.waitForFunction(() => document.querySelector('[data-frame-loading]').hidden, null, { timeout: 35000 });
-          }
-          break;
-        }
-        if (!tried) { console.log('      (no installed app that opens in a frame)'); }
-      });
-
       await check('Settings, Updates in a window of the home screen', async () => {
         await page.goto(BASE + '/', { waitUntil: 'networkidle' });
         await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
@@ -2560,11 +2475,10 @@ async function windowLoading(signedIn, modes) {
           await page.evaluate(() => { const a = document.querySelector('a[data-window="/Settings/Updates"]'); if (a) { a.click(); } });
         }
         await page.waitForSelector('.os-window.is-active', { timeout: 5000 });
-        await page.waitForFunction(() => !document.querySelector('.os-window.is-loading'), null, { timeout: 30000 });
         const frame = page.frameLocator('.os-window.is-active .os-window__frame');
-        await frame.locator('[data-upd-headline]').waitFor({ timeout: 15000 });
+        await frame.locator('[data-upd-headline]').waitFor({ timeout: 30000 });
         expectTrue(await frame.locator('html.mv-in-window').count() === 1, 'the page knows it is in a window');
-        if (shots) { await page.screenshot({ path: `${shots}/updates-window.png` }); }
+        await shot(page, 'updates-window');
       });
     }
     await ctx.close();

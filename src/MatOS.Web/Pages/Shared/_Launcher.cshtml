@@ -91,15 +91,7 @@
                     <button type="button" class="os-wbtn os-wbtn--x" data-win-close aria-label="Close" title="Close">@Ui.Icon("x")</button>
                 </div>
             </div>
-            @* The page, and while it is on its way (js/os.js loading()): its first time the app's icon and a spinner over it, later a thin bar on top. *@
-            <div class="os-window__stage">
-                <iframe class="os-window__frame" title="Window"></iframe>
-                <div class="os-window__loading" aria-hidden="true">
-                    <span class="os-window__loading-icon" data-win-loading-icon></span>
-                    <span class="os-window__spinner"></span>
-                </div>
-                <span class="os-window__progress" aria-hidden="true"></span>
-            </div>
+            <iframe class="os-window__frame" title="Window"></iframe>
             <button type="button" class="os-homebar" data-win-min aria-label="Home screen"></button>
             <span class="os-window__grip os-window__grip--n" data-win-resize="n" aria-hidden="true"></span>
             <span class="os-window__grip os-window__grip--e" data-win-resize="e" aria-hidden="true"></span>
