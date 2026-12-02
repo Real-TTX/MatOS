@@ -360,6 +360,7 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 /* A version and its checklist. */
 .mv-version { display: flex; flex-direction: column; gap: var(--mat-space-3); min-width: 0; }
 .mv-version .mv-cellgroup { justify-content: flex-start; }
+.mv-version__facts { margin: 0; }
 .mv-version__summary { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mv-checks { display: flex; flex-direction: column; gap: var(--mat-space-1); margin: 0; padding: 0; list-style: none; font-size: var(--mat-fs-sm); }
 .mv-checks__item { display: flex; align-items: flex-start; gap: var(--mat-space-2); }

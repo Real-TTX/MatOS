@@ -1240,8 +1240,9 @@ diff and its checklist, and any earlier version can be taken back. The pieces an
   Docker socket). **The compose file and the catalog entry are MatOS's** (`BuiltEntry`): the service from the image, its data on a volume, the capabilities the
   person switched on, and what the manifest may ask for (below). The AI never chooses ports on the host, mounts, images or privileges.
 - **What an app may ask for** (`options.md`, `BuilderOutput.NormalizeExtras`): `options` (settings it reads from environment variables: text, number or secret, at most
-  12, never a key MatOS, a binding or a companion sets) become **variables of the entry**, asked at the install (page Review) and changed later on the page Settings
-  (the installed app is deployed again; a secret is generated when left empty); `volumes` (at most 4 folders of its own, a plain name at a path that is not in or
+  12, never a key MatOS, a binding or a companion sets; a number's default a whole number) become **variables of the entry**, asked at the install (page Review;
+  a required one is checked there and never written into the entry, so an update that adds one cannot fail on it) and changed later on the page Settings (the
+  installed app is deployed again; a secret is generated when left empty); `volumes` (at most 4 folders of its own, a plain name at a path that is not in or
   over the data folder, the source or the system) become named volumes and data folders; `companions` from a **fixed list** (`BuilderCompanions`: PostgreSQL 17 and
   Redis 7, pinned images, a volume each, PostgreSQL's password a hidden generated variable `MADE_POSTGRES_PASSWORD`, the app waits for a healthy database) give the app
   `POSTGRES_*`/`DATABASE_URL` or `REDIS_URL`; `healthPath` is asked by the smoke test. What does not fit is left out with a note in the log.
@@ -1251,7 +1252,8 @@ diff and its checklist, and any earlier version can be taken back. The pieces an
   page shows as buttons that build them) or, for an installed app, **fixes from its log** (the last lines of its container's log go to the AI with the request,
   `BuilderTask.Log`). A new app is **planned first** by default (New: *Plan it with the AI first*): the AI answers a short plan and its questions; the person's answers
   and the plan go with the description into the first version (`BuilderPrompts.PlanContext`). Every request carries the conversation so far, newest last, at most
-  6000 characters (`BuilderConversation.History`), so "like before" means something. `builder.json` in the volume keeps the conversation too.
+  6000 characters (`BuilderConversation.History`), so "like before" means something. Answered questions keep their answers (`BuiltMessage.Answers`) and close.
+  A version taken back counts as work on the app too (`BuilderService.Engaged`): nothing else is asked meanwhile. A restart fails what was waiting or being written. `builder.json` in the volume keeps the conversation too.
 - **Live** (`BuilderLive`, a singleton; `GET /api/builder/{id}/live`, `js/builder.js`): while a job of the builder's lane works on an app, the page shows the step
   (Writing, Fixing, Building, Trying, Planning, Answering), the AI's words as they stream in, the summary and the files it writes (`BuilderStream.View` reads the
   answer while it is written), and the log of the job below. **Stop** cancels the job's work (or takes a waiting one off the queue): the version or the answer ends as
@@ -1260,7 +1262,8 @@ diff and its checklist, and any earlier version can be taken back. The pieces an
   with its companions, volumes of its own and the defaults of its options (no bindings: a built app starts without them), and MatOS asks its health path (2xx within 75
   seconds) and `/` (below 500). An app that stops, does not answer or answers `/` with an error goes back to the AI **with its log**, like a failed build. Everything it
   started is removed whatever happened (label `matos.builder.try`). Each version keeps its **checklist** (`BuildCheck`: the source, the image and its size, it starts,
-  it answers its health path, the start page works, the icon) and how often the AI fixed it. Outside Docker (local development) the HTTP checks are skipped.
+  it answers its health path, the start page works, the icon) and how often the AI fixed it. Outside Docker (local development) the HTTP checks are skipped. A manifest
+  of before the health path existed is asked `/` only.
 - **Source and versions live in a volume of the app** (`<prefix>-<slug>-source`, made through MatDock, `managedBy: matos`): every version is a zip
   (`versions/<n>.zip`, the whole tree) and `builder.json` holds the prompts and the versions. The app's container mounts it read-only at `/source`, so a backup of
   the app (a bundle of its volumes, the backup plans) holds the source with the data, and a restore brings both back. MatOS keeps the list in its database
@@ -1278,13 +1281,14 @@ diff and its checklist, and any earlier version can be taken back. The pieces an
   store does not list. Before the first install the person sees what will be installed (the entry, the compose file, the image, the volumes, the capabilities) and
   installs it from there: `AppService` as for the store (the route through Matcad, the bindings, the data volume, the backup plans). A new version of an installed app
   is applied as an update of it (`AppJobs.Update`): only the image changes, and compose skips the pull of an image that is only on this machine. The installed app runs
-  `BuiltApp.AppliedVersion` (its entry names that image); with *Apply new versions at once* off (page Settings) a new version waits, the head of every page offers
+  `BuiltApp.AppliedVersion` (its entry names that image; an app whose install failed takes every new version at once, so Retry installs the fixed one); with *Apply new versions at once* off (page Settings) a new version waits, the head of every page offers
   *Apply version N*, and the page Entry shows how the entry changes. *Use this version* takes an earlier one back and applies it (its image, or a build from its zip).
   On a machine whose address pools are used up `MatOS__BuilderSubnets` gives each built app a /24 of its own.
 - **The workspace** (`Pages/Builder`, `BuilderPageModel`, `_BuilderHead`): every page of an app has the same head (the icon, the state, Open, Review and install,
   Back up, Remove, Apply) and five tabs: **Conversation** (`App`), **Files** (the tree of any built version, a file shown, *Ask about this file*, the zip:
   `GET /builder/source/{id}/{n}`), **Versions** (each with its prompt, summary and checklist; any two compared on `Version?n=&from=`), **Settings** (name, tagline,
-  description, category and colour the person sets — `BuiltApp.LocksJson`, kept over every answer of the AI, empty gives a field back to the AI —; the model; whether
+  description, category and colour the person sets — `BuiltApp.LocksJson`, laid over the AI's manifest where it is shown and in the entry, never written into it, so
+  an empty field gives the AI's value back —; the model; whether
   new versions are applied at once; an icon of the person's (an SVG `SvgIcon` checks, kept by every version, `IconLocked`); the switches of the family, a change of
   which asks the AI for a version that switches them, `BuilderRules.SwitchPrompt`; the values of the options of the installed app) and **Entry** (what MatOS writes:
   the containers, volumes, options and capabilities in words, and the entry itself).

@@ -4361,6 +4361,12 @@ async function builder(page, signedIn, modes) {
         const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expectTrue(wide <= 1, `${url} scrolls sideways by ${wide}px`);
         expectEqual(await p.locator('[style]').count(), 0, url + ' inline styles');
+        if (process.env.MATOS_E2E_SHOTS && url.includes('template')) {
+          const size = p.viewportSize();
+          await p.setViewportSize({ width: size.width, height: 2000 });
+          await p.screenshot({ path: require('path').join(process.env.MATOS_E2E_SHOTS, `builder-new-${mode}.png`) });
+          await p.setViewportSize(size);
+        }
       }
     });
     await ctx.close();

@@ -65,7 +65,7 @@
                 </div>
                 <label class="mat-check">
                     <input asp-for="Input.AutoApply" type="checkbox" />
-                    <span class="mat-check__text"><strong>Apply new versions at once</strong>: the installed app is updated as soon as a version is built and tried. Off: it waits until you apply it.</span>
+                    <span class="mat-check__text"><strong>Apply new versions at once</strong><span class="mat-muted">The installed app is updated as soon as a version is built and tried. Off: it waits until you apply it.</span></span>
                 </label>
             </div>
         </section>
@@ -101,17 +101,17 @@
     </section>
 
     <form method="post" asp-page-handler="Switches" asp-route-id="@app.Id" class="mat-form" novalidate data-builder-switches>
-        <fieldset class="mat-card mat-fieldset">
-            <legend class="mat-legend mat-card__head">What it uses of Mattiverse</legend>
+        <section class="mat-card" aria-labelledby="set-uses">
+            <div class="mat-card__head"><h2 class="mat-card__title" id="set-uses">What it uses of Mattiverse</h2></div>
             <div class="mat-card__body mat-stack">
                 <p class="mat-hint">@(Model.Built ? "The code changes with these: a change here asks the AI for a new version that switches them on or off." : "Nothing is built yet: the first version is written with these.")</p>
-                <div class="mat-checks">
-                    <label class="mat-check"><input asp-for="Uses.MatUi" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>The look of MatUi</strong>: like the apps of the family (light and dark, phone)</span></label>
-                    <label class="mat-check"><input asp-for="Uses.Identity" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>Sign-in with MatIdentity</strong>: the people of this MatOS sign in with their one account</span></label>
-                    <label class="mat-check"><input asp-for="Uses.Ai" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>AI through MatAi</strong>: for summaries, suggestions or a chat in the app</span></label>
-                    <label class="mat-check"><input asp-for="Uses.Mail" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>Mail through MatSMTP</strong>: the app sends mail</span></label>
-                    <label class="mat-check"><input asp-for="Uses.Notify" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>Notifications</strong>: through MatOS's bell and push</span></label>
-                    <label class="mat-check"><input asp-for="Uses.Platform" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>Home screen and /api</strong>: a widget and a quick action on the home screen</span></label>
+                <div class="mat-checks" role="group" aria-labelledby="set-uses">
+                    <label class="mat-check"><input asp-for="Uses.MatUi" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>The look of MatUi</strong><span class="mat-muted">Like the apps of the family (light and dark, phone)</span></span></label>
+                    <label class="mat-check"><input asp-for="Uses.Identity" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>Sign-in with MatIdentity</strong><span class="mat-muted">The people of this MatOS sign in with their one account</span></span></label>
+                    <label class="mat-check"><input asp-for="Uses.Ai" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>AI through MatAi</strong><span class="mat-muted">For summaries, suggestions or a chat in the app</span></span></label>
+                    <label class="mat-check"><input asp-for="Uses.Mail" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>Mail through MatSMTP</strong><span class="mat-muted">The app sends mail</span></span></label>
+                    <label class="mat-check"><input asp-for="Uses.Notify" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>Notifications</strong><span class="mat-muted">Through MatOS's bell and push</span></span></label>
+                    <label class="mat-check"><input asp-for="Uses.Platform" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>Home screen and /api</strong><span class="mat-muted">A widget and a quick action on the home screen</span></span></label>
                 </div>
                 @if (stack == BuilderStacks.Static)
                 {
@@ -124,7 +124,7 @@
                     <button type="submit" class="mat-btn mat-btn--secondary" data-confirm="@(Model.Built ? "Ask the AI for a version with these switches?" : "Save these switches?")" data-confirm-ok="@(Model.Built ? "Write it" : "Save")"><icon name="sparkles" /><span>@(Model.Built ? "Write a version with these" : "Save")</span></button>
                 </div>
             }
-        </fieldset>
+        </section>
     </form>
 
     @if (Model.Variables.Count > 0)

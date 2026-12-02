@@ -48,20 +48,16 @@
             }
         </ul>
     }
-    <div class="mv-cellgroup mat-muted mat-small">
-        @if (version.State == BuildState.Built)
-        {
-            <span>@version.FileCount files, @version.ChangedCount changed</span>
-        }
-        @if (version.Fixes > 0)
-        {
-            <span>fixed by the AI @version.Fixes× before it worked</span>
-        }
-        @if (version.Tokens > 0)
-        {
-            <span>@version.Tokens.ToString("N0", inv) tokens</span>
-        }
-    </div>
+    @{
+        var facts = new List<string>();
+        if (version.State == BuildState.Built) { facts.Add($"{version.FileCount} files, {version.ChangedCount} changed"); }
+        if (version.Fixes > 0) { facts.Add($"fixed by the AI {version.Fixes}× before it worked"); }
+        if (version.Tokens > 0) { facts.Add($"{version.Tokens.ToString("N0", inv)} tokens"); }
+    }
+    @if (facts.Count > 0)
+    {
+        <p class="mat-muted mat-small mv-version__facts">@string.Join(" · ", facts)</p>
+    }
     <div class="mat-btn-row mat-btn-row--plain">
         @if (version.State == BuildState.Built)
         {
