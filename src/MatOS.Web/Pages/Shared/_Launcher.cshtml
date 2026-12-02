@@ -146,6 +146,10 @@
         <button type="button" class="os-menu__item" role="menuitem" data-os-do="edit" data-os-when="home">@Ui.Icon("edit")<span>Edit the home screen</span></button>
         <button type="button" class="os-menu__item" role="menuitem" data-os-do="widgets" data-os-when="home">@Ui.Icon("grid")<span>Add a widget</span></button>
         <div class="os-menu__sep" role="separator"></div>
+        @* The other view of MatOS: the page of the window in front (js/os.js sets the address when the menu opens), else Apps, with the menu of the toolkit on the
+           left (_Layout); its "Home screen" comes back here, where this tab's windows are as they were (docs/ARCHITECTURE.md "The classic view"). *@
+        <a class="os-menu__item" role="menuitem" href="/Apps" data-os-classic>@Ui.Icon("sidebar")<span>Classic view</span></a>
+        <div class="os-menu__sep" role="separator"></div>
         <form method="post" action="/Account/Logout">
             @Html.AntiForgeryToken()
             <button type="submit" class="os-menu__item" role="menuitem">@Ui.Icon("logout")<span>Sign out @displayName</span></button>
