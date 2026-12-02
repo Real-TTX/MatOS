@@ -46,8 +46,8 @@
                 {
                     <a class="os-status__btn os-status__busy" href="/Jobs" data-window="/Jobs" data-title="Activity" title="@activeJobs @(activeJobs == 1 ? "task is" : "tasks are") running">@Ui.Icon("refresh")<span>@activeJobs</span></a>
                 }
-                @* The bell: the notification center in a window (Pages/Notifications); the number counts the unread ones (js/os.js keeps it current). *@
-                <a class="os-status__btn os-bell" href="/Notifications" data-window="/Notifications" data-title="Notifications" data-os-bell aria-label="@bellLabel" title="@bellLabel">@Ui.Icon("bell")<span class="os-bell__count" data-os-bell-count hidden="@(unread == 0)">@(unread > 99 ? "99+" : unread.ToString())</span></a>
+                @* The bell: the notification center, a panel below the status bar (#os-notify, js/os-notify.js); the number counts the unread ones and stays current. *@
+                <button type="button" class="os-status__btn os-bell" data-os-notify data-os-bell aria-haspopup="dialog" aria-controls="os-notify" aria-expanded="false" aria-label="@bellLabel" title="@bellLabel">@Ui.Icon("bell")<span class="os-bell__count" data-os-bell-count hidden="@(unread == 0)">@(unread > 99 ? "99+" : unread.ToString())</span></button>
                 <button type="button" class="os-status__btn os-theme" data-theme-toggle data-theme-save-url="/api/theme" data-theme-state="system" aria-label="Theme: System. Click for Light." title="Theme: System. Click for Light.">
                     <svg class="mat-icon" data-theme-icon="system" aria-hidden="true" focusable="false"><use href="#mat-i-monitor"></use></svg>
                     <svg class="mat-icon" data-theme-icon="light" aria-hidden="true" focusable="false"><use href="#mat-i-sun"></use></svg>
@@ -228,7 +228,7 @@
                 @Ui.Icon("chevron-right")
             </a>
             <div class="os-center__tiles">
-                <a class="os-center__tile" href="/Notifications" data-window="/Notifications" data-title="Notifications" data-os-center-bell>
+                <a class="os-center__tile" href="/Notifications" data-os-notify data-os-center-bell aria-haspopup="dialog" aria-controls="os-notify">
                     @Ui.Icon("bell")<span>Notifications</span><span class="os-bell__count" data-os-bell-count hidden="@(unread == 0)">@(unread > 99 ? "99+" : unread.ToString())</span>
                 </a>
                 @if (isAdmin)
@@ -247,6 +247,43 @@
         </div>
     </div>
 
+    @* The notification center (js/os-notify.js, css/os-notify.css; docs/ARCHITECTURE.md "Notifications"): a panel from the bell that slides in from the right below the
+       status bar, on a phone a sheet that fills the screen (the tile of the panel MatOS opens it, and a pull down from the top edge). The script fills the list:
+       grouped by app, a stack per group, cards that swipe (right: read, left: delete), Undo in a toast. The page /Notifications is the same for a window. *@
+    <div class="os-notify" id="os-notify" role="dialog" aria-modal="false" aria-labelledby="os-notify-title" hidden>
+        <div class="os-notify__sheet" data-os-notify-sheet>
+            <div class="os-notify__head">
+                <h2 id="os-notify-title">Notifications</h2>
+                <div class="os-notify__seg" role="group" aria-label="Show">
+                    <button type="button" data-os-notify-show="all" aria-pressed="true">All</button>
+                    <button type="button" data-os-notify-show="unread" aria-pressed="false">Unread</button>
+                </div>
+                <button type="button" class="os-notify__close" data-os-notify-close aria-label="Close" title="Close">@Ui.Icon("x")</button>
+            </div>
+            <div class="os-notify__tools">
+                <button type="button" class="os-notify__tool" data-os-notify-readall disabled="@(unread == 0)">@Ui.Icon("check")<span>Mark all as read</span></button>
+                <button type="button" class="os-notify__tool" data-os-notify-clearall>@Ui.Icon("broom")<span>Clear all</span></button>
+            </div>
+            <p class="os-notify__loading" data-os-notify-loading>Loading…</p>
+            <div class="os-notify__list" data-os-notify-list hidden></div>
+            <div class="os-notify__empty" data-os-notify-empty hidden>
+                <span class="os-notify__emptyicon" aria-hidden="true">@Ui.Icon("bell")<span class="os-notify__emptytick">@Ui.Icon("check")</span></span>
+                <h3 data-os-notify-empty-title>No notifications</h3>
+                <p data-os-notify-empty-text>You are all caught up.</p>
+            </div>
+            <div class="os-notify__foot">
+                <a class="os-notify__link" href="/Notifications" data-window="/Notifications" data-title="Notifications">@Ui.Icon("list")<span>Open as a page</span></a>
+                <a class="os-notify__link" href="/Account/Notifications" data-window="/Account/Notifications" data-title="Notifications">@Ui.Icon("sliders")<span>What reaches you</span></a>
+            </div>
+            <div class="os-notify__grip" data-os-notify-grip aria-hidden="true"><span></span></div>
+            <div class="os-notify__toast" data-os-notify-toast hidden>
+                <span data-os-notify-toast-text role="status"></span>
+                <button type="button" class="os-notify__undo" data-os-notify-undo>@Ui.Icon("restore")<span>Undo</span></button>
+            </div>
+            <span class="mat-sr-only" data-os-notify-live aria-live="polite"></span>
+        </div>
+    </div>
+
     @if (!string.IsNullOrEmpty(flash) && !flashIsError)
     {
         <div data-toast="@flash" data-tone="success" hidden></div>
@@ -257,6 +294,7 @@
     <script src="~/js/matos.js" asp-append-version="true"></script>
     <script src="~/js/home-grid.js" asp-append-version="true"></script>
     <script src="~/js/os.js" asp-append-version="true"></script>
+    <script src="~/js/os-notify.js" asp-append-version="true"></script>
     <script src="~/js/update-screen.js" asp-append-version="true"></script>
     @if (ViewData["Tour"] is true)
     {

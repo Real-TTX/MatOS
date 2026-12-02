@@ -10,6 +10,7 @@ using MatOS.Core.Integrations;
 using MatOS.Core.Notifications;
 using MatOS.Core.Security;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace MatOS.Tests;
@@ -330,7 +331,7 @@ public sealed class NotificationTests
         Assert.False(queue.Reader.TryRead(out _));
 
         // Cleared: a raise stays quiet; resolved: the next one is new.
-        Assert.Equal(1, await hub.ClearAsync(admin.Id, null));
+        Assert.Single(await hub.ClearAsync(admin.Id, null));
         Assert.Equal(0, (await hub.RaiseAsync(down)).People);
         Assert.Empty(await hub.ListAsync(admin.Id));
         Assert.Equal(1, await hub.ResolveAsync(NotificationHub.Self, "app.down:matsplit"));
@@ -352,6 +353,89 @@ public sealed class NotificationTests
         await db.SaveChangesAsync();
         Assert.Equal(1, (await hub.RaiseAsync(new NotificationInput(NotificationKinds.App, NotificationSeverity.Error, "Again", null, null, null, NotificationAudience.Everyone), "matbill", "MatBill")).People);
         Assert.False((await hub.RaiseAsync(new NotificationInput(NotificationKinds.App, NotificationSeverity.Info, "", null, null, null, "world"), "matbill", "MatBill")).Ok);
+    }
+
+    [Fact]
+    public async Task The_center_reads_unreads_and_clears_by_group_and_an_undo_brings_them_back_as_they_were()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var db = database.Db;
+        var anna = new User { Username = "anna@example.com", DisplayName = "Anna", PasswordHash = "x", Role = UserRole.Admin };
+        var ben = new User { Username = "ben@example.com", DisplayName = "Ben", PasswordHash = "x", Role = UserRole.Admin };
+        db.Users.AddRange(anna, ben);
+        await db.SaveChangesAsync();
+        var hub = new NotificationHub(db, Config(), new NotificationQueue());
+        Task<RaiseResult> Raise(string title, string source) => hub.RaiseAsync(
+            new NotificationInput(NotificationKinds.App, NotificationSeverity.Info, title, null, null, null, NotificationAudience.Everyone), source, source);
+        await Raise("Invoice 1", "matbill");
+        await Raise("Invoice 2", "matbill");
+        await Raise("A new file", "matdrive");
+        Assert.Equal(3, await hub.UnreadCountAsync(anna.Id));
+
+        // A group read: the other app and the other person keep theirs.
+        Assert.Equal(2, await hub.MarkReadAsync(anna.Id, null, source: "matbill"));
+        Assert.Equal(1, await hub.UnreadCountAsync(anna.Id));
+        Assert.Equal(3, await hub.UnreadCountAsync(ben.Id));
+
+        // Unread again (a swipe to the right), and only the person's own.
+        var invoice = (await hub.ListAsync(anna.Id)).First(n => n.Title == "Invoice 1");
+        Assert.True(await hub.MarkUnreadAsync(anna.Id, invoice.Id));
+        Assert.False(await hub.MarkUnreadAsync(anna.Id, invoice.Id));
+        Assert.False(await hub.MarkUnreadAsync(ben.Id, invoice.Id));
+        Assert.Equal(2, await hub.UnreadCountAsync(anna.Id));
+
+        // A group cleared names its ids; the undo brings them back read or unread as they were, never another person's.
+        var cleared = await hub.ClearAsync(anna.Id, null, source: "matbill");
+        Assert.Equal(2, cleared.Count);
+        Assert.Single(await hub.ListAsync(anna.Id));
+        Assert.Equal(1, await hub.UnreadCountAsync(anna.Id));
+        var bens = (await hub.ListAsync(ben.Id)).Select(n => n.Id).ToList();
+        Assert.Equal(0, await hub.RestoreAsync(anna.Id, bens));
+        Assert.Equal(2, await hub.RestoreAsync(anna.Id, cleared));
+        Assert.Equal(3, (await hub.ListAsync(anna.Id)).Count);
+        Assert.Equal(2, await hub.UnreadCountAsync(anna.Id));
+        Assert.Equal(0, await hub.RestoreAsync(anna.Id, cleared));
+
+        // Clear all, then too late: an undo after the window leaves them cleared.
+        var all = await hub.ClearAsync(anna.Id, null);
+        Assert.Equal(3, all.Count);
+        Assert.Empty(await hub.ListAsync(anna.Id));
+        foreach (var row in db.Notifications.IgnoreQueryFilters().Where(n => all.Contains(n.Id)))
+        {
+            row.ClearedAt = DateTime.UtcNow - NotificationRules.UndoWithin - TimeSpan.FromMinutes(1);
+        }
+
+        await db.SaveChangesAsync();
+        Assert.Equal(0, await hub.RestoreAsync(anna.Id, all));
+        Assert.Equal(3, (await hub.ListAsync(ben.Id)).Count);
+    }
+
+    [Theory]
+    [InlineData(30, "now")]
+    [InlineData(5 * 60, "5 min")]
+    public void The_page_says_when_in_words(int secondsAgo, string expected)
+    {
+        var now = DateTime.UtcNow;
+        Assert.Equal(expected, NotificationRules.Ago(now.AddSeconds(-secondsAgo), now));
+    }
+
+    [Fact]
+    public void The_page_groups_by_the_app_with_the_newest_group_first()
+    {
+        var rows = new[]
+        {
+            new Notification { Id = 3, Source = "matbill", Title = "c" },
+            new Notification { Id = 2, Source = "matos", Title = "b" },
+            new Notification { Id = 1, Source = "matbill", Title = "a" },
+        };
+        var groups = NotificationRules.ByGroup(rows);
+        Assert.Equal(["matbill", "matos"], groups.Select(g => g.Key));
+        Assert.Equal([3L, 1L], groups[0].Select(n => n.Id));
+        Assert.Equal("/img/apps/matbill.svg", NotificationRules.IconUrl("matbill.svg"));
+        Assert.Equal("/builder/icon/x", NotificationRules.IconUrl("/builder/icon/x"));
+        Assert.Null(NotificationRules.IconUrl(" "));
+        Assert.Null(NotificationRules.GroupOf(""));
+        Assert.Equal("matbill", NotificationRules.GroupOf(" matbill "));
     }
 
     // ------------------------------------------------------------------ MatOS's own signals

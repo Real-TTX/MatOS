@@ -931,14 +931,32 @@ MatOS Services.
   the kinds it takes and from which severity on; what the list does not take does not reach the person at all. Quiet hours (by the clock of this machine) hold mail and
   push, the list still gets everything, and errors may come through. The defaults: everything in the list, warnings and errors by mail and push. A test notification
   and a test mail are buttons there; the test mail is handed to MatSMTP at once and the page says what MatSMTP answered.
-- **The channels.** The *list* is the notification center: the bell in the status bar of the home screen counts the unread ones (`_Launcher`, `os.css`, `os.js`
-  keeps the number current every 30 seconds and after each page in a window) and opens `/Notifications` in a window: read and unread, open (read, and to its link),
-  mark all read, clear one or all. *Mail* through MatSMTP ("MatSMTP, the mail relay"). *Push*: Web Push without a library (`WebPush.cs`): a VAPID key pair (P-256)
+- **The channels.** The *list* is the notification center (below). *Mail* through MatSMTP ("MatSMTP, the mail relay"). *Push*: Web Push without a library (`WebPush.cs`): a VAPID key pair (P-256)
   made once and kept protected (`ProtectedSecrets["vapid"]`), the message encrypted for each browser (RFC 8291 `aes128gcm`; the RFC's example is a unit test)
   and signed (RFC 8292, ES256). A browser subscribes on *Account, Notifications* (`js/notifications.js`, the service worker `/sw.js` that only shows the message
   and opens its link); table `PushSubscription`, one row per browser; a push service that answers 404/410 has forgotten it and the row goes, so does one that
   failed five times. **Push is offered only when MatOS is opened on https** (its own domain or the free address): browsers subscribe nowhere else. Mail and push
   are sent by `NotificationDelivery` (a hosted service reading `NotificationQueue`), never in the request of the raise; MatSMTP queues and retries itself.
+- **The notification center** (reworked 2026-12-02: like the one of a phone or a Mac). **The bell** in the status bar of the home screen (`data-os-notify`) opens a
+  panel (`#os-notify` in `_Launcher`, `js/os-notify.js`, `css/os-notify.css` with the `--os-*` colours only) that slides in from the right below the status bar; on a
+  phone (no status bar) it is a sheet that fills the screen, opened by the tile of the panel MatOS or by pulling down from the top edge, closed by its X, a swipe up on
+  its grip, Escape and Back (it takes a step in the history like the panel MatOS; `os.js` asks `MatOSNotify.back()` first on `popstate`). `os-notify.js` keeps the
+  number on the bell and on the app MatOS (every 30 seconds while the tab is seen, after each page in a window, after every change in the panel: the home screen
+  never reloads for it). **The list** is grouped by the source (MatOS or an app, its icon of the catalog, else its initials), newest first, with the time in words;
+  a group of more than one is a **stack** that a tap opens (*Show less* closes it). **A card**: a tap opens its link (a path of MatOS in a window, `data-window`;
+  an address in a new tab) and marks it read; **a swipe to the right** marks it read or unread; **a swipe to the left** shows *Delete*, **a long one** (past half
+  the card, or fast) deletes at once; on a stack the swipes act on the group. The same without gestures: the buttons of a card (on hover and keyboard focus, hidden
+  by a clip so Tab and a screen reader reach them) and the keys (Delete, R, the arrows, Escape). On top *Mark all as read* and *Clear all*, each group has its *Clear*,
+  and the filter *All*/*Unread*. **Nothing asks first**: every delete shows a toast with *Undo*, which posts the ids the clear named back. Empty: "No notifications,
+  you are all caught up". `prefers-reduced-motion` drops the slides. **The page** `/Notifications` stays for a window and the classic view (MatUi): grouped by
+  app, each row a sliding row of the toolkit (`mat-item--sliding`: to the right Read/Unread, to the left Delete, its More button and the arrow keys; the options
+  submit small forms by their `form` attribute, so it needs no script of its own), a group read or cleared, *Clear all*, and after a clear an alert with *Undo*.
+  **The API** of the person's own (the anti-forgery token, each answers the unread count): `GET /api/notifications` (`limit` up to 100, `show=unread`; each item
+  with `app`, its source, and `icon`), `POST /api/notifications/{id}/read` and `/{id}/unread`, `POST /api/notifications/read` (all, or `?source=` a group),
+  `DELETE /api/notifications/{id}`, `POST /api/notifications/clear` (all or `?source=`; it answers the `ids`) and `POST /api/notifications/restore` `{ ids }`.
+  A clear is the soft delete of the conventions (`ClearedAt` and `UpdateState` 0; read stays as it was), so `NotificationHub.RestoreAsync` brings rows back as they
+  were within `NotificationRules.UndoWithin` (ten minutes), only the person's own. A clear of a group or of all is an entry of the audit log (`notifications.clear`);
+  reading is not (a person's own housekeeping, like the bell: `AuditRules` ignores `/api/notifications`), the log has a line for each.
 - **MatOS's own notifications** (`SystemSignals`, run by `NotificationWatcher` every five minutes; the keys are stable so a look merges): a backup that failed in the
   last day (`backup:<id>`, MatDock's and MatOS's own through `BackupHub`), a newer MatOS (`update.matos:<digest>`, resolved once it is installed), updates of this
   computer (`update.host`), MatOS updated itself (the helper's report), the night's automatic updates (raised by `AutoUpdate` at the end, success or error), an app or
@@ -953,7 +971,8 @@ MatOS Services.
   `Authorization: Bearer <token>` (`202` with the people it reached; `400` with the problem; `401` for any bad token; `429` above 30 a minute per app) and
   `{key}` to `/api/notify/resolve` when it is over. The kind of an app's notification is `app`; its source is the app.
 - **MCP**: `list_notifications` (read-only, every person, their own).
-- Not built: notifications of the people's own apps beyond `notify` (an app has to consume it), a digest mail, per-app rules, push without https.
+- Not built: notifications of the people's own apps beyond `notify` (an app has to consume it), a digest mail, per-app rules, push without https, a *Do not
+  disturb* switch in the panel (the quiet hours of *Account, Notifications* hold mail and push).
   **MatAi** sends the reports of its automations through MatSMTP itself (Real-TTX/MatOS#4); later it can hand them to `notify` instead and the person's rules
   decide (a follow-up in MatAi, not built here).
 

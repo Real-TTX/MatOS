@@ -24,6 +24,9 @@ public sealed class NotificationHub
 
     public const int MaxList = 200;
 
+    /// <summary>The most rows one undo brings back (a Clear all of a long list).</summary>
+    public const int MaxUndo = 1000;
+
     private readonly MatOSDbContext _db;
     private readonly SystemConfigService _config;
     private readonly NotificationQueue _queue;
@@ -175,34 +178,84 @@ public sealed class NotificationHub
     public Task<int> UnreadCountAsync(long userId, CancellationToken ct = default)
         => _db.Notifications.CountAsync(n => n.UserId == userId && n.ReadAt == null, ct);
 
-    /// <summary>Marks one (<paramref name="id"/>) or all notifications of the person as read; the number changed.</summary>
-    public async Task<int> MarkReadAsync(long userId, long? id, CancellationToken ct = default)
+    /// <summary>
+    /// Marks one (<paramref name="id"/>), those of one source (<paramref name="source"/>, a group of the notification center) or all notifications of the person
+    /// as read; the number changed.
+    /// </summary>
+    public async Task<int> MarkReadAsync(long userId, long? id, CancellationToken ct = default, string? source = null)
     {
-        var rows = await _db.Notifications.Where(n => n.UserId == userId && n.ReadAt == null && (id == null || n.Id == id)).ToListAsync(ct);
+        var rows = await Mine(userId, id, source).Where(n => n.ReadAt == null).ToListAsync(ct);
+        var now = DateTime.UtcNow;
         foreach (var row in rows)
         {
-            row.ReadAt = DateTime.UtcNow;
+            row.ReadAt = now;
         }
 
         await _db.SaveChangesAsync(ct);
         return rows.Count;
     }
 
-    /// <summary>Clears one or all notifications of the person (a soft delete, so a key that is not over stays quiet a while); the number cleared.</summary>
-    public async Task<int> ClearAsync(long userId, long? id, CancellationToken ct = default)
+    /// <summary>Marks one notification of the person as unread again (a swipe to the right in the notification center); whether it changed.</summary>
+    public async Task<bool> MarkUnreadAsync(long userId, long id, CancellationToken ct = default)
     {
-        var rows = await _db.Notifications.Where(n => n.UserId == userId && (id == null || n.Id == id)).ToListAsync(ct);
+        var row = await _db.Notifications.FirstOrDefaultAsync(n => n.UserId == userId && n.Id == id && n.ReadAt != null, ct);
+        if (row is null)
+        {
+            return false;
+        }
+
+        row.ReadAt = null;
+        await _db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Clears one, those of one source (a group) or all notifications of the person (a soft delete, so a key that is not over stays quiet a while); the ids
+    /// cleared, so the notification center can offer to undo it (<see cref="RestoreAsync"/>). Read stays as it was: an undo brings back what was unread.
+    /// </summary>
+    public async Task<List<long>> ClearAsync(long userId, long? id, CancellationToken ct = default, string? source = null)
+    {
+        var rows = await Mine(userId, id, source).ToListAsync(ct);
         var now = DateTime.UtcNow;
         foreach (var row in rows)
         {
             row.ClearedAt = now;
-            row.ReadAt ??= now;
         }
 
         _db.Notifications.RemoveRange(rows);
         await _db.SaveChangesAsync(ct);
+        return rows.Select(r => r.Id).ToList();
+    }
+
+    /// <summary>
+    /// The undo of a clear: the rows of the person among <paramref name="ids"/> that were cleared in the last <see cref="NotificationRules.UndoWithin"/> come back
+    /// as they were (read or unread); the number restored. Older ones stay cleared (the undo of the center is a toast of a few seconds).
+    /// </summary>
+    public async Task<int> RestoreAsync(long userId, IReadOnlyCollection<long> ids, CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+        {
+            return 0;
+        }
+
+        var since = DateTime.UtcNow - NotificationRules.UndoWithin;
+        var wanted = ids.Distinct().Take(MaxUndo).ToList();
+        var rows = await _db.Notifications.IgnoreQueryFilters()
+            .Where(n => n.UserId == userId && wanted.Contains(n.Id) && n.UpdateState == UpdateState.Deleted && n.ClearedAt != null && n.ClearedAt >= since)
+            .ToListAsync(ct);
+        foreach (var row in rows)
+        {
+            row.ClearedAt = null;
+            row.UpdateState = UpdateState.Updated;
+        }
+
+        await _db.SaveChangesAsync(ct);
         return rows.Count;
     }
+
+    /// <summary>The rows of a person that are not cleared: one, those of a source, or all.</summary>
+    private IQueryable<Notification> Mine(long userId, long? id, string? source)
+        => _db.Notifications.Where(n => n.UserId == userId && (id == null || n.Id == id) && (source == null || n.Source == source));
 
     /// <summary>
     /// Where the mail of a person goes: the address of their rules, else (an administrator) the one of the first start, else their user name when it is an

@@ -1,32 +1,53 @@
+using MatOS.Core.Catalog;
+using MatOS.Core.Data;
 using MatOS.Core.Entities;
 using MatOS.Core.Notifications;
 using MatOS.Web.Controls;
+using MatOS.Web.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace MatOS.Web.Pages.Notifications;
 
 /// <summary>
-/// The notification center (docs/ARCHITECTURE.md "Notifications"): the notifications of the signed-in person, the newest first, opened from the bell of the
-/// home screen in a window. Read and unread, open (marks it read and goes to its link), mark all read, clear one or all.
+/// The notification center as a page (docs/ARCHITECTURE.md "Notifications"): the notifications of the signed-in person, newest first, grouped by the app
+/// that raised them, for a window of the home screen and the classic view (the bell of the home screen opens its own panel, js/os-notify.js). A row slides
+/// (MatUi's sliding rows): to the right it is read or unread, to the left it is cleared. Open (marks it read and goes to its link), mark all or a group read,
+/// clear one, a group or all, and a clear can be undone for a while.
 /// </summary>
 public class IndexModel : PageModel
 {
     private const int PageSize = 25;
 
     private readonly NotificationHub _hub;
+    private readonly MatOSDbContext _db;
+    private readonly CatalogService _catalog;
 
-    public IndexModel(NotificationHub hub)
+    public IndexModel(NotificationHub hub, MatOSDbContext db, CatalogService catalog)
     {
         _hub = hub;
+        _db = db;
+        _catalog = catalog;
     }
 
     public ListView<Notification> List { get; private set; } = default!;
+
+    /// <summary>The notifications of this page by their source, in the order of the newest of each.</summary>
+    public IReadOnlyList<IGrouping<string, Notification>> Groups { get; private set; } = [];
+
+    /// <summary>The icon of a source (MatOS's planet, an app's icon), by its slug.</summary>
+    public IReadOnlyDictionary<string, string> Icons { get; private set; } = new Dictionary<string, string>();
 
     public int Unread { get; private set; }
 
     [TempData] public string? StatusMessage { get; set; }
     [TempData] public bool IsError { get; set; }
+
+    /// <summary>The ids the last clear took away (comma separated): the page offers to undo it.</summary>
+    [TempData] public string? UndoIds { get; set; }
+
+    /// <summary>What the undo says: "3 notifications cleared."</summary>
+    [TempData] public string? UndoText { get; set; }
 
     public async Task<IActionResult> OnGetAsync()
     {
@@ -71,6 +92,8 @@ public class IndexModel : PageModel
         };
         var (items, pager) = ListQuery.Slice(list, Request, PageSize, toolbar.UrlWithPage);
         List = new ListView<Notification> { Items = items, Toolbar = toolbar, Pager = pager };
+        Groups = NotificationRules.ByGroup(items);
+        Icons = await NotificationEndpoints.IconsAsync(_db, _catalog, items, ct);
         return Page();
     }
 
@@ -88,14 +111,16 @@ public class IndexModel : PageModel
         return NotificationRules.SafeLink(row?.Link) is { } link ? Redirect(link) : RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostReadAsync(long? id)
+    /// <summary>Marks one, a group (<paramref name="source"/>) or all as read.</summary>
+    public async Task<IActionResult> OnPostReadAsync(long? id, string? source)
     {
         if (User.GetUserId() is not { } userId)
         {
             return Forbid();
         }
 
-        var count = await _hub.MarkReadAsync(userId, id, HttpContext.RequestAborted);
+        var group = id is null ? NotificationRules.GroupOf(source) : null;
+        var count = await _hub.MarkReadAsync(userId, id, HttpContext.RequestAborted, group);
         if (id is null)
         {
             StatusMessage = count == 0 ? "Everything was read already." : $"{count} marked as read.";
@@ -104,15 +129,56 @@ public class IndexModel : PageModel
         return RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostClearAsync(long? id)
+    public async Task<IActionResult> OnPostUnreadAsync(long id)
     {
         if (User.GetUserId() is not { } userId)
         {
             return Forbid();
         }
 
-        var count = await _hub.ClearAsync(userId, id, HttpContext.RequestAborted);
-        StatusMessage = id is null ? (count == 0 ? "There was nothing to clear." : $"{count} cleared.") : "Cleared.";
+        await _hub.MarkUnreadAsync(userId, id, HttpContext.RequestAborted);
+        return RedirectToPage();
+    }
+
+    /// <summary>Clears one, a group (<paramref name="source"/>) or all; the page then offers Undo instead of asking first.</summary>
+    public async Task<IActionResult> OnPostClearAsync(long? id, string? source)
+    {
+        if (User.GetUserId() is not { } userId)
+        {
+            return Forbid();
+        }
+
+        var group = id is null ? NotificationRules.GroupOf(source) : null;
+        var ids = await _hub.ClearAsync(userId, id, HttpContext.RequestAborted, group);
+        if (ids.Count == 0)
+        {
+            StatusMessage = "There was nothing to clear.";
+            return RedirectToPage();
+        }
+
+        if (id is null)
+        {
+            this.Audit("notifications.clear", group ?? "all", $"{ids.Count} cleared");
+        }
+
+        UndoIds = string.Join(',', ids);
+        UndoText = ids.Count == 1 ? "1 notification cleared." : $"{ids.Count} notifications cleared.";
+        return RedirectToPage();
+    }
+
+    /// <summary>The undo of the last clear (<see cref="NotificationHub.RestoreAsync"/>).</summary>
+    public async Task<IActionResult> OnPostRestoreAsync(string? ids)
+    {
+        if (User.GetUserId() is not { } userId)
+        {
+            return Forbid();
+        }
+
+        var wanted = (ids ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(x => long.TryParse(x, out var v) ? v : 0).Where(v => v > 0).ToList();
+        var count = await _hub.RestoreAsync(userId, wanted, HttpContext.RequestAborted);
+        StatusMessage = count == 0 ? "Too late to undo: those stay cleared." : count == 1 ? "1 notification is back." : $"{count} notifications are back.";
+        IsError = count == 0;
         return RedirectToPage();
     }
 
@@ -124,11 +190,4 @@ public class IndexModel : PageModel
         NotificationSeverity.Success => ("check-circle", "ok", "Done"),
         _ => ("info", "info", "Info"),
     };
-
-    /// <summary>When it was raised, in words for the list: the time today, else the date.</summary>
-    public static string When(DateTime utc, DateTime nowUtc)
-    {
-        var local = utc.ToLocalTime();
-        return local.Date == nowUtc.ToLocalTime().Date ? local.ToString("HH:mm") : local.ToString("yyyy-MM-dd");
-    }
 }

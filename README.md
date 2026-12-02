@@ -108,7 +108,7 @@ you can edit it there, and MatOS keeps your change when it updates the app.
 - **A second step for the sign-in**: your account has a tab *Security* that opens the page for the authenticator app, the recovery codes and the
   passkeys, in the look of MatOS and in a new tab (passkeys do not work inside a window). The tab *Password* says which password it changes:
   the one of the single sign-on, or MatOS's own, which is only the way in when the single sign-on does not answer
-- **Notifications**: a bell in the status bar and a list in a window, for what MatOS has to tell you (a backup that failed, an app or engine that is down, a
+- **Notifications**: a bell in the status bar with a notification center like a phone's (grouped by app, swipe to read or delete, Clear all with Undo), for what MatOS has to tell you (a backup that failed, an app or engine that is down, a
   newer MatOS, the night's updates, a certificate or node in trouble) and what your apps tell you (`notify`); by mail through MatSMTP and as push messages
   to your browsers (on https), each person choosing what goes where, with quiet hours (*Account, Notifications*)
 - **An AI assistant at the controls** (MCP at `/mcp`): Claude Desktop, Claude Code and others install, update, back up and run your apps with an

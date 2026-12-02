@@ -1,0 +1,222 @@
+/* =====================================================================
+   MatOS: the notification center of the home screen (the panel of the bell: Pages/Shared/_Launcher.cshtml #os-notify, js/os-notify.js).
+   The look of the home screen (css/os.css): glass, the system font, and colours only as the --os-* properties of os.css (it loads after it).
+   On a larger screen a panel slides in from the right below the status bar; on a phone (700 px) it is a sheet that fills the screen and comes down
+   from the top. The cards slide sideways by --os-notify-x (js/os-notify.js sets it); what a swipe shows beside a card is exactly as wide as the gap.
+   ===================================================================== */
+
+.os-notify {
+  position: fixed; z-index: 59; top: calc(var(--os-status-h) + 6px); right: 8px; bottom: 8px;
+  display: flex; align-items: flex-start; width: min(400px, calc(100vw - 16px)); pointer-events: none;
+}
+.os-notify[hidden] { display: none; }
+.os-notify__sheet {
+  position: relative; display: flex; flex-direction: column; width: 100%; max-height: 100%; min-height: 0; overflow: hidden; pointer-events: auto;
+  border: 1px solid var(--os-glass-line); border-radius: 22px;
+  background: var(--os-folder-bg); color: var(--os-fg); box-shadow: var(--os-shadow-lift);
+  -webkit-backdrop-filter: var(--os-blur); backdrop-filter: var(--os-blur);
+  font-family: var(--os-font);
+  animation: os-notify-in .26s var(--os-ease) backwards;
+}
+.os-notify.is-leaving .os-notify__sheet { animation: os-notify-out .18s ease both; }
+@keyframes os-notify-in { from { opacity: 0; transform: translateX(28px); } }
+@keyframes os-notify-out { to { opacity: 0; transform: translateX(28px); } }
+
+.os-notify__head { display: flex; align-items: center; gap: 8px; padding: 14px 12px 8px 18px; }
+.os-notify__head h2 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 20px; font-weight: 700; line-height: 1.2; }
+.os-notify__seg { display: inline-grid; grid-auto-flow: column; gap: 2px; padding: 2px; border-radius: 10px; background: var(--os-hover); }
+.os-notify__seg button {
+  height: 26px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--os-fg-soft);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.os-notify__seg button[aria-pressed="true"] { background: var(--os-glass-strong); color: var(--os-fg); box-shadow: 0 0 0 1px var(--os-line); }
+.os-notify__close {
+  display: grid; place-items: center; flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--os-hover); color: var(--os-fg); cursor: pointer;
+}
+.os-notify__close .mat-icon { font-size: 15px; }
+
+.os-notify__tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 10px 14px; }
+.os-notify__tool {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 15px;
+  background: var(--os-tile); color: var(--os-fg); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--os-line);
+}
+.os-notify__tool:hover:not(:disabled) { background: var(--os-hover); }
+.os-notify__tool:disabled { opacity: .45; cursor: default; }
+.os-notify__tool .mat-icon { font-size: 14px; color: var(--os-accent); }
+.os-notify__tool:last-child { margin-left: auto; }
+.os-notify__tool:last-child .mat-icon { color: var(--os-danger); }
+
+.os-notify__loading { margin: 0; padding: 28px 18px; color: var(--os-fg-soft); font-size: 13px; text-align: center; }
+.os-notify__loading[hidden] { display: none; }
+
+/* ---- the list: a group per app, its cards, a stack while it is closed ---- */
+.os-notify__list {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 14px; padding: 2px 10px 14px;
+}
+.os-notify__list[hidden] { display: none; }
+.os-notify__group { position: relative; }
+.os-notify__ghead { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 2px 6px 8px; }
+.os-notify__gname {
+  display: flex; align-items: baseline; gap: 8px; flex: 1 1 auto; min-width: 0; margin: 0;
+  overflow: hidden; color: var(--os-fg-soft); font-size: 13px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis;
+}
+.os-notify__gcount { color: var(--os-accent); font-size: 11.5px; font-weight: 700; }
+.os-notify__gbtn {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border: 0; border-radius: 12px;
+  background: var(--os-hover); color: var(--os-fg); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.os-notify__gbtn .mat-icon { font-size: 13px; }
+.os-notify__gbtn--icon { width: 24px; padding: 0; justify-content: center; }
+.os-notify__cards { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+
+/* the layers under a closed stack: the cards behind the first */
+.os-notify__stack { position: relative; display: flex; flex-direction: column; align-items: center; margin-top: -10px; pointer-events: none; }
+.os-notify__stack > span {
+  display: block; width: calc(100% - 16px); height: 16px; margin-top: -8px; border-radius: 0 0 14px 14px;
+  background: var(--os-glass); box-shadow: inset 0 0 0 1px var(--os-line);
+}
+.os-notify__stack > span:first-child { margin-top: 0; }
+.os-notify__stack > span + span { width: calc(100% - 34px); opacity: .7; }
+
+.os-notify__card { position: relative; border-radius: 16px; list-style: none; }
+.os-notify__face {
+  position: relative; z-index: 1; display: flex; align-items: stretch; min-width: 0;
+  border-radius: 16px; background: var(--os-glass-strong); box-shadow: inset 0 0 0 1px var(--os-line);
+  transform: translateX(var(--os-notify-x, 0px)); transition: transform .26s var(--os-ease), opacity .2s ease;
+  touch-action: pan-y; user-select: none; -webkit-user-select: none;
+}
+.os-notify__card.is-swiping .os-notify__face { transition: none; }
+.os-notify__card.is-gone .os-notify__face { opacity: 0; transition: transform .22s ease-in, opacity .22s ease-in; }
+.os-notify__main {
+  display: flex; align-items: flex-start; gap: 12px; flex: 1 1 auto; min-width: 0; padding: 12px 12px 12px 14px;
+  border: 0; border-radius: 16px; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+}
+.os-notify__main:hover { text-decoration: none; }
+.os-notify__main:focus-visible { outline: 2px solid var(--os-accent); outline-offset: -2px; }
+.os-notify__lead { position: relative; flex: none; }
+.os-notify__icon { width: 34px; height: 34px; border-radius: 9px; overflow: hidden; font-size: 12px; font-weight: 700; }
+.os-notify__icon img { width: 100%; height: 100%; object-fit: cover; }
+/* the severity: a small badge on the icon (none for plain information) */
+.os-notify__sev {
+  position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--os-dot-busy); color: var(--os-on-accent); box-shadow: 0 0 0 2px var(--os-badge-ring);
+}
+.os-notify__sev .mat-icon { font-size: 11px; }
+.os-notify__sev--error { background: var(--os-dot-bad); }
+.os-notify__sev--warning { background: var(--os-dot-warn); }
+.os-notify__sev--success { background: var(--os-dot-ok); }
+.os-notify__body { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.os-notify__title { font-size: 14px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.os-notify__text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  color: var(--os-fg-soft); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere;
+}
+.os-notify__meta { color: var(--os-fg-soft); font-size: 12px; }
+.os-notify__meta--more { color: var(--os-accent); font-weight: 600; }
+.os-notify__time { flex: none; padding-top: 1px; color: var(--os-fg-soft); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* unread: a dot of the accent before the icon and a stronger title */
+.os-notify__card.is-unread .os-notify__title { font-weight: 700; }
+.os-notify__card.is-unread .os-notify__face::before {
+  content: ""; position: absolute; left: 5px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--os-accent);
+}
+.os-notify__card:not(.is-unread) .os-notify__title { color: var(--os-fg-soft); }
+
+/* the buttons of a card for the pointer and the keys: on hover and focus, over the time. Hidden by a clip, not by visibility, so Tab and a screen reader reach them. */
+.os-notify__acts { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; clip-path: inset(50%); opacity: 0; }
+.os-notify__card:hover .os-notify__acts, .os-notify__card:has(:focus-visible) .os-notify__acts { clip-path: none; opacity: 1; }
+.os-notify__card:hover .os-notify__time, .os-notify__card:has(:focus-visible) .os-notify__time { visibility: hidden; }
+.os-notify__card.is-swiping .os-notify__acts, .os-notify__card.is-open .os-notify__acts { clip-path: inset(50%); opacity: 0; }
+.os-notify__btn {
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--os-hover); color: var(--os-fg); cursor: pointer; box-shadow: inset 0 0 0 1px var(--os-line);
+}
+.os-notify__btn:hover { background: var(--os-tint); color: var(--os-accent); }
+.os-notify__btn:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 1px; }
+.os-notify__btn .mat-icon { font-size: 13px; }
+
+/* what a swipe shows: Read on the left (a swipe to the right), Delete on the right (a swipe to the left), each as wide as the gap */
+.os-notify__under { position: absolute; inset: 0; display: flex; justify-content: space-between; border-radius: 16px; overflow: hidden; pointer-events: none; }
+.os-notify__act {
+  display: flex; align-items: center; justify-content: center; gap: 6px; flex: none; width: 0; min-width: 0; padding: 0; overflow: hidden;
+  border: 0; font: inherit; font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; visibility: hidden;
+}
+.os-notify__act .mat-icon { flex: none; font-size: 16px; }
+.os-notify__act--read { background: var(--os-accent); color: var(--os-on-accent); }
+.os-notify__act--delete { background: var(--os-danger); color: var(--os-on-danger); }
+.os-notify__card.is-right .os-notify__act--read { visibility: visible; width: max(0px, var(--os-notify-x, 0px)); }
+.os-notify__card.is-left .os-notify__act--delete { visibility: visible; width: max(0px, calc(-1 * var(--os-notify-x, 0px))); pointer-events: auto; }
+/* far enough: the action takes the whole gap with its words at the card */
+.os-notify__card.is-armed .os-notify__act--delete { justify-content: flex-start; padding-left: 18px; }
+.os-notify__card.is-armed .os-notify__act--read { justify-content: flex-end; padding-right: 18px; }
+.os-notify__card:not(.is-swiping) .os-notify__act { transition: width .26s var(--os-ease); }
+
+/* ---- nothing there ---- */
+.os-notify__empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; flex: 1 1 auto;
+  padding: 40px 28px 48px; text-align: center; color: var(--os-fg-soft);
+}
+.os-notify__empty[hidden] { display: none; }
+.os-notify__emptyicon {
+  position: relative; display: grid; place-items: center; width: 76px; height: 76px; margin-bottom: 10px; border-radius: 50%;
+  background: var(--os-tint); color: var(--os-accent);
+}
+.os-notify__emptyicon > .mat-icon { font-size: 34px; }
+.os-notify__emptytick {
+  position: absolute; right: 0; bottom: 2px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--os-dot-ok); color: var(--os-on-accent); box-shadow: 0 0 0 3px var(--os-folder-bg);
+}
+.os-notify__emptytick .mat-icon { font-size: 14px; }
+.os-notify__empty h3 { margin: 0; color: var(--os-fg); font-size: 17px; font-weight: 700; }
+.os-notify__empty p { max-width: 26em; margin: 0; font-size: 13px; line-height: 1.45; }
+
+/* ---- the foot: the page and the rules ---- */
+.os-notify__foot { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; padding: 8px 14px 12px; border-top: 1px solid var(--os-line); }
+.os-notify__link { display: inline-flex; align-items: center; gap: 6px; padding: 4px 2px; color: var(--os-accent); font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.os-notify__link:hover { text-decoration: underline; }
+.os-notify__link .mat-icon { font-size: 14px; }
+.os-notify__grip { display: none; }
+
+/* ---- the toast with Undo, over the foot ---- */
+.os-notify__toast {
+  position: absolute; z-index: 3; left: 12px; right: 12px; bottom: 12px;
+  display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 6px 6px 16px; border-radius: 14px;
+  background: var(--os-tip); color: var(--os-tip-fg); box-shadow: var(--os-shadow); font-size: 13px; font-weight: 600;
+  animation: os-notify-toast .24s var(--os-ease) both;
+}
+.os-notify__toast[hidden] { display: none; }
+.os-notify__toast > span { flex: 1 1 auto; min-width: 0; }
+.os-notify__undo {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid currentColor; border-radius: 10px;
+  background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer;
+}
+.os-notify__undo .mat-icon { font-size: 14px; }
+@keyframes os-notify-toast { from { opacity: 0; transform: translateY(12px); } }
+/* the links of the foot do not show through the toast */
+.os-notify__sheet:has(.os-notify__toast:not([hidden])) .os-notify__foot { visibility: hidden; }
+
+/* ---- a phone: a sheet that fills the screen, down from the top; pushed up on its grip ---- */
+@media (max-width: 700px) {
+  .os-notify { z-index: 70; inset: 0; width: auto; top: 0; right: 0; bottom: 0; --os-notify-pull: 28px; }
+  .os-notify__sheet {
+    height: 100%; max-height: none; border: 0; border-radius: 0; padding-top: var(--os-safe-top);
+    transform: translateY(var(--os-notify-drag, 0px));
+    animation-name: os-notify-down;
+  }
+  .os-notify.is-leaving .os-notify__sheet { animation-name: os-notify-up; }
+  .os-notify__head { padding-top: 16px; }
+  .os-notify__head h2 { font-size: 26px; }
+  .os-notify__foot { padding-bottom: 4px; }
+  .os-notify__grip { display: grid; place-items: center; height: calc(30px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); touch-action: none; cursor: grab; }
+  .os-notify__grip > span { width: 44px; height: 5px; border-radius: 3px; background: var(--os-fg-soft); opacity: .6; }
+  .os-notify__toast { bottom: calc(40px + env(safe-area-inset-bottom)); }
+}
+@keyframes os-notify-down { from { transform: translateY(-100%); } }
+@keyframes os-notify-up { to { transform: translateY(-100%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .os-notify__sheet, .os-notify.is-leaving .os-notify__sheet, .os-notify__toast { animation: none; }
+  .os-notify__face, .os-notify__card:not(.is-swiping) .os-notify__act, .os-notify__card.is-gone .os-notify__face { transition: none; }
+}
