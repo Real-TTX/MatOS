@@ -123,6 +123,7 @@ public sealed class HostedAddressService
             }
             catch (InvalidOperationException ex)
             {
+                _logger.LogWarning(ex, "The free address of before could not be given back");
                 return new ServicesResult<HostedAddress>(null, true, null, ex.Message);
             }
         }
@@ -438,6 +439,7 @@ public sealed class HostedAddressService
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The DynDNS entry {Group} could not be removed from Matddns", GroupName);
             log($"Warning: the DynDNS entry \"{GroupName}\" could not be removed from Matddns: {ex.Message}");
         }
     }

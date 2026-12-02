@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using MatOS.Core.Configuration;
 using MatOS.Core.Engines;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Integrations;
 
@@ -14,8 +15,8 @@ public sealed record DnsRecord(string Hostname, string RecordName, string Zone, 
 public sealed class MatddnsClient : EngineClient
 {
 
-    public MatddnsClient(EngineLocator locator, IHttpClientFactory http)
-        : base(locator, http)
+    public MatddnsClient(EngineLocator locator, IHttpClientFactory http, ILogger<MatddnsClient>? logger = null)
+        : base(locator, http, logger)
     {
     }
 
@@ -129,8 +130,9 @@ public sealed class MatddnsClient : EngineClient
             var entry = (FindByName(sources, name, formerName)?["entries"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault();
             return entry?["currentIp"]?.GetValue<string>() is { Length: > 0 } v4 ? v4 : entry?["currentIpv6"]?.GetValue<string>() is { Length: > 0 } v6 ? v6 : null;
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
+            Logger.LogDebug(ex, "Matddns did not say the current IP of {Source}", name);
             return null;
         }
     }

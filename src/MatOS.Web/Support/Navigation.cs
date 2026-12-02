@@ -84,7 +84,8 @@ public static class Navigation
         [
             new(null,
             [
-                new("Home", "/", "home"),
+                // the home screen (_Launcher): the other view of MatOS, this menu is the classic one (docs/ARCHITECTURE.md "The classic view")
+                new("Home screen", "/", "home"),
                 new("Apps", "/Apps", "apps"),
                 .. isAdmin ? new NavItem[] { new("Store", "/Store", "store") } : [],
             ]),
@@ -101,7 +102,6 @@ public static class Navigation
             [
                 new("Backups", "/Backups", "save"),
                 new("Files", "/Files", "folder-open"),
-                new("Volumes", "/Volumes", "hard-drive"),
                 new("App Builder", "/Builder", "sparkles"),
                 new("Activity", "/Jobs", "activity", activeJobs > 0 ? NavBadge.Count(activeJobs, "info", activeJobs == 1 ? "task running" : "tasks running") : null),
                 new("Task Manager", "/Tasks", "bar-chart"),
@@ -115,6 +115,7 @@ public static class Navigation
                     new("Store", "/Settings/Store", null),
                     new("Updates", "/Settings/Updates", null, updateNotice is not null ? new NavBadge(string.Empty, "accent", updateNotice) : null),
                     new("System", "/Settings/System", null),
+                    new("Logs", "/Settings/Logs", null),
                     new("Setup wizard", "/Wizard", null),
                 ]),
             ]),

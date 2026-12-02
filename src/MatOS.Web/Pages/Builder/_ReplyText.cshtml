@@ -1,0 +1,54 @@
+@model string
+@using MatOS.Core.Builder
+@* The words of an answer of the AI: paragraphs, lists and code, every line encoded (ReplyText). *@
+<div class="mv-reply">
+    @foreach (var block in ReplyText.Blocks(Model))
+    {
+        if (block.Kind == ReplyBlock.Code)
+        {
+            <pre class="mat-code mv-reply__code">@string.Join("\n", block.Lines)</pre>
+        }
+        else if (block.Kind == ReplyBlock.List)
+        {
+            <ul>
+                @foreach (var line in block.Lines)
+                {
+                    <li>@Inline(line)</li>
+                }
+            </ul>
+        }
+        else
+        {
+            <p>
+                @for (var i = 0; i < block.Lines.Count; i++)
+                {
+                    if (i > 0)
+                    {
+                        <br />
+                    }
+                    @Inline(block.Lines[i])
+                }
+            </p>
+        }
+    }
+</div>
+@functions {
+    private Microsoft.AspNetCore.Html.IHtmlContent Inline(string line)
+    {
+        var parts = ReplyText.Inline(line);
+        var html = new Microsoft.AspNetCore.Html.HtmlContentBuilder();
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (i % 2 == 1 && i < parts.Count - 1)
+            {
+                html.AppendHtml("<code>").Append(parts[i]).AppendHtml("</code>");
+            }
+            else
+            {
+                html.Append(i % 2 == 1 ? "`" + parts[i] : parts[i]);
+            }
+        }
+
+        return html;
+    }
+}

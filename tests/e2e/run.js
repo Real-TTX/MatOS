@@ -16,6 +16,8 @@
 // with a data folder (`folders`) that is installed with it on the share and uninstalled again. MATOS_E2E_ONLY=volumes runs only that section.
 // MCP (docs/ARCHITECTURE.md "MCP"): a token made in the account, the endpoint called with it, then revoked. MATOS_E2E_MCP_APP=<catalog id> also installs that app
 // through install_app and removes it through uninstall_app. MATOS_E2E_ONLY=mcp runs only that section.
+// The log (docs/ARCHITECTURE.md "Logging"): a failed sign-in and a token made and revoked in the audit log without their secrets, the filters, a line and its request,
+// the download as text and JSON lines, the settings saved and put back, the log of an app on its page, light, dark and phone. MATOS_E2E_ONLY=logs runs only that section.
 // The notifications: a test raised through the API in the bell and the center (light, dark, phone), the rules, notify without a token, and with MatSMTP a
 // test mail MatSMTP accepts. MATOS_E2E_ONLY=notifications runs only that section.
 // The home screen: the menu of MatOS behind the logo, the dock the person keeps (by its menu and by dragging), the folders of the person (an app dropped on
@@ -82,7 +84,7 @@ function expectEqual(actual, expected, what) {
 
 const pages = [
   '/', '/Apps', '/Store', '/Store/Install?id=matfile', '/Backups', '/Backups/Create', '/Backups/Plan', '/Backups/Targets', '/Backups/TargetEdit', '/Volumes', '/Volumes/Edit', '/Jobs', '/Tasks',
-  '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Store', '/Settings/Source', '/Settings/Updates', '/Settings/System', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
+  '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Store', '/Settings/Source', '/Settings/Updates', '/Settings/System', '/Settings/Logs', '/Settings/Logs?view=audit', '/Settings/Logs?view=settings', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
   '/Notifications', '/Builder', '/Builder/New',
   '/Start',
 ];
@@ -145,8 +147,14 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources'].includes(process.env.MATOS_E2E_ONLY)) {
-    if (process.env.MATOS_E2E_ONLY === 'sources') {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'apppage') {
+      console.log('The page of an app');
+      await appPage(signedIn, modes);
+    } else if (process.env.MATOS_E2E_ONLY === 'logs') {
+      console.log('The log and the audit log');
+      await logs(browser, page, signedIn, modes);
+    } else if (process.env.MATOS_E2E_ONLY === 'sources') {
       console.log('App sources');
       await sources(page);
     } else if (process.env.MATOS_E2E_ONLY === 'vaultwarden') {
@@ -875,6 +883,8 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   await volumes(page);
   console.log('MCP');
   await mcp(page);
+  console.log('The log and the audit log');
+  await logs(browser, page, signedIn, modes);
   await check('the wizard (to change the setup later) walks through four steps, the engines under Advanced', async () => {
     await page.goto(BASE + '/Wizard');
     expectEqual(await page.locator('.mv-step').count(), 4, 'steps');
@@ -974,8 +984,11 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
 
   console.log('The update screen');
   await updateScreen(signedIn, modes);
-      console.log('The updates of the apps');
-      await appUpdates(signedIn, modes);
+  console.log('The updates of the apps');
+  await appUpdates(signedIn, modes);
+
+  console.log('The page of an app');
+  await appPage(signedIn, modes);
 
   await check('no script errors on any page', async () => { expectEqual(errors, [], 'errors'); });
 
@@ -1167,7 +1180,7 @@ async function vaultwarden(browser, page) {
     await page.goto(BASE + '/Apps/Details?id=' + appId);
     const http = publicUrl.startsWith('http://');
     expectEqual(await page.locator('[data-https-missing]').count(), http ? 1 : 0, 'the warning of an app that needs https');
-    const window = (await page.locator('li', { hasText: 'Window' }).last().innerText()).replace(/\s+/g, ' ');
+    const window = (await page.locator('[data-window-fact]').innerText()).replace(/\s+/g, ' ');
     const secure = new URL(BASE).protocol === 'https:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(BASE).hostname);
     expectTrue(secure ? /Opens in the window/.test(window) : /Opens in a new tab/.test(window), 'the window: ' + window);
   });
@@ -1517,13 +1530,76 @@ async function volumes(page) {
     return !s.includes('in the background') && !/^\(\d+\/\d+\)/.test(s) && !s.startsWith('Deleting');
   }, null, { timeout: 120000 });
 
-  await check('files: the file manager opens a volume, its tree and its path', async () => {
+  const openBin = async () => {
+    await page.click('[data-menu-toggle="fm-more"]');
+    await page.click('#fm-more [data-fm-act="bin"]');
+  };
+  const crumbs = async () => (await page.locator('[data-fm-crumbs] li').allInnerTexts()).map(t => t.trim());
+
+  await check('files: Files opens on its start, the views Apps (by compose project, the names without it) and Volumes', async () => {
+    await page.goto(BASE + '/Files');
+    await page.evaluate(() => { localStorage.removeItem('matos.files.by'); localStorage.removeItem('matos.files.recent'); localStorage.removeItem('matos.files.favs'); });
+    await page.goto(BASE + '/Files', { waitUntil: 'networkidle' });
+    expectTrue(await page.locator('[data-fm-start]').isVisible(), 'the start, not a volume');
+    expectTrue(await page.locator('[data-fm-drop]').isHidden(), 'no folder is open');
+    expectEqual(await crumbs(), ['Apps'], 'the path is the view');
+    expectTrue(await page.locator('[data-fm-back]').isDisabled() && await page.locator('[data-fm-up]').isDisabled(), 'nothing to go back or up to');
+    // Every volume in the view Apps: in the group of its compose project, its name without the project (as the API says it).
+    const roots = await api('/api/files/roots');
+    const list = Object.values(roots).filter(r => r && r.name);
+    expectTrue(list.length > 0, 'the volumes are read');
+    for (const r of list) {
+      const tile = page.locator(`[data-fm-by="apps"] [data-fm-place][data-fm-open-volume="${r.name}"]`);
+      expectEqual(await tile.getAttribute('data-group'), r.group, r.name + ' is in its group');
+      expectEqual(await tile.getAttribute('data-short'), r.shortName, r.name + ' has its short name');
+      if (r.stack && r.name.startsWith(r.stack + '_')) { expectEqual(r.shortName, r.name.slice(r.stack.length + 1), r.name + ' loses its project'); }
+    }
+    expectEqual(await page.locator(`[data-fm-group-section="matos"] [data-fm-open-volume="${local}"] .mv-fm__placename`).innerText(), local, 'a volume of MatOS is in the group MatOS');
+    const ofApp = list.find(r => r.stack && r.name.startsWith(r.stack + '_'));
+    if (ofApp) {
+      expectEqual(await page.locator(`#fm-tree-apps .mat-tree__item[data-fm-volume="${ofApp.name}"] .mat-tree__label`).textContent(), ofApp.shortName, 'the sidebar shows the short name too');
+    }
+    // The view Volumes: every volume by its whole name; kept in this browser.
+    await page.click('[data-fm-by-btn="volumes"]');
+    expectTrue(await page.locator('#fm-tree-volumes').isVisible() && await page.locator('#fm-tree-apps').isHidden(), 'the sidebar lists the volumes');
+    expectEqual(await page.locator('[data-fm-by="volumes"] [data-fm-place]').count(), list.length, 'every volume on the start');
+    if (ofApp) { expectEqual(await page.locator(`[data-fm-by="volumes"] [data-fm-open-volume="${ofApp.name}"] .mv-fm__placename`).innerText(), ofApp.name, 'by its whole name'); }
+    expectEqual(await crumbs(), ['Volumes'], 'the path says the view');
+    await page.reload({ waitUntil: 'networkidle' });
+    expectEqual(await page.locator('[data-fm-by-btn="volumes"]').getAttribute('aria-pressed'), 'true', 'the view is kept');
+    await page.click('[data-fm-by-btn="apps"]');
+    // The search of the start keeps the places that match.
+    await page.fill('[data-fm-search]', local);
+    expectTrue(await page.locator(`[data-fm-by="apps"] [data-fm-open-volume="${local}"]`).isVisible(), 'the volume matches');
+    expectEqual(await page.locator('[data-fm-by="apps"] [data-fm-place]:visible').count(), list.filter(r => r.name.includes(local) || r.shortName.includes(local)).length, 'only what matches');
+    await page.fill('[data-fm-search]', '');
+  });
+
+  await check('files: a volume opened from the start; its path; up, back and forward; a group of the view Apps', async () => {
+    await page.click(`[data-fm-by="apps"] [data-fm-open-volume="${local}"]`);
+    await shown();
+    expectTrue(page.url().includes('volume=' + local), 'the address says where');
+    expectTrue((await page.locator('[data-fm-empty-title]').innerText()).includes('empty'), 'a new volume is empty');
+    expectEqual(await crumbs(), ['Apps', 'MatOS', local], 'the path: the view, the group, the volume');
+    expectEqual(await page.locator(`#fm-tree-apps .mat-tree__item[data-fm-volume="${local}"]`).getAttribute('aria-selected'), 'true', 'the sidebar marks the volume');
+    await page.click('[data-menu-toggle="fm-more"]');
+    expectTrue(await page.locator('#fm-more [data-fm-act="bin"]').isVisible(), 'a volume of MatOS has a bin');
+    await page.keyboard.press('Escape');
+    await page.click('[data-fm-up]');
+    await page.waitForURL(/app=matos/);
+    expectTrue(await page.locator('[data-fm-group-section="matos"]').isVisible(), 'up from a volume: its group');
+    expectEqual(await page.locator('[data-fm-group-section]:visible').count(), 1, 'only that group');
+    await page.click('[data-fm-back]');
+    await page.waitForURL(u => u.search.includes('volume=' + local));
+    await shown();
+    expectEqual(await crumbs(), ['Apps', 'MatOS', local], 'back: the volume again');
+    await page.click('[data-fm-forward]');
+    await page.waitForURL(/app=matos/);
+    await page.click('[data-fm-home]');
+    await page.waitForURL(u => u.pathname === '/Files' && !u.search);
+    expectTrue(await page.locator('[data-fm-start]').isVisible(), 'Start');
     await page.goto(filesOf(local));
     await shown();
-    expectTrue((await page.locator('[data-fm-empty-title]').innerText()).includes('empty'), 'a new volume is empty');
-    expectEqual(await page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${local}"]`).count(), 1, 'the volume is in the tree');
-    expectTrue((await page.locator('[data-fm-crumbs]').innerText()).includes(local), 'the path starts at the volume');
-    expectTrue(await page.locator('[data-fm-bin]').isVisible(), 'a volume of MatOS has a bin');
   });
 
   await check('files: a new folder, an upload in parts with its progress, the list and the tiles', async () => {
@@ -1550,6 +1626,54 @@ async function volumes(page) {
     await page.click('[data-fm-view="grid"]');
     await page.waitForFunction(() => { const i = document.querySelector('.mv-fm__tile img'); return i && i.complete && i.naturalWidth === 1; });
     await page.click('[data-fm-view="list"]');
+  });
+
+  await check('files: the columns sort, a folder made a favourite, the recent folders on the start', async () => {
+    const names = async () => (await page.locator('[data-fm-item] .mv-fm__label').allInnerTexts());
+    await page.click('[data-fm-sortby="size"]');
+    expectEqual(await names(), ['hello.txt', 'dot.png', 'big.bin'], 'by size, the smallest first');
+    expectEqual(await page.locator('th[aria-sort="ascending"] [data-fm-sortby="size"]').count(), 1, 'the column says how it sorts');
+    await page.click('[data-fm-sortby="size"]');
+    expectEqual(await names(), ['big.bin', 'dot.png', 'hello.txt'], 'a second click turns it round');
+    await page.click('[data-fm-sortby="name"]');
+    expectEqual(await names(), ['big.bin', 'dot.png', 'hello.txt'], 'by name');
+    // The icons (and a phone, where the headings are hidden) sort through the menu of the toolbar.
+    await page.click('[data-fm-view="grid"]');
+    const sortMenu = async sel => { await page.click('[data-menu-toggle="fm-more"]'); await page.click('#fm-more ' + sel); };
+    await sortMenu('[data-fm-sort-key="size"]');
+    expectEqual(await names(), ['hello.txt', 'dot.png', 'big.bin'], 'the icons by size from the menu');
+    await sortMenu('[data-fm-sort-desc]');
+    expectEqual(await names(), ['big.bin', 'dot.png', 'hello.txt'], 'Descending from the menu');
+    await page.click('[data-menu-toggle="fm-more"]');
+    expectEqual(await page.locator('#fm-more [data-fm-sort-key="size"]').getAttribute('aria-checked'), 'true', 'the menu says how it sorts');
+    expectEqual(await page.locator('#fm-more [data-fm-sort-desc]').getAttribute('aria-checked'), 'true', 'and which way');
+    await page.click('#fm-more [data-fm-sort-desc]');
+    await sortMenu('[data-fm-sort-key="name"]');
+    await page.click('[data-fm-view="list"]');
+    // Copy to: every volume says whose it is (two apps may each have a "data").
+    await row('dot.png').click({ button: 'right' });
+    await page.locator('[data-fm-menu] [data-fm-act="copy"]').click();
+    await page.locator(`#fm-target[open] .mat-tree__item[data-fm-volume="${local}"]`).waitFor();
+    expectEqual((await page.locator(`#fm-target .mat-tree__item[data-fm-volume="${local}"] > .mat-tree__row .mat-tree__label`).innerText()).trim(), `MatOS › ${local}`, 'the target names its app');
+    const targets = await page.locator('#fm-target .mat-tree > .mat-tree__item > .mat-tree__row .mat-tree__label').allInnerTexts();
+    expectEqual(new Set(targets).size, targets.length, 'no two targets read the same: ' + targets.join(', '));
+    await page.locator('#fm-target [data-dialog-close]').first().click();
+    // docs as a favourite, through the menu of the folder above it
+    await page.click('[data-fm-up]');
+    await shown();
+    await row('docs').click({ button: 'right' });
+    await page.locator('[data-fm-menu] [data-fm-act="fav"]').click();
+    const fav = page.locator('[data-fm-favs] [data-fm-fav]', { hasText: 'docs' });
+    expectEqual(await fav.count(), 1, 'docs is in the favourites');
+    await page.goto(BASE + '/Files', { waitUntil: 'networkidle' });
+    expectTrue(await page.locator('[data-fm-recent] [data-fm-open-path="docs"]').isVisible(), 'docs is a recent folder on the start');
+    await fav.click();
+    await page.waitForURL(/path=docs/);
+    await shown();
+    expectEqual(await fav.getAttribute('aria-current'), 'page', 'the favourite marks where you are');
+    await fav.click({ button: 'right' });
+    await page.locator('[data-fm-menu-place] [data-fm-act="unfav"]').click();
+    expectEqual(await page.locator('[data-fm-favs] [data-fm-fav]').count(), 0, 'removed from the favourites');
   });
 
   await check('files: the preview of a text and a picture, served safely, and a part of a file', async () => {
@@ -1599,7 +1723,7 @@ async function volumes(page) {
     await row('greeting (2).txt').click();
     await page.keyboard.press('Delete');
     await page.waitForFunction(() => ![...document.querySelectorAll('.mv-fm__label')].some(l => l.textContent === 'greeting (2).txt'), null, { timeout: 30000 });
-    await page.click('[data-fm-bin]');
+    await openBin();
     await page.waitForFunction(() => document.querySelector('[data-fm-status]').textContent.startsWith('In the bin'), null, { timeout: 30000 });
     expectEqual(await page.locator('[data-fm-item]').count(), 1, 'it is in the bin');
     await page.locator('[data-fm-item]').first().click();
@@ -1613,7 +1737,7 @@ async function volumes(page) {
     await row('greeting (2).txt').click();
     await page.keyboard.press('Delete');
     await page.waitForFunction(() => ![...document.querySelectorAll('.mv-fm__label')].some(l => l.textContent === 'greeting (2).txt'), null, { timeout: 30000 });
-    await page.click('[data-fm-bin]');
+    await openBin();
     await page.waitForFunction(() => document.querySelector('[data-fm-status]').textContent.startsWith('In the bin'), null, { timeout: 30000 });
     await page.click('[data-fm-act="emptybin"]');
     expectEqual(await page.locator('dialog.mat-dialog[open]').count(), 1, 'emptying asks first');
@@ -1631,14 +1755,14 @@ async function volumes(page) {
     await Promise.all([page.waitForURL(u => u.pathname === '/Volumes'), page.click('form.mat-form button[type=submit]:not([formnovalidate]):not([formaction*="Test"])')]);
     await page.goto(filesOf(local, 'docs'));
     await shown();
-    await row('dot.png').dragTo(page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${other}"][data-fm-path=""] > .mat-tree__row`));
+    await row('dot.png').dragTo(page.locator(`#fm-tree-apps .mat-tree__item[data-fm-volume="${other}"][data-fm-path=""] > .mat-tree__row`));
     let copied = await api(`/api/files/list?volume=${other}&path=`);
     for (let i = 0; i < 60 && !copied.entries.some(e => e.name === 'dot.png'); i++) { await page.waitForTimeout(1000); copied = await api(`/api/files/list?volume=${other}&path=`); }
     expectTrue(copied.entries.some(e => e.name === 'dot.png'), 'the copy is in the other volume');
     expectEqual((await api(`/api/files/list?volume=${local}&path=docs`)).entries.filter(e => e.name === 'dot.png').length, 1, 'and the picture is still here');
     await row('greeting.txt').click();
     await page.keyboard.press('Control+x');
-    await page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${local}"][data-fm-path=""] > .mat-tree__row`).click();
+    await page.locator(`#fm-tree-apps .mat-tree__item[data-fm-volume="${local}"][data-fm-path=""] > .mat-tree__row`).click();
     await shown();
     await page.locator('[data-fm-drop]').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('Control+v');
@@ -1683,7 +1807,7 @@ async function volumes(page) {
   await check('volumes: the pages of the volumes and the file manager at 390 px and in dark mode', async () => {
     for (const [width, theme] of [[390, 'light'], [1360, 'dark']]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const url of [BASE + '/Volumes', filesOf(local, 'docs'), `${BASE}/Volumes/Details?name=${local}`, `${BASE}/Volumes/Assign?name=${local}`, `${BASE}/Volumes/Edit?name=${local}`]) {
+      for (const url of [BASE + '/Volumes', BASE + '/Files', filesOf(local, 'docs'), `${BASE}/Volumes/Details?name=${local}`, `${BASE}/Volumes/Assign?name=${local}`, `${BASE}/Volumes/Edit?name=${local}`]) {
         await page.goto(url, { waitUntil: 'networkidle' });
         await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
         expectEqual(await page.locator('h1').count(), 1, url + ' h1');
@@ -1693,10 +1817,20 @@ async function volumes(page) {
       }
     }
 
+    // On a phone Files is one column: the places slide in behind their button and go again when one is chosen.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(BASE + '/Files', { waitUntil: 'networkidle' });
+    expectTrue(!(await page.locator('#fm-side').isVisible()), 'the places are folded away');
+    await page.click('[data-fm-side]');
+    await page.locator('#fm-side').waitFor({ state: 'visible' });
+    await page.locator(`#fm-tree-apps .mat-tree__item[data-fm-group="matos"] > .mat-tree__row`).click();
+    await page.waitForURL(/app=matos/);
+    await page.waitForFunction(() => !document.querySelector('.mv-fm').classList.contains('is-side-open'));
+    expectTrue(await page.locator(`[data-fm-group-section="matos"] [data-fm-open-volume="${local}"]`).isVisible(), 'the group, one column');
     await page.setViewportSize({ width: 1360, height: 900 });
   });
 
-  const smb = (process.env.MATOS_E2E_SMB || '').split(':');
+  const smb =(process.env.MATOS_E2E_SMB || '').split(':');
   if (smb.length === 4) {
     const share = 'e2e-smb';
     await check('volumes: an SMB share is tested before it is saved, its password never comes back', async () => {
@@ -2377,6 +2511,162 @@ async function mcp(page) {
   });
 }
 
+// The log (docs/ARCHITECTURE.md "Logging"): a failed sign-in, an access token made and revoked are in the audit log with who did them, never their secrets;
+// the filters of the log (level, area, a request), a line opened in full, the download as text and JSON lines, the settings saved and put back, the log of an
+// app on its page; light, dark and on a phone. MATOS_E2E_ONLY=logs runs only that section.
+async function logs(browser, page, signedIn, modes) {
+  const stamp = Date.now();
+  const wrongName = `e2e-logs-${stamp}@example.com`;
+  const wrongPassword = `WrongPass-${stamp}-x`;
+  const tokenName = `e2e logs ${stamp}`;
+  let secret = null;
+  const downloadOf = async url => {
+    const response = await page.request.get(BASE + url);
+    expectEqual(response.status(), 200, 'the download ' + url);
+    return { type: response.headers()['content-type'] || '', disposition: response.headers()['content-disposition'] || '', text: await response.text() };
+  };
+
+  await check('logs: a failed sign-in is in the audit log with the name tried, never the password', async () => {
+    const ctx = await browser.newContext();
+    const other = await ctx.newPage();
+    await other.goto(BASE + '/Account/Login?local=1');
+    await other.fill('#Input_Username', wrongName);
+    await other.fill('#Input_Password', wrongPassword);
+    await Promise.all([other.waitForLoadState('load'), other.click('button[type=submit]')]);
+    expectTrue(other.url().includes('/Account/Login'), 'the sign-in is refused');
+    await ctx.close();
+
+    await page.goto(BASE + '/Settings/Logs?view=audit&q=' + encodeURIComponent(wrongName));
+    const row = page.locator('tr[data-action="signin.failed"]', { hasText: wrongName });
+    expectEqual(await row.count(), 1, 'the failed sign-in is listed');
+    expectTrue((await row.innerText()).includes('Failed'), 'as failed');
+    const audit = await downloadOf(`/Settings/Logs?handler=Download&view=audit&q=${encodeURIComponent(wrongName)}&format=txt`);
+    expectTrue(audit.text.includes('signin.failed ' + wrongName), 'the download names it: ' + audit.text.slice(0, 200));
+    for (const view of ['', 'view=audit&']) {
+      const found = await downloadOf(`/Settings/Logs?handler=Download&${view}q=${encodeURIComponent(wrongPassword)}&format=txt`);
+      expectEqual(found.text.trim(), '', 'the password is nowhere in ' + (view || 'the log'));
+    }
+  });
+
+  await check('logs: an access token made and revoked is in the audit log, its secret is nowhere', async () => {
+    await page.goto(BASE + '/Account/TokenAdd');
+    await page.fill('#Name', tokenName);
+    await page.selectOption('#Days', '7');
+    await Promise.all([page.waitForLoadState('load'), page.click('form.mat-form button[type=submit]')]);
+    await page.locator('pre.mat-code').first().waitFor();
+    secret = (await page.locator('pre.mat-code').first().innerText()).trim();
+    await page.goto(BASE + '/Account/Tokens?q=' + encodeURIComponent(tokenName));
+    await page.locator('table.mat-table tbody tr', { hasText: tokenName }).locator('button[aria-label^="Revoke"]').click();
+    await page.locator('dialog.mat-dialog[open] .mat-btn--danger').click();
+    await page.waitForLoadState('networkidle');
+
+    await page.goto(BASE + '/Settings/Logs?view=audit&kind=token');
+    expectTrue(await page.locator('tr[data-action="token.create"]', { hasText: tokenName }).count() >= 1, 'the token made is listed with its name');
+    expectTrue(await page.locator('tr[data-action="token.revoke"]').count() >= 1, 'the revoke is listed');
+    const whoCell = await page.locator('tr[data-action="token.create"]', { hasText: tokenName }).first().locator('td[data-label="Who"]').innerText();
+    expectEqual(whoCell.trim(), USER, 'who made it');
+    for (const view of ['', 'view=audit&']) {
+      const found = await downloadOf(`/Settings/Logs?handler=Download&${view}q=${encodeURIComponent(secret.slice(4, 20))}&format=txt`);
+      expectEqual(found.text.trim(), '', 'the secret is nowhere in ' + (view || 'the log'));
+    }
+  });
+
+  await check('logs: the filters of the log: a level, the calls to the engines, the lines of one request', async () => {
+    // A page that asks MatDock, so there is a call to show.
+    await page.goto(BASE + '/Settings/Engines', { waitUntil: 'networkidle' });
+    await page.goto(BASE + '/Settings/Logs?level=Warning');
+    const levels = await page.locator('tr[data-log-line] td[data-label="Level"]').allInnerTexts();
+    expectTrue(levels.every(l => ['Warning', 'Error', 'Critical'].includes(l.trim())), 'only warnings and errors: ' + levels.join(', '));
+    await page.goto(BASE + '/Settings/Logs?area=web&q=' + encodeURIComponent('/Account/TokenAdd'));
+    const line = page.locator('tr[data-log-line]').first();
+    expectTrue(await line.count() === 1, 'the request of the token is in the log');
+    expectTrue((await line.innerText()).includes('answered'), 'with its status');
+    await page.goto(BASE + '/Settings/Logs?area=http');
+    const calls = await page.locator('tr[data-log-line]').count();
+    if (calls > 0) {
+      const first = await page.locator('tr[data-log-line] td[data-label="Message"]').first().innerText();
+      expectTrue(/answered \d{3} in \d+ ms|failed after|cancelled after/.test(first), 'a call names its status and time: ' + first);
+      expectTrue(!first.includes('?'), 'never its query: ' + first);
+    }
+    // A line opened in full, then every line of its request.
+    await page.goto(BASE + '/Settings/Logs?area=web&q=' + encodeURIComponent('/Account/TokenAdd'));
+    await Promise.all([page.waitForURL(/\/Settings\/LogEntry/), page.locator('tr[data-log-line] td[data-label="Message"] a').first().click()]);
+    expectEqual(await page.locator('[data-log-entry]').count(), 1, 'the line in full');
+    await Promise.all([page.waitForURL(/request=/), page.click('a:has-text("All lines of this request")')]);
+    expectTrue(await page.locator('tr[data-log-line]').count() >= 1, 'the lines of the request');
+  });
+
+  await check('logs: the download as text and as JSON lines', async () => {
+    const text = await downloadOf('/Settings/Logs?handler=Download&area=web&format=txt');
+    expectTrue(text.type.startsWith('text/plain'), 'text: ' + text.type);
+    expectTrue(/attachment; filename=.?matos-log-/.test(text.disposition), 'a file: ' + text.disposition);
+    expectTrue(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}Z (TRACE|DEBUG|INFO |WARN |ERROR|CRIT ) web /m.test(text.text), 'lines of the web: ' + text.text.slice(0, 120));
+    const json = await downloadOf('/Settings/Logs?handler=Download&area=web&format=jsonl');
+    const lines = json.text.trim().split('\n');
+    expectTrue(lines.length >= 1, 'lines');
+    const first = JSON.parse(lines[0]);
+    expectEqual(first.area, 'web', 'the area of a line');
+    expectTrue(typeof first.message === 'string' && first.time, 'time and message');
+  });
+
+  await check('logs: the settings are saved, recorded and put back', async () => {
+    await page.goto(BASE + '/Settings/Logs?view=settings');
+    const before = { level: await page.inputValue('#Level'), keep: await page.inputValue('#KeepDays'), web: await page.inputValue('#area-web') };
+    await page.selectOption('#Level', 'Debug');
+    await page.fill('#KeepDays', '30');
+    await page.locator('[data-log-areas] > summary').click();
+    await page.selectOption('#area-web', 'Information');
+    await Promise.all([page.waitForURL(/view=settings/), page.click('form[data-log-settings] button[type=submit]')]);
+    expectEqual(await page.inputValue('#Level'), 'Debug', 'the level is kept');
+    expectEqual(await page.inputValue('#KeepDays'), '30', 'the days are kept');
+    expectEqual(await page.inputValue('#area-web'), 'Information', 'the level of an area is kept');
+    await page.goto(BASE + '/Settings/Logs?view=audit&kind=settings');
+    expectTrue(await page.locator('tr[data-action="settings.logs"]').count() >= 1, 'the change is in the audit log');
+    // Back as they were.
+    await page.goto(BASE + '/Settings/Logs?view=settings');
+    await page.selectOption('#Level', before.level);
+    await page.fill('#KeepDays', before.keep);
+    await page.locator('[data-log-areas] > summary').click();
+    await page.selectOption('#area-web', before.web);
+    await Promise.all([page.waitForURL(/view=settings/), page.click('form[data-log-settings] button[type=submit]')]);
+    expectEqual(await page.inputValue('#Level'), before.level, 'the level is back');
+  });
+
+  await check('logs: the page of an app shows what MatOS logged of it and who did what', async () => {
+    await page.goto(BASE + '/Apps');
+    const link = page.locator('a[href*="/Apps/Details?id="]').first();
+    expectTrue(await link.count() === 1, 'an installed app');
+    const id = new URL(await link.getAttribute('href'), BASE).searchParams.get('id');
+    await page.goto(BASE + `/Apps/Details?id=${id}&tab=logs`);
+    const section = page.locator('[data-app-activity]');
+    expectEqual(await section.count(), 1, 'the section of the log of MatOS');
+    const slug = await section.getAttribute('data-app-activity');
+    expectTrue(await section.locator(`a[href="/Settings/Logs?app=${slug}"]`).count() === 1, 'the way to its whole log');
+  });
+
+  for (const [mode, options] of modes) {
+    const { ctx, page: shown } = await signedIn(options);
+    await check(`logs (${mode}): the log, the audit log, the settings and a line fit and have no inline style`, async () => {
+      await shown.goto(BASE + '/Settings/Logs');
+      const id = await shown.locator('tr[data-log-line]').first().getAttribute('data-log-line');
+      await shown.goto(BASE + '/Settings/Logs?view=audit');
+      const audit = await shown.locator('tr[data-audit-entry]').first().getAttribute('data-audit-entry');
+      for (const url of ['/Settings/Logs', '/Settings/Logs?view=audit', '/Settings/Logs?view=settings', '/Settings/LogEntry?id=' + id, '/Settings/LogEntry?audit=' + audit]) {
+        const response = await shown.goto(BASE + url, { waitUntil: 'networkidle' });
+        expectEqual(response.status(), 200, url);
+        await shown.evaluate(t => document.documentElement.setAttribute('data-theme', t), mode === 'dark' ? 'dark' : 'light');
+        const wide = await shown.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expectTrue(wide <= 1, `${url} scrolls sideways by ${wide}px`);
+        expectEqual(await shown.locator('[style]').count(), 0, url + ' elements with an inline style');
+        if (process.env.MATOS_E2E_SHOTS) {
+          await shown.screenshot({ path: `${process.env.MATOS_E2E_SHOTS}/logs-${mode}-${url.replace(/[^a-z0-9]+/gi, '-')}.png`, fullPage: true });
+        }
+      }
+    });
+    await ctx.close();
+  }
+}
+
 // The notifications (docs/ARCHITECTURE.md "Notifications"): a test raised through the API shows in the bell and in the center, light, dark and on a phone;
 // read and clear; the rules page; notify refuses a call without its token; with MatSMTP a test mail is accepted by MatSMTP. It clears what it made.
 async function notifications(signedIn, modes) {
@@ -2485,6 +2775,87 @@ async function notifications(signedIn, modes) {
 // touched) show their progress, light, dark and on a phone; the Update of one app posts and its job appears (an app with nothing new: MATOS_E2E_UPDATE_APP
 // names it, else the first app that is up to date and no engine; the engine pulls, finds nothing newer and changes nothing); the page of an app shows its
 // updates and keeps its own choice (put back as it was).
+// The page of an app (docs/ARCHITECTURE.md "The page of an app"): its head (icon, name, state, the everyday buttons, the menu with Uninstall last), the
+// figures and cards of the Overview, every tab of an administrator, light, dark, on a phone and in a window of the home screen. It changes nothing.
+// MATOS_E2E_ONLY=apppage runs only this section; MATOS_E2E_SHOTS=<folder> keeps pictures.
+async function appPage(signedIn, modes) {
+  const shots = process.env.MATOS_E2E_SHOTS || '';
+  const shot = async (page, name) => { if (shots) { await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); } };
+  for (const [mode, options] of modes) {
+    const { ctx, page } = await signedIn(options);
+    let href = null;
+    await check(`the page of an app (${mode}): its head, the figures, the cards and the menu`, async () => {
+      await page.goto(BASE + '/Apps', { waitUntil: 'networkidle' });
+      const links = [...new Set(await page.locator('a[href^="/Apps/Details?id="]').evaluateAll(a => a.map(x => x.getAttribute('href'))))];
+      expectTrue(links.length > 0, 'an installed app');
+      // an app of the person's own (it can be uninstalled) shows the most; an engine will do
+      for (const link of links) {
+        await page.goto(BASE + link, { waitUntil: 'networkidle' });
+        href = href || link;
+        if (await page.locator('[data-app-uninstall]').count()) { href = link; break; }
+      }
+      await page.goto(BASE + href, { waitUntil: 'networkidle' });
+      expectEqual(await page.locator('h1').count(), 1, 'one h1');
+      expectTrue(await page.locator('.mv-apphero h1').isVisible(), 'the name in the head');
+      expectEqual(await page.locator('.mv-apphero .mat-pill').count(), 1, 'its state in the head');
+      const tabs = (await page.locator('.mat-tabs .mat-tab').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim());
+      for (const tab of ['Overview', 'Backups', 'Logs', 'Sharing', 'Compose']) { expectTrue(tabs.some(t => t.startsWith(tab)), `the tab ${tab}: ${tabs.join(', ')}`); }
+      expectTrue(await page.locator('[data-app-glance] .mv-stat').count() >= 2, 'the figures at a glance');
+      expectTrue(await page.locator('#app-about').isVisible(), 'the card About this app');
+      expectTrue(await page.locator('#app-containers').isVisible(), 'the card Containers');
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expectTrue(wide <= 1, `it scrolls sideways by ${wide}px`);
+      expectEqual(await page.locator('[style]').count(), 0, 'elements with an inline style');
+      await shot(page, `app-page-${mode}`);
+      // the menu: what is not everyday, Uninstall last and apart
+      await page.click('[data-menu-toggle="app-more"]');
+      const menu = page.locator('#app-more');
+      expectTrue(await menu.isVisible(), 'the menu opens');
+      expectTrue(await menu.locator('a[href^="/Apps/Share?id="]').isVisible(), 'Share a link');
+      if (await menu.locator('[data-app-uninstall]').count()) {
+        expectEqual(await menu.locator('.mat-menu__item').last().getAttribute('data-app-uninstall'), '', 'Uninstall is the last entry');
+        expectEqual(await menu.locator('.mat-menu__sep + [data-app-uninstall]').count(), 1, 'apart from the rest');
+      }
+      if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/app-page-menu-${mode}.png` }); }
+      await page.keyboard.press('Escape');
+      expectTrue(!(await menu.isVisible()), 'Escape closes it');
+    });
+    if (!href) { await ctx.close(); continue; }
+    await check(`the page of an app (${mode}): every tab opens as itself`, async () => {
+      const wanted = { updates: '#app-updates', backups: 'main .mat-table, main .mat-empty', logs: '[data-app-logs] pre.mv-log', sharing: 'main .mat-table, main .mat-empty', files: 'main .mat-card' };
+      for (const [tab, selector] of Object.entries(wanted)) {
+        const response = await page.goto(BASE + href + '&tab=' + tab, { waitUntil: 'networkidle' });
+        expectEqual(response.status(), 200, tab + ' status');
+        const active = await page.locator('.mat-tabs .mat-tab.is-active, .mat-tabs .mat-tab[aria-current="page"]').first().getAttribute('href');
+        expectEqual(new URL(BASE + active).searchParams.get('tab'), tab, tab + ' is the active tab');
+        expectTrue(await page.locator(selector).first().isVisible(), tab + ': ' + selector);
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expectTrue(wide <= 1, `${tab} scrolls sideways by ${wide}px`);
+        await shot(page, `app-page-${tab}-${mode}`);
+      }
+      // the figure of the updates leads to its tab
+      await page.goto(BASE + href, { waitUntil: 'networkidle' });
+      await Promise.all([page.waitForURL(/tab=updates/), page.click('[data-app-glance-updates]')]);
+    });
+    if (mode !== 'phone') {
+      await check(`the page of an app (${mode}) in a window of the home screen: its head, the tabs a segmented control`, async () => {
+        await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+        await page.evaluate(h => { location.hash = '#' + h; }, href);
+        const frame = page.frameLocator('.os-window.is-active .os-window__frame');
+        await frame.locator('.mv-apphero h1').waitFor({ timeout: 15000 });
+        expectTrue(/mv-in-window/.test(await frame.locator('html').getAttribute('class') || ''), 'the page knows it is in the window');
+        // a segmented control: the tabs in a tray of their own with rounded corners (a flex item, so its display reads flex)
+        const tray = await frame.locator('.mat-tabs').evaluate(t => ({ pad: getComputedStyle(t).paddingTop, radius: parseFloat(getComputedStyle(t).borderTopLeftRadius) }));
+        expectTrue(tray.pad === '3px' && tray.radius > 0, 'the tabs are a segmented control: ' + JSON.stringify(tray));
+        const wide = await frame.locator('html').evaluate(h => h.scrollWidth - h.clientWidth);
+        expectTrue(wide <= 1, `the window scrolls sideways by ${wide}px`);
+        if (shots) { await page.waitForTimeout(600); await page.screenshot({ path: `${shots}/app-page-window-${mode}.png` }); }
+      });
+    }
+    await ctx.close();
+  }
+}
+
 async function appUpdates(signedIn, modes) {
   const shots = process.env.MATOS_E2E_SHOTS || '';
   const shot = async (page, name) => { if (shots) { await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); } };
@@ -2924,6 +3295,45 @@ async function homeMenuDockFolders(page, signedIn) {
     expectTrue(!(await about.isVisible()), 'Escape closes it');
   });
 
+  await check('the classic view: Classic view in the menu of MatOS opens the page of the window in front with the menu on the left, the house goes back to the home screen and its windows', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    await page.reload({ waitUntil: 'networkidle' });
+    const classic = page.locator('#os-brand-menu [data-os-classic]');
+    await page.click('.os-status__brand');
+    expectTrue(await classic.isVisible(), 'Classic view in the menu of MatOS');
+    expectEqual(await classic.getAttribute('href'), '/Apps', 'without a window: Apps');
+    await page.keyboard.press('Escape');
+
+    // a window in front: its page, in this tab with the menu of the toolkit
+    await page.click('.os-status__brand');
+    await page.hover('#os-brand-menu [data-os-sub]');
+    await page.locator('#os-settings-menu [data-window="/Settings/Engines"]').click();
+    await page.waitForFunction(() => {
+      const f = document.querySelector('.os-window iframe');
+      try { return !!f && f.contentWindow.location.pathname === '/Settings/Engines' && f.contentDocument.readyState === 'complete'; } catch (e) { return false; }
+    });
+    const inWindow = page.frameLocator('.os-window iframe').first();
+    expectTrue(!(await inWindow.locator('[data-view-home]').isVisible()), 'in a window no house: the header bar is hidden there');
+    await page.click('.os-status__brand');
+    expectEqual(await classic.getAttribute('href'), '/Settings/Engines', 'the page of the window in front');
+    await Promise.all([page.waitForURL(u => new URL(u).pathname === '/Settings/Engines'), classic.click()]);
+    expectTrue(await page.locator('.mat-nav').isVisible(), 'the menu of the toolkit on the left');
+    expectEqual((await page.locator('.mat-nav__item--sub.is-active').innerText()).trim(), 'Engines', 'on the same page');
+    expectEqual((await page.locator('.mat-nav a.mat-nav__item[href="/"]').first().innerText()).trim(), 'Home screen', 'Home screen, the first entry of its menu');
+    const house = page.locator('.mat-topbar [data-view-home]');
+    expectTrue(await house.isVisible(), 'the house in the header bar');
+    expectEqual(await house.getAttribute('aria-label'), 'Home screen', 'named Home screen');
+
+    // back: the home screen with the window of before
+    await Promise.all([page.waitForURL(u => new URL(u).pathname === '/'), house.click()]);
+    await page.waitForFunction(() => document.querySelectorAll('.os-window').length === 1 && location.hash === '#/Settings/Engines');
+    expectEqual(await page.locator('.mat-nav').count(), 0, 'the home screen again, without the menu of the toolkit');
+    await page.click('.os-status__brand');
+    await page.click('#os-brand-menu [data-os-do="close-all"]');
+    await page.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+  });
+
   await check('the dock: an app kept there by its menu and by a drag, moved, dragged out, reset; the taskbar follows; the account keeps it', async () => {
     await page.goto(BASE + '/', { waitUntil: 'networkidle' });
     await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
@@ -2942,27 +3352,27 @@ async function homeMenuDockFolders(page, signedIn) {
     expectEqual(await dockKeys(), asItComes.concat(['s:people']), 'the account keeps the dock');
     expectEqual(await page.locator('[data-os-pages][data-os-default]').count(), 1, 'the pages are still as they come');
 
-    // Volumes dragged from the screen to the place before Apps: kept there, and still on the screen
+    // Files dragged from the screen to the place before Apps: kept there, and still on the screen
     put = saved();
-    await dragTo(() => center('.os-page [data-home-key="s:volumes"] .os-app__icon'), () => center('[data-os-dock] > [data-dock-key="s:apps"]', 'left'));
+    await dragTo(() => center('.os-page [data-home-key="s:files"] .os-app__icon'), () => center('[data-os-dock] > [data-dock-key="s:apps"]', 'left'));
     expectEqual(await page.locator('.os-dock__slot').count(), 1, 'a gap opens in the dock');
     await page.mouse.up();
     await put;
-    expectEqual(await dockKeys(), ['s:store', 's:volumes', 's:apps', 's:backups', 's:settings', 's:people'], 'Volumes kept before Apps');
-    expectEqual(await page.locator('.os-page [data-home-key="s:volumes"]').count(), 1, 'and still on the screen');
+    expectEqual(await dockKeys(), ['s:store', 's:files', 's:apps', 's:backups', 's:settings', 's:people'], 'Files kept before Apps');
+    expectEqual(await page.locator('.os-page [data-home-key="s:files"]').count(), 1, 'and still on the screen');
     expectEqual(await page.locator('.os-window').count(), 0, 'the drag opened nothing');
 
-    // People moved to the front of the dock, Volumes dragged up and away
+    // People moved to the front of the dock, Files dragged up and away
     put = saved();
     await dragTo(() => center('[data-os-dock] > [data-dock-key="s:people"]'), () => center('[data-os-dock] > [data-dock-key="s:store"]', 'left'));
     await page.mouse.up();
     await put;
     expectEqual((await dockKeys())[0], 's:people', 'People first');
     put = saved();
-    await dragTo(() => center('[data-os-dock] > [data-dock-key="s:volumes"]'), async () => { const b = await page.locator('.os-dock').boundingBox(); return { x: b.x + b.width / 2, y: b.y - 180 }; });
+    await dragTo(() => center('[data-os-dock] > [data-dock-key="s:files"]'), async () => { const b = await page.locator('.os-dock').boundingBox(); return { x: b.x + b.width / 2, y: b.y - 180 }; });
     await page.mouse.up();
     await put;
-    expectEqual(await dockKeys(), ['s:people', 's:store', 's:apps', 's:backups', 's:settings'], 'Volumes left the dock');
+    expectEqual(await dockKeys(), ['s:people', 's:store', 's:apps', 's:backups', 's:settings'], 'Files left the dock');
 
     // the taskbar: a window of an app kept in the dock has its dot there; taken out of the dock, the window gets an icon of its own
     await page.click('[data-os-dock] > [data-dock-key="s:people"]');
@@ -2999,7 +3409,7 @@ async function homeMenuDockFolders(page, signedIn) {
   await check('folders: an app dropped on another makes one, named at once; apps dragged in and out; renamed; an empty one deleted; the account keeps them', async () => {
     await page.goto(BASE + '/', { waitUntil: 'networkidle' });
     await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
-    expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: await token() }, data: { pages: [['s:jobs', 's:tasks', 's:volumes', 's:people']] } })).status(), 204, 'four apps first');
+    expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: await token() }, data: { pages: [['s:jobs', 's:tasks', 's:files', 's:people']] } })).status(), 204, 'four apps first');
     await page.reload({ waitUntil: 'networkidle' });
     const panel = () => page.locator('.os-folder[data-folder-key]:not([hidden])');
     const inFolder = () => panel().locator('[data-folder-grid] > [data-home-key]').evaluateAll(els => els.map(e => e.getAttribute('data-home-key')));
@@ -3023,19 +3433,19 @@ async function homeMenuDockFolders(page, signedIn) {
     expectEqual(await tile.locator('.os-folderbtn__icon > *').count(), 2, 'and the small icons of the two');
     expectEqual(await page.locator('.os-page [data-home-key="s:jobs"], .os-page [data-home-key="s:tasks"]').count(), 0, 'they left the page');
 
-    // Volumes dropped on the folder goes in; dragged out of the open folder it is on the page again
+    // Files dropped on the folder goes in; dragged out of the open folder it is on the page again
     put = saved();
-    await dragTo(() => center('.os-page [data-home-key="s:volumes"] .os-app__icon'), () => center('.os-page .os-folderbtn[data-home-key^="f:"]:not([data-home-key="f:system"]) .os-app__icon'));
+    await dragTo(() => center('.os-page [data-home-key="s:files"] .os-app__icon'), () => center('.os-page .os-folderbtn[data-home-key^="f:"]:not([data-home-key="f:system"]) .os-app__icon'));
     await page.mouse.up();
     await put;
     await tile.click();
-    expectEqual(await inFolder(), ['s:jobs', 's:tasks', 's:volumes'], 'Volumes went in');
+    expectEqual(await inFolder(), ['s:jobs', 's:tasks', 's:files'], 'Files went in');
     put = saved();
-    await dragTo(() => center('.os-folder:not([hidden]) [data-home-key="s:volumes"] .os-app__icon'), async () => ({ x: 120, y: 820 }));
+    await dragTo(() => center('.os-folder:not([hidden]) [data-home-key="s:files"] .os-app__icon'), async () => ({ x: 120, y: 820 }));
     expectEqual(await panel().count(), 0, 'out of the panel the folder closes');
     await page.mouse.up();
     await put;
-    expectEqual(await page.locator('.os-page [data-home-key="s:volumes"]').count(), 1, 'Volumes is on the page again');
+    expectEqual(await page.locator('.os-page [data-home-key="s:files"]').count(), 1, 'Files is on the page again');
 
     // renamed by a click on its name; kept after a reload
     await tile.click();
@@ -3246,7 +3656,7 @@ async function homeMenuDockFolders(page, signedIn) {
       const { ctx, page: p } = await signedIn(options);
       await p.goto(BASE + '/', { waitUntil: 'networkidle' });
       const t = await p.locator('input[name="__RequestVerificationToken"]').first().inputValue();
-      await p.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: t }, data: { pages: [['f:e2e', 's:jobs']], dock: ['s:apps', 's:people'], folders: [{ key: 'f:e2e', name: 'E2E', items: ['s:tasks', 's:volumes'] }] } });
+      await p.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: t }, data: { pages: [['f:e2e', 's:jobs']], dock: ['s:apps', 's:people'], folders: [{ key: 'f:e2e', name: 'E2E', items: ['s:tasks', 's:files'] }] } });
       await p.reload({ waitUntil: 'networkidle' });
       if (mode === 'dark') { await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark')); }
       // (a phone: the app MatOS first, put there because the dock of the person lacks it)
@@ -3274,6 +3684,7 @@ async function homeMenuDockFolders(page, signedIn) {
       const brandMenu = phone ? panel.locator('[data-os-center-sheet]') : p.locator('#os-brand-menu');
       expectTrue(await brandMenu.isVisible(), mode + ': the menu of MatOS');
       expectTrue(await inside(brandMenu), mode + ': the menu is on the screen');
+      expectEqual(await entry('[data-os-classic]').getAttribute('href'), '/Apps', mode + ': Classic view, without a window to Apps');
       if (phone) {
         expectTrue(await panel.locator('.os-menu__label', { hasText: 'Settings' }).isVisible(), mode + ': the settings in the panel');
         await panel.locator('.os-center__list [data-window="/Settings/Engines"]').click();
@@ -3319,7 +3730,7 @@ async function homeMenuDockFolders(page, signedIn) {
     expectEqual(await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-os-drawer-find')), true, 'the focus is in its search');
     const keys = await inDrawer();
     expectEqual(new Set(keys).size, keys.length, 'every app once');
-    for (const key of ['s:jobs', 's:tasks', 's:people', 's:store', 's:settings', 's:volumes']) { expectTrue(keys.includes(key), key + ' is in it'); }
+    for (const key of ['s:jobs', 's:tasks', 's:people', 's:store', 's:settings', 's:files']) { expectTrue(keys.includes(key), key + ' is in it'); }
     const engines = await page.locator('#os-folder-system .os-app[href^="/Engines?id="]').count();
     expectEqual(await drawer.locator('.os-drawer__grid > .os-app[href^="/Engines?id="]').count(), engines, 'the engines of System');
     const all = await page.evaluate(() => [...document.querySelectorAll('.os-page > [data-home-key], [data-folder-grid] > [data-home-key], [data-os-hidden] > [data-home-key], [data-os-spare] > [data-home-key]')]
@@ -3687,14 +4098,14 @@ async function homeLoading(signedIn) {
   await check('a window that loads: its icon in a ring while it opens, a thin bar while a page in it loads, "still loading" after a while, a page that cannot load says so; an icon clicked bounces', async () => {
     const { ctx, page: p } = await signedIn({ viewport: { width: 1360, height: 900 } });
     const wait = ms => new Promise(r => setTimeout(r, ms));
-    // the documents of the frames: /Jobs and /Users slowed, /Tasks refused until it is allowed again, /Volumes slower than the hint
+    // the documents of the frames: /Jobs and /Users slowed, /Tasks refused until it is allowed again, /Files slower than the hint
     let refuse = true;
-    await ctx.route(/\/(Jobs|Users|Tasks|Volumes)(\?|$)/, async route => {
+    await ctx.route(/\/(Jobs|Users|Tasks|Files)(\?|$)/, async route => {
       const r = route.request();
       if (r.resourceType() !== 'document' || r.frame() === p.mainFrame()) { return route.continue(); }
       const path = new URL(r.url()).pathname;
       if (path === '/Tasks' && refuse) { return route.abort('connectionrefused'); }
-      await wait(path === '/Volumes' ? 11500 : 1800);
+      await wait(path === '/Files' ? 11500 : 1800);
       return route.continue().catch(() => {});
     });
     try {
@@ -3733,7 +4144,7 @@ async function homeLoading(signedIn) {
       await p.locator('.os-window.is-active .os-lights [data-win-close]').click();
 
       // a page that takes long: "still loading" with Reload and Open in a new tab, gone once it is there
-      await p.locator('.os-page [data-home-key="s:volumes"]').click();
+      await p.locator('.os-page [data-home-key="s:files"]').click();
       await p.locator('.os-window.is-active [data-win-loading].is-slow').waitFor({ timeout: 12000 });
       expectTrue(/still loading/i.test(await p.locator('.os-window.is-active [data-win-loading-text]').innerText()), 'still loading');
       expectEqual(await p.locator('.os-window.is-active [data-win-loading-actions] button').count(), 2, 'Reload and Open in a new tab');
@@ -4133,7 +4544,7 @@ async function homeAppMenus(page, signedIn) {
     await bar().filter({ hasText: 'View' }).click();
     expectTrue(await barMenu.isVisible(), 'View opens under its name');
     expectEqual(await barMenu.locator('[aria-checked="true"]').innerText(), 'General', 'View checks General');
-    expectEqual(await barMenu.locator('[role=menuitemcheckbox]').count(), 7, 'the seven parts of the settings (General, Address, Engines, Nodes, Store, Updates, System)');
+    expectEqual(await barMenu.locator('[role=menuitemcheckbox]').count(), 8, 'the eight parts of the settings (General, Address, Engines, Nodes, Store, Updates, System, Logs)');
     await barMenu.locator('.os-menu__item', { hasText: 'Address' }).click();
     await page.waitForFunction(() => location.hash === '#/Settings/Address');
     await page.waitForFunction(() => [...document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]')].map(b => b.textContent).join() === 'Settings,View,Help', null, { timeout: 15000 });
@@ -4344,20 +4755,29 @@ async function cloud(browser, page) {
   }
 }
 
-// The App Builder (docs/ARCHITECTURE.md "The App Builder"): its pages light, dark and on a phone, the tile in the folder System; with MATOS_E2E_AI_STUB (the catalog
-// id of the stub of builder-stub/, which plays MatAi) an app described, written (a refused answer fixed by the AI), built, reviewed, installed and answering, changed
-// into version 2 with its diff and the update, version 1 taken back, backed up and removed, then the stub removed. MATOS_E2E_ONLY=builder runs only that section.
+// The App Builder (docs/ARCHITECTURE.md "The App Builder"): its pages light, dark and on a phone, the app of the home screen; with MATOS_E2E_AI_STUB (the catalog id
+// of the stub of builder-stub/, which plays MatAi) the whole of it: a template fills the form, the app is planned with the AI first (the plan streamed live, its
+// question answered), written (a refused answer and a failed smoke test fixed by the AI), tried, reviewed with its options and installed; a question answered with a
+// suggestion that builds version 2 (the AI remembers the conversation); the settings (a name of the person's, the model, new versions wait), version 3 waiting and
+// applied, the options deployed, the files and the zip, two versions compared, a slow answer stopped, the workspace light, dark, on a phone and in a window of the
+// home screen; version 1 taken back, backed up and removed, then the stub removed. MATOS_E2E_ONLY=builder runs only that section.
 async function builder(page, signedIn, modes) {
   for (const [mode, options] of modes) {
     const { ctx, page: p } = await signedIn(options);
-    await check(`builder: the list and the form load (${mode}), one h1, no sideways scroll`, async () => {
-      for (const url of ['/Builder', '/Builder/New']) {
+    await check(`builder: the list, the form and a template load (${mode}), one h1, no sideways scroll`, async () => {
+      for (const url of ['/Builder', '/Builder/New', '/Builder/New?template=recipes']) {
         const response = await p.goto(BASE + url, { waitUntil: 'networkidle' });
         expectEqual(response.status(), 200, url + ' status');
         expectEqual(await p.locator('h1').count(), 1, url + ' h1');
         const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expectTrue(wide <= 1, `${url} scrolls sideways by ${wide}px`);
         expectEqual(await p.locator('[style]').count(), 0, url + ' inline styles');
+        if (process.env.MATOS_E2E_SHOTS && url.includes('template')) {
+          const size = p.viewportSize();
+          await p.setViewportSize({ width: size.width, height: 2000 });
+          await p.screenshot({ path: require('path').join(process.env.MATOS_E2E_SHOTS, `builder-new-${mode}.png`) });
+          await p.setViewportSize(size);
+        }
       }
     });
     await ctx.close();
@@ -4369,6 +4789,16 @@ async function builder(page, signedIn, modes) {
     expectEqual(await page.locator('[data-home-key="s:builder"]').count(), 1, 'a thing of the home screen, so All apps lists it');
     await page.goto(BASE + '/Jobs');
     expectTrue(await page.locator('.mat-nav a[href="/Builder"]').count() >= 1, 'the item of the menu');
+  });
+
+  await check('builder: a template fills the form, and the plan with the AI is the default', async () => {
+    await page.goto(BASE + '/Builder/New');
+    expectTrue(await page.locator('[data-builder-templates] a[data-template]').count() >= 8, 'the templates');
+    await Promise.all([page.waitForURL(/template=recipes/), page.click('a[data-template="recipes"]')]);
+    expectTrue((await page.inputValue('#Input_Description')).includes('recipe'), 'the description of the template');
+    expectEqual(await page.inputValue('#Input_Name'), 'Recipe box', 'its name');
+    expectEqual(await page.locator('a[data-template="recipes"][aria-current="true"]').count(), 1, 'the template is marked');
+    expectTrue(await page.isChecked('#Input_PlanFirst'), 'Plan it with the AI first is on');
   });
 
   const stub = process.env.MATOS_E2E_AI_STUB;
@@ -4387,9 +4817,10 @@ async function builder(page, signedIn, modes) {
       await page.waitForTimeout(3000);
     }
   };
+  // The job of the version the conversation shows live: its log once it ended (the page reads itself again when the job starts, so the log is there).
   const liveJob = async () => {
     const pre = page.locator('[data-builder-live] [data-job-log]');
-    await pre.waitFor({ timeout: 20000 });
+    await pre.waitFor({ state: 'attached', timeout: 60000 });
     const id = await pre.getAttribute('data-job-id');
     const deadline = Date.now() + 15 * 60000;
     for (;;) {
@@ -4402,9 +4833,13 @@ async function builder(page, signedIn, modes) {
       await page.waitForTimeout(2000);
     }
   };
+  // The page shows the live card until the work ends, then reads itself again.
+  const settled = async (minutes = 4) => page.waitForFunction(() => !document.querySelector('[data-builder-live]') && document.readyState === 'complete', null, { timeout: minutes * 60000 });
+  const tail = log => log.split('\n').filter(Boolean).slice(-3).join(' | ');
 
   let stubId = null;
   let appUrl = null;
+  let appId = null;
   let slug = null;
   try {
     await check(`builder: the stub of MatAi (${stub}) is installed`, async () => {
@@ -4416,60 +4851,207 @@ async function builder(page, signedIn, modes) {
       stubId = new URL(BASE + href).searchParams.get('id');
     });
 
-    await check('builder: an app is described, the AI writes it, MatOS refuses the answer without an icon, the AI fixes it, and the image is built', async () => {
+    await check('builder: an app is planned with the AI first: the plan comes live, then its question with suggested answers', async () => {
       await page.goto(BASE + '/Builder/New');
       await page.fill('#Input_Description', 'A single page for the checks that says which version it is.');
       await page.fill('#Input_Name', 'E2E Page');
       await page.selectOption('#Input_Stack', 'static');
       await page.uncheck('#Input_MatUi');
       await page.uncheck('#Input_Identity');
-      await Promise.all([page.waitForURL(/\/Builder\/App\?id=/), page.click('form.mat-form button[type=submit]')]);
-      appUrl = page.url();
+      await page.check('#Input_PlanFirst');
+      await Promise.all([page.waitForURL(/\/Builder\/App\?id=/), page.click('form[data-builder-new] button[type=submit]')]);
+      appUrl = page.url().split('#')[0];
+      appId = new URL(appUrl).searchParams.get('id');
+      expectTrue((await page.locator('.mv-chat__item--me').first().innerText()).includes('single page for the checks'), 'the description is the first message');
+      await page.waitForFunction(() => { const t = document.querySelector('[data-builder-live] [data-live-text]'); return !!t && !t.hidden && t.textContent.includes('I would build'); }, null, { timeout: 60000 });
+      expectTrue((await page.locator('[data-live-phase]').innerText()).includes('Planning'), 'the step is named');
+      await settled();
+      const plan = page.locator('.mv-chat__item--ai').first();
+      expectTrue((await plan.innerText()).includes('the start page with the word'), 'the plan, with its list');
+      expectEqual(await plan.locator('.mv-reply li').count(), 2, 'the list of the plan is a list');
+      expectEqual(await plan.locator('input[type=radio][name="Answers[0]"]').count(), 2, 'the question with two suggested answers');
+      expectTrue(await plan.locator('input[type=radio][value="Plainly"]').isChecked(), 'the first suggestion is chosen');
+    });
+
+    await check('builder: the plan is built with the answer; MatOS refuses the answer without an icon, the smoke test finds no health path, the AI fixes both', async () => {
+      await page.locator('.mv-chat__item--ai').first().locator('label.mat-choice', { hasText: 'With a big heading' }).click();
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.click('form[data-builder-answer] button[value=true]')]);
       const log = await liveJob();
       expectTrue(log.includes('Refused: There is no icon.svg'), 'the first answer was refused for its icon');
       expectTrue(log.includes('The AI fixes it (attempt 1'), 'and went back to the AI');
-      expectTrue(log.includes('Version 1 of') && log.includes('is built'), 'then it was built: ' + log.split('\n').filter(Boolean).slice(-3).join(' | '));
+      expectTrue(log.includes('It did not start as it should') && log.includes('/healthz'), 'the smoke test found no health path: ' + tail(log));
+      expectTrue(log.includes('The AI fixes it (attempt 2'), 'and went back to the AI again');
+      expectTrue(log.includes('It started and answered'), 'then it started and answered: ' + tail(log));
+      expectTrue(log.includes('Version 1 of') && log.includes('is built'), 'then it was built: ' + tail(log));
       await page.goto(appUrl);
       const version = page.locator('[data-version="1"]');
-      expectTrue((await version.innerText()).includes('Built'), 'version 1 is built');
-      expectTrue((await version.innerText()).includes('Version one'), 'with the summary of the AI');
+      const text = await version.innerText();
+      expectTrue(text.includes('Built'), 'version 1 is built');
+      expectTrue(text.includes('as planned, with your answers'), 'the plan and the answers went to the AI: ' + text);
+      expectTrue(text.includes('fixed by the AI 2×'), 'it says the AI fixed it twice');
+      expectTrue(await version.locator('.mv-checks__item--ok').count() >= 5, 'the checklist: the source, the image, the start, the health path, the start page, the icon');
+      expectTrue((await version.locator('.mv-checks').innerText()).includes('It answers /healthz'), 'the health path was asked');
+      const planText = await page.locator('.mv-chat__item--ai').first().innerText();
+      expectTrue(planText.includes('Built as version 1'), 'the plan says what it became');
+      expectTrue(planText.includes('How should the page greet? → With a big heading'), 'and shows the answer given: ' + planText);
+      expectEqual(await page.locator('form[data-builder-answer]').count(), 0, 'its questions are no longer open');
       expectEqual(await page.locator('.mv-apphead img').count(), 1, 'the icon the AI drew is shown');
       const icon = await page.locator('.mv-apphead img').getAttribute('src');
       const response = await page.request.get(BASE + icon);
       expectEqual(response.headers()['content-type'], 'image/svg+xml; charset=utf-8', 'the icon is a picture');
       expectTrue((response.headers()['content-security-policy'] || '').includes('sandbox'), 'served sandboxed');
       slug = new URL(BASE + icon).pathname.split('/').pop();
+      expectEqual(execFileSync('docker', ['ps', '-a', '--filter', `label=matos.builder.try=${slug}`, '--format', '{{.Names}}']).toString().trim(), '', 'the smoke test left nothing behind');
     });
 
-    await check('builder: the review shows what will be installed, then it is installed and answers', async () => {
+    await check('builder: a question is answered live with a suggestion; nothing is built', async () => {
+      await page.goto(appUrl);
+      await page.fill('#Prompt', 'Where is the text of the page?');
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.click('[data-builder-ask]')]);
+      await page.waitForSelector('[data-builder-suggestion]', { timeout: 120000 });
+      const reply = page.locator('.mv-chat__item--ai').last();
+      expectTrue((await reply.innerText()).includes('site/index.html'), 'the answer');
+      expectEqual(await reply.locator('.mv-reply code').count(), 1, 'code in backticks is code');
+      expectEqual(await page.locator('[data-version-item]').count(), 1, 'no version was built');
+    });
+
+    await check('builder: the review shows the options, the volumes and the checks; it is installed and answers', async () => {
       await page.goto(appUrl);
       await Promise.all([page.waitForURL(/\/Builder\/Review/), page.locator('a[href*="/Builder/Review"]').click()]);
       const entry = await page.locator('[data-builder-entry]').textContent();
       expectTrue(entry.includes(`matos-made/${slug}:1`) && entry.includes('pull_policy: never') && entry.includes('/source:ro'), 'the entry names the local image and the source read-only');
-      await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.click('form.mat-form button[type=submit]')]);
+      expectTrue(entry.includes('GREETING: ${GREETING:-}') && entry.includes('- notes:/notes'), 'the option and the volume of the manifest');
+      expectEqual(await page.inputValue('#option-GREETING'), 'Hello', 'the option with its default');
+      expectTrue(await page.locator('.mv-checks__item--ok').count() >= 5, 'what was checked');
+      await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.click('form[data-builder-review] button[type=submit]')]);
       await jobEnds(page, 6);
       await until('the app answers "Version one"', async () => answer(slug).includes('Version one'), 2);
       await page.goto(appUrl);
       expectEqual(await page.locator('a[href*="/Apps/Open"]').count(), 1, 'Open is offered');
     });
 
-    await check('builder: a change is version 2, its diff shows it, and the installed app is updated to it', async () => {
+    await check('builder: the suggestion builds version 2 (the AI remembers the conversation) and the installed app follows', async () => {
       await page.goto(appUrl);
-      await page.fill('#Prompt', 'Make the page say Version two.');
-      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl.split('?')[0])), page.click('form[data-builder-prompt] button[type=submit]')]);
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.click('[data-builder-suggestion]')]);
       const log = await liveJob();
-      expectTrue(log.includes('to version 2 by job'), 'the update was queued: ' + log.split('\n').filter(Boolean).slice(-3).join(' | '));
+      expectTrue(log.includes('to version 2 by job'), 'the update was queued: ' + tail(log));
       await until('the app answers "Version two"', async () => answer(slug).includes('Version two'), 5);
-      await page.goto(appUrl.replace('/Builder/App', '/Builder/Version') + '&n=2');
+      await page.goto(appUrl);
+      expectTrue((await page.locator('[data-version="2"]').innerText()).includes('I remember the conversation'), 'the conversation went with the change');
+    });
+
+    await check('builder: the settings: a name of the person\'s, the models of MatAi, and new versions wait', async () => {
+      await page.goto(BASE + '/Builder/Settings?id=' + appId);
+      const models = await page.locator('#Input_Model option').allInnerTexts();
+      expectTrue(models.some(m => m.includes('stub-large')), 'the models MatAi lists: ' + models.join(', '));
+      await page.fill('#Input_Name', 'E2E Page Ours');
+      await page.uncheck('#Input_AutoApply');
+      await Promise.all([page.waitForURL(/\/Builder\/Settings/), page.click('form[data-builder-settings] button[type=submit]')]);
+      expectEqual(await page.locator('h1').innerText(), 'E2E Page Ours', 'the name is the person\'s');
+      expectEqual(await page.inputValue('#Input_Name'), 'E2E Page Ours', 'and kept');
+      expectTrue(!(await page.isChecked('#Input_AutoApply')), 'new versions wait');
+    });
+
+    await check('builder: version 3 waits for the person; the entry shows what changes; Apply updates the installed app', async () => {
+      await page.goto(appUrl);
+      await page.fill('#Prompt', 'Make the page say Version three.');
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.click('[data-builder-build]')]);
+      const log = await liveJob();
+      expectTrue(log.includes('stays on version 2 until you apply version 3'), 'the installed app waits: ' + tail(log));
+      expectTrue(answer(slug).includes('Version two'), 'it still answers version 2');
+      await page.goto(appUrl);
+      expectEqual(await page.locator('h1').innerText(), 'E2E Page Ours', 'the AI did not take the name back');
+      // The redeploy the name asked for may still run: the offer to apply waits for it.
+      await until('the waiting version is offered', async () => { await page.goto(BASE + '/Builder/Entry?id=' + appId); return await page.locator('[data-builder-waits]').count() === 1; }, 2);
+      expectTrue((await page.locator('.mv-diff').first().innerText()).includes(`matos-made/${slug}:3`), 'the entry of version 3 against the one installed');
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.click('[data-builder-waits] button[type=submit]')]);
+      await until('the app answers "Version three"', async () => answer(slug).includes('Version three'), 5);
+    });
+
+    await check('builder: the options of the installed app are changed and it is deployed with them', async () => {
+      await page.goto(BASE + '/Builder/Settings?id=' + appId);
+      await page.fill('#option-GREETING', 'Hi there');
+      await Promise.all([page.waitForURL(/\/Builder\/Settings/), page.click('form[data-builder-options] button[type=submit]')]);
+      await until('the container has the option', async () => execFileSync('docker', ['inspect', container(slug), '--format', '{{range .Config.Env}}{{println .}}{{end}}']).toString().includes('GREETING=Hi there'), 4);
+      await page.goto(BASE + '/Builder/Settings?id=' + appId);
+      expectEqual(await page.inputValue('#option-GREETING'), 'Hi there', 'the page shows the value');
+    });
+
+    await check('builder: the files of a version, one shown, the zip, and two versions compared', async () => {
+      await page.goto(`${BASE}/Builder/Files?id=${appId}&n=3&file=site/index.html`);
+      expectTrue((await page.locator('[data-builder-file]').innerText()).includes('Version three'), 'the file of version 3');
+      expectTrue(await page.locator('.mv-files__file', { hasText: 'healthz' }).count() === 1, 'the list has the files the fixes added');
+      const zip = await page.request.get(`${BASE}/builder/source/${appId}/3`);
+      expectEqual(zip.status(), 200, 'the zip');
+      expectEqual(zip.headers()['content-type'], 'application/zip', 'a zip');
+      expectTrue((await zip.body()).subarray(0, 2).toString() === 'PK', 'a real zip');
+      await page.goto(`${BASE}/Builder/Versions?id=${appId}`);
+      expectEqual(await page.locator('#versions-list > li, ol.mv-builder-history > li').count(), 3, 'three versions');
+      await page.selectOption('#compare-from', '1');
+      await page.selectOption('#compare-to', '3');
+      await Promise.all([page.waitForURL(/\/Builder\/Version\?/), page.click('form[data-builder-compare] button[type=submit]')]);
       const diff = await page.locator('.mv-diff').first().innerText();
-      expectTrue(diff.includes('Version two') && diff.includes('Version one'), 'the diff has the old and the new line');
-      expectTrue(await page.locator('.mv-diff__line--add').count() >= 1 && await page.locator('.mv-diff__line--del').count() >= 1, 'marked added and removed');
+      expectTrue(diff.includes('Version one') && diff.includes('Version three'), 'version 1 against version 3');
+    });
+
+    await check('builder: a slow answer is stopped', async () => {
+      await page.goto(appUrl);
+      await page.fill('#Prompt', 'Answer SLOW please.');
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.click('[data-builder-ask]')]);
+      await page.waitForFunction(() => { const t = document.querySelector('[data-builder-live] [data-live-text]'); return !!t && !t.hidden && t.textContent.length > 0; }, null, { timeout: 60000 });
+      await page.locator('[data-builder-live] button', { hasText: 'Stop' }).click();
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.locator('dialog.mat-dialog[open] button[value=ok]').click()]);
+      await page.waitForFunction(() => !document.querySelector('[data-builder-live]'), null, { timeout: 30000 });
+      await page.goto(appUrl);
+      expectTrue((await page.locator('.mv-chat__item--ai').last().innerText()).includes('Stopped by you'), 'the answer says it was stopped');
+      expectEqual(await page.locator('#composer').count(), 1, 'the message box is back');
+    });
+
+    for (const [mode, options] of modes) {
+      const { ctx, page: p } = await signedIn(options);
+      await check(`builder: the workspace of an app (${mode}): its five tabs, one h1, no sideways scroll`, async () => {
+        for (const tab of ['App', 'Files', 'Versions', 'Settings', 'Entry']) {
+          const url = `/Builder/${tab}?id=${appId}`;
+          const response = await p.goto(BASE + url, { waitUntil: 'networkidle' });
+          expectEqual(response.status(), 200, url + ' status');
+          expectEqual(await p.locator('h1').count(), 1, url + ' h1');
+          expectEqual(await p.locator('nav.mat-tabs a').count(), 5, url + ' tabs');
+          expectEqual(await p.locator('nav.mat-tabs a[aria-current="page"]').count(), 1, url + ' the tab of the page');
+          const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          expectTrue(wide <= 1, `${url} scrolls sideways by ${wide}px`);
+          expectEqual(await p.locator('[style]').count(), 0, url + ' inline styles');
+          if (process.env.MATOS_E2E_SHOTS) {
+            // The shell scrolls inside the page, so a tall window shows all of it.
+            const size = p.viewportSize();
+            await p.setViewportSize({ width: size.width, height: 2600 });
+            await p.screenshot({ path: require('path').join(process.env.MATOS_E2E_SHOTS, `builder-${tab.toLowerCase()}-${mode}.png`) });
+            await p.setViewportSize(size);
+          }
+        }
+      });
+      await ctx.close();
+    }
+
+    await check('builder: the workspace in a window of the home screen', async () => {
+      const own = await signedIn({ viewport: { width: 1360, height: 900 } });
+      await own.page.goto(`${BASE}/#/Builder/App?id=${appId}`);
+      await own.page.waitForSelector('.os-window.is-active .os-window__frame', { timeout: 20000 });
+      const frame = own.page.frameLocator('.os-window.is-active .os-window__frame');
+      await frame.locator('html.mv-in-window').waitFor({ timeout: 20000 });
+      expectEqual(await frame.locator('nav.mat-tabs a').count(), 5, 'the tabs in the window');
+      expectEqual(await frame.locator('#composer').count(), 1, 'the message box');
+      await frame.locator('nav.mat-tabs a', { hasText: 'Files' }).click();
+      await frame.locator('[data-builder-file]').waitFor({ timeout: 20000 });
+      const wide = await frame.locator('html').evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expectTrue(wide <= 1, `the files scroll sideways by ${wide}px in the window`);
+      if (process.env.MATOS_E2E_SHOTS) { await own.page.screenshot({ path: require('path').join(process.env.MATOS_E2E_SHOTS, 'builder-window.png') }); }
+      await own.ctx.close();
     });
 
     await check('builder: version 1 is taken back (undo) and the app answers it again', async () => {
       await page.goto(appUrl);
       await page.locator('[data-version="1"] button', { hasText: 'Use this version' }).click();
-      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl.split('?')[0])), page.locator('dialog.mat-dialog[open] button[value=ok]').click()]);
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.locator('dialog.mat-dialog[open] button[value=ok]').click()]);
       await until('the app answers "Version one" again', async () => answer(slug).includes('Version one'), 5);
       await page.goto(appUrl);
       expectTrue((await page.locator('[data-version="1"]').innerText()).includes('In use'), 'version 1 is in use');
@@ -4481,6 +5063,7 @@ async function builder(page, signedIn, modes) {
       await jobEnds(page, 6);
       const mounts = execFileSync('docker', ['inspect', container(slug), '--format', '{{range .Mounts}}{{.Name}}:{{.Destination}}:{{.RW}} {{end}}']).toString();
       expectTrue(mounts.includes('-source:/source:false'), 'the source volume is mounted read-only, so the bundle has it: ' + mounts);
+      expectTrue(mounts.includes(':/notes:true'), 'the volume of the manifest is mounted: ' + mounts);
     });
 
     await check('builder: Remove takes the app, its data, its source and its images', async () => {

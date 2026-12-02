@@ -27,7 +27,10 @@ public class VersionModel : PageModel
     /// <summary>Why the files could not be read, or null.</summary>
     public string? Problem { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(long id, int n)
+    /// <summary>Whether the version it is compared with was chosen (the page Versions), not the one it was asked on.</summary>
+    public bool Chosen { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync(long id, int n, int? from)
     {
         var ct = HttpContext.RequestAborted;
         if (await _builder.GetAsync(id, ct) is not { } app || app.Versions.FirstOrDefault(v => v.Number == n && v.State == BuildState.Built) is not { } version)
@@ -37,7 +40,8 @@ public class VersionModel : PageModel
 
         App = app;
         Version = version;
-        Before = version.BasedOn ?? app.Versions.Where(v => v.Number < n && v.State == BuildState.Built).Select(v => (int?)v.Number).Max();
+        Chosen = from is { } f && f != n && app.Versions.Any(v => v.Number == f && v.State == BuildState.Built);
+        Before = Chosen ? from : version.BasedOn ?? app.Versions.Where(v => v.Number < n && v.State == BuildState.Built).Select(v => (int?)v.Number).Max();
         try
         {
             var after = await _builder.ReadTreeAsync(app, n, ct);

@@ -39,7 +39,7 @@ else if (Model.AiProvider is null)
             {
                 <div class="mat-empty__title">No app built yet</div>
                 <p>Describe the app you wish you had: a recipe box, a list of the family's appointments, a tracker for the car. The AI writes it, you look at it, and it is installed like an app of the store.</p>
-                <a class="mat-btn mat-btn--primary" href="/Builder/New"><icon name="sparkles" /><span>Describe an app</span></a>
+                <a class="mat-btn mat-btn--primary" href="/Builder/New"><icon name="sparkles" /><span>Start an app</span></a>
             }
         </div>
     }
@@ -60,7 +60,7 @@ else if (Model.AiProvider is null)
                             <td data-label="App">
                                 <div class="mv-cellgroup">
                                     <app-icon name="@app.Name" icon="@(app.IconSvg is null ? null : MatOS.Core.Builder.BuiltEntry.IconUrl(app.Slug, app.CurrentVersion))" size="sm" />
-                                    <div class="mat-table__name"><a href="/Builder/App?id=@app.Id">@app.Name</a></div>
+                                    <div class="mv-builder-row"><div class="mat-table__name"><a href="/Builder/App?id=@app.Id">@app.Name</a></div><div class="mat-small mat-muted mv-builder-last">@MatOS.Web.Pages.Builder.IndexModel.LastLine(app)</div></div>
                                 </div>
                             </td>
                             <td data-label="State" class="mv-statuscell"><span class="mat-pill @pill">@state</span></td>
@@ -83,7 +83,7 @@ else if (Model.AiProvider is null)
     @if (list.Items.Count > 0)
     {
         <div class="mat-actions">
-            <a class="mat-btn mat-btn--primary" href="/Builder/New"><icon name="sparkles" /><span>Describe an app</span></a>
+            <a class="mat-btn mat-btn--primary" href="/Builder/New"><icon name="sparkles" /><span>Start an app</span></a>
         </div>
     }
 </div>

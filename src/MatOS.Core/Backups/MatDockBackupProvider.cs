@@ -5,6 +5,7 @@ using MatOS.Core.Data;
 using MatOS.Core.Engines;
 using MatOS.Core.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace MatOS.Core.Backups;
@@ -26,10 +27,12 @@ public sealed class MatDockBackupProvider : IBackupProvider
     private readonly string _projectPrefix;
     private readonly BackupTargetService _targets;
     private readonly MatOS.Core.Nodes.NodeService _nodes;
+    private readonly ILogger<MatDockBackupProvider> _logger;
 
     public MatDockBackupProvider(MatDockClient client, MatDockEngine engine, MatOSDbContext db, IOptions<MatOSOptions> options, BackupTargetService targets,
-        MatOS.Core.Nodes.NodeService nodes)
+        MatOS.Core.Nodes.NodeService nodes, ILogger<MatDockBackupProvider> logger)
     {
+        _logger = logger;
         _client = client;
         _engine = engine;
         _db = db;
@@ -72,6 +75,7 @@ public sealed class MatDockBackupProvider : IBackupProvider
                 catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
                 {
                     // A node that does not answer must not hide the backups of the others.
+                    _logger.LogWarning(ex, "The backups of the node {NodeId} could not be listed", node);
                 }
             }
         }
@@ -88,6 +92,7 @@ public sealed class MatDockBackupProvider : IBackupProvider
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
         {
+            _logger.LogDebug(ex, "This MatDock has no backups of single volumes yet");
             return [];
         }
     }

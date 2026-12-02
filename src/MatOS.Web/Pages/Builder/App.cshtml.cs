@@ -1,127 +1,137 @@
 using MatOS.Core.Builder;
-using MatOS.Core.Entities;
 using MatOS.Core.Jobs;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace MatOS.Web.Pages.Builder;
 
-/// <summary>One app of the builder: its versions as a conversation (what was asked, what the AI did), the build running now, a new prompt, and Open, Install, Back up, Remove.</summary>
-public class AppModel : PageModel
+/// <summary>
+/// One app of the builder, its conversation with the AI (docs/ARCHITECTURE.md "The App Builder", "The conversation"): what the person asked and what came of it (a
+/// version with its summary and checks, an answer with its questions and suggestions) in the order of their time, the AI at work live, and a message box that asks
+/// (Ask), builds (Build) or fixes from the log of the installed app. The head's actions (Apply, Back up, Remove, Stop) post here.
+/// </summary>
+public class AppModel : BuilderPageModel
 {
-    private readonly BuilderService _builder;
-    private readonly JobService _jobs;
-
-    public AppModel(BuilderService builder, JobService jobs)
+    public AppModel(BuilderService builder, JobService jobs) : base(builder, jobs)
     {
-        _builder = builder;
-        _jobs = jobs;
     }
 
-    public BuiltApp App { get; private set; } = default!;
-
-    /// <summary>The installed app it runs as, or null.</summary>
-    public InstalledApp? Installed { get; private set; }
-
-    /// <summary>The version being written or built now, and its job.</summary>
-    public BuiltVersion? Working { get; private set; }
-
-    /// <summary>A job of the installed app in the main lane (its install or update), or null.</summary>
-    public Job? AppJob { get; private set; }
-
-    public BuilderManifest? Manifest { get; private set; }
+    public override string ActiveTab => "conversation";
 
     [BindProperty]
     public string? Prompt { get; set; }
 
-    [TempData] public string? StatusMessage { get; set; }
-    [TempData] public bool IsError { get; set; }
+    /// <summary>What the message box does: <c>build</c>, <c>ask</c> or <c>log</c> (a change from the log of the installed app).</summary>
+    [BindProperty]
+    public string? Mode { get; set; }
 
-    public IReadOnlyList<BuiltVersion> Versions => App.Versions.OrderByDescending(v => v.Number).ToList();
+    /// <summary>The answers to the questions of an answer of the AI: the chosen suggestion, and the person's own words beside it (they win).</summary>
+    [BindProperty]
+    public List<string?> Answers { get; set; } = [];
 
-    public async Task<IActionResult> OnGetAsync(long id)
-        => await LoadAsync(id) ? Page() : NotFound();
+    [BindProperty]
+    public List<string?> Others { get; set; } = [];
+
+    public IReadOnlyList<ConversationItem> Timeline { get; private set; } = [];
+
+    public async Task<IActionResult> OnGetAsync(long id, string? ask)
+    {
+        if (!await LoadAsync(id))
+        {
+            return NotFound();
+        }
+
+        if (ask is { Length: > 0 and < 300 } file && string.IsNullOrEmpty(Prompt))
+        {
+            Prompt = $"About the file {file}: ";
+            Mode = "ask";
+        }
+
+        return Page();
+    }
 
     public async Task<IActionResult> OnPostPromptAsync(long id)
     {
-        var outcome = await _builder.PromptAsync(id, Prompt, HttpContext.RequestAborted);
+        var ct = HttpContext.RequestAborted;
+        var outcome = Mode switch
+        {
+            "ask" => await Builder.AskAsync(id, Prompt, ct),
+            "log" => await Builder.FixFromLogAsync(id, Prompt, ct),
+            _ => await Builder.PromptAsync(id, Prompt, ct),
+        };
         if (outcome.Error is not null)
         {
             ModelState.AddModelError(nameof(Prompt), outcome.Error);
             return await LoadAsync(id) ? Page() : NotFound();
         }
 
-        return RedirectToPage(new { id });
+        return RedirectToPage("/Builder/App", null, new { id }, "live");
     }
 
-    public Task<IActionResult> OnPostUseAsync(long id, int number)
-        => Run(id, _builder.UseVersionAsync(id, number, HttpContext.RequestAborted), $"Version {number} is being taken back: the app follows in a moment.");
+    public async Task<IActionResult> OnPostAnswerAsync(long id, long messageId, bool build)
+    {
+        var answers = new List<string?>();
+        for (var i = 0; i < Math.Max(Answers.Count, Others.Count); i++)
+        {
+            var own = i < Others.Count ? Others[i] : null;
+            answers.Add(!string.IsNullOrWhiteSpace(own) ? own : i < Answers.Count ? Answers[i] : null);
+        }
 
-    public Task<IActionResult> OnPostBackupAsync(long id)
-        => Run(id, _builder.BackupAsync(id, HttpContext.RequestAborted), "The backup runs.", toJob: true);
+        var outcome = await Builder.AnswerAsync(id, messageId, answers, build, HttpContext.RequestAborted);
+        return outcome.Error is null ? RedirectToPage("/Builder/App", null, new { id }, "live") : Done(id, outcome.Error, null);
+    }
+
+    /// <summary>A change the AI suggested, built as it is.</summary>
+    public async Task<IActionResult> OnPostSuggestionAsync(long id, string? suggestion)
+    {
+        var outcome = await Builder.PromptAsync(id, suggestion, HttpContext.RequestAborted);
+        return outcome.Error is null ? RedirectToPage("/Builder/App", null, new { id }, "live") : Done(id, outcome.Error, null);
+    }
+
+    public async Task<IActionResult> OnPostStopAsync(long id)
+    {
+        var outcome = await Builder.StopAsync(id, HttpContext.RequestAborted);
+        return Done(id, outcome.Error, "Stopped: the app stays on the version it was on.");
+    }
+
+    public async Task<IActionResult> OnPostUseAsync(long id, int number)
+    {
+        var outcome = await Builder.UseVersionAsync(id, number, HttpContext.RequestAborted);
+        return Done(id, outcome.Error, $"Version {number} is being taken back: the app follows in a moment.");
+    }
+
+    public async Task<IActionResult> OnPostApplyAsync(long id)
+    {
+        var outcome = await Builder.ApplyAsync(id, HttpContext.RequestAborted);
+        return Done(id, outcome.Error, "The installed app is being updated to the newest version.");
+    }
+
+    public async Task<IActionResult> OnPostBackupAsync(long id)
+    {
+        var outcome = await Builder.BackupAsync(id, HttpContext.RequestAborted);
+        return outcome.Error is null ? RedirectToPage("/Jobs/Details", new { id = outcome.JobId }) : Done(id, outcome.Error, null);
+    }
 
     public async Task<IActionResult> OnPostRemoveAsync(long id)
     {
-        var outcome = await _builder.RemoveAsync(id, HttpContext.RequestAborted);
-        if (outcome.Error is not null)
-        {
-            StatusMessage = outcome.Error;
-            IsError = true;
-            return RedirectToPage(new { id });
-        }
-
-        return RedirectToPage("/Jobs/Details", new { id = outcome.JobId });
+        var outcome = await Builder.RemoveAsync(id, HttpContext.RequestAborted);
+        return outcome.Error is null ? RedirectToPage("/Jobs/Details", new { id = outcome.JobId }) : Done(id, outcome.Error, null);
     }
 
-    private async Task<IActionResult> Run(long id, Task<BuilderOutcome> work, string started, bool toJob = false)
+    private new async Task<bool> LoadAsync(long id)
     {
-        var outcome = await work;
-        if (outcome.Error is not null)
-        {
-            StatusMessage = outcome.Error;
-            IsError = true;
-        }
-        else if (toJob)
-        {
-            return RedirectToPage("/Jobs/Details", new { id = outcome.JobId });
-        }
-        else
-        {
-            StatusMessage = started;
-        }
-
-        return RedirectToPage(new { id });
-    }
-
-    private async Task<bool> LoadAsync(long id)
-    {
-        var ct = HttpContext.RequestAborted;
-        if (await _builder.GetAsync(id, ct) is not { } app)
+        if (!await base.LoadAsync(id))
         {
             return false;
         }
 
-        App = app;
-        Installed = await _builder.InstalledOfAsync(app, ct);
-        Working = app.Versions.Where(v => v.State is BuildState.Queued or BuildState.Writing or BuildState.Building).OrderByDescending(v => v.Number).FirstOrDefault();
-        AppJob = Installed is null ? null : await _jobs.GetActiveAsync(Installed.Id, ct);
+        Timeline = BuilderConversation.Timeline(App.Versions, App.Messages);
 
-        // Nothing built yet (the first version failed): the form offers the description again.
-        if (app.CurrentVersion == 0 && string.IsNullOrEmpty(Prompt))
+        // Nothing built and nothing said yet but a failed first version: the description again, maybe in other words.
+        if (App.CurrentVersion == 0 && App.Messages.Count == 0 && string.IsNullOrEmpty(Prompt))
         {
-            Prompt = app.Description;
+            Prompt = App.Description;
         }
-        Manifest = BuilderManifest.FromJson(app.ManifestJson);
+
         return true;
     }
-
-    /// <summary>The state of a version in a word, and the tone of its pill.</summary>
-    public static (string Text, string Pill) StateOf(BuiltVersion version) => version.State switch
-    {
-        BuildState.Queued => ("Waiting", "mat-pill--busy"),
-        BuildState.Writing => ("Writing", "mat-pill--busy"),
-        BuildState.Building => ("Building", "mat-pill--busy"),
-        BuildState.Built => ("Built", "mat-pill--ok"),
-        _ => ("Failed", "mat-pill--error"),
-    };
 }

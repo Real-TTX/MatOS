@@ -88,6 +88,7 @@ public sealed class RouteService
                 }
                 catch (InvalidOperationException ex)
                 {
+                    _logger.LogWarning(ex, "The free address could not switch to {Route}: it stays {Current}", route, current);
                     log($"The route stays as it is: {ex.Message}");
                     route = current;
                 }
@@ -113,6 +114,7 @@ public sealed class RouteService
                 }
                 catch (InvalidOperationException ex)
                 {
+                    _logger.LogWarning(ex, "The own domain could not switch to {Route}: it stays {Current}", route, current);
                     log($"The route stays as it is: {ex.Message}");
                     route = current;
                 }

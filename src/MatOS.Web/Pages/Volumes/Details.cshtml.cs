@@ -1,3 +1,5 @@
+using MatOS.Web.Infrastructure;
+using MatOS.Core.Logging;
 using MatOS.Core.Volumes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -83,6 +85,7 @@ public class DetailsModel : PageModel
             return RedirectToPage(new { name = Name });
         }
 
+        this.Audit("volume.delete", Name);
         StatusMessage = $"{Name} was removed.";
         return RedirectToPage("/Volumes/Index");
     }

@@ -5,7 +5,8 @@
     var v = Model.Volume;
     ViewData["Title"] = v.Name;
     ViewData["PageSub"] = v.Description ?? v.KindLabel;
-    ViewData["Crumbs"] = Crumbs.Of(("Volumes", "/Volumes"), (v.Name, null));
+    ViewData["Crumbs"] = Crumbs.Of(("Files", "/Files"), ("Volumes", "/Volumes"), (v.Name, null));
+    ViewData["ActiveHref"] = "/Files";
     ViewData["Width"] = "narrow";
 }
 

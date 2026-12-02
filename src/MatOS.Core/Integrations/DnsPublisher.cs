@@ -52,6 +52,7 @@ public sealed class DnsPublisher
             if (await _matddns.DeleteGroupAsync(GroupName, Mattiverse.GroupName, ct))
             {
                 log("Removed the DNS records of MatOS from Matddns: there is no domain with a DNS account any more.");
+                _logger.LogInformation("Removed the DNS records of MatOS from Matddns: there is no domain with a DNS account any more");
             }
 
             await _matddns.DeleteSourceIfUnusedAsync(StaticSourceName, null, ct);
@@ -81,8 +82,9 @@ public sealed class DnsPublisher
         {
             return await _matddns.IsInstalledAsync(ct) && await _matddns.CurrentIpAsync(SourceName, Mattiverse.SourceName, ct) is { } ip && DnsIp.IsPublic(ip) ? ip : null;
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
+            _logger.LogDebug(ex, "Matddns did not say the public IP of this machine");
             return null;
         }
     }
@@ -128,6 +130,8 @@ public sealed class DnsPublisher
         try
         {
             await ApplyAsync(_matddns, target, provider, credentials, records, log, ct);
+            _logger.LogInformation("Wrote {Count} DNS record(s) of {Domain} to Matddns (zone {Zone}{Excluded})", records.Count, baseDomain, zone,
+                excludeSlug is null ? string.Empty : ", without " + excludeSlug);
             return true;
         }
         catch (InvalidOperationException ex)

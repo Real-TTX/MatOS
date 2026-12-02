@@ -83,6 +83,9 @@ public sealed record ImageReference(string Name, string Registry, string Reposit
     /// <summary>The same image under another tag (<c>ghcr.io/real-ttx/matos:previous</c>).</summary>
     public string WithTag(string tag) => $"{Name}:{tag}";
 
+    /// <summary>The tag when it names a version (<c>1.4.2</c>, <c>v2</c>) for the page of an app; null for <c>latest</c> and for an image pinned by its digest only.</summary>
+    public string? VersionTag => Tag is { Length: > 0 } tag && !tag.Equals("latest", StringComparison.OrdinalIgnoreCase) ? tag : null;
+
     /// <summary>Whether two references name the same repository at the same registry (the tag and the digest do not matter).</summary>
     public bool SameRepository(ImageReference other)
         => string.Equals(Registry, other.Registry, StringComparison.OrdinalIgnoreCase) && string.Equals(Repository, other.Repository, StringComparison.OrdinalIgnoreCase);

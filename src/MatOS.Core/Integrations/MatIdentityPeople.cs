@@ -7,6 +7,8 @@ using System.Text.Json.Nodes;
 using MatOS.Core.Catalog;
 using MatOS.Core.Configuration;
 using MatOS.Core.Engines;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Integrations;
 
@@ -88,9 +90,11 @@ public sealed class MatIdentityPeople
     private readonly EngineLocator _locator;
     private readonly IHttpClientFactory _http;
     private readonly SystemConfigService? _config;
+    private readonly ILogger<MatIdentityPeople> _logger;
 
-    public MatIdentityPeople(EngineLocator locator, IHttpClientFactory http, SystemConfigService? config = null)
+    public MatIdentityPeople(EngineLocator locator, IHttpClientFactory http, SystemConfigService? config = null, ILogger<MatIdentityPeople>? logger = null)
     {
+        _logger = logger ?? NullLogger<MatIdentityPeople>.Instance;
         _locator = locator;
         _http = http;
         _config = config;
@@ -129,7 +133,10 @@ public sealed class MatIdentityPeople
         }
 
         var answer = await SendAsync(HttpMethod.Post, "/scim/v2/Users", body, actor, ct);
-        return Person((JsonObject)answer!) ?? throw new InvalidOperationException("MatIdentity answered no person.");
+        var person = Person((JsonObject)answer!) ?? throw new InvalidOperationException("MatIdentity answered no person.");
+        _logger.LogInformation("Added the person {UserName} ({Subject}) to MatIdentity (administrator: {Administrator}, invited: {Invited})", person.UserName, person.Subject,
+            input.Administrator, string.IsNullOrEmpty(input.Password) && !string.IsNullOrWhiteSpace(input.Email));
+        return person;
     }
 
     /// <summary>Changes the details of a person (name, e-mail, active, administrator, and a new password when one is given).</summary>
@@ -146,21 +153,33 @@ public sealed class MatIdentityPeople
             operations.Add(Op("replace", "password", input.Password));
         }
 
-        return await PatchPersonAsync(subject, operations, actor, ct);
+        var person = await PatchPersonAsync(subject, operations, actor, ct);
+        _logger.LogInformation("Changed the person {UserName} ({Subject}) in MatIdentity (active: {Active}, administrator: {Administrator}, the password changed: {NewPassword})",
+            input.UserName, subject, input.Active, input.Administrator, !string.IsNullOrEmpty(input.Password));
+        return person;
     }
 
     /// <summary>Sets what is given to the person directly, in every app (the whole list).</summary>
-    public Task<IdentityPerson> SetPersonGrantsAsync(string subject, IReadOnlyList<IdentityGrant> grants, string? actor, CancellationToken ct = default)
-        => PatchPersonAsync(subject, new JsonArray(Op("replace", UserAccess + ":grants", Grants(grants))), actor, ct);
+    public async Task<IdentityPerson> SetPersonGrantsAsync(string subject, IReadOnlyList<IdentityGrant> grants, string? actor, CancellationToken ct = default)
+    {
+        var person = await PatchPersonAsync(subject, new JsonArray(Op("replace", UserAccess + ":grants", Grants(grants))), actor, ct);
+        _logger.LogInformation("Set {Count} grant(s) of the person {UserName} ({Subject}) in MatIdentity", grants.Count, person.UserName, subject);
+        return person;
+    }
 
     public async Task DeletePersonAsync(string subject, string? actor, CancellationToken ct = default)
-        => await SendAsync(HttpMethod.Delete, "/scim/v2/Users/" + Uri.EscapeDataString(subject), null, actor, ct);
+    {
+        await SendAsync(HttpMethod.Delete, "/scim/v2/Users/" + Uri.EscapeDataString(subject), null, actor, ct);
+        _logger.LogInformation("Removed the person {Subject} from MatIdentity", subject);
+    }
 
     /// <summary><c>invite</c>, <c>resetPassword</c>, <c>signOut</c>, <c>unlock</c>, <c>resetSecondStep</c> or <c>confirmEmail</c>: whether it ran, and the message for the person.</summary>
     public async Task<(bool Ok, string Message)> RunActionAsync(string subject, string action, string? actor, CancellationToken ct = default)
     {
         var answer = await SendAsync(HttpMethod.Post, $"/api/v1/people/{Uri.EscapeDataString(subject)}/actions/{Uri.EscapeDataString(action)}", null, actor, ct, conflictIsAnswer: true);
-        return (answer?["ok"]?.GetValue<bool>() == true, answer?["message"]?.GetValue<string>() ?? string.Empty);
+        var ok = answer?["ok"]?.GetValue<bool>() == true;
+        _logger.LogInformation("The action {Action} for the person {Subject} in MatIdentity: done {Ok}", action, subject, ok);
+        return (ok, answer?["message"]?.GetValue<string>() ?? string.Empty);
     }
 
     // ---- groups ----------------------------------------------------------------------------------------------------------------------
@@ -183,7 +202,9 @@ public sealed class MatIdentityPeople
             ? await SendAsync(HttpMethod.Post, "/scim/v2/Groups", body, actor, ct)
             : await SendAsync(HttpMethod.Patch, "/scim/v2/Groups/" + Uri.EscapeDataString(id),
                 new JsonObject { ["schemas"] = new JsonArray(PatchSchema), ["Operations"] = new JsonArray(Op("replace", "displayName", name), Op("replace", "members", body["members"]!.DeepClone())) }, actor, ct);
-        return Group((JsonObject)answer!) ?? throw new InvalidOperationException("MatIdentity answered no group.");
+        var group = Group((JsonObject)answer!) ?? throw new InvalidOperationException("MatIdentity answered no group.");
+        _logger.LogInformation("{Change} the group {Group} ({GroupId}) in MatIdentity with {Count} member(s)", id is null ? "Added" : "Changed", name, group.Id, members.Count);
+        return group;
     }
 
     /// <summary>Adds the person to these groups and takes them out of the others (one change per group that changes).</summary>
@@ -203,6 +224,7 @@ public sealed class MatIdentityPeople
                 : Op("remove", $"members[value eq \"{subject}\"]", null);
             await SendAsync(HttpMethod.Patch, "/scim/v2/Groups/" + Uri.EscapeDataString(group.Id),
                 new JsonObject { ["schemas"] = new JsonArray(PatchSchema), ["Operations"] = new JsonArray(operation) }, actor, ct);
+            _logger.LogInformation("{Change} the person {Subject} {Direction} the group {Group} in MatIdentity", wanted ? "Added" : "Took", subject, wanted ? "to" : "out of", group.Name);
         }
     }
 
@@ -210,11 +232,16 @@ public sealed class MatIdentityPeople
     {
         var answer = await SendAsync(HttpMethod.Patch, "/scim/v2/Groups/" + Uri.EscapeDataString(id),
             new JsonObject { ["schemas"] = new JsonArray(PatchSchema), ["Operations"] = new JsonArray(Op("replace", GroupAccess + ":grants", Grants(grants))) }, actor, ct);
-        return Group((JsonObject)answer!) ?? throw new InvalidOperationException("MatIdentity answered no group.");
+        var group = Group((JsonObject)answer!) ?? throw new InvalidOperationException("MatIdentity answered no group.");
+        _logger.LogInformation("Set {Count} grant(s) of the group {Group} ({GroupId}) in MatIdentity", grants.Count, group.Name, id);
+        return group;
     }
 
     public async Task DeleteGroupAsync(string id, string? actor, CancellationToken ct = default)
-        => await SendAsync(HttpMethod.Delete, "/scim/v2/Groups/" + Uri.EscapeDataString(id), null, actor, ct);
+    {
+        await SendAsync(HttpMethod.Delete, "/scim/v2/Groups/" + Uri.EscapeDataString(id), null, actor, ct);
+        _logger.LogInformation("Removed the group {GroupId} from MatIdentity", id);
+    }
 
     // ---- apps ------------------------------------------------------------------------------------------------------------------------
 

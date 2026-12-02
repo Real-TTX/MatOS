@@ -1,6 +1,7 @@
 using MatOS.Core.Apps;
 using MatOS.Core.Docker;
 using MatOS.Core.Entities;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Engines;
 
@@ -15,8 +16,11 @@ public sealed class LocalComposeEngine : IStackEngine
     private readonly ComposeRunner _compose;
     private readonly DockerService _docker;
 
-    public LocalComposeEngine(ComposeFiles files, ComposeRunner compose, DockerService docker)
+    private readonly ILogger<LocalComposeEngine> _logger;
+
+    public LocalComposeEngine(ComposeFiles files, ComposeRunner compose, DockerService docker, ILogger<LocalComposeEngine> logger)
     {
+        _logger = logger;
         _files = files;
         _compose = compose;
         _docker = docker;
@@ -65,6 +69,7 @@ public sealed class LocalComposeEngine : IStackEngine
             }
             catch (InvalidOperationException restore)
             {
+                _logger.LogError(restore, "{App} could not be put back after a failed update", app.Slug);
                 log($"The app could not be put back by itself: {restore.Message}");
             }
 

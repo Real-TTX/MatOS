@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using MatOS.Core.Engines;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Backups;
 
@@ -134,8 +135,11 @@ public sealed class BackupTargetService
     private readonly MatDockClient _client;
     private readonly MatDockEngine _engine;
 
-    public BackupTargetService(MatDockClient client, MatDockEngine engine)
+    private readonly ILogger<BackupTargetService> _logger;
+
+    public BackupTargetService(MatDockClient client, MatDockEngine engine, ILogger<BackupTargetService> logger)
     {
+        _logger = logger;
         _client = client;
         _engine = engine;
     }
@@ -152,8 +156,9 @@ public sealed class BackupTargetService
         {
             return await _client.ListTargetsAsync(ct) is not null;
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
+            _logger.LogDebug(ex, "MatDock did not say whether it has backup targets");
             return false;
         }
     }
@@ -180,8 +185,9 @@ public sealed class BackupTargetService
                 .ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The backup targets could not be listed");
             return [];
         }
     }
@@ -219,14 +225,17 @@ public sealed class BackupTargetService
                 // The kind stays: the backups there were written that way.
                 input.Kind = stored.Kind;
                 await _client.UpdateTargetAsync(id, ToBody(input), ct);
+                _logger.LogInformation("Changed the backup target {Target} ({Kind})", input.Name, input.Kind);
                 return (id, null);
             }
 
             var created = await _client.CreateTargetAsync(ToBody(input), ct);
+            _logger.LogInformation("Added the backup target {Target} ({Kind})", input.Name, input.Kind);
             return (created["id"]?.GetValue<long>(), null);
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The backup target {Target} could not be saved", input.Name);
             return (null, Reason(ex));
         }
     }
@@ -247,6 +256,7 @@ public sealed class BackupTargetService
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The test of the backup target {Target} failed", input.Name);
             return (false, Reason(ex));
         }
     }
@@ -260,6 +270,7 @@ public sealed class BackupTargetService
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The test of the backup target {TargetId} failed", id);
             return (false, Reason(ex));
         }
     }
@@ -281,10 +292,12 @@ public sealed class BackupTargetService
             }
 
             await _client.DeleteTargetAsync(id, ct);
+            _logger.LogInformation("Removed the backup target {Target}", stored.Name);
             return null;
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The backup target {TargetId} could not be removed", id);
             return Reason(ex);
         }
     }

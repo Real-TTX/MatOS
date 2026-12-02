@@ -6,7 +6,8 @@
     ViewData["PageSub"] = Model.Assignable
         ? "The app gets it as one of its data folders or as a further folder, and starts again with it."
         : "It belongs to another app: removing that app would take it along. MatOS copies it into a new volume of yours first and gives the copy to the app.";
-    ViewData["Crumbs"] = Crumbs.Of(("Volumes", "/Volumes"), (v.Name, $"/Volumes/Details?name={Uri.EscapeDataString(v.Name)}"), (Model.Assignable ? "Give to an app" : "Copy", null));
+    ViewData["Crumbs"] = Crumbs.Of(("Files", "/Files"), ("Volumes", "/Volumes"), (v.Name, $"/Volumes/Details?name={Uri.EscapeDataString(v.Name)}"), (Model.Assignable ? "Give to an app" : "Copy", null));
+    ViewData["ActiveHref"] = "/Files";
     ViewData["Width"] = "narrow";
     var ids = string.Join(",", Model.Apps.Select(a => a.App.Id));
 }

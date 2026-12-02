@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Updates;
 
@@ -30,7 +31,13 @@ public sealed partial class RegistryClient
 
     private readonly IHttpClientFactory _http;
 
-    public RegistryClient(IHttpClientFactory http) => _http = http;
+    private readonly ILogger<RegistryClient> _logger;
+
+    public RegistryClient(IHttpClientFactory http, ILogger<RegistryClient> logger)
+    {
+        _http = http;
+        _logger = logger;
+    }
 
     public async Task<RegistryAnswer> GetDigestAsync(ImageReference image, CancellationToken ct = default)
     {
@@ -50,6 +57,7 @@ public sealed partial class RegistryClient
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
             {
+                _logger.LogDebug(ex, "The registry {Registry} did not answer for {Repository} at {Host}", image.Registry, image.Repository, host);
                 lastError = $"{image.Registry} did not answer ({ex.Message.TrimEnd('.')}).";
             }
         }

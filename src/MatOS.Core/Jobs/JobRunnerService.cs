@@ -87,7 +87,17 @@ public sealed class JobRunnerService : BackgroundService
             version.Error = "Interrupted: MatOS was restarted while this version was written or built. Ask again.";
         }
 
-        if (interrupted.Count > 0 || stuckApps.Count > 0 || stuckVersions.Count > 0)
+        // An answer of the AI that was waiting or being written: the same, or the app would stay busy for good.
+        var stuckMessages = await db.BuiltMessages
+            .Where(m => m.State == Builder.BuilderMessageState.Waiting || m.State == Builder.BuilderMessageState.Writing)
+            .ToListAsync(ct);
+        foreach (var message in stuckMessages)
+        {
+            message.State = Builder.BuilderMessageState.Failed;
+            message.Error = "Interrupted: MatOS was restarted while the AI was answering. Ask again.";
+        }
+
+        if (interrupted.Count > 0 || stuckApps.Count > 0 || stuckVersions.Count > 0 || stuckMessages.Count > 0)
         {
             await db.SaveChangesAsync(ct);
             _logger.LogWarning("Marked {Jobs} job(s) and {Apps} app(s) as interrupted after a restart.", interrupted.Count, stuckApps.Count);
@@ -132,6 +142,9 @@ public sealed class JobRunnerService : BackgroundService
         job.StartedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(stoppingToken);
 
+        // Every line written while the job runs says which job and which app (the Logs page, the log of an app).
+        using var logScope = _logger.BeginScope(new Dictionary<string, object?> { [Logging.LogScope.JobIdKey] = id, [Logging.LogScope.AppKey] = job.AppSlug });
+        _logger.LogInformation("Job {JobId} started: {Title}", id, job.Title);
         _logs.Start(id);
         var context = new JobContext(id, job.AppSlug, scope.ServiceProvider, _logs, stoppingToken);
         using var flushTimer = new PeriodicTimer(FlushInterval);
@@ -151,13 +164,22 @@ public sealed class JobRunnerService : BackgroundService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Job {JobId} ({Title}) failed.", id, job.Title);
-            error = ex.Message;
+            error = Logging.LogRedactor.Redact(ex.Message);
         }
 
         await flushStop.CancelAsync();
         await flushTask;
 
         context.Log(error is null ? "✔ Done." : $"✘ Failed: {error}");
+        if (error is null)
+        {
+            _logger.LogInformation("Job {JobId} done in {Elapsed}: {Title}", id, DateTime.UtcNow - job.StartedAt, job.Title);
+        }
+        else
+        {
+            _logger.LogWarning("Job {JobId} failed after {Elapsed}: {Title}: {Error}", id, DateTime.UtcNow - job.StartedAt, job.Title, error);
+        }
+
         var log = _logs.Snapshot(id);
         if (log.Length > Job.MaxLogLength)
         {

@@ -757,14 +757,35 @@ list of its own, it asks `/api/v1/volumes` (MatDock apiVersion 9, branch `featur
 
 ## The file manager
 
-The owner (2026-11-30): *"A file manager is missing! A proper one!"* It is an app of the home screen (**Files**, `Pages/Files/Index`, css/files.css, js/files.js),
+The owner (2026-11-30): *"A file manager is missing! A proper one!"* It is an app of the home screen (**Files**, `Pages/Files/Index`, css/files.css, js/files.js, `Core/Volumes/FileGroups`),
 administrators only, and it opens in a window like every part of MatOS. Everything goes through `/api/files` (`Infrastructure/FileEndpoints`, `Core/Volumes/FileManagerService`)
 and from there through MatDock (apiVersion 11, docs/ENGINES.md "The file manager"): MatOS never touches a file itself.
 
-- **The look**: the volumes and shares at the left as the toolkit's tree (`mat-tree`; the folders of a folder load when it opens, `mat:tree-load`), the folder at the
-  right with the path above it (`mat-crumbs`), a search below the folder (MatDock's `find`, at most 500), **a list** (the toolkit's table) **or tiles** (`mat-gallery`,
-  a picture shows itself), sorted by name, time, size or kind (folders first). Several are chosen by a click with Ctrl or Shift or by their checks; a bar says how
-  many (`mat-bulk`). On a phone the volumes fold away behind a button and the tools keep their icons.
+- **A file explorer** (the owner, 2026-12-02: *"it should be more like a file explorer on Windows or a Mac"*). It fills the window (the page is `Flush` and draws its
+  own head; in `mv-in-window` it is edge to edge): the **toolbar** on top (back, forward, up; the path; the search; list or icons; a new folder, upload and a menu with
+  the bin, the properties of the volume, a new volume and *Manage volumes*), the **places** at the left, the **status bar** at the bottom (what is there; with something
+  chosen, how many and what can be done with them: download, copy to, move to, delete).
+- **It opens on its start, never straight into a volume**: the recent folders (kept in this browser, `matos.files.recent`), then the volumes as places, in one of
+  **two views** the person switches between (kept, `matos.files.by`):
+  - **Apps**: a group per compose project (the label `com.docker.compose.project`, which MatDock answers as `stack`; never guessed from the name), named after its
+    installed app (else after the project); MatOS's own volumes without a project (its local volumes and the shares) first as *MatOS*, the rest last. A volume's
+    name loses its project only when it starts with it: `myapp_data` of the project `myapp` is `data` (`Core/Volumes/FileGroups`, pure, `FileGroupTests`). A group
+    opens as a page of its own (`/Files?app=<key>`, the volumes of that app).
+  - **Volumes**: every volume by its whole name, MatOS's own first.
+  The search on the start keeps the places whose name (or app) has the text.
+- **Where you are is an address** (`/Files`, `/Files?app=`, `/Files?volume=&path=`): js/files.js keeps it in the history of the browser (`pushState`), so back and
+  forward (also Alt+←/→ and the back button of a window) go where an explorer would; up goes from a folder to its parent, from a volume to its group (Apps) or the start.
+  The path is the view, the app, the volume (its short name) and the folders; each step is a link and a place to drop onto.
+- **The places at the left**: Start, the switch of the views, the person's **favourites** (folders or volumes, kept in this browser, `matos.files.favs`: added by the
+  menu of a folder or a volume, removed by their own menu), and the volumes of the view as the toolkit's tree (`mat-tree`: the groups of Apps open and close, the
+  volume of where you are is marked). A volume's menu: open, add to favourites, properties (`Volumes/Details`), give to an app (`Volumes/Assign`).
+- **The folder**: **a list** (the toolkit's table; a click on a heading sorts by name, modified, type or size, a second turns it round; folders first; the menu of the toolbar sorts too, in the icons and on a phone where the headings are hidden) **or icons**
+  (`mat-gallery`, a picture shows itself), a search below the folder (MatDock's `find`, at most 500). Several are chosen by a click with Ctrl or Shift or by their checks.
+- **On a phone** (and a narrow window) it is one column: the path and the search on lines of their own, the places slide in from the left behind their button and go
+  again when one is chosen; the start shows the places one under the other.
+- **Volumes are a part of Files** (the owner, 2026-12-02): the app *Volumes* left the home screen and the menu; its pages (`/Volumes`: the list, a new volume or
+  share, one volume, give to an app) stay, reached from Files (the menu of the toolbar, *New volume* at the foot of the places, the menu of a volume) and from the
+  settings' submenu of the home screen; their path starts at Files.
 - **Upload**: files or whole folders dropped onto the folder (or onto a folder in it), or chosen. Each file goes up **in parts** of 16 MB (`PUT /api/files/upload`
   with the offset and the length of the file), each with its progress in the card *Uploads*: the first part starts the file under a name of its own
   (`.<name>.matos-upload`), MatDock adds the next ones to its end (`append`), the last one puts it in its place. A part out of step is refused and the file starts
@@ -772,7 +793,7 @@ and from there through MatDock (apiVersion 11, docs/ENGINES.md "The file manager
 - **Download** of a file as it is; several, or a folder, as a **zip** that MatDock makes as it streams (nothing is kept on a disk).
 - **New folder, rename, copy and move**: by the menu, the bar, the keys (Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D duplicates) or by **dragging** onto a folder, a volume of the
   tree or a step of the path (Ctrl while dragging copies; to another volume is always a copy). A name that is taken gets a number (`photo (2).jpg`). Within a volume a
-  move and a copy of files are done at once; between volumes, and a copy of a folder, are a **job** (`JobKind.Files`, `FileJobs`): the page says so, follows the job's
+  move and a copy of files are done at once (the dialog *Copy to* names the app of each volume in the view Apps, *MatDrive › data*, so two apps' `data` never look alike); between volumes, and a copy of a folder, are a **job** (`JobKind.Files`, `FileJobs`): the page says so, follows the job's
   log and reads the folder again when it is done; Activity shows it too.
 - **Delete**: in a volume of MatOS that can be written it goes to the **bin** (`FileBin`, the hidden folder `.matos-bin` at the top of the volume: each thing in a folder
   `<time>-<random>~<the folder it came from, base64url>`), which the button *Bin* shows: put back (where it came from, a name that is taken there gets a number, a folder
@@ -781,9 +802,9 @@ and from there through MatDock (apiVersion 11, docs/ENGINES.md "The file manager
 - **Preview** (a dialog, with the one before and the next one): pictures up to 25 MB, texts (the first 512 KB), PDFs (the browser's viewer), videos and sounds (they
   seek: MatOS passes a `Range` on to MatDock). A file is served inline only when the browser shows it by itself (`VolumePaths.InlineType`), with `nosniff` and a
   `Content-Security-Policy` that allows nothing else (`sandbox` but for a PDF, whose viewer a sandbox stops); every other file is an attachment.
-- **The menu of a right click** (also Shift+F10 and the menu key): open, download, rename, copy to, move to, duplicate, copy the path, delete; on the empty folder: new
-  folder, upload, paste, choose all, reload. **Keys**: the arrows, Home, End, Enter opens, Backspace or Alt+Up goes up, Space chooses, Ctrl+A, Delete, F2, F5, Escape,
-  `/` searches.
+- **The menu of a right click** (also Shift+F10 and the menu key): open, download, rename, copy to, move to, duplicate, add to favourites (a folder), copy the path, delete; on the empty folder: new
+  folder, upload, paste, choose all, add to favourites, reload. **Keys**: the arrows, Home, End, Enter opens, Backspace or Alt+Up goes up, Space chooses, Ctrl+A, Delete, F2, F5, Escape,
+  `/` searches, Alt+← and Alt+→ go back and forward.
 - **The rules**: every path is taken apart by `VolumePaths` (no `..`, no control character, no `:`) and never reaches into the bin except through its own calls;
   MatDock checks it again where the files are. Every change carries the anti-forgery token of the page.
 
@@ -794,6 +815,50 @@ background worker runs jobs one after the other (Docker operations on one host m
 memory while it runs (the page polls `/api/jobs/<id>/log`) and writes it to the database every few seconds and at the end.
 A job that was running when the container stopped is marked failed on the next start, and so are the apps that were
 being installed.
+
+## Logging
+
+Owner's request (2026-12-02): "Wir müssen das ganze Logging deutlich ausbauen." What MatOS does is kept, can be searched, and is never a place where a secret ends up.
+
+- **The kept log.** Besides the console, every `ILogger` line goes through `MatOSLoggerProvider` (`Core/Logging`) into `LogSink`, a bounded channel. Lines are dropped and counted
+  when the writer falls behind; nothing in a request waits for the log. `LogWriter` (a hosted service, the first of the workers) writes the lines in batches into a SQLite file of their own,
+  `/data/logs/matos-log.db` (`LogStore`, plain SQL in WAL mode, tables `LogEntry` and `AuditEntry`, the time as milliseconds since 1970). The log lives apart from `matos.db`, so a busy log neither grows
+  nor locks the database of MatOS. Its rows are written once and never changed, so they don't follow the database conventions (no `CreateDate`/`UpdateState`, no EF entity).
+- **Scopes.** A line keeps where it happened: `RequestId` (ASP.NET Core's scope of a request; the error page shows it), `User` (`RequestLogMiddleware`), `App` and `JobId` (the job runner opens
+  a scope for its work), and `Target` (the engine or host a call went to). `LogScope` reads them from the scopes and from the line's own values, so a template property `{App}` puts a line on that app's log.
+- **Areas.** `LogAreas.Of(category)` gives each logger category one area (apps, engines, calls, jobs, backups, updates, people, the network, the cloud, the Builder ...). The Logs page filters by area,
+  and each area can have a level of its own.
+- **Levels.** `SystemConfig.Logging` (`LogSettings`) holds the general level (Information), a level per area, and how long things are kept: the log 14 days, the audit log 365 days, finished jobs 90 days,
+  and at most 200 MB of log. `LogLevels` (a singleton without dependencies, so the logger can have it) applies them when MatOS starts and whenever they are saved. No restart is needed. The categories of the
+  framework (`Microsoft.*`, `System.*`, the MCP SDK) keep only warnings unless their area asks for more. The console keeps the levels of `appsettings.json`.
+- **No secrets.** `LogRedactor` masks the values of names that sound secret (`password`, `token`, `api_key`, `secret`, `authorization`, `cookie` ...: `name=value`, `name: value`, `"name": "value"`,
+  `name='value'`), Bearer and Basic credentials, the password in an address, JSON web tokens, private keys and the token of a shared link (`/s/<token>`; the line of a request
+  names the route `/s/{token}` anyway). It also masks every value MatOS ever protected or unprotected (`LogSecrets`, fed by
+  `DataProtectionSecretProtector`: the variables of the apps, the keys of the engines). The redaction applies to the kept log, to the console (`RedactingConsoleFormatter`, one line per entry) and to the log of every job
+  (`JobLogStore.Append`). Code still never writes a secret into a message on purpose. The patterns run on text anyone can send, so none may take long: every run is
+  bounded, a name is one bounded word that counts only when `=` or `:` follows (whether it sounds secret is decided after the match, so a harmless pair never hides a
+  secret in its value), a message is cut before it is checked, and each pattern has a timeout: a text that still takes too long is left out, not written unchecked.
+- **Every call.** `OutboundLogHandler` sits on every client of the HTTP client factory: the target (an engine names itself through `OutboundLogHandler.TargetOption`, else the host), the method, the path
+  without its query, the status and the time. It never logs a header or a body. A change is Information, a read Debug (pages ask MatDock all the time), a read that finds nothing or is slow Information,
+  a failure Warning. Each request to MatOS gets a line too: a change Information, a read Debug, an error of the server Error.
+- **The audit log: who did what.** `AuditLog` writes an entry at once (not in a batch) with the person, their address, how they came (a page, the API, MCP, or MatOS itself), the action (`app.install`;
+  `AuditActions` has the words), the target, a detail and the outcome. Three sources:
+  - every job queued (`JobService.EnqueueAsync`: installs, updates, removals, backups, restores, moves, builds, fetches);
+  - the pages for what is not a job: sign-in and sign-out (also a failed sign-in, with the name tried), access tokens, people, groups and access, accounts of MatOS, the general settings, sources,
+    nodes, volumes, the App Builder, the settings of the log and its download;
+  - a refused MCP tool call (`MatOSTools.Refuse`).
+
+  Failed sign-ins come from anyone: `FailedSignInThrottle` lets at most 3 a minute per name and address and 20 in all reach the audit log (the next entry says how
+  many were left out), and the cleaning keeps at most 10,000 of them.
+
+  Any other change a person makes through a page or the API gets a general entry from `RequestLogMiddleware` (`AuditRules`: the page and its handler, a few harmless values of the query, the status).
+  A person's own look and arrangement, push, the bell and what apps report are left out. A request that wrote its own entry gets no general one.
+- **The Logs page** (`/Settings/Logs`, a tab of the settings, in a window too): the log (search, filters for level, area and time, a line opened in full with its scope and the ways to the request, the
+  job and the app, the download of what is shown as text or JSON lines), the audit log (search, filters for kind, outcome and time, downloaded as text), and the settings. The page of an app shows,
+  under the log of its containers (those come from MatDock), what MatOS logged of it and who did what to it (`Apps/_AppActivity`, administrators only).
+- **Cleaning.** Once a day (and when the settings are saved) `LogWriter` removes what the settings no longer keep: lines, audit entries, and finished jobs that no app source or version of the App Builder
+  points at. The size is the database file after a checkpoint of its write-ahead log; while it is larger than allowed, the oldest tenth of the lines goes and the file is
+  compacted (VACUUM, then `wal_checkpoint(TRUNCATE)`; `journal_size_limit` keeps the WAL small). Saving the settings cleans in the background, so the save never waits for it.
 
 ## Authentication and roles
 
@@ -933,6 +998,26 @@ MatOS uses **MatUi**, the UI toolkit of [MatDesign](https://github.com/Real-TTX/
   a summary at the top links to the fields. After a save the page redirects and shows a toast. Dependent fields are shown only when needed (`data-show-if`).
 - **The logo** stays the planet with its orbit, not the flat glyph tile that MatDesign's rule IDENT-03 describes: the owner prefers it.
 - Mobile first where it counts: a drawer for the menu, tables become cards, dialogs are full screen, safe-area insets for notches.
+
+### The page of an app
+
+`Apps/Details` (reworked 2026-12-02: the owner found it neither pretty nor easy to take in) is one head and tabs, and it looks the same in a window of the home screen,
+where the tabs are a segmented control.
+
+- **The head** (`mv-apphero`, a card with a soft tint of the accent) on every tab: the icon, the name and its state, the tagline, a line of facts (the version: what the
+  app says through the platform contract, else the tag of its image unless it is `latest`, `AppVersionOf`, `ImageReference.VersionTag`; the address; the node it runs on when there
+  are nodes; the app source), and the everyday buttons: *Open*, *Stop*/*Start*, *Restart*, *Update* only while one waits (a dot). Everything else is in the menu
+  behind the button with the three dots (`#app-more`, the toolkit's `data-menu-toggle`): *Back up now*, *Update*, *Share a link*, *Data folders*, *Move to another
+  node*, and *Uninstall* last, apart, in red; while a job runs only *Share a link* is there. A failed install offers *Try again* and *Remove* in the head itself.
+- **The tabs**: *Overview* and *Logs* for everyone; for an administrator also *Manage* (an app of the platform contract, `Apps/Manage`), *Updates* (its version,
+  the image, the source, what the last look found, *Update*, *Check now*, the choice for the night; Settings, Updates links its apps there), *Backups*, *Sharing*
+  and *Compose* (the stack's files, the query `tab=files` as before).
+- **The Overview**: a strip of figures (`mv-stats`: containers running, CPU and memory of its containers from the Task Manager's reading through MatDock when it
+  measured them, the last backup and the updates, both links to their tab), the catalog's notes, then cards in two columns (one in a narrow window or on a phone):
+  *Addresses* (the address, whether it opens in the window, the address for other apps), *Signing in the first time*, *Connections* (its bindings as a consumer in
+  plain words with the app that provides each, and what its entry consumes that nothing provides yet: `CapabilityNames`, no app is named in code), *About this app*
+  (installed, last update, the source, the website, the compose project and where the engines keep it) and *Containers* across both columns.
+- The tab *Logs* is a card of its own (`data-app-logs`), so a richer log viewer can take its place.
 
 ### The home screen: MatOS
 
@@ -1164,9 +1249,16 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   *About MatOS* (a small dialog: the planet, the version, the name, where the updates stand, a way to them), *Settings* with its parts in a submenu beside it (General,
   Address, Engines, Nodes, Updates, System; People, Volumes, the setup wizard; opened by the pointer resting on it, a click or the right arrow, the left arrow or Escape
   goes back), *Updates* (a red badge, and a dot on the logo, while an update waits: `UpdateSettings.Notice`), the store, Activity (the number running), the Task
-  Manager and the backups, then *Show the desktop* and *Close all windows* while there are windows, *All apps*, *Edit the home screen*, and *Sign out*. A user has the account
-  and the apps instead of the settings. Every page opens in a window (`data-window`); the arrow keys, Home and End move in it, Escape closes it. On a phone (the owner's wish of 2026-11-29) the
+  Manager and the backups, then *Show the desktop* and *Close all windows* while there are windows, *All apps*, *Edit the home screen*, *Classic view* and *Sign out*. A user has the
+  account and the apps instead of the settings. Every page opens in a window (`data-window`); the arrow keys, Home and End move in it, Escape closes it. On a phone (the owner's wish of 2026-11-29) the
   planet alone stands left of the clock and opens the same menu, as wide as the screen; the settings open just below their entry there (no room beside it).
+- **The classic view** (the owner's question of 2026-12-02: how to see the menu on the left, and can the view be switched): MatOS has two views of the same pages,
+  the home screen and the classic view, `_Layout` with the menu of the toolkit on the left (the view of every page opened directly at its address). The switch is
+  visible in both and remembers nothing (the owner's choice: signing in and `/` stay the home screen). *Classic view* in the menu of MatOS (`data-os-classic`, also in
+  the panel MatOS of a phone) opens the page of the window in front in this tab when it is a page of MatOS (`classicPath()` in `js/os.js`, set each time the menu
+  opens), else Apps (no window, or an installed app's window of another origin). The classic view goes back by the house in its header bar (`data-view-home`, a
+  `mat-topbar__actions` icon of SHELL-17) or *Home screen*, the first entry of its menu (`Support/Navigation.cs`); both are `/`, where this tab's windows come back as
+  they were (`sessionStorage`). In a window the header bar and the menu are hidden (`mv-in-window`), so neither opens the home screen inside a window.
 - **The menus of the window in front** (the owner's wish of 2026-11-30: "apps send a JSON in their HTML so that their commands go into the header bar, like on macOS";
   MatDesign docs/PLATFORM.md "The menus of the window in front", a proposal there): a page declares its menus in `<template data-app-menu>` with JSON (the tag helper
   `<app-menu model="...">`, `Controls/AppMenuTagHelper.cs`; a template is never run, so it is no inline script). An item is a link (a path of the app, opened in its window), a
@@ -1219,23 +1311,51 @@ class for every capability and no code that knows an app (`Core/Integrations/Bin
 
 ## The App Builder
 
-A system app (an app of the home screen and of All apps, `s:builder` in `Support/Launcher.cs`, `/Builder`, administrators only): a person describes an app in plain words, the AI writes it, MatOS builds
-it into an image and installs it like an app of the store, and the person keeps prompting on it ("add a field", "make the list sortable"). Every prompt is a new
-**version** with its diff, and any earlier version can be taken back. The pieces and who does what:
+A system app (an app of the home screen and of All apps, `s:builder` in `Support/Launcher.cs`, `/Builder`, administrators only): a person describes an app in plain words
+(or starts from a template), plans it with the AI, the AI writes it, MatOS builds it into an image, tries it and installs it like an app of the store, and the person
+keeps talking with the AI about it: asking ("why is the list empty?") or building ("add a field", "make the list sortable"). Every build is a new **version** with its
+diff and its checklist, and any earlier version can be taken back. The pieces and who does what:
 
 - **All AI goes through MatAi.** MatOS consumes `ai.openai` itself, as the consumer `matos-builder` (`BuilderAi.Consumer`), like it consumes `mail.smtp` for its mail (`Builder/BuilderAi`:
   `PUT /api/bindings/ai.openai/matos-builder` at the installed app that provides it, the values `MATAI_URL`, `MATAI_KEY`, `MATAI_MODEL` kept protected in `system.json`).
   MatOS never calls a provider of a model; without an app that provides `ai.openai` (MatAi, an engine since 2026-12-01, "MatAi") the builder says to set MatAi up
   (`/Engines?id=matai`). Which model and provider (an API key, the
-  ChatGPT account, Ollama) is MatAi's business: its routing policies see the requests with the tag `app-builder`.
-- **The instructions are files** (`src/MatOS.Core/Builder/Instructions/*.md`, embedded, versioned with MatOS, `BuilderInstructionsTests`): the role and the answer
-  format, the stacks, the structure, security, the container, the screens, MatUi's rulebook, the logo and the icon, one file per capability of the family, how
-  to answer a change and how to fix a failed build. `BuilderInstructions` puts together what an app's switches ask for; nothing else is sent.
+  ChatGPT account, Ollama) is MatAi's business: its routing policies see the requests with the tag `app-builder`. An app may name a model MatAi lists (`GET /models`
+  of the binding, the page Settings); MatAi's policies still decide.
+- **The instructions are files** (`src/MatOS.Core/Builder/Instructions/*.md`, embedded, versioned with MatOS (`BuilderInstructions.Version`), `BuilderTests`): the role and
+  the answer format, the stacks, the structure, security, the container, what an app may ask MatOS for (`options.md`), the screens, MatUi's rulebook, the logo and
+  the icon, one file per capability of the family, how to answer a change, a change from the log of the installed app and a fix; for talk the format of a reply
+  (`reply.md`), a question (`task-ask.md`) and a plan (`task-plan.md`). `BuilderInstructions` puts together what an app's switches and the task ask for; nothing else is sent.
 - **The answer is text, not a compose file.** The AI answers a small manifest (name, tagline, category, accent, the port inside the container, where it keeps its
-  data, its health path, a summary) and the files (`<<<FILE path` ... `FILE>>>`, `<<<DELETE path>>>`); `BuilderOutput` reads it and `BuilderChecks` refuses a path
-  out of the tree, a file too big, a secret, a Dockerfile that asks for more than a build (privileged, the host's network, the Docker socket). **The compose file
-  and the catalog entry are MatOS's** (`BuiltEntry`): one service from the image, its data on a volume, the capabilities the person switched on. The AI never
-  chooses ports on the host, mounts or privileges.
+  data, its health path, its options, volumes and companions, a summary) and the files (`<<<FILE path` ... `FILE>>>`, `<<<DELETE path>>>`); `BuilderOutput` reads it
+  and `BuilderChecks` refuses a path out of the tree, a file too big, a secret, a Dockerfile that asks for more than a build (privileged, the host's network, the
+  Docker socket). **The compose file and the catalog entry are MatOS's** (`BuiltEntry`): the service from the image, its data on a volume, the capabilities the
+  person switched on, and what the manifest may ask for (below). The AI never chooses ports on the host, mounts, images or privileges.
+- **What an app may ask for** (`options.md`, `BuilderOutput.NormalizeExtras`): `options` (settings it reads from environment variables: text, number or secret, at most
+  12, never a key MatOS, a binding or a companion sets; a number's default a whole number) become **variables of the entry**, asked at the install (page Review;
+  a required one is checked there and never written into the entry, so an update that adds one cannot fail on it) and changed later on the page Settings (the
+  installed app is deployed again; a secret is generated when left empty); `volumes` (at most 4 folders of its own, a plain name at a path that is not in or
+  over the data folder, the source or the system) become named volumes and data folders; `companions` from a **fixed list** (`BuilderCompanions`: PostgreSQL 17 and
+  Redis 7, pinned images, a volume each, PostgreSQL's password a hidden generated variable `MADE_POSTGRES_PASSWORD`, the app waits for a healthy database) give the app
+  `POSTGRES_*`/`DATABASE_URL` or `REDIS_URL`; `healthPath` is asked by the smoke test. What does not fit is left out with a note in the log.
+- **The conversation** (`BuilderConversation`, entity `BuiltMessage`). The page of an app is a conversation: what the person asked and what came of it, in the order
+  of their time — a version (the prompt, the AI's summary, its checklist) or a message (a question and the AI's reply). The message box **builds** (a new version),
+  **asks** (a reply in words, nothing changes; `reply.md`: a `REPLY`, up to five `QUESTION`s with suggested answers the page shows as choices, and `SUGGEST`ions the
+  page shows as buttons that build them) or, for an installed app, **fixes from its log** (the last lines of its container's log go to the AI with the request,
+  `BuilderTask.Log`). A new app is **planned first** by default (New: *Plan it with the AI first*): the AI answers a short plan and its questions; the person's answers
+  and the plan go with the description into the first version (`BuilderPrompts.PlanContext`). Every request carries the conversation so far, newest last, at most
+  6000 characters (`BuilderConversation.History`), so "like before" means something. Answered questions keep their answers (`BuiltMessage.Answers`) and close.
+  A version taken back counts as work on the app too (`BuilderService.Engaged`): nothing else is asked meanwhile. A restart fails what was waiting or being written. `builder.json` in the volume keeps the conversation too.
+- **Live** (`BuilderLive`, a singleton; `GET /api/builder/{id}/live`, `js/builder.js`): while a job of the builder's lane works on an app, the page shows the step
+  (Writing, Fixing, Building, Trying, Planning, Answering), the AI's words as they stream in, the summary and the files it writes (`BuilderStream.View` reads the
+  answer while it is written), and the log of the job below. **Stop** cancels the job's work (or takes a waiting one off the queue): the version or the answer ends as
+  *Stopped by you*, the app stays as it was. The page reads itself again when the work starts and when it ends.
+- **Tried before it counts** (`BuilderSmoke`): after `docker build`, the image runs once in a throwaway container `matos-try-<slug>-<n>` on MatOS's shared network,
+  with its companions, volumes of its own and the defaults of its options (no bindings: a built app starts without them), and MatOS asks its health path (2xx within 75
+  seconds) and `/` (below 500). An app that stops, does not answer or answers `/` with an error goes back to the AI **with its log**, like a failed build. Everything it
+  started is removed whatever happened (label `matos.builder.try`). Each version keeps its **checklist** (`BuildCheck`: the source, the image and its size, it starts,
+  it answers its health path, the start page works, the icon) and how often the AI fixed it. Outside Docker (local development) the HTTP checks are skipped. A manifest
+  of before the health path existed is asked `/` only.
 - **Source and versions live in a volume of the app** (`<prefix>-<slug>-source`, made through MatDock, `managedBy: matos`): every version is a zip
   (`versions/<n>.zip`, the whole tree) and `builder.json` holds the prompts and the versions. The app's container mounts it read-only at `/source`, so a backup of
   the app (a bundle of its volumes, the backup plans) holds the source with the data, and a restore brings both back. MatOS keeps the list in its database
@@ -1245,16 +1365,30 @@ it into an image and installs it like an app of the store, and the person keeps 
   and the mirror never replaces the volume.
 - **The build runs in Docker, never in MatOS.** A job writes the files of a version into a temporary folder, adds what MatOS gives (MatUi's files when the look is
   MatUi) and runs `docker build` (MatOS speaks to Docker directly inside a job, as it pulls images before an install: MatDock has no build yet). The image
-  `matos-made/<slug>:<n>` stays on this machine (`pull_policy: never`), so a built app runs on this machine only. A build that fails goes back to the AI with the
-  errors, at most twice; then the version is *failed* and the app stays on the one before.
+  `matos-made/<slug>:<n>` stays on this machine (`pull_policy: never`), so a built app runs on this machine only. A refused source, a build that fails or a start that
+  fails goes back to the AI, at most three times (`BuilderRules.MaxFixes`); then the version is *failed* and the app stays on the one before. After a build the images
+  of old versions are removed (the newest three, the one in use and the one installed stay, `BuilderRules.ImagesToPrune`); an old version is built again from its zip
+  when it is used.
 - **Installed like any app.** The entry `made-<slug>` (`x-matos.madeHere: true`) is written to `/data/builder/catalog`, the third source of the catalog, which the
   store does not list. Before the first install the person sees what will be installed (the entry, the compose file, the image, the volumes, the capabilities) and
   installs it from there: `AppService` as for the store (the route through Matcad, the bindings, the data volume, the backup plans). A new version of an installed app
-  is applied as an update of it (`AppJobs.Update`): only the image changes, and compose skips the pull of an image that is only on this machine. *Use this version*
-  takes an earlier one back (its image, or a build from its zip). On a machine whose address pools are used up `MatOS__BuilderSubnets` gives each built app a /24
-  of its own.
-- **Two lanes.** The jobs run one after the other because Docker work on one host must not overlap; the AI may write for minutes, so a build job runs in a lane
-  of its own (`JobLane.Builder`), and what it deploys is queued in the main lane.
+  is applied as an update of it (`AppJobs.Update`): only the image changes, and compose skips the pull of an image that is only on this machine. The installed app runs
+  `BuiltApp.AppliedVersion` (its entry names that image; an app whose install failed takes every new version at once, so Retry installs the fixed one); with *Apply new versions at once* off (page Settings) a new version waits, the head of every page offers
+  *Apply version N*, and the page Entry shows how the entry changes. *Use this version* takes an earlier one back and applies it (its image, or a build from its zip).
+  On a machine whose address pools are used up `MatOS__BuilderSubnets` gives each built app a /24 of its own.
+- **The workspace** (`Pages/Builder`, `BuilderPageModel`, `_BuilderHead`): every page of an app has the same head (the icon, the state, Open, Review and install,
+  Back up, Remove, Apply) and five tabs: **Conversation** (`App`), **Files** (the tree of any built version, a file shown, *Ask about this file*, the zip:
+  `GET /builder/source/{id}/{n}`), **Versions** (each with its prompt, summary and checklist; any two compared on `Version?n=&from=`), **Settings** (name, tagline,
+  description, category and colour the person sets — `BuiltApp.LocksJson`, laid over the AI's manifest where it is shown and in the entry, never written into it, so
+  an empty field gives the AI's value back —; the model; whether
+  new versions are applied at once; an icon of the person's (an SVG `SvgIcon` checks, kept by every version, `IconLocked`); the switches of the family, a change of
+  which asks the AI for a version that switches them, `BuilderRules.SwitchPrompt`; the values of the options of the installed app) and **Entry** (what MatOS writes:
+  the containers, volumes, options and capabilities in words, and the entry itself).
+- **Templates** (`BuilderTemplates`): eight starting points on the page New (a recipe box, an inventory, a habit tracker, a task board, a form and its answers, a link
+  page, a dashboard of an API, a website): plain data that fills the description, the stack and the switches; the AI writes every app from its words.
+- **Two lanes.** The jobs run one after the other because Docker work on one host must not overlap; the AI may write for minutes, so a build job (and an answer of
+  the AI) runs in a lane of its own (`JobLane.Builder`), and what it deploys is queued in the main lane. One thing at a time per app: while the AI works on it, the
+  page offers Stop instead of the message box.
 - **Mattiverse on request**, per app: the look of MatUi (the toolkit's files beside the source, its rulebook in the instructions), the sign-in through MatIdentity
   (`identity.oidc`), MatAi (`ai.openai`), mail through MatSMTP (`mail.smtp`), notifications (`notify`) and the platform contract (`platform: true`: `/api`, launchers and
   widgets on the home screen). Without a switch the app is a plain app that does all of it itself.
@@ -1264,13 +1398,18 @@ it into an image and installs it like an app of the store, and the person keeps 
 - **What was checked** (2026-11-30): the whole of stage 1 in the browser against the dev stack with a stub of MatAi (`tests/e2e/builder-stub`: it provides
   `ai.openai` like MatAi and streams canned answers; the first answer lacks its icon, so the refusal and the fix run too), and the .NET template of the instructions
   (Program.cs with the sign-in, mail, data protection and the headers, the Dockerfile with MatUi's files) built and run in Docker. Not yet with a real model.
+- **What was checked of the rework** (2026-12-02, `MATOS_E2E_ONLY=builder` with the stub): a template, the plan streamed live and its question answered, a refused
+  answer and a failed smoke test fixed, the checklist, a question answered with a suggestion that builds, the options and the volume at the review and on Settings,
+  a name of the person's kept, a version waiting and applied, the files and the zip, two versions compared, a slow answer stopped, the workspace light, dark, on a
+  phone and in a window of the home screen. Companions are checked by the unit tests (the entry) only. Not yet with a real model.
 - The App Builder gives an app MatOS's own copy of MatUi (`wwwroot/matui`, `scripts/update-matui.ps1`), so a built app is as new as the toolkit of MatOS.
 
 **Stages.** 1 (built): describe, write, build, review, install, open, prompt again with versions, the diff and undo, back up, remove; the switches; the
-instructions. 2: take a built app back from its volume after a restore on another MatOS (`builder.json`), download the source, old images pruned, the model chosen
-per app. 3: the mirror in MatGit when it is installed (a repository per app, a commit per version with the prompt as its message; the volume stays the source of
-truth), the build through MatDock (and so on the nodes), agents with tools (the AI reads the log of a running app
-to fix what fails at run time), a preview container before a version is applied.
+instructions. 2 (built 2026-12-02): the conversation (ask, plan first, suggestions, memory), live with Stop, the smoke test and the checklist, options, volumes and
+companions, the workspace (files and the zip, versions compared, settings, the entry), templates, versions that wait, the log of the installed app to the AI, old
+images pruned, the model chosen per app. Next: take a built app back from its volume after a restore on another MatOS (`builder.json`); the mirror in MatGit when
+it is installed (a repository per app, a commit per version with the prompt as its message; the volume stays the source of truth), the build through MatDock (and
+so on the nodes), agents with tools (the AI reads the files it needs instead of being sent the whole tree), a preview address of a version before it is applied.
 
 ## What is deliberately not here
 

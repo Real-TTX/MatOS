@@ -4,6 +4,7 @@ using MatOS.Core.Engines;
 using MatOS.Core.Entities;
 using MatOS.Core.Integrations;
 using MatOS.Core.Nodes;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Apps;
 
@@ -64,6 +65,7 @@ public sealed partial class AppService
         var source = (Node: app.NodeId, Address: app.NodeAddress, Port: app.HostPort);
         var fromName = await _nodes.NameOfAsync(source.Node, ct);
         log($"Moving {app.Name} from {fromName} to {to.DisplayName} ...");
+        _logger.LogInformation("Moving {App} from {From} to {To}", app.Slug, fromName, to.DisplayName);
 
         // 1. Stopped, so nothing is written after the backup.
         log($"Stopping {app.Name} on {fromName} ...");
@@ -79,6 +81,7 @@ public sealed partial class AppService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _logger.LogWarning("The backup before the move of {App} failed: it stays on {From}", app.Slug, fromName);
             log($"The backup failed: {app.Name} stays on {fromName} and starts again.");
             await StartAgainAsync(app, source.Node, log, ct);
             throw;
@@ -122,6 +125,7 @@ public sealed partial class AppService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _logger.LogWarning("The move of {App} to {To} failed: it goes back to {From}", app.Slug, to.DisplayName, fromName);
             log($"The move failed ({ex.Message}): {app.Name} goes back to {fromName}.");
             await UndoMoveAsync(app, source, deployed, log, ct);
             throw;
@@ -136,6 +140,7 @@ public sealed partial class AppService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _logger.LogWarning(ex, "The backup schedules could not be set up on {To} after the move of {App}", to.DisplayName, app.Slug);
             log($"Warning: the backup schedules for all apps could not be set up on {to.DisplayName}: {ex.Message}");
         }
 
@@ -146,10 +151,12 @@ public sealed partial class AppService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _logger.LogWarning(ex, "The old stack of {App} on {From} could not be removed after the move", app.Slug, fromName);
             log($"Warning: the old stack on {fromName} could not be removed ({ex.Message}). It is stopped; remove it in MatDock.");
         }
 
         log($"{app.Name} moved to {to.DisplayName}.");
+        _logger.LogInformation("Moved {App} from {From} to {To}", app.Slug, fromName, to.DisplayName);
     }
 
     /// <summary>Puts the app back where it was after a failed move: the stack on the new node goes (with what was restored there), the old one starts again.</summary>
@@ -162,6 +169,11 @@ public sealed partial class AppService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            if (deployed || !ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
+            {
+                _logger.LogWarning(ex, "What was made for {App} on the new node could not be removed", app.Slug);
+            }
+
             log(deployed || !ex.Message.Contains("HTTP 404", StringComparison.Ordinal)
                 ? $"Warning: what was made on the new node could not be removed ({ex.Message}). Remove the stack {app.ProjectName} there in MatDock."
                 : "Nothing was left on the new node.");
@@ -183,6 +195,7 @@ public sealed partial class AppService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _logger.LogWarning(ex, "{App} could not be started again after a failed move", app.Slug);
             log($"Warning: {app.Name} could not be started again ({ex.Message}). Start it on its page.");
         }
     }

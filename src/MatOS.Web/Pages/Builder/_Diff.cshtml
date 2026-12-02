@@ -1,0 +1,41 @@
+@model IReadOnlyList<MatOS.Core.Builder.FileChange>
+@using MatOS.Core.Builder
+@* The changes of files, line by line (TextDiff): a fold per file, open when there are few. *@
+@foreach (var change in Model)
+{
+    var (word, pill) = change.Kind switch
+    {
+        FileChangeKind.Added => ("Added", "mat-pill--ok"),
+        FileChangeKind.Removed => ("Removed", "mat-pill--error"),
+        _ => ("Changed", "mat-pill--info"),
+    };
+    <details class="mat-collapse mv-details" open="@(Model.Count <= 8 && change.Kind == FileChangeKind.Changed)">
+        <summary>
+            <span class="mv-cellgroup"><span class="mat-mono">@change.Path</span><span class="mat-pill @pill">@word</span><span class="mat-muted">+@change.Added −@change.Removed</span></span>
+            <span class="mat-accordion__chev" aria-hidden="true"><icon name="chevron-down" /></span>
+        </summary>
+        <div class="mat-accordion__body">
+            @if (change.TooBig)
+            {
+                <p class="mat-hint">Too big to compare line by line: every line counts as replaced.</p>
+            }
+            <div class="mat-code mv-diff" role="table" aria-label="Changes of @change.Path">
+                @foreach (var hunk in change.Hunks)
+                {
+                    <div class="mv-diff__hunk" role="rowgroup">
+                        @foreach (var line in hunk.Lines)
+                        {
+                            var css = line.Kind switch { '+' => "mv-diff__line--add", '-' => "mv-diff__line--del", _ => "" };
+                            <div class="mv-diff__line @css" role="row">
+                                <span class="mv-diff__no" role="cell">@line.OldNumber</span>
+                                <span class="mv-diff__no" role="cell">@line.NewNumber</span>
+                                <span class="mv-diff__mark" role="cell" aria-label="@(line.Kind == '+' ? "added" : line.Kind == '-' ? "removed" : "the same")">@(line.Kind == ' ' ? "" : line.Kind.ToString())</span>
+                                <span role="cell">@line.Text</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </details>
+}

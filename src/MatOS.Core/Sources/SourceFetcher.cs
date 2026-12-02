@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using MatOS.Core.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Sources;
 
@@ -41,9 +42,11 @@ public sealed class SourceFetcher
 
     private readonly IHttpClientFactory _http;
     private readonly AppPaths _paths;
+    private readonly ILogger<SourceFetcher> _logger;
 
-    public SourceFetcher(IHttpClientFactory http, AppPaths paths)
+    public SourceFetcher(IHttpClientFactory http, AppPaths paths, ILogger<SourceFetcher> logger)
     {
+        _logger = logger;
         _http = http;
         _paths = paths;
     }
@@ -155,7 +158,7 @@ public sealed class SourceFetcher
         }
     }
 
-    private static async Task<byte[]> DownloadAsync(HttpClient client, GitRemote remote, string commit, string? token, Action<string> log, CancellationToken ct)
+    private async Task<byte[]> DownloadAsync(HttpClient client, GitRemote remote, string commit, string? token, Action<string> log, CancellationToken ct)
     {
         string? last = null;
         foreach (var candidate in remote.ArchivesOf(commit, token is not null))
@@ -200,10 +203,12 @@ public sealed class SourceFetcher
             }
             catch (HttpRequestException ex)
             {
+                _logger.LogDebug(ex, "An archive of {Host} could not be downloaded, trying the next way", remote.Host);
                 last = ex.Message;
             }
-            catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+            catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
             {
+                _logger.LogDebug(ex, "An archive of {Host} did not come in time, trying the next way", remote.Host);
                 last = "no answer in time";
             }
         }
