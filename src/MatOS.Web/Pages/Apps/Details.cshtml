@@ -278,13 +278,50 @@
             break;
 
         case "backups":
+            @* The tasks that back the app up on their own (docs/ARCHITECTURE.md "Backup tasks"), then its versions. *@
+            <section class="mat-card" aria-labelledby="app-tasks-title" data-app-tasks>
+                <div class="mat-card__head">
+                    <icon name="shield" />
+                    <h2 class="mat-card__title" id="app-tasks-title">Backup tasks</h2>
+                </div>
+                @if (Model.ProtectedBy.Count == 0)
+                {
+                    <div class="mat-card__body mat-stack">
+                        <div class="mat-alert mat-alert--warning">
+                            <icon name="alert" />
+                            <div class="mat-alert__body">No task backs up @app.Name on its own. A task makes a version every night and keeps the ones you want.</div>
+                        </div>
+                        <p><a class="mat-btn mat-btn--primary mat-btn--sm" href="/Backups/Plan?app=@Uri.EscapeDataString(app.Slug)"><icon name="plus" /><span>Create a task for @app.Name</span></a></p>
+                    </div>
+                }
+                else
+                {
+                    <ul class="mat-itemlist mat-itemlist--lines-inset">
+                        @foreach (var plan in Model.ProtectedBy)
+                        {
+                            var failed = plan.LastRun?.Ok == false;
+                            <li class="mat-item">
+                                <a class="mat-item__main" href="/Backups/Task?id=@Uri.EscapeDataString(plan.Id)" data-app-task="@plan.Name">
+                                    <span class="mat-item__lead"><span class="mat-item__tile @(plan.Running ? "mat-item__tile--info" : failed ? "mat-item__tile--error" : plan.LastRun is null ? "" : "mat-item__tile--ok")"><icon name="@(plan.Running ? "refresh" : failed ? "x-circle" : plan.LastRun is null ? "clock" : "check-circle")" /></span></span>
+                                    <span class="mat-item__body">
+                                        <span class="mat-item__title">@plan.Name</span>
+                                        <span class="mat-item__text">@plan.When.Describe()@(plan.Enabled ? "" : " · paused")@(plan.LastRun is { } run ? $" · last run {Format.Ago(run.AtUtc)}" : " · never run")</span>
+                                    </span>
+                                    <span class="mat-item__end"><span class="mat-pill @(plan.Running ? "mat-pill--busy" : failed ? "mat-pill--error" : plan.LastRun is null ? "mat-pill--plain" : "mat-pill--ok")">@(plan.Running ? "Running" : failed ? "Failed" : plan.LastRun is null ? "Never run" : "Succeeded")</span><icon name="chevron-right" class="mat-item__chevron" /></span>
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
             @if (Model.Backups.Count == 0)
             {
                 <div class="mat-card">
                     <div class="mat-empty">
                         <span class="mat-empty__icon"><icon name="save" /></span>
                         <div class="mat-empty__title">No backups of this app yet</div>
-                        <p>A backup copies the data of the app, so you can go back if something goes wrong. A plan backs it up on its own: <a href="/Backups">Backups</a>.</p>
+                        <p>A backup copies the data of the app, so you can go back if something goes wrong. A task backs it up on its own: <a href="/Backups">Backups</a>.</p>
                         <a href="/Backups/Create?appId=@app.Id" class="mat-btn mat-btn--primary"><icon name="plus" /><span>Back up now</span></a>
                     </div>
                 </div>
@@ -294,13 +331,13 @@
                 <div class="mat-table-wrap">
                     <table class="mat-table">
                         <caption class="mat-sr-only">Backups of @app.Name</caption>
-                        <thead><tr><th scope="col">Created</th><th scope="col">Kind</th><th scope="col" class="mat-num">Size</th><th scope="col">Status</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                        <thead><tr><th scope="col">Created</th><th scope="col">Made by</th><th scope="col" class="mat-num">Size</th><th scope="col">Status</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
                         <tbody>
                             @foreach (var backup in Model.Backups)
                             {
                                 <tr>
                                     <td data-label="Created" class="mat-nowrap"><span class="mv-when"><span>@Format.DateTimeLocal(backup.CreatedUtc)</span>@if (Format.AgoBesideDate(backup.CreatedUtc) is { } ago) {<small>@ago</small>}</span></td>
-                                    <td data-label="Kind">@backup.Kind</td>
+                                    <td data-label="Made by">@(backup.PlanName ?? (backup.Kind == BackupKind.PreUpdate ? "Before an update" : backup.Kind == BackupKind.Scheduled ? "A task" : "By hand"))<small class="mat-muted mat-d-block">at @(backup.TargetName ?? "this machine")</small></td>
                                     <td data-label="Size" class="mat-num mat-nowrap">@Format.Size(backup.SizeBytes)</td>
                                     <td data-label="Status"><span class="mat-pill @(backup.Status == BackupStatus.Succeeded ? "mat-pill--ok" : backup.Status == BackupStatus.Failed ? "mat-pill--error" : "mat-pill--busy")">@backup.Status</span></td>
                                     <td class="mat-table__cell-actions">
@@ -318,7 +355,8 @@
                 </div>
                 <div class="mat-actions">
                     <a href="/Backups/Create?appId=@app.Id" class="mat-btn mat-btn--primary"><icon name="plus" /><span>Back up now</span></a>
-                    <a href="/Backups" class="mat-btn mat-btn--ghost"><icon name="calendar" /><span>Backup plans</span></a>
+                    <a href="/Backups/Restore" class="mat-btn mat-btn--secondary"><icon name="restore" /><span>Restore</span></a>
+                    <a href="/Backups" class="mat-btn mat-btn--ghost"><icon name="calendar" /><span>All backup tasks</span></a>
                 </div>
             }
             break;

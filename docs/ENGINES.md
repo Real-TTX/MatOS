@@ -208,6 +208,15 @@ MatOS asks `apiVersion` (`MatDockClient.HasPlansAsync`) before it sends the new 
 weekly, keeping the last N, and the volume backups and FTP are not offered. An **S3-compatible** target is a `restic` target of MatOS's mark with
 `resticRepository: "s3:<endpoint>/<bucket>/<folder>"`, `resticEnv` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) and `resticPassword` (apiVersion 5 already has it).
 
+The backup tasks (docs/ARCHITECTURE.md "Backup tasks") use only the endpoints above: a task is a schedule with the backups that name it (`scheduleName`), its runs
+are grouped by MatOS from `createdAt`, and *Back up now* is `/run`. **Not offered yet**, so MatOS says so instead of pretending (a later apiVersion could add them;
+nothing in MatOS calls them today):
+
+- an **integrity check** of a stored backup on demand (MatDock reads an archive before a restore overwrites anything; restic's `check` runs only as a scheduled
+  action of its own, not per backup through the API);
+- the **files inside a backup** (a listing and a single file of a bundle's archive): MatOS offers the restore as a copy into a new volume and Files instead;
+- the **progress of a run** in percent: MatOS counts the backups of the run that are done out of what the plan holds.
+
 Volumes and their files (apiVersion 9, MatDock branch `feature/volumes-api`; MatOS's side: docs/ARCHITECTURE.md "Volumes and the file explorer", `MatDockClient`,
 `Core/Volumes/VolumeService.cs`). An older MatDock lists the volumes without these fields and has none of the other endpoints: MatOS then says volumes need a newer MatDock.
 

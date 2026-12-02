@@ -13,8 +13,8 @@ using Microsoft.EntityFrameworkCore;
 namespace MatOS.Web.Pages.Backups;
 
 /// <summary>
-/// Makes or changes a backup plan in one guided form (docs/ARCHITECTURE.md "Backup plans"): 1 what (all apps, chosen apps, chosen volumes), 2 when (a preset in
-/// words, by hand only, or cron) and what is kept, 3 where (this machine or a target).
+/// Makes or changes a backup task (a plan) in a wizard (docs/ARCHITECTURE.md "Backup tasks"): 1 what (all apps, chosen apps, chosen volumes), 2 where (this machine
+/// or a target), 3 when (a preset in words, by hand only, or cron), 4 how long (Smart recycle, tiers of my own, the last N), 5 the summary with the name.
 /// </summary>
 public class PlanModel : PageModel
 {
@@ -50,6 +50,21 @@ public class PlanModel : PageModel
 
     [TempData] public string? StatusMessage { get; set; }
 
+    /// <summary>The summary of the last step as the server writes it (js/backups.js keeps it in step with the fields).</summary>
+    public (string What, string Where, string When, string Keep) Summary
+    {
+        get
+        {
+            var chosen = string.Join(", ", Input.Apps.Select(slug => Apps.FirstOrDefault(a => a.Slug == slug)?.Name ?? slug).Concat(Input.Volumes));
+            var what = Input.What != "chosen" ? "All apps, also the ones installed later" : chosen.Length > 0 ? chosen : "Nothing chosen yet";
+            var where = Targets.FirstOrDefault(t => Value(t.Id) == Input.Target)?.Name ?? "This machine";
+            var minute = TimeSpan.TryParse(Input.Time, CultureInfo.InvariantCulture, out var time) ? (int)time.TotalMinutes : 3 * 60;
+            var when = new PlanWhen(Input.Repeat, minute, Input.Weekday, Input.DayOfMonth, Input.Cron).Describe();
+            var keep = KeepOf(Input).Describe();
+            return (what, where, when, Input.KeepMode is "last" or "tiers" ? keep : "Smart recycle: " + char.ToLowerInvariant(keep[0]) + keep[1..]);
+        }
+    }
+
     public class InputModel
     {
         /// <summary><c>&lt;engine&gt;:&lt;id&gt;</c> of an existing plan; empty for a new one.</summary>
@@ -79,8 +94,8 @@ public class PlanModel : PageModel
         /// <summary>The IANA zone of the times (the browser fills it in for a new plan).</summary>
         public string? TimeZone { get; set; }
 
-        /// <summary><c>last</c>: the last N; <c>tiers</c>: daily, weekly, monthly.</summary>
-        public string KeepMode { get; set; } = "tiers";
+        /// <summary><c>smart</c>: Smart recycle (<see cref="PlanKeep.Tiers"/>); <c>tiers</c>: daily, weekly, monthly as chosen; <c>last</c>: the last N.</summary>
+        public string KeepMode { get; set; } = "smart";
 
         [Range(1, PlanKeep.Max, ErrorMessage = "Keep between 1 and 1000.")]
         public int KeepLast { get; set; } = 7;
@@ -92,7 +107,7 @@ public class PlanModel : PageModel
         public int KeepWeekly { get; set; } = 4;
 
         [Range(0, PlanKeep.Max, ErrorMessage = "Between 0 and 1000.")]
-        public int KeepMonthly { get; set; }
+        public int KeepMonthly { get; set; } = 6;
 
         /// <summary>"0" this machine, else a target's id.</summary>
         public string Target { get; set; } = "0";
@@ -102,7 +117,8 @@ public class PlanModel : PageModel
         public bool Enabled { get; set; } = true;
     }
 
-    public async Task<IActionResult> OnGetAsync(string? id, long? target)
+    /// <summary><paramref name="app"/>: a new task for that app (the tab Backups of an app offers it).</summary>
+    public async Task<IActionResult> OnGetAsync(string? id, long? target, string? app)
     {
         await LoadAsync();
         if (!string.IsNullOrEmpty(id))
@@ -120,6 +136,18 @@ public class PlanModel : PageModel
             var defaults = (await _config.GetAsync(HttpContext.RequestAborted)).Backups;
             Input.StopApps = defaults.StopContainers;
             Input.Target = Value(Targets.FirstOrDefault(t => t.IsDefault)?.Id);
+            if (app is not null && Apps.Any(a => a.Slug == app))
+            {
+                Input.What = "chosen";
+                Input.Apps = [app];
+            }
+
+            // Smart recycle needs the tiers of the backup engine (an older one, or MatOS's own runner, keeps the last N).
+            var probe = new PlanInput { Name = "probe", Keep = PlanKeep.Tiers };
+            if (await _backups.CannotSaveAsync(probe, Apps, HttpContext.RequestAborted) is not null)
+            {
+                Input.KeepMode = "last";
+            }
         }
 
         // Back from "Add a target": the new one is chosen.
@@ -156,7 +184,7 @@ public class PlanModel : PageModel
             return Page();
         }
 
-        StatusMessage = $"The plan {input.Name} was saved.";
+        StatusMessage = $"The task {input.Name} was saved.";
         return RedirectToPage("/Backups/Index");
     }
 
@@ -165,7 +193,7 @@ public class PlanModel : PageModel
         if (!string.IsNullOrEmpty(Input.Id))
         {
             await _backups.DeletePlanAsync(Input.Id, HttpContext.RequestAborted);
-            StatusMessage = "The plan was deleted. Its backups are kept.";
+            StatusMessage = "The task was deleted. Its backups are kept.";
         }
 
         return RedirectToPage("/Backups/Index");
@@ -206,7 +234,7 @@ public class PlanModel : PageModel
 
         var when = new PlanWhen(Input.Repeat, minute, Input.Weekday, Input.DayOfMonth, Input.Repeat == PlanRepeat.Cron ? Input.Cron?.Trim() : null,
             Support.BackupPlans.Zone(Input.TimeZone));
-        var keep = Input.KeepMode == "last" ? PlanKeep.LastOf(Input.KeepLast) : new PlanKeep(0, Input.KeepDaily, Input.KeepWeekly, Input.KeepMonthly);
+        var keep = KeepOf(Input);
         var name = string.IsNullOrWhiteSpace(Input.Name) ? PlanInput.SuggestName(what, when, slug => Apps.FirstOrDefault(a => a.Slug == slug)?.Name ?? slug) : Input.Name.Trim();
         return new PlanInput
         {
@@ -235,11 +263,11 @@ public class PlanModel : PageModel
         DayOfMonth = plan.When.DayOfMonth,
         Cron = plan.When.Repeat == PlanRepeat.Cron ? plan.When.Cron : null,
         TimeZone = plan.When.IsUtc ? "UTC" : plan.When.TimeZone,
-        KeepMode = plan.Keep.Tiered ? "tiers" : "last",
+        KeepMode = plan.Keep == PlanKeep.Tiers ? "smart" : plan.Keep.Tiered ? "tiers" : "last",
         KeepLast = Math.Max(plan.Keep.Last, 1),
         KeepDaily = plan.Keep.Tiered ? plan.Keep.Daily : 7,
         KeepWeekly = plan.Keep.Tiered ? plan.Keep.Weekly : 4,
-        KeepMonthly = plan.Keep.Tiered ? plan.Keep.Monthly : 0,
+        KeepMonthly = plan.Keep.Tiered ? plan.Keep.Monthly : 6,
         Target = Value(plan.TargetId),
         StopApps = plan.StopApps,
         Enabled = plan.Enabled,
@@ -259,6 +287,14 @@ public class PlanModel : PageModel
             Volumes = [];
         }
     }
+
+    /// <summary>What the form keeps: Smart recycle, the tiers as typed, or the last N.</summary>
+    public static PlanKeep KeepOf(InputModel input) => input.KeepMode switch
+    {
+        "last" => PlanKeep.LastOf(input.KeepLast),
+        "tiers" => new PlanKeep(0, input.KeepDaily, input.KeepWeekly, input.KeepMonthly),
+        _ => PlanKeep.Tiers,
+    };
 
     private static string Value(long? id) => id?.ToString(CultureInfo.InvariantCulture) ?? "0";
 }

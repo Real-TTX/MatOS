@@ -1,90 +1,213 @@
 @page
 @model MatOS.Web.Pages.Backups.RestoreModel
+@using MatOS.Core.Backups
+@inject MatOS.Core.Catalog.CatalogService Catalog
 @{
-    var backup = Model.Backup;
-    ViewData["Title"] = $"Restore {backup.Subject}";
-    ViewData["PageSub"] = backup.IsVolume ? "Puts the data of this backup back into the volume, or into a new one." : "Puts the app back as it was then, or its volumes into new ones beside it.";
-    ViewData["Crumbs"] = Crumbs.Of(("Backups", "/Backups"), ($"Restore {backup.Subject}", null));
+    var step = Model.Step;
+    var task = Model.Current;
+    ViewData["Title"] = step == 4 ? $"Restore {Model.Backup.Subject}" : "Restore";
+    ViewData["PageSub"] = "Choose a task, a version and what to put back, then how.";
+    ViewData["Crumbs"] = task is null
+        ? Crumbs.Of(("Backups", "/Backups"), ("Restore", null))
+        : Crumbs.Of(("Backups", "/Backups"), (task.Name, task.Href), ("Restore", null));
     ViewData["Width"] = "narrow";
+    ViewData["Backups"] = true;
 }
 
-<div class="mat-card">
-    <div class="mat-card__head"><icon name="save" /><span class="mat-card__title">The backup</span></div>
-    <div class="mat-card__body">
-        <dl class="mat-kv">
-            <dt>Of</dt><dd>@(backup.IsVolume ? $"the volume {backup.Volume}" : backup.AppName)</dd>
-            <dt>Created</dt><dd>@Format.DateTimeLocal(backup.CreatedUtc) <span class="mat-muted">· @Format.Ago(backup.CreatedUtc)</span></dd>
-            <dt>Made by</dt><dd>@(backup.PlanName is { } plan ? $"the plan {plan}" : backup.Kind == BackupKind.PreUpdate ? "MatOS, before an update" : "By hand") @backup.Note</dd>
-            <dt>Kept at</dt><dd>@(backup.TargetName ?? "this machine")</dd>
-            <dt>Content</dt><dd>@(backup.IsVolume ? "1 volume" : $"{backup.VolumeCount} volume{(backup.VolumeCount == 1 ? "" : "s")}, the compose file and the settings"), @Format.Size(backup.SizeBytes)</dd>
-            @if (!backup.IsVolume)
-            {
-                <dt>Copy</dt><dd>@(backup.Consistent ? "Taken while the app was stopped (consistent)." : "Taken from the running app (a live copy).")</dd>
-            }
-        </dl>
+@* The restore in four steps, one page each (MatDesign FORM-26: the server draws the step and the bar; the rows are the way on, Back a link). *@
+<div class="mat-card mat-wizard mv-bk-wizard" data-restore-step="@step">
+    <div class="mat-wizard__head">
+        <span class="mv-bk-tile mv-bk-tile--lg" data-tone="accent"><icon name="restore" /></span>
+        <p class="mat-muted">Step @step of @RestoreModel.Steps: @RestoreModel.StepNames[step - 1]</p>
     </div>
-</div>
+    <ol class="mat-steps" aria-label="Steps of the restore">
+        @for (var i = 1; i <= RestoreModel.Steps; i++)
+        {
+            var name = RestoreModel.StepNames[i - 1];
+            <li class="@(i < step ? "is-done" : i == step ? "is-active" : "")" aria-current="@(i == step ? "step" : null)"><span class="mat-sr-only">Step @i, @name@(i < step ? ", done" : i == step ? ", current" : "")</span></li>
+        }
+    </ol>
 
-<form method="post" asp-route-id="@backup.Id" class="mat-form" novalidate>
-    <partial name="_ValidationSummary" />
+    @switch (step)
+    {
+        case 1:
+            <section class="mat-wizard__step" aria-labelledby="restore-t1">
+                <h2 class="mat-wizard__title" id="restore-t1"><icon name="save" /><span>Which task?</span></h2>
+                <p class="mat-wizard__text">The versions of each task are kept apart. The backups made by hand or before an update are a task of their own.</p>
+                @if (!Model.Restorable.Any())
+                {
+                    <div class="mat-empty">
+                        <span class="mat-empty__icon"><icon name="archive" /></span>
+                        <div class="mat-empty__title">Nothing to restore yet</div>
+                        <p>Once a task has run, its versions can be put back here.</p>
+                    </div>
+                }
+                else
+                {
+                    <ul class="mat-itemlist mat-itemlist--inset" data-restore-tasks>
+                        @foreach (var t in Model.Restorable)
+                        {
+                            <li class="mat-item">
+                                <a class="mat-item__main" href="@Model.Link(t.Id)" data-restore-task="@t.Name">
+                                    <span class="mat-item__lead"><span class="mv-bk-tile" data-tone="@t.Tone"><icon name="@(t.IsOther ? "save" : t.Icon)" /></span></span>
+                                    <span class="mat-item__body">
+                                        <span class="mat-item__title">@t.Name</span>
+                                        <span class="mat-item__text">@t.What</span>
+                                        <span class="mat-item__text">@t.Versions version@(t.Versions == 1 ? "" : "s")@(t.LastRunUtc is { } last ? $" · the newest {Format.Ago(last)}" : "")</span>
+                                    </span>
+                                    <span class="mat-item__end"><icon name="chevron-right" class="mat-item__chevron" /></span>
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+            break;
 
-    <div class="mat-card">
-        <div class="mat-card__body mat-stack">
-            <fieldset class="mat-field mat-fieldset">
-                <legend class="mat-legend">Restore</legend>
-                <div class="mat-choices">
-                    <label class="mat-choice">
-                        <input type="radio" name="Mode" value="place" checked="@(Model.Mode != "copy")" />
-                        <span class="mat-choice__text">
-                            <strong>To its place</strong>
-                            <small>@(backup.IsVolume ? "The volume gets the data of the backup back; the apps that use it are stopped meanwhile." : Model.App is null ? "The app is installed again with the settings and data of the backup." : $"The current data of {Model.App.Name} is replaced by the backup, and its containers are made again.")</small>
-                        </span>
-                    </label>
+        case 2:
+            <section class="mat-wizard__step" aria-labelledby="restore-t2">
+                <h2 class="mat-wizard__title" id="restore-t2"><icon name="clock" /><span>Which version of @task!.Name?</span></h2>
+                <p class="mat-wizard__text">Each run of the task is a version, newest first.</p>
+                <ul class="mat-itemlist mat-itemlist--inset" data-restore-runs>
+                    @foreach (var run in task.Runs.Where(r => r.Restorable.Any()).Take(60))
+                    {
+                        <li class="mat-item">
+                            <a class="mat-item__main" href="@Model.Link(task.Id, run.Key)" data-restore-run="@run.Key">
+                                <span class="mat-item__lead"><span class="mv-bk-tile" data-tone="@(run.Ok ? "ok" : "warn")"><icon name="@(run.Ok ? "check-circle" : "alert")" /></span></span>
+                                <span class="mat-item__body">
+                                    <span class="mat-item__title"><time datetime="@run.StartedUtc.ToString("o")">@Format.DateTimeLocal(run.StartedUtc)</time></span>
+                                    <span class="mat-item__text">@BackupBoard.RunText(run)</span>
+                                </span>
+                                <span class="mat-item__end"><span class="mat-item__note">@Format.Ago(run.StartedUtc)</span><icon name="chevron-right" class="mat-item__chevron" /></span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            </section>
+            break;
+
+        case 3:
+            <section class="mat-wizard__step" aria-labelledby="restore-t3">
+                <h2 class="mat-wizard__title" id="restore-t3"><icon name="layers" /><span>What to restore?</span></h2>
+                <p class="mat-wizard__text">The version of @Format.DateTimeLocal(Model.Run!.StartedUtc) holds these. An app comes back whole: its volumes, its compose file, its settings.</p>
+                <ul class="mat-itemlist mat-itemlist--inset" data-restore-items>
+                    @foreach (var item in Model.Run.Restorable)
+                    {
+                        <li class="mat-item">
+                            <a class="mat-item__main" href="@Model.Link(task!.Id, Model.Run.Key, item.Id)" data-restore-item="@item.Subject">
+                                <span class="mat-item__lead">
+                                    @if (item.IsVolume)
+                                    {
+                                        <span class="mv-bk-tile" data-tone="plain"><icon name="hard-drive" /></span>
+                                    }
+                                    else
+                                    {
+                                        <app-icon name="@item.AppName" icon="@(string.IsNullOrEmpty(item.CatalogId) ? null : Catalog.IconOf(item.CatalogId))" size="sm" />
+                                    }
+                                </span>
+                                <span class="mat-item__body">
+                                    <span class="mat-item__title">@item.Subject</span>
+                                    <span class="mat-item__text">@(item.IsVolume ? "Volume" : $"{item.VolumeCount} volume{(item.VolumeCount == 1 ? "" : "s")}, the compose file and the settings") · @Format.Size(item.SizeBytes)</span>
+                                </span>
+                                <span class="mat-item__end"><icon name="chevron-right" class="mat-item__chevron" /></span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            </section>
+            break;
+
+        default:
+            var backup = Model.Backup;
+            <section class="mat-wizard__step" aria-labelledby="restore-t4">
+                <h2 class="mat-wizard__title" id="restore-t4"><icon name="restore" /><span>How to restore @backup.Subject?</span></h2>
+                <dl class="mat-kv mv-bk-summary">
+                    <dt>Of</dt><dd>@(backup.IsVolume ? $"the volume {backup.Volume}" : backup.AppName)</dd>
+                    <dt>Version</dt><dd>@Format.DateTimeLocal(backup.CreatedUtc) <span class="mat-muted">· @Format.Ago(backup.CreatedUtc)</span></dd>
+                    <dt>Made by</dt><dd>@(backup.PlanName is { } plan ? $"the task {plan}" : backup.Kind == BackupKind.PreUpdate ? "MatOS, before an update" : "By hand") @backup.Note</dd>
+                    <dt>Kept at</dt><dd>@(backup.TargetName ?? "this machine")</dd>
+                    <dt>Content</dt><dd>@(backup.IsVolume ? "1 volume" : $"{backup.VolumeCount} volume{(backup.VolumeCount == 1 ? "" : "s")}, the compose file and the settings"), @Format.Size(backup.SizeBytes)</dd>
+                    @if (!backup.IsVolume)
+                    {
+                        <dt>Copy</dt><dd>@(backup.Consistent ? "Taken while the app was stopped (consistent)." : "Taken from the running app (a live copy).")</dd>
+                    }
+                </dl>
+
+                <form method="post" asp-route-id="@backup.Id" asp-route-task="@task?.Id" asp-route-run="@Model.Run?.Key" class="mat-form" novalidate>
+                    <partial name="_ValidationSummary" />
+
+                    <fieldset class="mat-field mat-fieldset">
+                        <legend class="mat-legend">Restore</legend>
+                        <div class="mat-choices">
+                            <label class="mat-choice">
+                                <input type="radio" name="Mode" value="place" checked="@(Model.Mode != "copy")" />
+                                <span class="mat-choice__text">
+                                    <strong>To its place</strong>
+                                    <small>@(backup.IsVolume ? "The volume gets the data of the backup back; the apps that use it are stopped meanwhile." : Model.App is null ? "The app is installed again with the settings and data of the backup." : $"The current data of {Model.App.Name} is replaced by the backup, and its containers are made again.")</small>
+                                </span>
+                            </label>
+                            @if (backup.CanCopy)
+                            {
+                                <label class="mat-choice">
+                                    <input type="radio" name="Mode" value="copy" checked="@(Model.Mode == "copy")" />
+                                    <span class="mat-choice__text"><strong>As a copy</strong><small>Into new volumes beside the old ones: nothing running is touched. Open them under Files.</small></span>
+                                </label>
+                            }
+                        </div>
+                    </fieldset>
+
+                    <div class="mat-stack" data-show-if="Mode" data-show-value="place" hidden="@(Model.Mode == "copy")">
+                        <div class="mat-alert mat-alert--warning">
+                            <icon name="alert" />
+                            <div class="mat-alert__body">What is there now is replaced by the data of this backup.</div>
+                        </div>
+                        @if (Model.App is not null)
+                        {
+                            <label class="mat-check">
+                                <input asp-for="BackupFirst" type="checkbox" />
+                                <span class="mat-check__text">Save the current state as a backup first</span>
+                            </label>
+                        }
+                    </div>
+
                     @if (backup.CanCopy)
                     {
-                        <label class="mat-choice">
-                            <input type="radio" name="Mode" value="copy" checked="@(Model.Mode == "copy")" />
-                            <span class="mat-choice__text"><strong>As a copy</strong><small>Into new volumes beside the old ones: nothing running is touched. Open them under Volumes.</small></span>
-                        </label>
-                    }
-                </div>
-            </fieldset>
-
-            <div class="mat-stack" data-show-if="Mode" data-show-value="place" hidden="@(Model.Mode == "copy")">
-                <div class="mat-alert mat-alert--warning">
-                    <icon name="alert" />
-                    <div class="mat-alert__body">What is there now is replaced by the data of this backup.</div>
-                </div>
-                @if (Model.App is not null)
-                {
-                    <label class="mat-check">
-                        <input asp-for="BackupFirst" type="checkbox" />
-                        <span class="mat-check__text">Save the current state as a backup first</span>
-                    </label>
-                }
-            </div>
-
-            @if (backup.CanCopy)
-            {
-                <div class="mat-stack" data-show-if="Mode" data-show-value="copy" hidden="@(Model.Mode != "copy")">
-                    @foreach (var part in Model.Parts)
-                    {
-                        <div class="mat-field">
-                            <label class="mat-check">
-                                <input type="checkbox" name="Copy" value="@part.Id" checked="@Model.Copy.Contains(part.Id)" />
-                                <span class="mat-check__text"><span class="mat-mono">@part.Name</span> <span class="mat-muted">· @Format.Size(part.SizeBytes)</span></span>
-                            </label>
-                            <label class="mat-label" for="name-@part.Id">New volume</label>
-                            <input class="mat-input mat-mono" id="name-@part.Id" name="Names[@part.Id]" value="@Model.Names.GetValueOrDefault(part.Id)" maxlength="255" autocomplete="off" spellcheck="false" />
+                        <div class="mat-stack" data-show-if="Mode" data-show-value="copy" hidden="@(Model.Mode != "copy")">
+                            @foreach (var part in Model.Parts)
+                            {
+                                <div class="mat-field">
+                                    <label class="mat-check">
+                                        <input type="checkbox" name="Copy" value="@part.Id" checked="@Model.Copy.Contains(part.Id)" />
+                                        <span class="mat-check__text"><span class="mat-mono">@part.Name</span> <span class="mat-muted">· @Format.Size(part.SizeBytes)</span></span>
+                                    </label>
+                                    <label class="mat-label" for="name-@part.Id">New volume</label>
+                                    <input class="mat-input mat-mono" id="name-@part.Id" name="Names[@part.Id]" value="@Model.Names.GetValueOrDefault(part.Id)" maxlength="255" autocomplete="off" spellcheck="false" />
+                                </div>
+                            }
                         </div>
                     }
-                </div>
-            }
-        </div>
-    </div>
 
-    <div class="mat-btn-row">
-        <button type="submit" class="mat-btn mat-btn--danger" data-confirm="Restore @backup.Subject from the backup of @Format.DateTimeLocal(backup.CreatedUtc)?" data-confirm-ok="Restore"><icon name="restore" /><span>Restore</span></button>
-        <a href="/Backups" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
-    </div>
-</form>
+                    <div class="mat-btn-row mat-wizard__actions">
+                        <button type="submit" class="mat-btn mat-btn--danger" data-confirm="Restore @backup.Subject from the backup of @Format.DateTimeLocal(backup.CreatedUtc)?" data-confirm-ok="Restore"><icon name="restore" /><span>Restore</span></button>
+                        <a href="@Model.BackLink" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+                        <span class="mat-btn-row__spacer"></span>
+                        <a href="@(task?.Href ?? "/Backups")" class="mat-btn mat-btn--ghost mat-btn--end">Cancel</a>
+                    </div>
+                </form>
+                <p class="mat-hint">The restore runs as a job: its log shows each step as it happens.</p>
+            </section>
+            break;
+    }
+
+    @if (step < 4)
+    {
+        <div class="mat-btn-row mat-wizard__actions">
+            @if (step > 1)
+            {
+                <a href="@Model.BackLink" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+            }
+            <span class="mat-btn-row__spacer"></span>
+            <a href="@(task?.Href ?? "/Backups")" class="mat-btn mat-btn--ghost mat-btn--end">Cancel</a>
+        </div>
+    }
+</div>

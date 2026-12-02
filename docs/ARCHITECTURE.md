@@ -566,6 +566,47 @@ nothing of it but what MatDock lists.
   all apps, 03:00 of the browser's zone, daily for 7 days and weekly for 4 weeks (`GettingStarted.NightlyPlan`; the last 7 with an older MatDock).
 - MCP: `list_backup_plans` and `run_backup_plan` (a job).
 
+### Backup tasks
+
+The owner's words: *the Backup app more like Synology (Hyper Backup) and prettier, more modern*. The pages show the plans as **tasks**; the model stays the plan
+above, nothing new is stored. `Core/Backups/BackupTasks.cs` (pure, `BackupTaskTests`) reads the lists the engines give:
+
+- **A task** is a plan with the backups it made (`Belongs`: MatDock names the plan of each backup, `scheduleName`; MatOS's own runner does not, so a scheduled
+  backup of its own belongs to each of its own plans that holds the app). The backups no plan made (by hand, before an update, of a deleted plan) are one more
+  task, *Backups by hand* (`BackupTasks.OtherId` = `other`).
+- **A run** (`Runs`): MatDock keeps one backup per app and per volume, not the run, so backups that follow each other within a gap are one run (`GapFor`: three
+  hours for a plan of days, weeks or months; 20 minutes for an expression of its own; each backup by hand is its own). Its key is the id of its first backup.
+- **The state** in one word (`StateOf`): *Running* (MatDock says so, or a backup of it is being made), else how the last run ended (MatDock's `lastRunOk`, else
+  the newest run), else *Never run*. *Paused* is a pill of its own.
+- **Progress** (`ProgressOf`): MatDock reports no percent, so a running task counts the finished backups of its newest run out of what it backs up (all apps:
+  the apps installed now) and names the one being made; without that, the meter is indeterminate.
+- **The strip on top** (`Overview`): the apps a task backs up by itself (on, not by hand only) of all apps, the last backup that worked, what needs attention
+  (tasks whose last run failed, apps whose newest backup by hand failed), and the space the backups that worked take.
+
+The pages (`Support/BackupBoard` loads it once per request, the engines one at a time; `css/backups.css` with classes `mv-bk*`, loaded through
+`ViewData["Backups"]`; `js/backups.js`):
+
+- **`/Backups`**: the strip (`mat-stats`), *Create a task*, *Restore*, *Back up an app now*, then **a card per task** with its state (a tile of a shape and a
+  tone, a pill), the last run, the next run, the schedule in words, the target and the size, *Back up now*, *Restore*, *Details*; the page refreshes itself while
+  one runs. Cards rather than the list of the CRUD rule: a task is a thing with a state, two times, a rhythm, a place and a size, and buttons of its own, and a
+  person has a handful of them (Hyper Backup's task list). The list of the CRUD rule is **`/Backups/History`**: every backup with the toolbar (search, app or
+  volume, task, status, sort), *Restore*, *Download*, *Delete* and the pager. Tabs: Tasks, All backups, Targets.
+- **`/Backups/Task?id=`** (a plan's id, or `other`): the head (state, what, when, where, how long; *Back up now*, *Restore*, *Edit*, a menu with *Pause* /
+  *Resume*, *Check integrity* and *Delete the task*), then the tabs **Overview** (the last and the next run, the versions, the space; a chart of the newest 24
+  runs, the height the size each wrote, the tone how it went; the recent runs), **Versions** (the version browser: an app or a volume on the left, its versions
+  on the right with *Restore*, *Download*, *Delete*), **Settings** (what, where, when, how long, and the integrity check) and **Log** (every run as a timeline,
+  and the jobs of *Back up now* with their live logs).
+- **`/Backups/Plan`**: the wizard of the toolkit (MatDesign FORM-26, `data-wizard`, one form): **What → Where → When → How long → Summary**; the summary follows
+  the fields (`js/backups.js`) and carries the name and *on/paused*. *How long* offers **Smart recycle** (daily for 7 days, weekly for 4 weeks, monthly for 6
+  months: `PlanKeep.Tiers`, the tiers of MatDock), tiers of one's own, or the last N; where the tiers cannot run (an older MatDock, MatOS's own runner) it starts
+  on the last N. An edited task opens on its summary. `?app=<slug>` starts a task for that app (the tab Backups of an app offers it).
+- **`/Backups/Restore`**: four steps, one page each (FORM-26 server-driven): **the task → the version (a run) → what (an app or a volume of it) → how** (to its
+  place, or as a copy into new volumes), then a job with its live log. A link with `id` (a backup) starts on the last step; Back goes through the steps.
+- **The tab Backups of an app**: the tasks that hold it (or *Create a task for it*), then its versions with *Restore*.
+- **Not offered by MatDock** (docs/ENGINES.md "Not offered yet"), so the pages say so rather than pretend: an integrity check of a stored version on demand
+  (the Settings tab explains that a restore reads the archive before it overwrites anything, and that a copy tries a version without touching the app), and
+  looking at single files inside a version (restore it as a copy and open the copy under Files).
+
 ### Backup targets
 
 Besides this machine a backup can be kept on another one: a **network share** (SMB), a **WebDAV** folder (Nextcloud, ownCloud), an **SFTP** folder (an SSH
