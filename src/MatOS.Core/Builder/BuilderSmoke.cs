@@ -23,6 +23,9 @@ public sealed class BuilderSmoke
 
     public static readonly TimeSpan MaxStart = TimeSpan.FromSeconds(75);
 
+    /// <summary>How long the health path may refuse (4xx) before the smoke test gives up early.</summary>
+    public static readonly TimeSpan SteadyRefusal = TimeSpan.FromSeconds(10);
+
     private readonly DockerCli _cli;
     private readonly DockerService _docker;
     private readonly IHttpClientFactory _http;
@@ -141,6 +144,7 @@ public sealed class BuilderSmoke
         var health = 0;
         string? stopped = null;
         var quiet = TimeSpan.FromSeconds(8);
+        DateTime? refused = null;
         var start = DateTime.UtcNow;
         while (DateTime.UtcNow < deadline)
         {
@@ -169,6 +173,13 @@ public sealed class BuilderSmoke
             {
                 break;
             }
+
+            // A server that answers, but not its health path (404, 401 ...), is not going to: a few seconds of that are enough.
+            refused = health is >= 400 and < 500 ? refused ?? DateTime.UtcNow : null;
+            if (refused is { } since && DateTime.UtcNow - since >= SteadyRefusal)
+            {
+                break;
+            }
         }
 
         var appLog = await LogAsync(name, ct);
@@ -187,9 +198,8 @@ public sealed class BuilderSmoke
 
         if (health is < 200 or >= 300)
         {
-            var said = health == 0 ? "did not answer" : $"answered {health}";
-            checks.Add(new BuildCheck($"It answers {manifest.HealthPath}", BuildCheck.Failed, $"It {said} within {MaxStart.TotalSeconds:0} s."));
-            return new SmokeResult(false, checks, $"The app {said} at GET {manifest.HealthPath} (port {manifest.Port}) within {MaxStart.TotalSeconds:0} seconds.", appLog);
+            checks.Add(new BuildCheck($"It answers {manifest.HealthPath}", BuildCheck.Failed, health == 0 ? $"No answer within {MaxStart.TotalSeconds:0} s." : $"It answered {health}."));
+            return new SmokeResult(false, checks, health == 0 ? $"The app did not answer GET {manifest.HealthPath} (port {manifest.Port}) within {MaxStart.TotalSeconds:0} seconds." : $"The app answered {health} at GET {manifest.HealthPath} (port {manifest.Port}): the health path must answer ok.", appLog);
         }
 
         checks.Add(new BuildCheck($"It answers {manifest.HealthPath}", BuildCheck.Ok, null));

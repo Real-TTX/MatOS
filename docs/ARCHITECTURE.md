@@ -1219,23 +1219,48 @@ class for every capability and no code that knows an app (`Core/Integrations/Bin
 
 ## The App Builder
 
-A system app (an app of the home screen and of All apps, `s:builder` in `Support/Launcher.cs`, `/Builder`, administrators only): a person describes an app in plain words, the AI writes it, MatOS builds
-it into an image and installs it like an app of the store, and the person keeps prompting on it ("add a field", "make the list sortable"). Every prompt is a new
-**version** with its diff, and any earlier version can be taken back. The pieces and who does what:
+A system app (an app of the home screen and of All apps, `s:builder` in `Support/Launcher.cs`, `/Builder`, administrators only): a person describes an app in plain words
+(or starts from a template), plans it with the AI, the AI writes it, MatOS builds it into an image, tries it and installs it like an app of the store, and the person
+keeps talking with the AI about it: asking ("why is the list empty?") or building ("add a field", "make the list sortable"). Every build is a new **version** with its
+diff and its checklist, and any earlier version can be taken back. The pieces and who does what:
 
 - **All AI goes through MatAi.** MatOS consumes `ai.openai` itself, as the consumer `matos-builder` (`BuilderAi.Consumer`), like it consumes `mail.smtp` for its mail (`Builder/BuilderAi`:
   `PUT /api/bindings/ai.openai/matos-builder` at the installed app that provides it, the values `MATAI_URL`, `MATAI_KEY`, `MATAI_MODEL` kept protected in `system.json`).
   MatOS never calls a provider of a model; without an app that provides `ai.openai` (MatAi, an engine since 2026-12-01, "MatAi") the builder says to set MatAi up
   (`/Engines?id=matai`). Which model and provider (an API key, the
-  ChatGPT account, Ollama) is MatAi's business: its routing policies see the requests with the tag `app-builder`.
-- **The instructions are files** (`src/MatOS.Core/Builder/Instructions/*.md`, embedded, versioned with MatOS, `BuilderInstructionsTests`): the role and the answer
-  format, the stacks, the structure, security, the container, the screens, MatUi's rulebook, the logo and the icon, one file per capability of the family, how
-  to answer a change and how to fix a failed build. `BuilderInstructions` puts together what an app's switches ask for; nothing else is sent.
+  ChatGPT account, Ollama) is MatAi's business: its routing policies see the requests with the tag `app-builder`. An app may name a model MatAi lists (`GET /models`
+  of the binding, the page Settings); MatAi's policies still decide.
+- **The instructions are files** (`src/MatOS.Core/Builder/Instructions/*.md`, embedded, versioned with MatOS (`BuilderInstructions.Version`), `BuilderTests`): the role and
+  the answer format, the stacks, the structure, security, the container, what an app may ask MatOS for (`options.md`), the screens, MatUi's rulebook, the logo and
+  the icon, one file per capability of the family, how to answer a change, a change from the log of the installed app and a fix; for talk the format of a reply
+  (`reply.md`), a question (`task-ask.md`) and a plan (`task-plan.md`). `BuilderInstructions` puts together what an app's switches and the task ask for; nothing else is sent.
 - **The answer is text, not a compose file.** The AI answers a small manifest (name, tagline, category, accent, the port inside the container, where it keeps its
-  data, its health path, a summary) and the files (`<<<FILE path` ... `FILE>>>`, `<<<DELETE path>>>`); `BuilderOutput` reads it and `BuilderChecks` refuses a path
-  out of the tree, a file too big, a secret, a Dockerfile that asks for more than a build (privileged, the host's network, the Docker socket). **The compose file
-  and the catalog entry are MatOS's** (`BuiltEntry`): one service from the image, its data on a volume, the capabilities the person switched on. The AI never
-  chooses ports on the host, mounts or privileges.
+  data, its health path, its options, volumes and companions, a summary) and the files (`<<<FILE path` ... `FILE>>>`, `<<<DELETE path>>>`); `BuilderOutput` reads it
+  and `BuilderChecks` refuses a path out of the tree, a file too big, a secret, a Dockerfile that asks for more than a build (privileged, the host's network, the
+  Docker socket). **The compose file and the catalog entry are MatOS's** (`BuiltEntry`): the service from the image, its data on a volume, the capabilities the
+  person switched on, and what the manifest may ask for (below). The AI never chooses ports on the host, mounts, images or privileges.
+- **What an app may ask for** (`options.md`, `BuilderOutput.NormalizeExtras`): `options` (settings it reads from environment variables: text, number or secret, at most
+  12, never a key MatOS, a binding or a companion sets) become **variables of the entry**, asked at the install (page Review) and changed later on the page Settings
+  (the installed app is deployed again; a secret is generated when left empty); `volumes` (at most 4 folders of its own, a plain name at a path that is not in or
+  over the data folder, the source or the system) become named volumes and data folders; `companions` from a **fixed list** (`BuilderCompanions`: PostgreSQL 17 and
+  Redis 7, pinned images, a volume each, PostgreSQL's password a hidden generated variable `MADE_POSTGRES_PASSWORD`, the app waits for a healthy database) give the app
+  `POSTGRES_*`/`DATABASE_URL` or `REDIS_URL`; `healthPath` is asked by the smoke test. What does not fit is left out with a note in the log.
+- **The conversation** (`BuilderConversation`, entity `BuiltMessage`). The page of an app is a conversation: what the person asked and what came of it, in the order
+  of their time — a version (the prompt, the AI's summary, its checklist) or a message (a question and the AI's reply). The message box **builds** (a new version),
+  **asks** (a reply in words, nothing changes; `reply.md`: a `REPLY`, up to five `QUESTION`s with suggested answers the page shows as choices, and `SUGGEST`ions the
+  page shows as buttons that build them) or, for an installed app, **fixes from its log** (the last lines of its container's log go to the AI with the request,
+  `BuilderTask.Log`). A new app is **planned first** by default (New: *Plan it with the AI first*): the AI answers a short plan and its questions; the person's answers
+  and the plan go with the description into the first version (`BuilderPrompts.PlanContext`). Every request carries the conversation so far, newest last, at most
+  6000 characters (`BuilderConversation.History`), so "like before" means something. `builder.json` in the volume keeps the conversation too.
+- **Live** (`BuilderLive`, a singleton; `GET /api/builder/{id}/live`, `js/builder.js`): while a job of the builder's lane works on an app, the page shows the step
+  (Writing, Fixing, Building, Trying, Planning, Answering), the AI's words as they stream in, the summary and the files it writes (`BuilderStream.View` reads the
+  answer while it is written), and the log of the job below. **Stop** cancels the job's work (or takes a waiting one off the queue): the version or the answer ends as
+  *Stopped by you*, the app stays as it was. The page reads itself again when the work starts and when it ends.
+- **Tried before it counts** (`BuilderSmoke`): after `docker build`, the image runs once in a throwaway container `matos-try-<slug>-<n>` on MatOS's shared network,
+  with its companions, volumes of its own and the defaults of its options (no bindings: a built app starts without them), and MatOS asks its health path (2xx within 75
+  seconds) and `/` (below 500). An app that stops, does not answer or answers `/` with an error goes back to the AI **with its log**, like a failed build. Everything it
+  started is removed whatever happened (label `matos.builder.try`). Each version keeps its **checklist** (`BuildCheck`: the source, the image and its size, it starts,
+  it answers its health path, the start page works, the icon) and how often the AI fixed it. Outside Docker (local development) the HTTP checks are skipped.
 - **Source and versions live in a volume of the app** (`<prefix>-<slug>-source`, made through MatDock, `managedBy: matos`): every version is a zip
   (`versions/<n>.zip`, the whole tree) and `builder.json` holds the prompts and the versions. The app's container mounts it read-only at `/source`, so a backup of
   the app (a bundle of its volumes, the backup plans) holds the source with the data, and a restore brings both back. MatOS keeps the list in its database
@@ -1245,16 +1270,29 @@ it into an image and installs it like an app of the store, and the person keeps 
   and the mirror never replaces the volume.
 - **The build runs in Docker, never in MatOS.** A job writes the files of a version into a temporary folder, adds what MatOS gives (MatUi's files when the look is
   MatUi) and runs `docker build` (MatOS speaks to Docker directly inside a job, as it pulls images before an install: MatDock has no build yet). The image
-  `matos-made/<slug>:<n>` stays on this machine (`pull_policy: never`), so a built app runs on this machine only. A build that fails goes back to the AI with the
-  errors, at most twice; then the version is *failed* and the app stays on the one before.
+  `matos-made/<slug>:<n>` stays on this machine (`pull_policy: never`), so a built app runs on this machine only. A refused source, a build that fails or a start that
+  fails goes back to the AI, at most three times (`BuilderRules.MaxFixes`); then the version is *failed* and the app stays on the one before. After a build the images
+  of old versions are removed (the newest three, the one in use and the one installed stay, `BuilderRules.ImagesToPrune`); an old version is built again from its zip
+  when it is used.
 - **Installed like any app.** The entry `made-<slug>` (`x-matos.madeHere: true`) is written to `/data/builder/catalog`, the third source of the catalog, which the
   store does not list. Before the first install the person sees what will be installed (the entry, the compose file, the image, the volumes, the capabilities) and
   installs it from there: `AppService` as for the store (the route through Matcad, the bindings, the data volume, the backup plans). A new version of an installed app
-  is applied as an update of it (`AppJobs.Update`): only the image changes, and compose skips the pull of an image that is only on this machine. *Use this version*
-  takes an earlier one back (its image, or a build from its zip). On a machine whose address pools are used up `MatOS__BuilderSubnets` gives each built app a /24
-  of its own.
-- **Two lanes.** The jobs run one after the other because Docker work on one host must not overlap; the AI may write for minutes, so a build job runs in a lane
-  of its own (`JobLane.Builder`), and what it deploys is queued in the main lane.
+  is applied as an update of it (`AppJobs.Update`): only the image changes, and compose skips the pull of an image that is only on this machine. The installed app runs
+  `BuiltApp.AppliedVersion` (its entry names that image); with *Apply new versions at once* off (page Settings) a new version waits, the head of every page offers
+  *Apply version N*, and the page Entry shows how the entry changes. *Use this version* takes an earlier one back and applies it (its image, or a build from its zip).
+  On a machine whose address pools are used up `MatOS__BuilderSubnets` gives each built app a /24 of its own.
+- **The workspace** (`Pages/Builder`, `BuilderPageModel`, `_BuilderHead`): every page of an app has the same head (the icon, the state, Open, Review and install,
+  Back up, Remove, Apply) and five tabs: **Conversation** (`App`), **Files** (the tree of any built version, a file shown, *Ask about this file*, the zip:
+  `GET /builder/source/{id}/{n}`), **Versions** (each with its prompt, summary and checklist; any two compared on `Version?n=&from=`), **Settings** (name, tagline,
+  description, category and colour the person sets — `BuiltApp.LocksJson`, kept over every answer of the AI, empty gives a field back to the AI —; the model; whether
+  new versions are applied at once; an icon of the person's (an SVG `SvgIcon` checks, kept by every version, `IconLocked`); the switches of the family, a change of
+  which asks the AI for a version that switches them, `BuilderRules.SwitchPrompt`; the values of the options of the installed app) and **Entry** (what MatOS writes:
+  the containers, volumes, options and capabilities in words, and the entry itself).
+- **Templates** (`BuilderTemplates`): eight starting points on the page New (a recipe box, an inventory, a habit tracker, a task board, a form and its answers, a link
+  page, a dashboard of an API, a website): plain data that fills the description, the stack and the switches; the AI writes every app from its words.
+- **Two lanes.** The jobs run one after the other because Docker work on one host must not overlap; the AI may write for minutes, so a build job (and an answer of
+  the AI) runs in a lane of its own (`JobLane.Builder`), and what it deploys is queued in the main lane. One thing at a time per app: while the AI works on it, the
+  page offers Stop instead of the message box.
 - **Mattiverse on request**, per app: the look of MatUi (the toolkit's files beside the source, its rulebook in the instructions), the sign-in through MatIdentity
   (`identity.oidc`), MatAi (`ai.openai`), mail through MatSMTP (`mail.smtp`), notifications (`notify`) and the platform contract (`platform: true`: `/api`, launchers and
   widgets on the home screen). Without a switch the app is a plain app that does all of it itself.
@@ -1264,13 +1302,18 @@ it into an image and installs it like an app of the store, and the person keeps 
 - **What was checked** (2026-11-30): the whole of stage 1 in the browser against the dev stack with a stub of MatAi (`tests/e2e/builder-stub`: it provides
   `ai.openai` like MatAi and streams canned answers; the first answer lacks its icon, so the refusal and the fix run too), and the .NET template of the instructions
   (Program.cs with the sign-in, mail, data protection and the headers, the Dockerfile with MatUi's files) built and run in Docker. Not yet with a real model.
+- **What was checked of the rework** (2026-12-02, `MATOS_E2E_ONLY=builder` with the stub): a template, the plan streamed live and its question answered, a refused
+  answer and a failed smoke test fixed, the checklist, a question answered with a suggestion that builds, the options and the volume at the review and on Settings,
+  a name of the person's kept, a version waiting and applied, the files and the zip, two versions compared, a slow answer stopped, the workspace light, dark, on a
+  phone and in a window of the home screen. Companions are checked by the unit tests (the entry) only. Not yet with a real model.
 - The App Builder gives an app MatOS's own copy of MatUi (`wwwroot/matui`, `scripts/update-matui.ps1`), so a built app is as new as the toolkit of MatOS.
 
 **Stages.** 1 (built): describe, write, build, review, install, open, prompt again with versions, the diff and undo, back up, remove; the switches; the
-instructions. 2: take a built app back from its volume after a restore on another MatOS (`builder.json`), download the source, old images pruned, the model chosen
-per app. 3: the mirror in MatGit when it is installed (a repository per app, a commit per version with the prompt as its message; the volume stays the source of
-truth), the build through MatDock (and so on the nodes), agents with tools (the AI reads the log of a running app
-to fix what fails at run time), a preview container before a version is applied.
+instructions. 2 (built 2026-12-02): the conversation (ask, plan first, suggestions, memory), live with Stop, the smoke test and the checklist, options, volumes and
+companions, the workspace (files and the zip, versions compared, settings, the entry), templates, versions that wait, the log of the installed app to the AI, old
+images pruned, the model chosen per app. Next: take a built app back from its volume after a restore on another MatOS (`builder.json`); the mirror in MatGit when
+it is installed (a repository per app, a commit per version with the prompt as its message; the volume stays the source of truth), the build through MatDock (and
+so on the nodes), agents with tools (the AI reads the files it needs instead of being sent the whole tree), a preview address of a version before it is applied.
 
 ## What is deliberately not here
 
