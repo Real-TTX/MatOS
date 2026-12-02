@@ -1228,9 +1228,16 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   *About MatOS* (a small dialog: the planet, the version, the name, where the updates stand, a way to them), *Settings* with its parts in a submenu beside it (General,
   Address, Engines, Nodes, Updates, System; People, Volumes, the setup wizard; opened by the pointer resting on it, a click or the right arrow, the left arrow or Escape
   goes back), *Updates* (a red badge, and a dot on the logo, while an update waits: `UpdateSettings.Notice`), the store, Activity (the number running), the Task
-  Manager and the backups, then *Show the desktop* and *Close all windows* while there are windows, *All apps*, *Edit the home screen*, and *Sign out*. A user has the account
-  and the apps instead of the settings. Every page opens in a window (`data-window`); the arrow keys, Home and End move in it, Escape closes it. On a phone (the owner's wish of 2026-11-29) the
+  Manager and the backups, then *Show the desktop* and *Close all windows* while there are windows, *All apps*, *Edit the home screen*, *Classic view* and *Sign out*. A user has the
+  account and the apps instead of the settings. Every page opens in a window (`data-window`); the arrow keys, Home and End move in it, Escape closes it. On a phone (the owner's wish of 2026-11-29) the
   planet alone stands left of the clock and opens the same menu, as wide as the screen; the settings open just below their entry there (no room beside it).
+- **The classic view** (the owner's question of 2026-12-02: how to see the menu on the left, and can the view be switched): MatOS has two views of the same pages,
+  the home screen and the classic view, `_Layout` with the menu of the toolkit on the left (the view of every page opened directly at its address). The switch is
+  visible in both and remembers nothing (the owner's choice: signing in and `/` stay the home screen). *Classic view* in the menu of MatOS (`data-os-classic`, also in
+  the panel MatOS of a phone) opens the page of the window in front in this tab when it is a page of MatOS (`classicPath()` in `js/os.js`, set each time the menu
+  opens), else Apps (no window, or an installed app's window of another origin). The classic view goes back by the house in its header bar (`data-view-home`, a
+  `mat-topbar__actions` icon of SHELL-17) or *Home screen*, the first entry of its menu (`Support/Navigation.cs`); both are `/`, where this tab's windows come back as
+  they were (`sessionStorage`). In a window the header bar and the menu are hidden (`mv-in-window`), so neither opens the home screen inside a window.
 - **The menus of the window in front** (the owner's wish of 2026-11-30: "apps send a JSON in their HTML so that their commands go into the header bar, like on macOS";
   MatDesign docs/PLATFORM.md "The menus of the window in front", a proposal there): a page declares its menus in `<template data-app-menu>` with JSON (the tag helper
   `<app-menu model="...">`, `Controls/AppMenuTagHelper.cs`; a template is never run, so it is no inline script). An item is a link (a path of the app, opened in its window), a

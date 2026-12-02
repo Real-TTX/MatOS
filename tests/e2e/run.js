@@ -3174,6 +3174,45 @@ async function homeMenuDockFolders(page, signedIn) {
     expectTrue(!(await about.isVisible()), 'Escape closes it');
   });
 
+  await check('the classic view: Classic view in the menu of MatOS opens the page of the window in front with the menu on the left, the house goes back to the home screen and its windows', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+    await page.reload({ waitUntil: 'networkidle' });
+    const classic = page.locator('#os-brand-menu [data-os-classic]');
+    await page.click('.os-status__brand');
+    expectTrue(await classic.isVisible(), 'Classic view in the menu of MatOS');
+    expectEqual(await classic.getAttribute('href'), '/Apps', 'without a window: Apps');
+    await page.keyboard.press('Escape');
+
+    // a window in front: its page, in this tab with the menu of the toolkit
+    await page.click('.os-status__brand');
+    await page.hover('#os-brand-menu [data-os-sub]');
+    await page.locator('#os-settings-menu [data-window="/Settings/Engines"]').click();
+    await page.waitForFunction(() => {
+      const f = document.querySelector('.os-window iframe');
+      try { return !!f && f.contentWindow.location.pathname === '/Settings/Engines' && f.contentDocument.readyState === 'complete'; } catch (e) { return false; }
+    });
+    const inWindow = page.frameLocator('.os-window iframe').first();
+    expectTrue(!(await inWindow.locator('[data-view-home]').isVisible()), 'in a window no house: the header bar is hidden there');
+    await page.click('.os-status__brand');
+    expectEqual(await classic.getAttribute('href'), '/Settings/Engines', 'the page of the window in front');
+    await Promise.all([page.waitForURL(u => new URL(u).pathname === '/Settings/Engines'), classic.click()]);
+    expectTrue(await page.locator('.mat-nav').isVisible(), 'the menu of the toolkit on the left');
+    expectEqual((await page.locator('.mat-nav__item--sub.is-active').innerText()).trim(), 'Engines', 'on the same page');
+    expectEqual((await page.locator('.mat-nav a.mat-nav__item[href="/"]').first().innerText()).trim(), 'Home screen', 'Home screen, the first entry of its menu');
+    const house = page.locator('.mat-topbar [data-view-home]');
+    expectTrue(await house.isVisible(), 'the house in the header bar');
+    expectEqual(await house.getAttribute('aria-label'), 'Home screen', 'named Home screen');
+
+    // back: the home screen with the window of before
+    await Promise.all([page.waitForURL(u => new URL(u).pathname === '/'), house.click()]);
+    await page.waitForFunction(() => document.querySelectorAll('.os-window').length === 1 && location.hash === '#/Settings/Engines');
+    expectEqual(await page.locator('.mat-nav').count(), 0, 'the home screen again, without the menu of the toolkit');
+    await page.click('.os-status__brand');
+    await page.click('#os-brand-menu [data-os-do="close-all"]');
+    await page.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+  });
+
   await check('the dock: an app kept there by its menu and by a drag, moved, dragged out, reset; the taskbar follows; the account keeps it', async () => {
     await page.goto(BASE + '/', { waitUntil: 'networkidle' });
     await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
@@ -3524,6 +3563,7 @@ async function homeMenuDockFolders(page, signedIn) {
       const brandMenu = phone ? panel.locator('[data-os-center-sheet]') : p.locator('#os-brand-menu');
       expectTrue(await brandMenu.isVisible(), mode + ': the menu of MatOS');
       expectTrue(await inside(brandMenu), mode + ': the menu is on the screen');
+      expectEqual(await entry('[data-os-classic]').getAttribute('href'), '/Apps', mode + ': Classic view, without a window to Apps');
       if (phone) {
         expectTrue(await panel.locator('.os-menu__label', { hasText: 'Settings' }).isVisible(), mode + ': the settings in the panel');
         await panel.locator('.os-center__list [data-window="/Settings/Engines"]').click();

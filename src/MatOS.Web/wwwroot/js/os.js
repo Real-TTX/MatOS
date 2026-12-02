@@ -2371,6 +2371,14 @@
     });
     var edit = $('[data-os-do="edit"]', menu);
     if (edit) { edit.lastChild.textContent = editing ? 'Done' : 'Edit the home screen'; }
+    $$('[data-os-classic]', menu).forEach(function (el) { el.setAttribute('href', classicPath()); });
+  }
+  // The classic view (the menu of the toolkit on the left, _Layout): the page of the window in front when it is one of MatOS, else Apps. An installed app's
+  // window (another origin) has no page here, and the home screen itself is no page of the classic view.
+  function classicPath() {
+    var top = active();
+    var path = top ? ownPath(pathOf(top) || top.url || '') : null;
+    return path && path.split(/[?#]/)[0] !== '/' ? path : '/Apps';
   }
   document.addEventListener('click', function (e) {
     var toggle = e.target.closest ? e.target.closest('[data-os-menu]') : null;
