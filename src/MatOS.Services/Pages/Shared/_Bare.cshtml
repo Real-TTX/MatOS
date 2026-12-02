@@ -6,7 +6,7 @@
     var brand = ViewData["Brand"] as string ?? "MatOS Services";
 }
 <!DOCTYPE html>
-<html lang="en" data-app="@Ui.App.Id">
+<html lang="en" data-app="@Ui.App.Id" data-look="airy">
 <partial name="_Head" model="@(string.IsNullOrEmpty(title) ? brand : $"{title} · {brand}")" />
 <body>
     <a class="mat-skip" href="#main">Skip to the content</a>

@@ -13,7 +13,7 @@
     var cloud = (Context.RequestServices.GetRequiredService<MatOS.Services.Configuration.ServicesOptions>().PublicUrl ?? "").TrimEnd('/');
 }
 <!DOCTYPE html>
-<html lang="en" data-app="@Ui.App.Id">
+<html lang="en" data-app="@Ui.App.Id" data-look="airy">
 <partial name="_Head" model="@(title == brand ? brand : $"{title} · {brand}")" />
 <body class="msv-public">
     <a class="mat-skip" href="#main">Skip to the content</a>

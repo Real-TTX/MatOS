@@ -21,7 +21,7 @@
         && !string.Equals(Context.Request.Path.Value?.TrimEnd('/'), "/admin/mail", StringComparison.OrdinalIgnoreCase);
 }
 <!DOCTYPE html>
-<html lang="en" data-app="@Ui.App.Id" @(theme is "light" or "dark" ? Html.Raw($"data-theme=\"{theme}\"") : null)>
+<html lang="en" data-app="@Ui.App.Id" data-look="airy" @(theme is "light" or "dark" ? Html.Raw($"data-theme=\"{theme}\"") : null)>
 <partial name="_Head" model="@(title == name ? name : $"{title} · {name}")" />
 <body>
     <a class="mat-skip" href="#main">Skip to the content</a>
