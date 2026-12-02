@@ -74,7 +74,7 @@
     }
     <a href="/Builder" class="mat-btn mat-btn--secondary mv-page-only"><icon name="back" /><span>All built apps</span></a>
     <span class="mat-btn-row__spacer"></span>
-    <form method="post" asp-page="/Builder/App" asp-page-handler="Remove" asp-route-id="@app.Id" class="mv-inline-form">
+    <form method="post" asp-page="/Builder/App" asp-page-handler="Remove" asp-route-id="@app.Id" class="mv-inline-form mv-inline-form--end">
         <button type="submit" class="mat-btn mat-btn--danger" data-confirm-danger data-confirm-ok="Remove"
                 data-confirm="Remove @app.Name with its data, its source, every version and the conversation? Back it up first if you may want it again. This cannot be undone."><icon name="trash" /><span>Remove</span></button>
     </form>

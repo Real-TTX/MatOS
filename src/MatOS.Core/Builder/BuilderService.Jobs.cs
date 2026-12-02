@@ -100,6 +100,9 @@ public sealed partial class BuilderService
                     problems.Add("The answer has no files.");
                 }
 
+                // The person may have changed the app meanwhile (its icon, its settings): read it again.
+                await _db.Entry(app).ReloadAsync(work);
+
                 // The person's icon stays, whatever the AI drew.
                 if (app.IconLocked && app.IconSvg is { } icon)
                 {
@@ -128,6 +131,7 @@ public sealed partial class BuilderService
                         {
                             checks.Add(new BuildCheck("The icon", BuildCheck.Ok, app.IconLocked ? "Yours, kept." : "Drawn by the AI, checked."));
                             version.Fixes = fixes;
+                            await _db.Entry(app).ReloadAsync(work);
                             await FinishAsync(app, version, before, tree, manifest!, summary, switches, checks, log, work);
                             return;
                         }
@@ -166,7 +170,7 @@ public sealed partial class BuilderService
                 messages = [new("system", BuilderInstructions.Compose(fixInput)), new("user", BuilderPrompts.Fix(manifest, tree, problems, buildOutput, version.Prompt, startLog))];
             }
         }
-        catch (OperationCanceledException) when (live.StopRequested && !ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (live.StopRequested && !ct.IsCancellationRequested && version.State != BuildState.Built)
         {
             version.State = BuildState.Failed;
             version.Error = "Stopped by you.";
@@ -174,7 +178,7 @@ public sealed partial class BuilderService
             await _db.SaveChangesAsync(CancellationToken.None);
             throw new InvalidOperationException("Stopped by you.");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when ((ex is not OperationCanceledException || !ct.IsCancellationRequested) && version.State != BuildState.Built)
         {
             version.State = BuildState.Failed;
             version.Error = Truncate(ex.Message, 1900);
@@ -255,6 +259,20 @@ public sealed partial class BuilderService
     /// <summary>Takes an earlier version back: its image (built again from its zip when it is gone), its entry, and an update of the installed app.</summary>
     public async Task RunUseAsync(long builtAppId, int number, Action<string> log, CancellationToken ct)
     {
+        var live = _live.Start(builtAppId, number, null, ct);
+        live.Phase = $"Taking version {number} back";
+        try
+        {
+            await UseAsync(builtAppId, number, log, live.Token);
+        }
+        finally
+        {
+            _live.End(builtAppId, live);
+        }
+    }
+
+    private async Task UseAsync(long builtAppId, int number, Action<string> log, CancellationToken ct)
+    {
         var app = await TrackedAsync(builtAppId, ct) ?? throw new InvalidOperationException("The app does not exist (any more).");
         var version = app.Versions.First(v => v.Number == number);
         var tree = await ReadTreeAsync(app, number, ct);
@@ -276,8 +294,8 @@ public sealed partial class BuilderService
             app.IconSvg = tree.GetValueOrDefault(BuilderChecks.Icon) is { } icon && SvgIcon.Problem(icon) is null ? icon : app.IconSvg;
         }
 
-        var installed = await InstalledOfAsync(app, ct) is { Lifecycle: AppLifecycle.Installed };
-        if (installed)
+        app.Name = BuilderManifest.FromJson(version.ManifestJson) is { } manifest ? NameOf(app, manifest) : app.Name;
+        if (await InstalledOfAsync(app, ct) is not null)
         {
             app.AppliedVersion = number;
         }
@@ -366,8 +384,8 @@ public sealed partial class BuilderService
         await _matdock.UploadFileAsync(app.SourceVolume, ZipPath(version.Number), new MemoryStream(zip), zip.Length, overwrite: true, ct);
         log($"The source of version {version.Number} is kept in the volume {app.SourceVolume} ({zip.Length / 1024} KB).");
 
+        // The manifest stays the AI's: the person's words (the locks) are laid over it where it is shown and in the entry, so an empty field gives it back.
         manifest.Summary = summary ?? manifest.Summary;
-        BuilderLocks.FromJson(app.LocksJson).Apply(manifest);
         version.State = BuildState.Built;
         version.Image = BuiltEntry.ImageOf(app.Slug, version.Number);
         version.ManifestJson = manifest.ToJson();
@@ -382,32 +400,39 @@ public sealed partial class BuilderService
         app.CurrentVersion = version.Number;
         app.ManifestJson = version.ManifestJson;
         app.IconSvg = tree[BuilderChecks.Icon];
-        if ((app.Name == app.Slug || BuilderLocks.FromJson(app.LocksJson).Name is not null) && manifest.Name.Length > 0)
-        {
-            app.Name = manifest.Name;
-        }
+        app.Name = NameOf(app, manifest);
 
-        var installed = await InstalledOfAsync(app, ct) is { Lifecycle: AppLifecycle.Installed };
-        if (installed && app.AutoApply)
+        // An app that runs follows the new version unless it waits for the person; one whose install failed takes it at once (Retry installs it).
+        var installedApp = await InstalledOfAsync(app, ct);
+        var running = installedApp is { Lifecycle: AppLifecycle.Installed };
+        if (installedApp is not null && (!running || app.AutoApply))
         {
             app.AppliedVersion = version.Number;
         }
 
         await _db.SaveChangesAsync(ct);
+
+        // Committed: what follows must not be stopped half-way (the version is built either way).
         WriteEntry(app);
-        await WriteHistoryAsync(app, ct);
+        await WriteHistoryAsync(app, CancellationToken.None);
         log($"Version {version.Number} of {app.Name} is built.");
-        if (installed && !app.AutoApply)
+        if (running && !app.AutoApply)
         {
             log($"The installed app stays on version {app.AppliedVersion} until you apply version {version.Number}.");
         }
         else
         {
-            await QueueUpdateAsync(app, log, ct);
+            await QueueUpdateAsync(app, log, CancellationToken.None);
         }
 
         await PruneImagesAsync(app, log);
     }
+
+    /// <summary>The name of an app: the person's (Settings), else the one given at the start, else the AI's.</summary>
+    private static string NameOf(BuiltApp app, BuilderManifest manifest)
+        => BuilderLocks.FromJson(app.LocksJson).Name is { } locked ? locked
+            : app.Name != app.Slug || manifest.Name.Length == 0 ? app.Name
+            : manifest.Name;
 
     /// <summary>The images of old versions removed (the newest few, the current and the applied stay; an old one is built again from its zip when it is used).</summary>
     private async Task PruneImagesAsync(BuiltApp app, Action<string> log)

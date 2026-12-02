@@ -244,6 +244,7 @@ public class MatOSDbContext : DbContext
             e.Property(x => x.Text).HasMaxLength(24000).IsRequired();
             e.Property(x => x.QuestionsJson).HasMaxLength(8000);
             e.Property(x => x.SuggestionsJson).HasMaxLength(4000);
+            e.Property(x => x.Answers).HasMaxLength(8000);
             e.Property(x => x.Error).HasMaxLength(2000);
             e.HasIndex(x => x.BuiltAppId);
             e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);

@@ -16,6 +16,9 @@ public sealed class BuilderLive
     /// <summary>Notes the job queued for an app that has not started yet (Stop takes it off the queue).</summary>
     public void Queued(long appId, long jobId) => _queued[appId] = jobId;
 
+    /// <summary>Whether a job of the builder's lane waits for its turn for the app.</summary>
+    public bool IsQueued(long appId) => _queued.ContainsKey(appId);
+
     /// <summary>The job queued for an app that has not started, taken (null when there is none).</summary>
     public long? TakeQueued(long appId) => _queued.TryRemove(appId, out var job) ? job : null;
 

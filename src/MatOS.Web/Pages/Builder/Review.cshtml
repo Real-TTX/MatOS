@@ -81,7 +81,7 @@
                             }
                             else
                             {
-                                <input id="@fieldId" name="Options[@option.Key]" type="@(option.Type == "number" ? "number" : "text")" class="mat-input" value="@option.Default" maxlength="500" autocomplete="off" />
+                                <input id="@fieldId" name="Options[@option.Key]" type="@(option.Type == "number" ? "number" : "text")" class="mat-input" value="@option.Default" maxlength="500" autocomplete="off" required="@option.Required" data-msg-required="The app needs this option." />
                             }
                         </mat-field>
                     }

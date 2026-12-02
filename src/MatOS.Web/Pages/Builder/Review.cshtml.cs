@@ -46,6 +46,7 @@ public class ReviewModel : PageModel
             return Redirect($"/Apps/Details?id={installed.Id}");
         }
 
+        BuilderLocks.FromJson(app.LocksJson).Apply(manifest);
         App = app;
         Manifest = manifest;
         Entry = entry;

@@ -145,6 +145,11 @@ public sealed class BuilderSmoke
         string? stopped = null;
         var quiet = TimeSpan.FromSeconds(8);
         DateTime? refused = null;
+
+        // A manifest of before the health path asks / only: an app that answers it below 500 is up.
+        var asked = manifest.HealthPath.Length > 0;
+        var path = asked ? manifest.HealthPath : "/";
+        bool Healthy(int status) => asked ? status is >= 200 and < 300 : StartPageWorks(status);
         var start = DateTime.UtcNow;
         while (DateTime.UtcNow < deadline)
         {
@@ -168,14 +173,14 @@ public sealed class BuilderSmoke
                 continue;
             }
 
-            health = await StatusAsync(client, name, manifest.Port, manifest.HealthPath, ct);
-            if (health is >= 200 and < 300)
+            health = await StatusAsync(client, name, manifest.Port, path, ct);
+            if (Healthy(health))
             {
                 break;
             }
 
             // A server that answers, but not its health path (404, 401 ...), is not going to: a few seconds of that are enough.
-            refused = health is >= 400 and < 500 ? refused ?? DateTime.UtcNow : null;
+            refused = asked && health is >= 400 and < 500 ? refused ?? DateTime.UtcNow : null;
             if (refused is { } since && DateTime.UtcNow - since >= SteadyRefusal)
             {
                 break;
@@ -192,17 +197,17 @@ public sealed class BuilderSmoke
         checks.Add(new BuildCheck("It starts", BuildCheck.Ok, $"In {(int)(DateTime.UtcNow - start).TotalSeconds} s."));
         if (!reachable)
         {
-            checks.Add(new BuildCheck($"It answers {manifest.HealthPath}", BuildCheck.Skipped, "MatOS does not run in Docker here, so it cannot ask."));
+            checks.Add(new BuildCheck($"It answers {path}", BuildCheck.Skipped, "MatOS does not run in Docker here, so it cannot ask."));
             return new SmokeResult(true, checks, null, appLog);
         }
 
-        if (health is < 200 or >= 300)
+        if (!Healthy(health))
         {
-            checks.Add(new BuildCheck($"It answers {manifest.HealthPath}", BuildCheck.Failed, health == 0 ? $"No answer within {MaxStart.TotalSeconds:0} s." : $"It answered {health}."));
-            return new SmokeResult(false, checks, health == 0 ? $"The app did not answer GET {manifest.HealthPath} (port {manifest.Port}) within {MaxStart.TotalSeconds:0} seconds." : $"The app answered {health} at GET {manifest.HealthPath} (port {manifest.Port}): the health path must answer ok.", appLog);
+            checks.Add(new BuildCheck($"It answers {path}", BuildCheck.Failed, health == 0 ? $"No answer within {MaxStart.TotalSeconds:0} s." : $"It answered {health}."));
+            return new SmokeResult(false, checks, health == 0 ? $"The app did not answer GET {path} (port {manifest.Port}) within {MaxStart.TotalSeconds:0} seconds." : $"The app answered {health} at GET {path} (port {manifest.Port}): the health path must answer ok.", appLog);
         }
 
-        checks.Add(new BuildCheck($"It answers {manifest.HealthPath}", BuildCheck.Ok, null));
+        checks.Add(new BuildCheck($"It answers {path}", BuildCheck.Ok, null));
         var home = await StatusAsync(client, name, manifest.Port, "/", ct);
         if (!StartPageWorks(home))
         {
@@ -213,7 +218,7 @@ public sealed class BuilderSmoke
         }
 
         checks.Add(new BuildCheck("The start page works", BuildCheck.Ok, $"/ answered {home}."));
-        log($"It started and answered ({manifest.HealthPath} and /).");
+        log(asked ? $"It started and answered ({path} and /)." : "It started and answered /.");
         return new SmokeResult(true, checks, null, appLog);
     }
 

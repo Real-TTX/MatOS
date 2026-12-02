@@ -272,9 +272,10 @@ public static partial class BuilderOutput
                 _ => "text",
             };
             var value = option.Default is null ? null : OneLine(option.Default, 200).Replace("’", "'", StringComparison.Ordinal);
-            if (value is not null && (value.Contains('\'') || type == "secret"))
+            if (value is not null && (value.Contains('\'') || type == "secret"
+                || (type == "number" && !int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _))))
             {
-                // A secret never has a default (it is generated), and a single quote cannot be written into .env.
+                // A secret never has a default (it is generated), a single quote cannot be written into .env, and a number is a whole number (as MatOS checks it).
                 value = null;
             }
 

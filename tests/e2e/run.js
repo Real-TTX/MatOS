@@ -4474,7 +4474,10 @@ async function builder(page, signedIn, modes) {
       expectTrue(text.includes('fixed by the AI 2×'), 'it says the AI fixed it twice');
       expectTrue(await version.locator('.mv-checks__item--ok').count() >= 5, 'the checklist: the source, the image, the start, the health path, the start page, the icon');
       expectTrue((await version.locator('.mv-checks').innerText()).includes('It answers /healthz'), 'the health path was asked');
-      expectTrue((await page.locator('.mv-chat__item--ai').first().innerText()).includes('Built as version 1'), 'the plan says what it became');
+      const planText = await page.locator('.mv-chat__item--ai').first().innerText();
+      expectTrue(planText.includes('Built as version 1'), 'the plan says what it became');
+      expectTrue(planText.includes('How should the page greet? → With a big heading'), 'and shows the answer given: ' + planText);
+      expectEqual(await page.locator('form[data-builder-answer]').count(), 0, 'its questions are no longer open');
       expectEqual(await page.locator('.mv-apphead img').count(), 1, 'the icon the AI drew is shown');
       const icon = await page.locator('.mv-apphead img').getAttribute('src');
       const response = await page.request.get(BASE + icon);
@@ -4492,7 +4495,7 @@ async function builder(page, signedIn, modes) {
       const reply = page.locator('.mv-chat__item--ai').last();
       expectTrue((await reply.innerText()).includes('site/index.html'), 'the answer');
       expectEqual(await reply.locator('.mv-reply code').count(), 1, 'code in backticks is code');
-      expectEqual(await page.locator('[data-version]').count(), 1, 'no version was built');
+      expectEqual(await page.locator('[data-version-item]').count(), 1, 'no version was built');
     });
 
     await check('builder: the review shows the options, the volumes and the checks; it is installed and answers', async () => {
@@ -4541,7 +4544,8 @@ async function builder(page, signedIn, modes) {
       expectTrue(answer(slug).includes('Version two'), 'it still answers version 2');
       await page.goto(appUrl);
       expectEqual(await page.locator('h1').innerText(), 'E2E Page Ours', 'the AI did not take the name back');
-      await page.goto(BASE + '/Builder/Entry?id=' + appId);
+      // The redeploy the name asked for may still run: the offer to apply waits for it.
+      await until('the waiting version is offered', async () => { await page.goto(BASE + '/Builder/Entry?id=' + appId); return await page.locator('[data-builder-waits]').count() === 1; }, 2);
       expectTrue((await page.locator('.mv-diff').first().innerText()).includes(`matos-made/${slug}:3`), 'the entry of version 3 against the one installed');
       await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.click('[data-builder-waits] button[type=submit]')]);
       await until('the app answers "Version three"', async () => answer(slug).includes('Version three'), 5);
@@ -4599,6 +4603,13 @@ async function builder(page, signedIn, modes) {
           const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
           expectTrue(wide <= 1, `${url} scrolls sideways by ${wide}px`);
           expectEqual(await p.locator('[style]').count(), 0, url + ' inline styles');
+          if (process.env.MATOS_E2E_SHOTS) {
+            // The shell scrolls inside the page, so a tall window shows all of it.
+            const size = p.viewportSize();
+            await p.setViewportSize({ width: size.width, height: 2600 });
+            await p.screenshot({ path: require('path').join(process.env.MATOS_E2E_SHOTS, `builder-${tab.toLowerCase()}-${mode}.png`) });
+            await p.setViewportSize(size);
+          }
         }
       });
       await ctx.close();
@@ -4616,6 +4627,7 @@ async function builder(page, signedIn, modes) {
       await frame.locator('[data-builder-file]').waitFor({ timeout: 20000 });
       const wide = await frame.locator('html').evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expectTrue(wide <= 1, `the files scroll sideways by ${wide}px in the window`);
+      if (process.env.MATOS_E2E_SHOTS) { await own.page.screenshot({ path: require('path').join(process.env.MATOS_E2E_SHOTS, 'builder-window.png') }); }
       await own.ctx.close();
     });
 

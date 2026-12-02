@@ -22,9 +22,16 @@
   function reload() {
     if (reloading) { return; }
     reloading = true;
-    // Back to the conversation's live part, without the form being sent again.
-    location.replace(location.pathname + location.search + '#live');
-    location.reload();
+    // Back to the conversation's live part with a plain GET: a page that came from a form (?handler=...) is never sent again.
+    var u = new URL(location.href);
+    u.searchParams.delete('handler');
+    u.hash = 'live';
+    if (u.pathname + u.search === location.pathname + location.search) {
+      location.hash = 'live';
+      location.reload();
+    } else {
+      location.replace(u.toString());
+    }
   }
 
   function words(d) {

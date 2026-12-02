@@ -70,7 +70,7 @@ public sealed partial class BuilderService
     }
 
     public Task<List<BuiltApp>> ListAsync(CancellationToken ct = default)
-        => _db.BuiltApps.AsNoTracking().Include(a => a.Versions).Include(a => a.Messages).OrderByDescending(a => a.UpdateDate).ToListAsync(ct);
+        => _db.BuiltApps.AsNoTracking().Include(a => a.Versions).Include(a => a.Messages).AsSplitQuery().OrderByDescending(a => a.UpdateDate).ToListAsync(ct);
 
     public Task<BuiltApp?> GetAsync(long id, CancellationToken ct = default)
         => _db.BuiltApps.AsNoTracking().Include(a => a.Versions).Include(a => a.Messages).AsSplitQuery().FirstOrDefaultAsync(a => a.Id == id, ct);
@@ -97,6 +97,9 @@ public sealed partial class BuilderService
     public static bool Busy(BuiltApp app)
         => app.Versions.Any(v => v.State is BuildState.Queued or BuildState.Writing or BuildState.Building)
            || app.Messages.Any(m => m.State is BuilderMessageState.Waiting or BuilderMessageState.Writing);
+
+    /// <summary>Whether a job of the builder works on the app or waits for its turn (a version taken back too, which the database does not show).</summary>
+    public bool Engaged(long id) => _live.Get(id) is not null || _live.IsQueued(id);
 
     /// <summary>The live work of an app now (the page's live view), or null.</summary>
     public LiveWork? Live(long id) => _live.Get(id);
@@ -185,7 +188,7 @@ public sealed partial class BuilderService
             return BuilderOutcome.Refused("The app does not exist (any more).");
         }
 
-        if (Busy(app))
+        if (Busy(app) || Engaged(app.Id))
         {
             return BuilderOutcome.Refused("The AI is working on this app: wait until it is done, or stop it.");
         }
@@ -218,7 +221,7 @@ public sealed partial class BuilderService
             return BuilderOutcome.Refused("The app does not exist (any more).");
         }
 
-        if (Busy(app))
+        if (Busy(app) || Engaged(app.Id))
         {
             return BuilderOutcome.Refused("The AI is working on this app: wait until it is done, or stop it.");
         }
@@ -243,15 +246,27 @@ public sealed partial class BuilderService
             return BuilderOutcome.Refused("That answer of the AI does not exist (any more).");
         }
 
+        if (message.Answers is not null)
+        {
+            return BuilderOutcome.Refused("These questions are answered already.");
+        }
+
         var questions = BuilderQuestion.FromJson(message.QuestionsJson);
         var text = BuilderReplies.Answers(questions, answers);
         if (message.Kind != BuilderMessageKind.Plan)
         {
             var said = "My answers:\n" + text;
-            return build ? await PromptAsync(id, said, ct) : await AskAsync(id, said, ct);
+            var outcome = build ? await PromptAsync(id, said, ct) : await AskAsync(id, said, ct);
+            if (outcome.Error is null)
+            {
+                message.Answers = text;
+                await _db.SaveChangesAsync(ct);
+            }
+
+            return outcome;
         }
 
-        if (Busy(app))
+        if (Busy(app) || Engaged(app.Id))
         {
             return BuilderOutcome.Refused("The AI is working on this app: wait until it is done, or stop it.");
         }
@@ -266,6 +281,7 @@ public sealed partial class BuilderService
             Context = BuilderPrompts.PlanContext(message.Text, text),
         });
         message.BuiltAs = number;
+        message.Answers = text;
         await _db.SaveChangesAsync(ct);
         return new BuilderOutcome(await QueueBuildAsync(app, number, $"Write and build {(number == 1 ? app.Name : $"version {number} of {app.Name}")}", ct), null);
     }
@@ -346,7 +362,7 @@ public sealed partial class BuilderService
             return BuilderOutcome.Refused("Only a version that was built can be used.");
         }
 
-        if (Busy(app))
+        if (Busy(app) || Engaged(app.Id))
         {
             return BuilderOutcome.Refused("The AI is working on this app: wait until it is done, or stop it.");
         }
@@ -356,7 +372,9 @@ public sealed partial class BuilderService
             return BuilderOutcome.Refused($"{app.Name} is on version {number} already.");
         }
 
-        return new BuilderOutcome(await _jobs.EnqueueAsync(JobKind.Build, $"Use version {number} of {app.Name}", null, BuilderJobs.Use(app.Id, number), ct, JobLane.Builder), null);
+        var job = await _jobs.EnqueueAsync(JobKind.Build, $"Use version {number} of {app.Name}", null, BuilderJobs.Use(app.Id, number), ct, JobLane.Builder);
+        _live.Queued(app.Id, job);
+        return new BuilderOutcome(job, null);
     }
 
     /// <summary>Applies the version the app is on to the installed app (when new versions wait for the person, <see cref="BuiltApp.AutoApply"/> off).</summary>
@@ -401,6 +419,14 @@ public sealed partial class BuilderService
         if (!app.Versions.Any(v => v.Number == app.CurrentVersion && v.State == BuildState.Built))
         {
             return BuilderOutcome.Refused("There is no version that was built yet.");
+        }
+
+        var missing = BuilderManifest.FromJson(app.ManifestJson)?.OptionList
+            .Where(o => o.Required && string.IsNullOrWhiteSpace(values?.GetValueOrDefault(o.Key)) && string.IsNullOrEmpty(o.Default))
+            .Select(o => o.Label).ToList() ?? [];
+        if (missing.Count > 0)
+        {
+            return BuilderOutcome.Refused($"{string.Join(", ", missing)}: the app needs {(missing.Count == 1 ? "this option" : "these options")}.");
         }
 
         app.AppliedVersion = app.CurrentVersion;
@@ -467,24 +493,8 @@ public sealed partial class BuilderService
         app.LocksJson = locks.ToJson();
         app.AutoApply = input.AutoApply;
         app.Model = string.IsNullOrWhiteSpace(input.Model) ? null : input.Model.Trim();
-        if (BuilderManifest.FromJson(app.ManifestJson) is { } manifest)
-        {
-            locks.Apply(manifest);
-            app.ManifestJson = manifest.ToJson();
-            if (manifest.Name.Length > 0)
-            {
-                app.Name = manifest.Name;
-            }
-
-            if (app.Versions.FirstOrDefault(v => v.Number == app.CurrentVersion) is { } current)
-            {
-                current.ManifestJson = app.ManifestJson;
-            }
-        }
-        else if (locks.Name is { } name)
-        {
-            app.Name = name;
-        }
+        // The manifest stays the AI's; the locks are laid over it where it is shown and in the entry (an empty field gives the AI's back).
+        app.Name = locks.Name ?? (BuilderManifest.FromJson(app.ManifestJson)?.Name is { Length: > 0 } theirs ? theirs : app.Name);
 
         await _db.SaveChangesAsync(ct);
         WriteEntry(app);
@@ -626,7 +636,7 @@ public sealed partial class BuilderService
             return BuilderOutcome.Refused("The app does not exist (any more).");
         }
 
-        if (Busy(app))
+        if (Busy(app) || Engaged(app.Id))
         {
             return BuilderOutcome.Refused("The AI is working on this app: stop it first.");
         }

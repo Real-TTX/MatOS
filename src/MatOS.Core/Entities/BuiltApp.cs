@@ -159,6 +159,9 @@ public class BuiltMessage : AuditableEntity
     /// <summary>Why the answer failed, in a sentence.</summary>
     public string? Error { get; set; }
 
+    /// <summary>The person's answers to its questions, as the AI got them ("- question → answer" lines), or null while they are open.</summary>
+    public string? Answers { get; set; }
+
     /// <summary>A plan that was built: the version it became.</summary>
     public int? BuiltAs { get; set; }
 }

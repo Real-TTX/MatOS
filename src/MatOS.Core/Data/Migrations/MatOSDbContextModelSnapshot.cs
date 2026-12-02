@@ -450,6 +450,10 @@ namespace MatOS.Core.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Answers")
+                        .HasMaxLength(8000)
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("BuiltAppId")
                         .HasColumnType("INTEGER");
 

@@ -313,6 +313,9 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 .mv-diff__line--add { background: var(--mat-success-bg); color: var(--mat-success-text); }
 .mv-diff__line--del { background: var(--mat-danger-bg); color: var(--mat-danger-text); }
 .mv-builder-entry { max-height: 60vh; margin: 0; overflow: auto; white-space: pre; }
+/* A form with a button in a row of buttons keeps the place of its button (the toolkit orders the buttons themselves). */
+.mat-btn-row > .mv-inline-form { order: 1; }
+.mat-btn-row > .mv-inline-form--end { order: 3; }
 .mv-builder-row { min-width: 0; }
 .mv-builder-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
 .mv-plainlist { margin: 0; padding-left: var(--mat-space-5); }
@@ -337,6 +340,7 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 .mv-questions { gap: var(--mat-space-3); }
 .mv-question { display: flex; flex-direction: column; gap: var(--mat-space-2); margin: 0; padding: 0; border: 0; }
 .mv-question .mat-legend { padding: 0; font-weight: 600; }
+.mv-answers { display: flex; flex-direction: column; gap: var(--mat-space-1); padding: var(--mat-space-3); border-radius: var(--mat-radius); background: var(--mat-surface-2); }
 .mv-suggestions { display: flex; flex-wrap: wrap; gap: var(--mat-space-2); }
 .mv-suggestions .mat-btn { max-width: 100%; height: auto; min-height: var(--mat-control-h-sm); white-space: normal; text-align: left; }
 .mv-composer { padding: var(--mat-space-4); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); background: var(--mat-surface); }

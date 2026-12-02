@@ -26,7 +26,7 @@
                 <dl class="mat-kv" data-builder-made-of>
                     <dt>Containers</dt>
                     <dd>
-                        The app from <span class="mat-mono">@BuiltEntry.ImageOf(app.Slug, app.CurrentVersion)</span> (port @m.Port.ToString(inv), ready at <span class="mat-mono">@m.HealthPath</span>)@foreach (var companion in m.CompanionList)
+                        The app from <span class="mat-mono">@BuiltEntry.ImageOf(app.Slug, app.CurrentVersion)</span> (port @m.Port.ToString(inv), ready at <span class="mat-mono">@(m.HealthPath.Length > 0 ? m.HealthPath : "/")</span>)@foreach (var companion in m.CompanionList)
                         {<text>, </text><span>@BuilderCompanions.Label(companion) (<span class="mat-mono">@BuilderCompanions.Image(companion)</span>)</span>}
                     </dd>
                     <dt>Volumes</dt>

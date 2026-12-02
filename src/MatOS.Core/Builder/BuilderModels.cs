@@ -95,8 +95,11 @@ public sealed class BuilderManifest
     /// <summary>What was built or changed, in one to three sentences for the person.</summary>
     public string Summary { get; set; } = string.Empty;
 
-    /// <summary>The path that answers <c>ok</c> when the app is ready (the smoke test of MatOS asks it before a version counts).</summary>
-    public string HealthPath { get; set; } = DefaultHealthPath;
+    /// <summary>
+    /// The path that answers <c>ok</c> when the app is ready (the smoke test of MatOS asks it before a version counts). Empty in a manifest of before it existed:
+    /// the smoke test then asks <c>/</c> only (an answer of the AI always gets one, <see cref="BuilderOutput.NormalizeExtras"/>).
+    /// </summary>
+    public string HealthPath { get; set; } = string.Empty;
 
     /// <summary>The settings the app reads from environment variables: MatOS asks for them at the install and on the page Settings (catalog variables).</summary>
     public List<BuilderOption>? Options { get; set; } = [];

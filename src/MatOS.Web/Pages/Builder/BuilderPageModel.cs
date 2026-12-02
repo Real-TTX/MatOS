@@ -43,8 +43,11 @@ public abstract class BuilderPageModel : PageModel
     /// <summary>A job of the installed app in the main lane (its install or update), or null.</summary>
     public Job? AppJob { get; private set; }
 
-    /// <summary>The manifest of the version the app is on, or null before one was built.</summary>
+    /// <summary>The manifest of the version the app is on with the person's words over it (Settings), or null before one was built.</summary>
     public BuilderManifest? Manifest { get; private set; }
+
+    /// <summary>The same as the AI wrote it.</summary>
+    public BuilderManifest? AiManifest { get; private set; }
 
     [TempData] public string? StatusMessage { get; set; }
 
@@ -53,7 +56,10 @@ public abstract class BuilderPageModel : PageModel
     /// <summary>The tab of the page: conversation, files, versions, settings or entry.</summary>
     public abstract string ActiveTab { get; }
 
-    public bool Busy => Working is not null || Talking is not null;
+    /// <summary>A job of the builder works on the app or waits for it that the database does not show (a version taken back).</summary>
+    public bool Engaged { get; private set; }
+
+    public bool Busy => Working is not null || Talking is not null || Engaged;
 
     public bool Built => App.CurrentVersion > 0;
 
@@ -89,7 +95,13 @@ public abstract class BuilderPageModel : PageModel
         Working = app.Versions.Where(v => v.State is BuildState.Queued or BuildState.Writing or BuildState.Building).OrderByDescending(v => v.Number).FirstOrDefault();
         Talking = app.Messages.Where(m => m.State is BuilderMessageState.Waiting or BuilderMessageState.Writing).OrderByDescending(m => m.Id).FirstOrDefault();
         AppJob = Installed is null ? null : await Jobs.GetActiveAsync(Installed.Id, ct);
+        Engaged = Builder.Engaged(id);
+        AiManifest = BuilderManifest.FromJson(app.ManifestJson);
         Manifest = BuilderManifest.FromJson(app.ManifestJson);
+        if (Manifest is not null)
+        {
+            BuilderLocks.FromJson(app.LocksJson).Apply(Manifest);
+        }
         return true;
     }
 

@@ -87,7 +87,17 @@ public sealed class JobRunnerService : BackgroundService
             version.Error = "Interrupted: MatOS was restarted while this version was written or built. Ask again.";
         }
 
-        if (interrupted.Count > 0 || stuckApps.Count > 0 || stuckVersions.Count > 0)
+        // An answer of the AI that was waiting or being written: the same, or the app would stay busy for good.
+        var stuckMessages = await db.BuiltMessages
+            .Where(m => m.State == Builder.BuilderMessageState.Waiting || m.State == Builder.BuilderMessageState.Writing)
+            .ToListAsync(ct);
+        foreach (var message in stuckMessages)
+        {
+            message.State = Builder.BuilderMessageState.Failed;
+            message.Error = "Interrupted: MatOS was restarted while the AI was answering. Ask again.";
+        }
+
+        if (interrupted.Count > 0 || stuckApps.Count > 0 || stuckVersions.Count > 0 || stuckMessages.Count > 0)
         {
             await db.SaveChangesAsync(ct);
             _logger.LogWarning("Marked {Jobs} job(s) and {Apps} app(s) as interrupted after a restart.", interrupted.Count, stuckApps.Count);

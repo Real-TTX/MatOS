@@ -111,14 +111,10 @@ public static class BuiltEntry
                     yaml.Append("      help: ").Append(Q(help)).Append('\n');
                 }
 
+                // Required is asked at the install (BuilderService.InstallAsync), not written here: an update that adds a required option must not fail on it.
                 if (option.IsSecret)
                 {
                     yaml.Append("      generate: true\n");
-                }
-
-                if (option.Required)
-                {
-                    yaml.Append("      required: true\n");
                 }
             }
 

@@ -199,6 +199,21 @@ public class BuilderConversationTests
     }
 
     [Fact]
+    public void Manifest_ANumberHasAWholeNumberAsItsDefault_AndRequiredIsAskedAtTheInstallOnly()
+    {
+        var m = Manifest("""
+            "options":[{"key":"LIMIT","type":"number","default":"3.5"},{"key":"PAGE","type":"number","default":"25"},{"key":"CITY","required":true}]
+            """);
+        Assert.Null(m.OptionList[0].Default);
+        Assert.Equal("25", m.OptionList[1].Default);
+        Assert.True(m.OptionList[2].Required);
+
+        var entry = BuiltEntry.Render(new BuiltEntryInput("box", m, BuilderSwitches.None, BuiltEntry.ImageOf("box", 1), "matos-box-source", 1));
+        Assert.DoesNotContain("required:", entry, StringComparison.Ordinal);
+        Assert.False(CatalogParser.Parse(entry, "test").Variables.Single(v => v.Key == "CITY").Required);
+    }
+
+    [Fact]
     public void Manifest_VolumesStayOutOfTheDataTheSourceAndTheSystem()
     {
         var m = Manifest("""
@@ -224,7 +239,7 @@ public class BuilderConversationTests
     {
         var m = BuilderManifest.FromJson("""{"name":"Old","port":8080,"dataPath":"/data"}""")!;
         Assert.Empty(m.OptionList);
-        Assert.Equal(BuilderManifest.DefaultHealthPath, m.HealthPath);
+        Assert.Equal(string.Empty, m.HealthPath);
         Assert.DoesNotContain("optionList", m.ToJson(), StringComparison.OrdinalIgnoreCase);
     }
 

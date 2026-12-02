@@ -3,7 +3,7 @@
 @using MatOS.Core.Builder
 @{
     var app = Model.App;
-    var m = Model.Manifest;
+    var m = Model.AiManifest;
     ViewData["Title"] = $"Settings of {app.Name}";
     ViewData["OwnHead"] = true;
     ViewData["Crumbs"] = Crumbs.Of(("App Builder", "/Builder"), (app.Name, $"/Builder/App?id={app.Id}"), ("Settings", null));

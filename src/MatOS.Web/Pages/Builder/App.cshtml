@@ -15,6 +15,11 @@
 <div class="mat-stack">
     <partial name="_BuilderHead" model="Model" />
 
+    @if (Model.Engaged && live is null)
+    {
+        <div class="mat-alert mat-alert--info" role="status" data-autorefresh="3000"><icon name="restore" /><div class="mat-alert__body">A version is being taken back: the page follows in a moment.</div></div>
+    }
+
     <section class="mv-chat" aria-label="The conversation with the AI">
         @if (Model.Timeline.Count == 0)
         {
@@ -54,8 +59,15 @@
                                         <p class="mv-chat__label">The plan</p>
                                     }
                                     <partial name="_ReplyText" model="message.Text" />
-                                    var open = message.Kind == BuilderMessageKind.Plan ? message.BuiltAs is null : questions.Count > 0;
-                                    @if (questions.Count > 0 || (message.Kind == BuilderMessageKind.Plan && message.BuiltAs is null))
+                                    var open = message.Answers is null && (message.Kind == BuilderMessageKind.Plan ? message.BuiltAs is null : questions.Count > 0);
+                                    @if (message.Answers is { Length: > 0 } given)
+                                    {
+                                        <div class="mv-answers">
+                                            <p class="mv-chat__label">Your answers</p>
+                                            <partial name="_ReplyText" model="given" />
+                                        </div>
+                                    }
+                                    else if (open)
                                     {
                                         <form method="post" asp-page-handler="Answer" asp-route-id="@app.Id" asp-route-messageId="@message.Id" class="mat-form mv-questions" novalidate data-builder-answer>
                                             @for (var i = 0; i < questions.Count; i++)
@@ -74,6 +86,11 @@
                                                                 </label>
                                                             }
                                                         </div>
+                                                    }
+                                                    else
+                                                    {
+                                                        @* Every question sends an answer, so the list binds without a gap. *@
+                                                        <input type="hidden" name="Answers[@i]" value="" />
                                                     }
                                                     <label class="mat-sr-only" for="other-@message.Id-@i">Or in your words: @q.Text</label>
                                                     <input id="other-@message.Id-@i" name="Others[@i]" class="mat-input" maxlength="1000" autocomplete="off" placeholder="Or in your words …" disabled="@(!open || Model.Busy)" />
