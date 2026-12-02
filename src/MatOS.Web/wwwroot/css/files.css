@@ -14,7 +14,7 @@
 .mv-fm__sidetoggle { display: none; flex: none; }
 .mv-fm__path { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; min-height: var(--mat-control-h-sm); padding: 0 var(--mat-space-3);
   border: 1px solid var(--mat-border); border-radius: var(--mat-radius); background: var(--mat-bg-2); overflow: hidden; }
-.mv-fm__path ol { flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+.mv-fm__path ol { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; overflow: hidden; }
 .mv-fm__path li { min-width: 0; }
 .mv-fm__path li:not(:last-child) { flex: 0 1 auto; }
 .mv-fm__path li:last-child { flex: 0 0 auto; max-width: 60%; color: var(--mat-text); font-weight: 600; }
@@ -53,7 +53,7 @@
 .mv-fm__main { grid-area: main; display: flex; flex-direction: column; gap: var(--mat-space-3); min-width: 0; min-height: 0; overflow: auto; padding: var(--mat-space-4);
   scrollbar-width: thin; }
 .mv-fm__warning { flex: none; padding-block: var(--mat-space-2); font-size: var(--mat-fs-sm); }
-.mv-fm__start { display: flex; flex-direction: column; gap: var(--mat-space-5); }
+.mv-fm__start, .mv-fm__start > div { display: flex; flex-direction: column; gap: var(--mat-space-5); }
 .mv-fm__group { display: flex; flex-direction: column; gap: var(--mat-space-3); }
 .mv-fm__grouphead { display: flex; align-items: center; gap: var(--mat-space-2); margin: 0; font-size: var(--mat-fs-md); font-weight: 650; }
 .mv-fm__grouphead .mat-badge { font-weight: 500; }
@@ -151,9 +151,12 @@ th.mat-num .mv-fm__sortbtn { flex-direction: row-reverse; }
   .mv-fm { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "main" "status"; margin: 0; border: 0; border-radius: 0; position: relative; }
   .mv-fm__bar { flex-wrap: wrap; row-gap: var(--mat-space-2); }
   .mv-fm__sidetoggle { display: inline-flex; }
-  .mv-fm__path { order: 10; flex: 1 1 100%; }
-  .mv-fm__search { order: 11; flex: 1 1 100%; }
+  /* Three rows: the buttons; the path; the search with the view beside it. */
   .mv-fm__nav { margin-right: auto; }
+  .mv-fm__path { order: 10; flex: 1 1 100%; }
+  .mv-fm__search { order: 11; flex: 1 1 0; }
+  .mv-fm__views { order: 12; }
+  .mv-fm__upload-btn { padding-inline: 0; width: var(--mat-control-h); }
   .mv-fm__side { position: absolute; z-index: 5; top: 0; bottom: 0; left: 0; width: min(300px, 86vw); visibility: hidden; transform: translateX(-100%);
     box-shadow: var(--mat-shadow-3); transition: transform var(--mat-dur) var(--mat-ease), visibility 0s linear var(--mat-dur); }
   .mv-fm.is-side-open .mv-fm__side { visibility: visible; transform: none; transition: transform var(--mat-dur) var(--mat-ease); }
@@ -166,7 +169,7 @@ th.mat-num .mv-fm__sortbtn { flex-direction: row-reverse; }
 /* Under 720 px the toolkit makes a row of a table a card of label and value; a file is one line instead: its check, its icon and name, its size. */
 @media (max-width: 720px) {
   .mv-fm__table thead { display: none; }
-  .mv-fm__table tr.mv-fm__row { display: flex; align-items: center; gap: var(--mat-space-3); }
+  .mv-fm__table tr.mv-fm__row { display: flex; align-items: center; gap: var(--mat-space-3); min-height: 0; padding: var(--mat-space-2) var(--mat-space-1); }
   .mv-fm__table tr.mv-fm__row > td { width: auto; padding: 0; }
   .mv-fm__table tr.mv-fm__row > td::before { content: none; }
   .mv-fm__table tr.mv-fm__row > td.mv-fm__name { flex: 1 1 auto; min-width: 0; justify-content: flex-start; align-items: center; text-align: left; }

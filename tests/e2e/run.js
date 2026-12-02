@@ -3346,7 +3346,7 @@ async function homeMenuDockFolders(page, signedIn) {
       const { ctx, page: p } = await signedIn(options);
       await p.goto(BASE + '/', { waitUntil: 'networkidle' });
       const t = await p.locator('input[name="__RequestVerificationToken"]').first().inputValue();
-      await p.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: t }, data: { pages: [['f:e2e', 's:jobs']], dock: ['s:apps', 's:people'], folders: [{ key: 'f:e2e', name: 'E2E', items: ['s:tasks', 's:volumes'] }] } });
+      await p.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: t }, data: { pages: [['f:e2e', 's:jobs']], dock: ['s:apps', 's:people'], folders: [{ key: 'f:e2e', name: 'E2E', items: ['s:tasks', 's:files'] }] } });
       await p.reload({ waitUntil: 'networkidle' });
       if (mode === 'dark') { await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark')); }
       // (a phone: the app MatOS first, put there because the dock of the person lacks it)
@@ -3419,7 +3419,7 @@ async function homeMenuDockFolders(page, signedIn) {
     expectEqual(await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-os-drawer-find')), true, 'the focus is in its search');
     const keys = await inDrawer();
     expectEqual(new Set(keys).size, keys.length, 'every app once');
-    for (const key of ['s:jobs', 's:tasks', 's:people', 's:store', 's:settings', 's:volumes']) { expectTrue(keys.includes(key), key + ' is in it'); }
+    for (const key of ['s:jobs', 's:tasks', 's:people', 's:store', 's:settings', 's:files']) { expectTrue(keys.includes(key), key + ' is in it'); }
     const engines = await page.locator('#os-folder-system .os-app[href^="/Engines?id="]').count();
     expectEqual(await drawer.locator('.os-drawer__grid > .os-app[href^="/Engines?id="]').count(), engines, 'the engines of System');
     const all = await page.evaluate(() => [...document.querySelectorAll('.os-page > [data-home-key], [data-folder-grid] > [data-home-key], [data-os-hidden] > [data-home-key], [data-os-spare] > [data-home-key]')]
@@ -3787,14 +3787,14 @@ async function homeLoading(signedIn) {
   await check('a window that loads: its icon in a ring while it opens, a thin bar while a page in it loads, "still loading" after a while, a page that cannot load says so; an icon clicked bounces', async () => {
     const { ctx, page: p } = await signedIn({ viewport: { width: 1360, height: 900 } });
     const wait = ms => new Promise(r => setTimeout(r, ms));
-    // the documents of the frames: /Jobs and /Users slowed, /Tasks refused until it is allowed again, /Volumes slower than the hint
+    // the documents of the frames: /Jobs and /Users slowed, /Tasks refused until it is allowed again, /Files slower than the hint
     let refuse = true;
-    await ctx.route(/\/(Jobs|Users|Tasks|Volumes)(\?|$)/, async route => {
+    await ctx.route(/\/(Jobs|Users|Tasks|Files)(\?|$)/, async route => {
       const r = route.request();
       if (r.resourceType() !== 'document' || r.frame() === p.mainFrame()) { return route.continue(); }
       const path = new URL(r.url()).pathname;
       if (path === '/Tasks' && refuse) { return route.abort('connectionrefused'); }
-      await wait(path === '/Volumes' ? 11500 : 1800);
+      await wait(path === '/Files' ? 11500 : 1800);
       return route.continue().catch(() => {});
     });
     try {
@@ -3833,7 +3833,7 @@ async function homeLoading(signedIn) {
       await p.locator('.os-window.is-active .os-lights [data-win-close]').click();
 
       // a page that takes long: "still loading" with Reload and Open in a new tab, gone once it is there
-      await p.locator('.os-page [data-home-key="s:volumes"]').click();
+      await p.locator('.os-page [data-home-key="s:files"]').click();
       await p.locator('.os-window.is-active [data-win-loading].is-slow').waitFor({ timeout: 12000 });
       expectTrue(/still loading/i.test(await p.locator('.os-window.is-active [data-win-loading-text]').innerText()), 'still loading');
       expectEqual(await p.locator('.os-window.is-active [data-win-loading-actions] button').count(), 2, 'Reload and Open in a new tab');

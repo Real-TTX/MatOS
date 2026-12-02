@@ -1166,16 +1166,25 @@
 
   // ------------------------------------------------------------------ the places at the left
 
+  // An item of the sidebar opens its volume (at its top) or its group, unless that is where you are.
+  function openTreeItem(it) {
+    var volume = it.getAttribute('data-fm-volume');
+    if (volume) {
+      if (volume !== state.volume || state.path !== '' || state.mode !== 'folder' || state.place !== 'folder') { go({ kind: 'folder', volume: volume, path: '' }); }
+      return;
+    }
+    var group = it.getAttribute('data-fm-group');
+    if (group && (state.place !== 'group' || state.group !== group)) { go({ kind: 'group', group: group }); }
+  }
+
   el.trees.forEach(function (tree) {
-    tree.addEventListener('mat:tree-select', function (e) {
-      var it = e.detail.item;
-      var volume = it.getAttribute('data-fm-volume');
-      if (volume) {
-        if (volume !== state.volume || state.path !== '' || state.mode !== 'folder' || state.place !== 'folder') { go({ kind: 'folder', volume: volume, path: '' }); }
-        return;
-      }
-      var group = it.getAttribute('data-fm-group');
-      if (group && (state.place !== 'group' || state.group !== group)) { go({ kind: 'group', group: group }); }
+    tree.addEventListener('mat:tree-select', function (e) { openTreeItem(e.detail.item); });
+    // The tree does not choose an item that is chosen already (the volume you are in, deeper in it): a click on it still goes to its top.
+    tree.addEventListener('click', function (e) {
+      var row = e.target.closest('.mat-tree__row');
+      var it = row && row.closest('.mat-tree__item');
+      if (!it || e.target.closest('.mat-tree__toggle')) { return; }
+      setTimeout(function () { openTreeItem(it); }, 0);
     });
   });
 
