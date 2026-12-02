@@ -11,8 +11,6 @@ const { W, H, rng, f, full, svg, line, ridge, stars, treeline, mist, band, fade,
 const OUT = process.argv[2];
 
 // Neon: a blur under the shape, twice, so the tube glows.
-const glowDef = (id, sd) => `<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="${sd}" result="b"/>
-    <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
 const glowFull = (id, sd) => `<filter id="${id}" ${full} color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="${sd}" result="b"/>
     <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
 // Glyphs of no script: each cell a few strokes, so a sign reads as writing without saying anything.
@@ -892,8 +890,6 @@ function ocean() {
   }
   // a manta: wings, head fins, tail (our own shape)
   const half = 'M 0 -0.28 C -0.06 -0.30 -0.10 -0.34 -0.13 -0.44 C -0.17 -0.37 -0.16 -0.31 -0.19 -0.27 C -0.42 -0.25 -0.72 -0.12 -1.00 0.04 C -0.74 0.06 -0.46 0.15 -0.24 0.31 C -0.13 0.39 -0.06 0.43 0 0.45';
-  const mirrorPath = half.replace(/(-?\d*\.?\d+) (-?\d*\.?\d+)/g, (m, x, y) => `${f(-parseFloat(x) * 1000) / 1000} ${y}`);
-  const manta = `M ${half.slice(2)} ${mirrorPath.replace(/^M 0 -0.28 /, 'L 0 -0.28 ').split(' C ').reverse().join(' ')}`;
   const mantaShape = (() => {
     // the left outline, then the right one walked back: build both as point lists through the curves for a clean closed path
     const segs = half.slice(2).split(' C ');
@@ -910,7 +906,6 @@ function ocean() {
     }
     return d + ' Z';
   })();
-  void manta;
   const defs = `<linearGradient id="water" x1="0" y1="0" x2="0" y2="${H}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2fa6c4"/><stop offset=".18" stop-color="#137aa2"/><stop offset=".5" stop-color="#0a4471"/><stop offset=".8" stop-color="#05213f"/><stop offset="1" stop-color="#020b1e"/></linearGradient>
   <radialGradient id="sunwater" cx="1250" cy="-200" r="1300" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#c8fbff" stop-opacity=".7"/><stop offset=".4" stop-color="#6ad6e8" stop-opacity=".25"/><stop offset="1" stop-color="#6ad6e8" stop-opacity="0"/></radialGradient>
   <filter id="caustics" ${full} color-interpolation-filters="sRGB"><feTurbulence type="turbulence" baseFrequency="0.006 0.018" numOctaves="2" seed="5"/>

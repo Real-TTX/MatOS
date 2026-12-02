@@ -27,11 +27,10 @@
             <p class="mat-hint">The picture behind your home screen. Orbit follows the theme; the others stay as they are and get a lighter veil in the light theme.</p>
             @* In groups (Wallpapers.Groups), so the many pictures stay easy to look through; on a phone two in a row. *@
             <div class="mv-wallgroups">
-                @for (var g = 0; g < Wallpapers.Groups.Count; g++)
+                @foreach (var group in Wallpapers.Groups)
                 {
-                    var group = Wallpapers.Groups[g];
-                    <section class="mat-section" aria-labelledby="wallgroup-@g">
-                        <h3 class="mv-wallgroup" id="wallgroup-@g">@group</h3>
+                    <fieldset class="mat-fieldset">
+                        <legend class="mat-legend mv-wallgroup">@group</legend>
                         <div class="mat-choices mv-wallchoices">
                             @foreach (var w in Wallpapers.All.Where(w => w.Group == group))
                             {
@@ -54,7 +53,7 @@
                                 </label>
                             }
                         </div>
-                    </section>
+                    </fieldset>
                 }
             </div>
         </fieldset>
