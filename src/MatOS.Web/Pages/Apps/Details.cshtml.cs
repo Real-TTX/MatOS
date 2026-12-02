@@ -119,7 +119,9 @@ public class DetailsModel : PageModel
     public string ActiveTab => Tab switch
     {
         "logs" => "logs",
-        "updates" or "backups" or "files" or "sharing" when User.IsAdmin() => Tab,
+        // Updates only for an installed app (its tab is drawn only then; Check now posts to a handler that wants one).
+        "updates" when User.IsAdmin() && App.Lifecycle == AppLifecycle.Installed => Tab,
+        "backups" or "files" or "sharing" when User.IsAdmin() => Tab,
         _ => "overview",
     };
 
@@ -258,7 +260,7 @@ public class DetailsModel : PageModel
 
         var main = Containers.FirstOrDefault(c => c.Service == App.UiService) ?? Containers.FirstOrDefault();
         Image = main?.Image;
-        Version = (await _manifests.GetAsync(App, ct: ct))?.App.Version is { Length: > 0 } said ? said : MatOS.Core.Updates.ImageReference.Parse(Image)?.VersionTag;
+        Version = AppVersionOf.Of(await _manifests.GetAsync(App, ct: ct), Image);
 
         switch (ActiveTab)
         {

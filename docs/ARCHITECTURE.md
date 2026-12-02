@@ -984,7 +984,7 @@ MatOS uses **MatUi**, the UI toolkit of [MatDesign](https://github.com/Real-TTX/
 where the tabs are a segmented control.
 
 - **The head** (`mv-apphero`, a card with a soft tint of the accent) on every tab: the icon, the name and its state, the tagline, a line of facts (the version: what the
-  app says through the platform contract, else the tag of its image unless it is `latest`, `ImageReference.VersionTag`; the address; the node it runs on when there
+  app says through the platform contract, else the tag of its image unless it is `latest`, `AppVersionOf`, `ImageReference.VersionTag`; the address; the node it runs on when there
   are nodes; the app source), and the everyday buttons: *Open*, *Stop*/*Start*, *Restart*, *Update* only while one waits (a dot). Everything else is in the menu
   behind the button with the three dots (`#app-more`, the toolkit's `data-menu-toggle`): *Back up now*, *Update*, *Share a link*, *Data folders*, *Move to another
   node*, and *Uninstall* last, apart, in red; while a job runs only *Share a link* is there. A failed install offers *Try again* and *Remove* in the head itself.
