@@ -170,6 +170,11 @@
                         }
                     </ol>
                 </nav>
+                @* The other view of MatOS: the home screen, where this tab's windows are as they were (its menu behind the logo has "Classic view"; docs/ARCHITECTURE.md
+                   "The classic view"). In a window of the home screen the bar is hidden (matos.css), so it never opens the home screen inside a window. *@
+                <div class="mat-topbar__actions">
+                    <a class="mat-btn mat-btn--ghost mat-btn--icon" href="/" aria-label="Home screen" data-tip="Home screen" data-view-home>@Ui.Icon("home")</a>
+                </div>
             </header>
 
             <main class="mat-page @(width == "narrow" ? "mat-page--narrow" : width == "wide" ? "mat-page--wide" : "") @(flush ? "mv-flush" : "")" id="main">
