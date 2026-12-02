@@ -3,7 +3,7 @@ using MatOS.Core.Apps;
 namespace MatOS.Core.Builder;
 
 /// <summary>What a person asks the builder for: a new app.</summary>
-public sealed record NewAppRequest(string? Name, string? Description, string? Stack, BuilderSwitches Switches);
+public sealed record NewAppRequest(string? Name, string? Description, string? Stack, BuilderSwitches Switches, bool PlanFirst = false);
 
 /// <summary>The rules of the App Builder's forms and names (pure, tested).</summary>
 public static class BuilderRules
@@ -13,8 +13,42 @@ public static class BuilderRules
     public const int MaxPrompt = 8000;
     public const int MaxName = 40;
 
-    /// <summary>How often a version goes back to the AI with the problems of its source or its build.</summary>
-    public const int MaxFixes = 2;
+    /// <summary>How often a version goes back to the AI with the problems of its source, its build or its start.</summary>
+    public const int MaxFixes = 3;
+
+    /// <summary>How many built versions keep their image besides the one in use and the one installed (older ones are built again from their zip when used).</summary>
+    public const int KeepImages = 3;
+
+    /// <summary>The versions whose images are removed after a build: every built one but the newest <see cref="KeepImages"/>, the current and the applied.</summary>
+    public static IReadOnlyList<int> ImagesToPrune(IEnumerable<int> built, int current, int applied)
+    {
+        var newest = built.OrderByDescending(n => n).Take(KeepImages).ToHashSet();
+        return built.Where(n => !newest.Contains(n) && n != current && n != applied).Order().ToList();
+    }
+
+    /// <summary>What a request to switch capabilities on or off asks the AI for, in the person's words.</summary>
+    public static string? SwitchPrompt(BuilderSwitches from, BuilderSwitches to)
+    {
+        var on = to.Labels().Except(from.Labels()).ToList();
+        var off = from.Labels().Except(to.Labels()).ToList();
+        if (on.Count == 0 && off.Count == 0)
+        {
+            return null;
+        }
+
+        var parts = new List<string>();
+        if (on.Count > 0)
+        {
+            parts.Add("Switch on " + string.Join(", ", on) + " (follow their sections of the instructions)");
+        }
+
+        if (off.Count > 0)
+        {
+            parts.Add("switch off " + string.Join(", ", off) + " and remove what the app did with it");
+        }
+
+        return string.Join("; ", parts) + ". Keep everything else as it is.";
+    }
 
     /// <summary>What is wrong with a request for a new app, by the field it belongs to (empty when nothing is).</summary>
     public static Dictionary<string, string> CheckNew(NewAppRequest request)

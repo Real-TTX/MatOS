@@ -5,9 +5,14 @@ using Microsoft.EntityFrameworkCore;
 namespace MatOS.Web.Infrastructure;
 
 /// <summary>
-/// The icons of the apps of the App Builder (docs/ARCHITECTURE.md "The App Builder"): <c>GET /builder/icon/{slug}</c>, the <c>icon.svg</c> the AI drew, checked by
-/// <see cref="SvgIcon"/> when it was built. It is served as a picture only: a policy that allows nothing but its own inline styles, sandboxed, never sniffed. Every person
-/// signed in may see it (an installed app's icon is on their home screen).
+/// The endpoints of the App Builder (docs/ARCHITECTURE.md "The App Builder"):
+/// <list type="bullet">
+/// <item><c>GET /builder/icon/{slug}</c>: the <c>icon.svg</c> of a built app, checked by <see cref="SvgIcon"/>. It is served as a picture only: a policy that allows
+/// nothing but its own inline styles, sandboxed, never sniffed. Every person signed in may see it (an installed app's icon is on their home screen).</item>
+/// <item><c>GET /api/builder/{id}/live</c>: what the AI does for an app now (the step, its words, the summary and the files it writes), for the live view of the
+/// conversation (js/builder.js). Administrators only.</item>
+/// <item><c>GET /builder/source/{id}/{number}</c>: the source of a version as the zip kept in the app's volume. Administrators only.</item>
+/// </list>
 /// </summary>
 public static class BuilderEndpoints
 {
@@ -31,5 +36,50 @@ public static class BuilderEndpoints
             http.Response.Headers.CacheControl = "private, max-age=86400";
             return Results.Text(svg, "image/svg+xml; charset=utf-8");
         }).RequireAuthorization();
+
+        app.MapGet("/api/builder/{id:long}/live", async (long id, BuilderService builder, BuilderLive live, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (live.Get(id) is { } work)
+            {
+                var view = BuilderStream.View(work.Text);
+                return Results.Json(new
+                {
+                    active = true,
+                    waiting = false,
+                    phase = work.Phase,
+                    version = work.Version,
+                    messageId = work.MessageId,
+                    attempt = work.Attempt,
+                    seconds = (int)(DateTime.UtcNow - work.Started).TotalSeconds,
+                    chars = work.Length,
+                    reply = view.Reply,
+                    summary = view.Summary,
+                    files = view.Files.Select(f => new { path = f.Path, lines = f.Lines, done = f.Done }),
+                });
+            }
+
+            var app = await builder.GetAsync(id, ct);
+            return app is null ? Results.NotFound() : Results.Json(new { active = false, waiting = BuilderService.Busy(app) });
+        }).RequireAuthorization("AdminOnly");
+
+        app.MapGet("/builder/source/{id:long}/{number:int}", async (long id, int number, BuilderService builder, CancellationToken ct) =>
+        {
+            var app = await builder.GetAsync(id, ct);
+            if (app is null || !app.Versions.Any(v => v.Number == number && v.State == BuildState.Built))
+            {
+                return Results.NotFound();
+            }
+
+            try
+            {
+                var zip = await builder.ReadZipAsync(app, number, ct);
+                return Results.File(zip, "application/zip", $"{app.Slug}-version-{number}.zip");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+            {
+                return Results.Problem("The source could not be read from the volume: " + ex.Message, statusCode: StatusCodes.Status502BadGateway);
+            }
+        }).RequireAuthorization("AdminOnly");
     }
 }

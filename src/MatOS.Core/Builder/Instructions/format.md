@@ -15,6 +15,10 @@ First the manifest, a JSON object:
   "stack": "dotnet",
   "port": 8080,
   "dataPath": "/data",
+  "healthPath": "/healthz",
+  "options": [],
+  "volumes": [],
+  "companions": [],
   "summary": "Built Recipe Box: a list of recipes with search and tags, a page to add and edit one, and its data in SQLite."
 }
 MANIFEST>>>
@@ -28,6 +32,7 @@ MANIFEST>>>
 - `stack`: `dotnet`, `node` or `static`: the one you wrote it in.
 - `port`: the port the app listens on inside its container (1024 to 65535; 8080 unless there is a reason).
 - `dataPath`: the folder inside the container where the app keeps its data (`/data`).
+- `healthPath`, `options`, `volumes`, `companions`: see "What the app may ask MatOS for" (empty lists when the app needs none).
 - `summary`: for the person, one to three sentences: what you built or changed, and any choice you made for them. No code.
 
 Then every file, whole, one block each:

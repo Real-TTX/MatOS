@@ -95,9 +95,33 @@ public sealed class BuilderManifest
     /// <summary>What was built or changed, in one to three sentences for the person.</summary>
     public string Summary { get; set; } = string.Empty;
 
+    /// <summary>The path that answers <c>ok</c> when the app is ready (the smoke test of MatOS asks it before a version counts).</summary>
+    public string HealthPath { get; set; } = DefaultHealthPath;
+
+    /// <summary>The settings the app reads from environment variables: MatOS asks for them at the install and on the page Settings (catalog variables).</summary>
+    public List<BuilderOption>? Options { get; set; } = [];
+
+    /// <summary>More folders of the app's own, each a volume of its own (the data folder is one already).</summary>
+    public List<BuilderVolume>? Volumes { get; set; } = [];
+
+    /// <summary>Containers MatOS runs beside the app, from a fixed list (<see cref="BuilderCompanions"/>).</summary>
+    public List<string>? Companions { get; set; } = [];
+
     public const int DefaultPort = 8080;
 
     public const string DefaultDataPath = "/data";
+
+    public const string DefaultHealthPath = "/healthz";
+
+    /// <summary>The options, volumes and companions, never null (an answer of the AI may send null).</summary>
+    [JsonIgnore]
+    public IReadOnlyList<BuilderOption> OptionList => Options ?? [];
+
+    [JsonIgnore]
+    public IReadOnlyList<BuilderVolume> VolumeList => Volumes ?? [];
+
+    [JsonIgnore]
+    public IReadOnlyList<string> CompanionList => Companions ?? [];
 
     /// <summary>The categories of the store (docs/CATALOG.md "The store"), without System.</summary>
     public static readonly IReadOnlyList<string> Categories =

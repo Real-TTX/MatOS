@@ -347,6 +347,14 @@ namespace MatOS.Core.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("AppliedVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("AutoApply")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
                     b.Property<DateTime>("CreateDate")
                         .HasColumnType("TEXT");
 
@@ -361,13 +369,24 @@ namespace MatOS.Core.Data.Migrations
                         .HasMaxLength(8000)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IconLocked")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("IconSvg")
                         .HasColumnType("TEXT");
 
                     b.Property<long?>("InstalledAppId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("LocksJson")
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ManifestJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(120)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
@@ -425,6 +444,69 @@ namespace MatOS.Core.Data.Migrations
                     b.ToTable("BuiltApp", (string)null);
                 });
 
+            modelBuilder.Entity("MatOS.Core.Entities.BuiltMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("BuiltAppId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("BuiltAs")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreateDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("CreateUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("JobId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("QuestionsJson")
+                        .HasMaxLength(8000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("State")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SuggestionsJson")
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(24000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Tokens")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdateDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UpdateState")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("UpdateUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuiltAppId");
+
+                    b.ToTable("BuiltMessage", (string)null);
+                });
+
             modelBuilder.Entity("MatOS.Core.Entities.BuiltVersion", b =>
                 {
                     b.Property<long>("Id")
@@ -440,6 +522,14 @@ namespace MatOS.Core.Data.Migrations
                     b.Property<int>("ChangedCount")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("ChecksJson")
+                        .HasMaxLength(8000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Context")
+                        .HasMaxLength(24000)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreateDate")
                         .HasColumnType("TEXT");
 
@@ -451,6 +541,9 @@ namespace MatOS.Core.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("FileCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Fixes")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Image")
@@ -479,6 +572,10 @@ namespace MatOS.Core.Data.Migrations
 
                     b.Property<string>("Summary")
                         .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SwitchesJson")
+                        .HasMaxLength(400)
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Tokens")
@@ -1071,6 +1168,17 @@ namespace MatOS.Core.Data.Migrations
                     b.Navigation("ProviderApp");
                 });
 
+            modelBuilder.Entity("MatOS.Core.Entities.BuiltMessage", b =>
+                {
+                    b.HasOne("MatOS.Core.Entities.BuiltApp", "BuiltApp")
+                        .WithMany("Messages")
+                        .HasForeignKey("BuiltAppId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BuiltApp");
+                });
+
             modelBuilder.Entity("MatOS.Core.Entities.BuiltVersion", b =>
                 {
                     b.HasOne("MatOS.Core.Entities.BuiltApp", "BuiltApp")
@@ -1128,6 +1236,8 @@ namespace MatOS.Core.Data.Migrations
 
             modelBuilder.Entity("MatOS.Core.Entities.BuiltApp", b =>
                 {
+                    b.Navigation("Messages");
+
                     b.Navigation("Versions");
                 });
 

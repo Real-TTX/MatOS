@@ -1,0 +1,72 @@
+@page
+@model MatOS.Web.Pages.Builder.EntryModel
+@using MatOS.Core.Builder
+@{
+    var app = Model.App;
+    var m = Model.Manifest;
+    ViewData["Title"] = $"The entry of {app.Name}";
+    ViewData["OwnHead"] = true;
+    ViewData["Crumbs"] = Crumbs.Of(("App Builder", "/Builder"), (app.Name, $"/Builder/App?id={app.Id}"), ("Entry", null));
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    var uses = Model.Switches.Labels();
+}
+
+<div class="mat-stack">
+    <partial name="_BuilderHead" model="Model" />
+
+    @if (Model.Entry is null || m is null)
+    {
+        <div class="mat-empty"><span class="mat-empty__icon"><icon name="file-text" /></span><div class="mat-empty__title">No entry yet</div><p>MatOS writes the entry and the compose file once a version is built.</p></div>
+    }
+    else
+    {
+        <p class="mat-muted">MatOS writes this from the manifest of version @app.CurrentVersion.ToString(inv); the AI never writes a compose file, a port of this machine, a mount or a privilege.</p>
+        <div class="mat-card">
+            <div class="mat-card__body">
+                <dl class="mat-kv" data-builder-made-of>
+                    <dt>Containers</dt>
+                    <dd>
+                        The app from <span class="mat-mono">@BuiltEntry.ImageOf(app.Slug, app.CurrentVersion)</span> (port @m.Port.ToString(inv), ready at <span class="mat-mono">@m.HealthPath</span>)@foreach (var companion in m.CompanionList)
+                        {<text>, </text><span>@BuilderCompanions.Label(companion) (<span class="mat-mono">@BuilderCompanions.Image(companion)</span>)</span>}
+                    </dd>
+                    <dt>Volumes</dt>
+                    <dd>
+                        Data at <span class="mat-mono">@m.DataPath</span>@foreach (var volume in m.VolumeList)
+                        {<text>, </text><span>@volume.Label at <span class="mat-mono">@volume.Path</span></span>}@foreach (var companion in m.CompanionList)
+                        {<text>, </text><span>the data of @BuilderCompanions.Label(companion)</span>}; the source read-only at <span class="mat-mono">@BuiltEntry.SourcePath</span>
+                    </dd>
+                    <dt>Options</dt>
+                    <dd>
+                        @if (m.OptionList.Count == 0)
+                        {
+                            <span>None</span>
+                        }
+                        else
+                        {
+                            <ul class="mv-plainlist">
+                                @foreach (var option in m.OptionList)
+                                {
+                                    <li><span class="mat-mono">@option.Key</span>: @option.Label (@option.Type@(option.Default is { Length: > 0 } d ? $", default {d}" : "")@(option.Required ? ", required" : ""))</li>
+                                }
+                            </ul>
+                        }
+                    </dd>
+                    <dt>It uses</dt><dd>@(uses.Count == 0 ? "Nothing of Mattiverse: a plain app" : string.Join(", ", uses))</dd>
+                </dl>
+            </div>
+        </div>
+
+        @if (Model.Changes.Count > 0)
+        {
+            <section class="mat-stack mat-stack--sm" aria-labelledby="entry-changes">
+                <h2 class="mat-itemlist__header" id="entry-changes">What changes for the installed app (version @app.AppliedVersion.ToString(inv) → @app.CurrentVersion.ToString(inv))</h2>
+                <partial name="_Diff" model="Model.Changes" />
+            </section>
+        }
+
+        <section class="mat-stack mat-stack--sm" aria-labelledby="entry-yaml">
+            <h2 class="mat-itemlist__header" id="entry-yaml">The catalog entry (<span class="mat-mono">@(BuiltEntry.CatalogId(app.Slug)).yml</span>)</h2>
+            <pre class="mat-code mv-builder-entry" data-builder-entry>@Model.Entry</pre>
+        </section>
+    }
+</div>

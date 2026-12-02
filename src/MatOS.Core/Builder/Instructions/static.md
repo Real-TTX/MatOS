@@ -11,6 +11,7 @@ site/index.html          more pages as site/*.html
 site/css/app.css
 site/js/app.js
 site/icon.svg            the same icon
+site/healthz             the text "ok": nginx serves it, and MatOS asks it before a version counts
 ```
 
 Dockerfile:

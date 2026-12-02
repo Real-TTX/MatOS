@@ -32,6 +32,7 @@ public class MatOSDbContext : DbContext
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<BuiltApp> BuiltApps => Set<BuiltApp>();
     public DbSet<BuiltVersion> BuiltVersions => Set<BuiltVersion>();
+    public DbSet<BuiltMessage> BuiltMessages => Set<BuiltMessage>();
     public DbSet<AppSource> AppSources => Set<AppSource>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -194,9 +195,13 @@ public class MatOSDbContext : DbContext
             e.Property(x => x.Description).HasMaxLength(8000).IsRequired();
             e.Property(x => x.Stack).HasMaxLength(16).IsRequired();
             e.Property(x => x.SourceVolume).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Model).HasMaxLength(120);
+            e.Property(x => x.LocksJson).HasMaxLength(4000);
+            e.Property(x => x.AutoApply).HasDefaultValue(true);
             e.Ignore(x => x.Switches);
             e.HasIndex(x => x.Slug).IsUnique();
             e.HasMany(x => x.Versions).WithOne(v => v.BuiltApp).HasForeignKey(v => v.BuiltAppId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Messages).WithOne(m => m.BuiltApp).HasForeignKey(m => m.BuiltAppId).OnDelete(DeleteBehavior.Cascade);
             e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);
         });
 
@@ -223,7 +228,24 @@ public class MatOSDbContext : DbContext
             e.Property(x => x.Summary).HasMaxLength(2000);
             e.Property(x => x.Error).HasMaxLength(2000);
             e.Property(x => x.Image).HasMaxLength(200);
+            e.Property(x => x.ChecksJson).HasMaxLength(8000);
+            e.Property(x => x.SwitchesJson).HasMaxLength(400);
+            e.Property(x => x.Context).HasMaxLength(24000);
             e.HasIndex(x => new { x.BuiltAppId, x.Number }).IsUnique();
+            e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<BuiltMessage>(e =>
+        {
+            e.ToTable("BuiltMessage");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasConversion<int>();
+            e.Property(x => x.State).HasConversion<int>();
+            e.Property(x => x.Text).HasMaxLength(24000).IsRequired();
+            e.Property(x => x.QuestionsJson).HasMaxLength(8000);
+            e.Property(x => x.SuggestionsJson).HasMaxLength(4000);
+            e.Property(x => x.Error).HasMaxLength(2000);
+            e.HasIndex(x => x.BuiltAppId);
             e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);
         });
 

@@ -20,6 +20,28 @@ else if (!Model.HasAi)
     </div>
 }
 
+<section class="mat-stack mat-stack--sm" aria-labelledby="templates-title">
+    <h2 class="mat-itemlist__header" id="templates-title">Start from a template, or from a blank page</h2>
+    <ul class="mv-templates" data-builder-templates>
+        @foreach (var template in BuilderTemplates.All)
+        {
+            var chosen = Model.Template?.Id == template.Id;
+            <li>
+                <a class="mv-template @(chosen ? "is-active" : "")" href="/Builder/New?template=@template.Id" aria-current="@(chosen ? "true" : null)" data-template="@template.Id">
+                    <span class="mv-template__icon" aria-hidden="true"><icon name="@template.Icon" /></span>
+                    <span class="mv-template__text"><strong>@template.Name</strong><span class="mat-muted mat-small">@template.Blurb</span></span>
+                </a>
+            </li>
+        }
+        <li>
+            <a class="mv-template @(Model.Template is null ? "is-active" : "")" href="/Builder/New" data-template="blank">
+                <span class="mv-template__icon" aria-hidden="true"><icon name="edit" /></span>
+                <span class="mv-template__text"><strong>Blank</strong><span class="mat-muted mat-small">Your own words from the start.</span></span>
+            </a>
+        </li>
+    </ul>
+</section>
+
 <form method="post" class="mat-form" novalidate data-builder-new>
     <partial name="_ValidationSummary" />
 
@@ -61,10 +83,18 @@ else if (!Model.HasAi)
         </div>
     </fieldset>
 
-    <p class="mat-hint">The AI writes the first version now; it takes a few minutes. You see what will be installed before anything is installed.</p>
+    <div class="mat-card">
+        <div class="mat-card__body mat-stack mat-stack--sm">
+            <label class="mat-check">
+                <input asp-for="Input.PlanFirst" type="checkbox" />
+                <span class="mat-check__text"><strong>Plan it with the AI first</strong> (recommended): the AI answers with a short plan and a few questions with suggested answers; you answer, then it writes the app. Off: it writes the first version at once.</span>
+            </label>
+            <p class="mat-hint">Writing takes a few minutes; you watch the AI at work and may close the window. MatOS builds and tries every version, and you see what will be installed before anything is installed.</p>
+        </div>
+    </div>
 
     <div class="mat-btn-row">
-        <button type="submit" class="mat-btn mat-btn--primary"><icon name="sparkles" /><span>Write the app</span></button>
+        <button type="submit" class="mat-btn mat-btn--primary"><icon name="sparkles" /><span>Start</span></button>
         <a href="/Builder" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
     </div>
 </form>

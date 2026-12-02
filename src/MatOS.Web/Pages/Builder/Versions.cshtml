@@ -1,0 +1,53 @@
+@page
+@model MatOS.Web.Pages.Builder.VersionsModel
+@{
+    var app = Model.App;
+    ViewData["Title"] = $"Versions of {app.Name}";
+    ViewData["OwnHead"] = true;
+    ViewData["Crumbs"] = Crumbs.Of(("App Builder", "/Builder"), (app.Name, $"/Builder/App?id={app.Id}"), ("Versions", null));
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+}
+
+<div class="mat-stack">
+    <partial name="_BuilderHead" model="Model" />
+
+    @if (Model.BuiltNumbers.Count >= 2)
+    {
+        <form method="get" action="/Builder/Version" class="mv-filebar" data-builder-compare>
+            <input type="hidden" name="id" value="@app.Id" />
+            <label for="compare-from">Compare</label>
+            <select id="compare-from" name="from" class="mat-select">
+                @foreach (var number in Model.BuiltNumbers)
+                {
+                    <option value="@number" selected="@(number == Model.BuiltNumbers[1])">Version @number.ToString(inv)</option>
+                }
+            </select>
+            <label for="compare-to">with</label>
+            <select id="compare-to" name="n" class="mat-select">
+                @foreach (var number in Model.BuiltNumbers)
+                {
+                    <option value="@number" selected="@(number == Model.BuiltNumbers[0])">Version @number.ToString(inv)</option>
+                }
+            </select>
+            <button type="submit" class="mat-btn mat-btn--secondary"><icon name="code" /><span>Show the changes</span></button>
+        </form>
+    }
+
+    @if (app.Versions.Count == 0)
+    {
+        <div class="mat-empty"><span class="mat-empty__icon"><icon name="layers" /></span><div class="mat-empty__title">No version yet</div><p>Build the app from the conversation: every build is a version here.</p></div>
+    }
+    else
+    {
+        <ol class="mv-builder-history" aria-label="The versions, newest first">
+            @foreach (var version in app.Versions.OrderByDescending(v => v.Number))
+            {
+                <li class="mat-card">
+                    <div class="mat-card__body">
+                        <partial name="_VersionCard" model="new MatOS.Web.Pages.Builder.BuilderVersionCard(app, version, Model.Busy, Model.IsInstalled, Prompt: true)" />
+                    </div>
+                </li>
+            }
+        </ol>
+    }
+</div>

@@ -1,0 +1,161 @@
+@page
+@model MatOS.Web.Pages.Builder.SettingsModel
+@using MatOS.Core.Builder
+@{
+    var app = Model.App;
+    var m = Model.Manifest;
+    ViewData["Title"] = $"Settings of {app.Name}";
+    ViewData["OwnHead"] = true;
+    ViewData["Crumbs"] = Crumbs.Of(("App Builder", "/Builder"), (app.Name, $"/Builder/App?id={app.Id}"), ("Settings", null));
+    var stack = m?.Stack is { Length: > 0 } s ? s : app.Stack;
+}
+
+<div class="mat-stack">
+    <partial name="_BuilderHead" model="Model" />
+
+    <form method="post" asp-page-handler="Save" asp-route-id="@app.Id" class="mat-form" novalidate data-builder-settings>
+        <partial name="_ValidationSummary" />
+        <section class="mat-card" aria-labelledby="set-name">
+            <div class="mat-card__head"><h2 class="mat-card__title" id="set-name">How it is called and looks</h2></div>
+            <div class="mat-card__body mat-stack">
+                <p class="mat-hint">What you write here stays with every version, whatever the AI answers. Leave a field empty and the AI chooses it.</p>
+                <div class="mat-form__grid">
+                    <mat-field label="Name" asp-for="Input.Name" hint="@(m is null ? "" : $"The AI's: {m.Name}")">
+                        <input asp-for="Input.Name" class="mat-input" maxlength="@BuilderRules.MaxName" autocomplete="off" placeholder="@m?.Name" />
+                    </mat-field>
+                    <mat-field label="Category" asp-for="Input.Category" hint="@(m is null ? "" : $"The AI's: {m.Category}")">
+                        <select asp-for="Input.Category" class="mat-select">
+                            <option value="">The AI's choice</option>
+                            @foreach (var category in BuilderManifest.Categories)
+                            {
+                                <option value="@category">@category</option>
+                            }
+                        </select>
+                    </mat-field>
+                    <mat-field label="Tagline" asp-for="Input.Tagline" full="true">
+                        <input asp-for="Input.Tagline" class="mat-input" maxlength="90" autocomplete="off" placeholder="@m?.Tagline" />
+                    </mat-field>
+                    <mat-field label="Description" asp-for="Input.Description" full="true" hint="Shown on the app's page.">
+                        <textarea asp-for="Input.Description" class="mat-textarea" rows="2" maxlength="600" placeholder="@m?.Description"></textarea>
+                    </mat-field>
+                    <mat-field label="Colour" asp-for="Input.Accent" hint="@(m?.Accent is { Length: > 0 } a ? $"#rrggbb. The AI's: {a}" : "#rrggbb")">
+                        <input asp-for="Input.Accent" class="mat-input mat-mono" maxlength="7" autocomplete="off" placeholder="@m?.Accent" data-msg-pattern="A colour as #rrggbb." />
+                    </mat-field>
+                </div>
+            </div>
+        </section>
+
+        <section class="mat-card" aria-labelledby="set-ai">
+            <div class="mat-card__head"><h2 class="mat-card__title" id="set-ai">The AI and new versions</h2></div>
+            <div class="mat-card__body mat-stack">
+                <div class="mat-form__grid">
+                    <mat-field label="Model" asp-for="Input.Model" hint="@(Model.Models.Count == 0 ? "MatAi lists no models now: the model of its binding is used." : "The models MatAi offers the App Builder. Its routing policies still decide.")">
+                        <select asp-for="Input.Model" class="mat-select">
+                            <option value="">The model of the binding@(Model.Models.Count > 0 ? $" ({Model.Models[0]})" : "")</option>
+                            @foreach (var choice in Model.Models)
+                            {
+                                <option value="@choice">@choice</option>
+                            }
+                            @if (app.Model is { } kept && !Model.Models.Contains(kept))
+                            {
+                                <option value="@kept">@kept</option>
+                            }
+                        </select>
+                    </mat-field>
+                </div>
+                <label class="mat-check">
+                    <input asp-for="Input.AutoApply" type="checkbox" />
+                    <span class="mat-check__text"><strong>Apply new versions at once</strong>: the installed app is updated as soon as a version is built and tried. Off: it waits until you apply it.</span>
+                </label>
+            </div>
+        </section>
+
+        <div class="mat-btn-row">
+            <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
+            <a href="/Builder/App?id=@app.Id" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        </div>
+    </form>
+
+    <section class="mat-card" aria-labelledby="set-icon">
+        <div class="mat-card__head"><h2 class="mat-card__title" id="set-icon">Icon</h2></div>
+        <div class="mat-card__body mat-stack">
+            <div class="mv-apphead">
+                <app-icon name="@app.Name" icon="@Model.IconUrl" size="lg" />
+                <p class="mat-muted">@(app.IconLocked ? "Your icon: every version keeps it." : "Drawn by the AI. Upload your own SVG (no script, no outside reference, at most 64 KB), or ask the AI for another one in the conversation.")</p>
+            </div>
+            <form method="post" asp-page-handler="Icon" asp-route-id="@app.Id" enctype="multipart/form-data" class="mat-form" novalidate data-builder-icon>
+                <mat-field label="An SVG file" for-id="icon">
+                    <input id="icon" name="icon" type="file" class="mat-input" accept=".svg,image/svg+xml" />
+                </mat-field>
+                <div class="mat-btn-row mat-btn-row--plain">
+                    <button type="submit" class="mat-btn mat-btn--secondary"><icon name="upload" /><span>Use this icon</span></button>
+                </div>
+            </form>
+            @if (app.IconLocked)
+            {
+                <form method="post" asp-page-handler="IconReset" asp-route-id="@app.Id" class="mv-inline-form">
+                    <button type="submit" class="mat-btn mat-btn--ghost"><icon name="sparkles" /><span>Let the AI draw it again</span></button>
+                </form>
+            }
+        </div>
+    </section>
+
+    <form method="post" asp-page-handler="Switches" asp-route-id="@app.Id" class="mat-form" novalidate data-builder-switches>
+        <fieldset class="mat-card mat-fieldset">
+            <legend class="mat-legend mat-card__head">What it uses of Mattiverse</legend>
+            <div class="mat-card__body mat-stack">
+                <p class="mat-hint">@(Model.Built ? "The code changes with these: a change here asks the AI for a new version that switches them on or off." : "Nothing is built yet: the first version is written with these.")</p>
+                <div class="mat-checks">
+                    <label class="mat-check"><input asp-for="Uses.MatUi" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>The look of MatUi</strong>: like the apps of the family (light and dark, phone)</span></label>
+                    <label class="mat-check"><input asp-for="Uses.Identity" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>Sign-in with MatIdentity</strong>: the people of this MatOS sign in with their one account</span></label>
+                    <label class="mat-check"><input asp-for="Uses.Ai" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>AI through MatAi</strong>: for summaries, suggestions or a chat in the app</span></label>
+                    <label class="mat-check"><input asp-for="Uses.Mail" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>Mail through MatSMTP</strong>: the app sends mail</span></label>
+                    <label class="mat-check"><input asp-for="Uses.Notify" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>Notifications</strong>: through MatOS's bell and push</span></label>
+                    <label class="mat-check"><input asp-for="Uses.Platform" type="checkbox" disabled="@(stack == BuilderStacks.Static)" /><span class="mat-check__text"><strong>Home screen and /api</strong>: a widget and a quick action on the home screen</span></label>
+                </div>
+                @if (stack == BuilderStacks.Static)
+                {
+                    <p class="mat-hint">A static page has no server of its own: none of these can be switched on.</p>
+                }
+            </div>
+            @if (stack != BuilderStacks.Static && !Model.Busy)
+            {
+                <div class="mat-card__foot">
+                    <button type="submit" class="mat-btn mat-btn--secondary" data-confirm="@(Model.Built ? "Ask the AI for a version with these switches?" : "Save these switches?")" data-confirm-ok="@(Model.Built ? "Write it" : "Save")"><icon name="sparkles" /><span>@(Model.Built ? "Write a version with these" : "Save")</span></button>
+                </div>
+            }
+        </fieldset>
+    </form>
+
+    @if (Model.Variables.Count > 0)
+    {
+        <form method="post" asp-page-handler="Options" asp-route-id="@app.Id" class="mat-form" novalidate data-builder-options>
+            <section class="mat-card" aria-labelledby="set-options">
+                <div class="mat-card__head"><h2 class="mat-card__title" id="set-options">Options of the installed app</h2></div>
+                <div class="mat-card__body mat-stack">
+                    <p class="mat-hint">The settings the app reads. Saving deploys it again with them.</p>
+                    <div class="mat-form__grid">
+                        @foreach (var variable in Model.Variables)
+                        {
+                            var fieldId = "option-" + variable.Key;
+                            <mat-field label="@(variable.Label.Length > 0 ? variable.Label : variable.Key)" for-id="@fieldId" required="@variable.Required"
+                                       hint="@(variable.Key + (variable.Help is { Length: > 0 } help ? " · " + help : ""))">
+                                @if (variable.IsSecret)
+                                {
+                                    <input id="@fieldId" name="Options[@variable.Key]" type="password" class="mat-input" autocomplete="new-password" placeholder="Kept: leave empty to keep it" />
+                                }
+                                else
+                                {
+                                    <input id="@fieldId" name="Options[@variable.Key]" type="@(variable.Type == "number" ? "number" : "text")" class="mat-input" value="@Model.Options.GetValueOrDefault(variable.Key)" placeholder="@variable.Default" maxlength="500" autocomplete="off" />
+                                }
+                            </mat-field>
+                        }
+                    </div>
+                </div>
+                <div class="mat-card__foot">
+                    <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save and deploy again</span></button>
+                </div>
+            </section>
+        </form>
+    }
+</div>

@@ -1,0 +1,80 @@
+@page
+@model MatOS.Web.Pages.Builder.FilesModel
+@{
+    var app = Model.App;
+    ViewData["Title"] = $"Files of {app.Name}";
+    ViewData["OwnHead"] = true;
+    ViewData["Crumbs"] = Crumbs.Of(("App Builder", "/Builder"), (app.Name, $"/Builder/App?id={app.Id}"), ("Files", null));
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+}
+
+<div class="mat-stack">
+    <partial name="_BuilderHead" model="Model" />
+
+    @if (Model.Number == 0)
+    {
+        <div class="mat-empty"><span class="mat-empty__icon"><icon name="code" /></span><div class="mat-empty__title">No source yet</div><p>The files are here once the AI wrote a version that was built.</p></div>
+    }
+    else
+    {
+        <form method="get" class="mv-filebar" data-builder-files>
+            <input type="hidden" name="id" value="@app.Id" />
+            <label class="mat-sr-only" for="files-version">Version</label>
+            <select id="files-version" name="n" class="mat-select">
+                @foreach (var number in Model.BuiltNumbers)
+                {
+                    <option value="@number" selected="@(number == Model.Number)">Version @number.ToString(inv)@(number == app.CurrentVersion ? " (in use)" : "")</option>
+                }
+            </select>
+            <button type="submit" class="mat-btn mat-btn--secondary"><icon name="refresh" /><span>Show</span></button>
+            <span class="mat-btn-row__spacer"></span>
+            <a class="mat-btn mat-btn--secondary" href="/builder/source/@app.Id/@Model.Number" download data-builder-download><icon name="download" /><span>Download as zip</span></a>
+        </form>
+
+        @if (Model.Problem is not null)
+        {
+            <div class="mat-alert mat-alert--danger" role="alert"><icon name="x-circle" /><div class="mat-alert__body">@Model.Problem</div></div>
+        }
+        else
+        {
+            <div class="mv-files">
+                <nav class="mv-files__list" aria-label="The files of version @Model.Number.ToString(inv)">
+                    <p class="mat-muted mat-small">@Model.FileCount files</p>
+                    @foreach (var (folder, files) in Model.Folders)
+                    {
+                        <div class="mv-files__folder">
+                            @if (folder.Length > 0)
+                            {
+                                <div class="mv-files__dir"><icon name="folder" /><span class="mat-mono">@folder/</span></div>
+                            }
+                            <ul>
+                                @foreach (var (path, name, lines) in files)
+                                {
+                                    <li>
+                                        <a href="/Builder/Files?id=@app.Id&amp;n=@Model.Number&amp;file=@Uri.EscapeDataString(path)" class="mv-files__file @(path == Model.Path ? "is-active" : "")" aria-current="@(path == Model.Path ? "page" : null)">
+                                            <icon name="file" /><span class="mat-mono">@name</span><span class="mat-muted mat-small">@lines</span>
+                                        </a>
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    }
+                </nav>
+                <section class="mv-files__view" aria-labelledby="file-title">
+                    @if (Model.Path is { } shown)
+                    {
+                        <div class="mv-files__head">
+                            <h2 id="file-title" class="mat-mono">@shown</h2>
+                            <span class="mat-btn-row__spacer"></span>
+                            @if (!Model.Busy)
+                            {
+                                <a class="mat-btn mat-btn--ghost mat-btn--sm" href="/Builder/App?id=@app.Id&amp;ask=@Uri.EscapeDataString(shown)#composer" data-builder-askfile><icon name="message-square" /><span>Ask about this file</span></a>
+                            }
+                        </div>
+                        <pre class="mat-code mv-files__code" data-builder-file>@Model.FileText</pre>
+                    }
+                </section>
+            </div>
+        }
+    }
+</div>

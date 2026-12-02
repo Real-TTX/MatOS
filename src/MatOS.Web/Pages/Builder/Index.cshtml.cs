@@ -65,15 +65,37 @@ public class IndexModel : PageModel
     /// <summary>The state of an app in a word, and the tone of its pill.</summary>
     public static (string Text, string Pill) StateOf(BuiltApp app, bool installed)
     {
+        if (app.Messages.Any(m => m.State is BuilderMessageState.Waiting or BuilderMessageState.Writing))
+        {
+            return (app.Messages.Any(m => m.Kind == BuilderMessageKind.Plan && m.State != BuilderMessageState.Done) ? "Planning" : "Answering", "mat-pill--busy");
+        }
+
         var newest = app.Versions.OrderByDescending(v => v.Number).FirstOrDefault();
         return newest?.State switch
         {
             BuildState.Queued or BuildState.Writing => ("Writing", "mat-pill--busy"),
             BuildState.Building => ("Building", "mat-pill--busy"),
+            null when app.Messages.Any(m => m.Kind == BuilderMessageKind.Plan && m.State == BuilderMessageState.Done) => ("Planned", "mat-pill--info"),
             BuildState.Failed when app.CurrentVersion == 0 => ("Failed", "mat-pill--error"),
             _ when installed => ("Installed", "mat-pill--ok"),
             _ when app.CurrentVersion > 0 => ("Built", "mat-pill--info"),
             _ => ("Failed", "mat-pill--error"),
         };
+    }
+
+    /// <summary>The last word of the conversation of an app, short: what the AI said or did last (or what was asked, while it works).</summary>
+    public static string LastLine(BuiltApp app)
+    {
+        var last = BuilderConversation.Timeline(app.Versions, app.Messages).LastOrDefault();
+        var text = last?.Version is { } v ? v.State switch
+            {
+                BuildState.Built => v.Summary ?? $"Version {v.Number} was built.",
+                BuildState.Failed => v.Error ?? $"Version {v.Number} failed.",
+                _ => v.Prompt,
+            }
+            : last?.Message is { } m ? (m.State == BuilderMessageState.Done ? m.Text : m.Error ?? string.Empty)
+            : app.Description;
+        text = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return text.Length <= 140 ? text : text[..140].TrimEnd() + " …";
     }
 }

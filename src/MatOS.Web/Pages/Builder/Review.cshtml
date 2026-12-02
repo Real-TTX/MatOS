@@ -12,6 +12,7 @@
 }
 
 <form method="post" asp-route-id="@app.Id" class="mat-form" novalidate data-builder-review>
+    <partial name="_ValidationSummary" />
     <div class="mat-card">
         <div class="mat-card__body mat-stack">
             <div class="mv-apphead">
@@ -23,12 +24,37 @@
             </div>
             <dl class="mat-kv">
                 <dt>What it is</dt><dd>@(m.Description.Length > 0 ? m.Description : app.Description)</dd>
-                <dt>It runs</dt><dd>One container from the image <span class="mat-mono">@BuiltEntry.ImageOf(app.Slug, app.CurrentVersion)</span>, built on this machine from the source the AI wrote (@BuilderStacks.Label(m.Stack)). It runs as an ordinary user, with no right on this machine.</dd>
+                <dt>It runs</dt>
+                <dd>
+                    A container from the image <span class="mat-mono">@BuiltEntry.ImageOf(app.Slug, app.CurrentVersion)</span>, built on this machine from the source the AI wrote (@BuilderStacks.Label(m.Stack)).
+                    It runs as an ordinary user, with no right on this machine.
+                    @if (m.CompanionList.Count > 0)
+                    {
+                        <span>Beside it: @string.Join(", ", m.CompanionList.Select(c => $"{BuilderCompanions.Label(c)} ({BuilderCompanions.Image(c)})")), each with a volume of its own and a password MatOS makes.</span>
+                    }
+                </dd>
                 <dt>It is reached</dt><dd>Through Matcad like every app: at its own address under your domain, or a port of this machine. It listens on port @m.Port inside its container.</dd>
-                <dt>Its data</dt><dd>A volume of its own at <span class="mat-mono">@m.DataPath</span>, backed up with the app.</dd>
+                <dt>Its data</dt>
+                <dd>A volume of its own at <span class="mat-mono">@m.DataPath</span>@foreach (var volume in m.VolumeList)
+                    {<text>, </text><span>@volume.Label at <span class="mat-mono">@volume.Path</span></span>}, backed up with the app.</dd>
                 <dt>Its source</dt><dd>The volume <span class="mat-mono">@app.SourceVolume</span>, read-only at <span class="mat-mono">@BuiltEntry.SourcePath</span>: every version, backed up with the app.</dd>
                 <dt>It uses</dt><dd>@(uses.Count == 0 ? "Nothing of Mattiverse: a plain app" : string.Join(", ", uses))</dd>
             </dl>
+            @if (Model.Checks.Count > 0)
+            {
+                <div>
+                    <p class="mat-muted mat-small">What MatOS checked of this version before it counted:</p>
+                    <ul class="mv-checks" aria-label="What was checked">
+                        @foreach (var check in Model.Checks)
+                        {
+                            <li class="mv-checks__item mv-checks__item--@check.State">
+                                <icon name="@(check.State switch { BuildCheck.Ok => "check-circle", BuildCheck.Failed => "x-circle", BuildCheck.Warning => "alert", _ => "circle" })" />
+                                <span><strong>@check.Name</strong><span class="mat-sr-only">: @BuildCheck.Word(check.State)</span>@(check.Detail is { Length: > 0 } d ? " · " + d : "")</span>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            }
             <details class="mat-collapse mv-details">
                 <summary><span>The catalog entry MatOS wrote (the compose file)</span><span class="mat-accordion__chev" aria-hidden="true"><icon name="chevron-down" /></span></summary>
                 <div class="mat-accordion__body">
@@ -37,6 +63,32 @@
             </details>
         </div>
     </div>
+
+    @if (m.OptionList.Count > 0)
+    {
+        <section class="mat-card" aria-labelledby="review-options">
+            <div class="mat-card__head"><h2 class="mat-card__title" id="review-options">Its options</h2></div>
+            <div class="mat-card__body mat-stack">
+                <p class="mat-hint">The settings the app reads. You can change them later on its page Settings in the App Builder.</p>
+                <div class="mat-form__grid">
+                    @foreach (var option in m.OptionList)
+                    {
+                        var fieldId = "option-" + option.Key;
+                        <mat-field label="@option.Label" for-id="@fieldId" required="@option.Required" hint="@(option.Key + (option.Help is { Length: > 0 } help ? " · " + help : "") + (option.IsSecret ? " · Empty: MatOS makes one." : ""))">
+                            @if (option.IsSecret)
+                            {
+                                <input id="@fieldId" name="Options[@option.Key]" type="password" class="mat-input" autocomplete="new-password" maxlength="500" />
+                            }
+                            else
+                            {
+                                <input id="@fieldId" name="Options[@option.Key]" type="@(option.Type == "number" ? "number" : "text")" class="mat-input" value="@option.Default" maxlength="500" autocomplete="off" />
+                            }
+                        </mat-field>
+                    }
+                </div>
+            </div>
+        </section>
+    }
 
     <div class="mat-btn-row">
         <button type="submit" class="mat-btn mat-btn--primary"><icon name="rocket" /><span>Install</span></button>

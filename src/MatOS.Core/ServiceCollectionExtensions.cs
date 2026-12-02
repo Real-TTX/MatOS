@@ -161,6 +161,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Sources.SourceFetcher>();
         services.AddScoped<Sources.AppSourceService>();
         services.AddScoped<Builder.BuilderAi>();
+        services.AddHttpClient(Builder.BuilderSmoke.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(10)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+        services.AddScoped<Builder.BuilderSmoke>();
+        services.AddSingleton<Builder.BuilderLive>();
         services.AddScoped<Builder.BuilderService>();
 
         return services;

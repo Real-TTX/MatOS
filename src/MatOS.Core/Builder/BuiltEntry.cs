@@ -91,16 +91,80 @@ public static class BuiltEntry
             }
         }
 
+        // The settings the app reads (the manifest's options) and the password of a companion database: variables of the entry, asked at the install or generated.
+        var companions = m.CompanionList;
+        if (m.OptionList.Count > 0 || companions.Contains(BuilderCompanions.Postgres))
+        {
+            yaml.Append("  variables:\n");
+            foreach (var option in m.OptionList)
+            {
+                yaml.Append("    - key: ").Append(option.Key).Append('\n');
+                yaml.Append("      label: ").Append(Q(option.Label)).Append('\n');
+                yaml.Append("      type: ").Append(option.Type).Append('\n');
+                if (option.Default is { Length: > 0 } value)
+                {
+                    yaml.Append("      default: ").Append(Q(value)).Append('\n');
+                }
+
+                if (option.Help is { Length: > 0 } help)
+                {
+                    yaml.Append("      help: ").Append(Q(help)).Append('\n');
+                }
+
+                if (option.IsSecret)
+                {
+                    yaml.Append("      generate: true\n");
+                }
+
+                if (option.Required)
+                {
+                    yaml.Append("      required: true\n");
+                }
+            }
+
+            if (companions.Contains(BuilderCompanions.Postgres))
+            {
+                yaml.Append("    - key: ").Append(BuilderCompanions.PostgresPasswordKey).Append('\n');
+                yaml.Append("      label: ").Append(Q("Password of the database")).Append('\n');
+                yaml.Append("      type: secret\n");
+                yaml.Append("      generate: true\n");
+                yaml.Append("      hidden: true\n");
+            }
+        }
+
         yaml.Append("  folders:\n");
         yaml.Append("    - volume: data\n");
         yaml.Append("      name: Data\n");
         yaml.Append("      purpose: ").Append(Q($"What {(m.Name.Length > 0 ? m.Name : input.Slug)} keeps.")).Append('\n');
+        foreach (var volume in m.VolumeList)
+        {
+            yaml.Append("    - volume: ").Append(volume.Name).Append('\n');
+            yaml.Append("      name: ").Append(Q(volume.Label)).Append('\n');
+        }
+
+        foreach (var companion in companions)
+        {
+            yaml.Append("    - volume: ").Append(companion).Append('\n');
+            yaml.Append("      name: ").Append(Q(companion == BuilderCompanions.Postgres ? "Database" : "Cache")).Append('\n');
+            yaml.Append("      purpose: ").Append(Q($"The data of {BuilderCompanions.Label(companion)} beside the app.")).Append('\n');
+        }
+
         yaml.Append('\n');
         yaml.Append("services:\n");
         yaml.Append("  ").Append(Service).Append(":\n");
         yaml.Append("    image: ").Append(Q(input.Image)).Append('\n');
         yaml.Append("    pull_policy: never\n");
         yaml.Append("    restart: unless-stopped\n");
+        if (companions.Count > 0)
+        {
+            yaml.Append("    depends_on:\n");
+            foreach (var companion in companions)
+            {
+                yaml.Append("      ").Append(companion).Append(":\n");
+                yaml.Append("        condition: ").Append(companion == BuilderCompanions.Postgres ? "service_healthy" : "service_started").Append('\n');
+            }
+        }
+
         yaml.Append("    environment:\n");
         yaml.Append("      TZ: ${TZ:-UTC}\n");
 
@@ -112,12 +176,43 @@ public static class BuiltEntry
             yaml.Append("      MAT_API_KEY: ${MAT_API_KEY}\n");
         }
 
+        foreach (var option in m.OptionList)
+        {
+            yaml.Append("      ").Append(option.Key).Append(": ${").Append(option.Key).Append(":-}\n");
+        }
+
+        foreach (var (key, value) in BuilderCompanions.Environment(companions, name => name, "${" + BuilderCompanions.PostgresPasswordKey + "}"))
+        {
+            yaml.Append("      ").Append(key).Append(": ").Append(value.Contains("${", StringComparison.Ordinal) ? value : Q(value)).Append('\n');
+        }
+
         yaml.Append("    volumes:\n");
         yaml.Append("      - data:").Append(m.DataPath).Append('\n');
+        foreach (var volume in m.VolumeList)
+        {
+            yaml.Append("      - ").Append(volume.Name).Append(':').Append(volume.Path).Append('\n');
+        }
+
         yaml.Append("      - source:").Append(SourcePath).Append(":ro\n");
+        foreach (var companion in companions)
+        {
+            yaml.Append('\n');
+            AppendCompanion(yaml, companion);
+        }
+
         yaml.Append('\n');
         yaml.Append("volumes:\n");
         yaml.Append("  data:\n");
+        foreach (var volume in m.VolumeList)
+        {
+            yaml.Append("  ").Append(volume.Name).Append(":\n");
+        }
+
+        foreach (var companion in companions)
+        {
+            yaml.Append("  ").Append(companion).Append(":\n");
+        }
+
         yaml.Append("  source:\n");
         yaml.Append("    external: true\n");
         yaml.Append("    name: ").Append(Q(input.SourceVolume)).Append('\n');
@@ -184,6 +279,33 @@ public static class BuiltEntry
         }
 
         return list;
+    }
+
+    /// <summary>The service of a companion (an image of the fixed list, its volume, the password MatOS generated, a check of its health for the app to wait on).</summary>
+    private static void AppendCompanion(StringBuilder yaml, string companion)
+    {
+        yaml.Append("  ").Append(companion).Append(":\n");
+        yaml.Append("    image: ").Append(Q(BuilderCompanions.Image(companion))).Append('\n');
+        yaml.Append("    restart: unless-stopped\n");
+        if (companion == BuilderCompanions.Postgres)
+        {
+            yaml.Append("    environment:\n");
+            yaml.Append("      POSTGRES_DB: ").Append(BuilderCompanions.PostgresDatabase).Append('\n');
+            yaml.Append("      POSTGRES_USER: ").Append(BuilderCompanions.PostgresDatabase).Append('\n');
+            yaml.Append("      POSTGRES_PASSWORD: ${").Append(BuilderCompanions.PostgresPasswordKey).Append("}\n");
+            yaml.Append("    healthcheck:\n");
+            yaml.Append("      test: [\"CMD-SHELL\", \"pg_isready -U ").Append(BuilderCompanions.PostgresDatabase).Append(" -d ").Append(BuilderCompanions.PostgresDatabase).Append("\"]\n");
+            yaml.Append("      interval: 5s\n");
+            yaml.Append("      timeout: 3s\n");
+            yaml.Append("      retries: 30\n");
+        }
+        else
+        {
+            yaml.Append("    command: [\"redis-server\", \"--appendonly\", \"yes\"]\n");
+        }
+
+        yaml.Append("    volumes:\n");
+        yaml.Append("      - ").Append(companion).Append(':').Append(BuilderCompanions.DataPath(companion)).Append('\n');
     }
 
     /// <summary>A YAML string in double quotes (JSON's escapes are YAML's), so no text of the AI can end the value.</summary>
