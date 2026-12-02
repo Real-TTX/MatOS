@@ -314,6 +314,8 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     const before = await desk();
     const radios = win().locator('form[data-os-wallpaper] input[name=wallpaper]');
     await radios.first().waitFor();
+    // the window has opened: while it loads or opens, its veil takes the click
+    await page.waitForFunction(() => { const w = document.querySelector('.os-window.is-active'); return w && !w.matches('.is-loading, .is-opening'); });
     const target = (await radios.evaluateAll(r => r.map(x => x.value))).find(id => id !== before && id !== 'none');
     await page.evaluate(() => { window.mvNoReload = true; });
     const save = async id => {
