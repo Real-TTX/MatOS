@@ -91,7 +91,7 @@ public sealed class RequestLogMiddleware
             if (context.RequestAborted.IsCancellationRequested)
             {
                 // The browser went away (a page left while it loaded): not an error of MatOS, and nothing the person finished.
-                _logger.LogDebug("{Method} {Path} was cancelled by the client after {Elapsed} ms", context.Request.Method, context.Request.Path.Value, watch.ElapsedMilliseconds);
+                _logger.LogDebug("{Method} {Path} was cancelled by the client after {Elapsed} ms", context.Request.Method, PathForLog(context), watch.ElapsedMilliseconds);
             }
             else
             {
@@ -100,6 +100,20 @@ public sealed class RequestLogMiddleware
                 Audit(context, status, signedIn || context.User.Identity?.IsAuthenticated == true);
             }
         }
+    }
+
+    /// <summary>
+    /// The path of a request as the log may keep it: the route of its endpoint when that has parameters (<c>/s/{token}</c>: a shared link's token never reaches the
+    /// log), else the path as it came. Never the query.
+    /// </summary>
+    public static string PathForLog(HttpContext context)
+    {
+        if (context.GetEndpoint() is RouteEndpoint { RoutePattern: { Parameters.Count: > 0 } pattern })
+        {
+            return "/" + (pattern.RawText ?? string.Empty).TrimStart('/');
+        }
+
+        return context.Request.Path.Value is { Length: > 0 } path ? path : "/";
     }
 
     private void WriteLine(HttpContext context, int status, TimeSpan elapsed)
@@ -112,7 +126,7 @@ public sealed class RequestLogMiddleware
         if (_logger.IsEnabled(level))
         {
             var handler = request.Query["handler"].ToString();
-            _logger.Log(level, "{Method} {Path}{Handler} answered {Status} in {Elapsed} ms", request.Method, request.Path.Value,
+            _logger.Log(level, "{Method} {Path}{Handler} answered {Status} in {Elapsed} ms", request.Method, PathForLog(context),
                 string.IsNullOrEmpty(handler) ? string.Empty : " (" + handler + ")", status, (long)elapsed.TotalMilliseconds);
         }
     }
@@ -126,7 +140,7 @@ public sealed class RequestLogMiddleware
 
         var request = context.Request;
         var query = request.Query.ToDictionary(q => q.Key.ToLowerInvariant(), q => (string?)q.Value.ToString(), StringComparer.Ordinal);
-        var path = request.Path.Value ?? "/";
+        var path = PathForLog(context);
         if (!AuditRules.ShouldRecord(request.Method, path, signedIn, query))
         {
             return;
@@ -175,8 +189,8 @@ public sealed class RedactingConsoleFormatter : Microsoft.Extensions.Logging.Con
             Level = logEntry.LogLevel,
             Area = logEntry.Category,
             Category = logEntry.Category,
-            Message = LogRedactor.Redact(message),
-            Exception = logEntry.Exception is null ? null : LogRedactor.Redact(logEntry.Exception.ToString()),
+            Message = LogRedactor.Redact(Cut(message ?? string.Empty, 8_000)),
+            Exception = logEntry.Exception is null ? null : LogRedactor.Redact(Cut(logEntry.Exception.ToString(), 16_000)),
             RequestId = null,
             User = scope.User,
             App = scope.App,
@@ -186,4 +200,6 @@ public sealed class RedactingConsoleFormatter : Microsoft.Extensions.Logging.Con
         textWriter.Write(LogFormat.Line(record));
         textWriter.Write('\n');
     }
+
+    private static string Cut(string text, int max) => text.Length <= max ? text : text[..max] + " ...";
 }

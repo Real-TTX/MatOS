@@ -101,8 +101,9 @@ public sealed class MatOSLoggerProvider : ILoggerProvider, ISupportExternalScope
                 Area = _area,
                 Category = category,
                 EventId = eventId.Id,
-                Message = Cut(LogRedactor.Redact(message), 8_000),
-                Exception = exception is null ? null : Cut(LogRedactor.Redact(exception.ToString()), 16_000),
+                // Cut first: the redaction then never works on more than a line may keep (a path sent by anyone can be long).
+                Message = LogRedactor.Redact(Cut(message, 8_000)),
+                Exception = exception is null ? null : LogRedactor.Redact(Cut(exception.ToString(), 16_000)),
                 RequestId = scope.RequestId,
                 User = scope.User,
                 App = scope.App,

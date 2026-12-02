@@ -108,6 +108,108 @@ public class LoggingTests : IDisposable
         Assert.Equal("ADMIN_TOKEN=***\n", store.Snapshot(7));
     }
 
+    // ------------------------------------------------------------------ the redaction stays fast and does not swallow a secret
+
+    [Theory]
+    [InlineData("a.")]
+    [InlineData("a:\"")]
+    [InlineData("a=")]
+    [InlineData("x://a:")]
+    [InlineData("password")]
+    [InlineData("eyJaaaaaaaaa.")]
+    [InlineData("-----BEGIN PRIVATE KEY-----")]
+    public void A_long_hostile_text_is_checked_in_time(string piece)
+    {
+        // An anonymous request can send a path of 8 KB: what the patterns do with it must stay linear.
+        var text = "/" + string.Concat(Enumerable.Repeat(piece, 8_000 / piece.Length));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var redacted = LogRedactor.Redact(text, []);
+        watch.Stop();
+        Assert.True(watch.ElapsedMilliseconds < 250, $"{piece}: {watch.ElapsedMilliseconds} ms");
+        Assert.NotEqual(LogRedactor.LeftOut, redacted);
+    }
+
+    [Fact]
+    public void A_text_longer_than_the_most_checked_is_cut()
+    {
+        var redacted = LogRedactor.Redact(new string('x', LogRedactor.MaxInput + 100), []);
+        Assert.Equal(LogRedactor.MaxInput + 4, redacted.Length);
+    }
+
+    [Theory]
+    [InlineData("url=http://host/?token=abc123&x=1", "url=http://host/?token=***&x=1")]
+    [InlineData("GET /s/0f8fad5b-d9cb-469f-a165-70867728950e answered 200", "GET /s/*** answered 200")]
+    [InlineData("user=bob password=hunter22 next", "user=bob password=*** next")]
+    [InlineData("{\"user\":\"bob\",\"password\":\"p\"}", "{\"user\":\"bob\",\"password\":\"***\"}")]
+    public void A_harmless_pair_does_not_hide_a_secret_beside_or_inside_it(string text, string expected)
+    {
+        Assert.Equal(expected, LogRedactor.Redact(text, []));
+    }
+
+    [Theory]
+    [InlineData("DB_PASSWORD", true)]
+    [InlineData("X-Api-Key", true)]
+    [InlineData("clientSecret", true)]
+    [InlineData("Set-Cookie", true)]
+    [InlineData("username", false)]
+    [InlineData("port", false)]
+    public void A_name_is_secret_by_its_words(string name, bool secret)
+    {
+        Assert.Equal(secret, LogRedactor.IsSecretName(name));
+    }
+
+    // ------------------------------------------------------------------ failed sign-ins
+
+    [Fact]
+    public void Failed_sign_ins_of_one_name_and_address_are_a_few_a_minute_and_the_next_entry_counts_the_rest()
+    {
+        var throttle = new FailedSignInThrottle();
+        var now = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        var recorded = Enumerable.Range(0, 10).Select(i => throttle.Next("Admin@example.com", "10.0.0.9", now.AddSeconds(i)).Record).ToList();
+        Assert.Equal(FailedSignInThrottle.PerKey, recorded.Count(r => r));
+        Assert.True(recorded.Take(FailedSignInThrottle.PerKey).All(r => r));
+
+        // Another address is counted on its own.
+        Assert.True(throttle.Next("admin@example.com", "10.0.0.10", now.AddSeconds(11)).Record);
+
+        // A minute later: recorded again, with what was left out.
+        var next = throttle.Next("admin@example.com", "10.0.0.9", now.AddSeconds(70));
+        Assert.True(next.Record);
+        Assert.Equal(10 - FailedSignInThrottle.PerKey, next.LeftOut);
+    }
+
+    [Fact]
+    public void A_flood_of_many_names_is_held_to_the_most_a_minute()
+    {
+        var throttle = new FailedSignInThrottle();
+        var now = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        var recorded = Enumerable.Range(0, 5_000).Count(i => throttle.Next("user" + i, "10.0." + (i % 250) + ".1", now.AddMilliseconds(i)).Record);
+        Assert.Equal(FailedSignInThrottle.PerMinute, recorded);
+    }
+
+    [Fact]
+    public void A_new_level_applies_to_a_category_asked_before()
+    {
+        var levels = new LogLevels();
+        Assert.False(levels.IsEnabled("MatOS.Core.Docker.DockerCli", LogLevel.Debug));
+        levels.Apply(new LogSettings { Areas = new() { [LogAreas.Docker] = "Debug" } });
+        Assert.True(levels.IsEnabled("MatOS.Core.Docker.DockerCli", LogLevel.Debug));
+        levels.Apply(new LogSettings());
+        Assert.False(levels.IsEnabled("MatOS.Core.Docker.DockerCli", LogLevel.Debug));
+    }
+
+    [Fact]
+    public void The_size_is_the_database_file_and_cleaning_keeps_its_write_ahead_log_small()
+    {
+        var store = NewStore();
+        store.Add(Enumerable.Range(0, 2_000).Select(i => new LogRecord { Time = DateTime.UtcNow, Area = "apps", Category = "A", Message = new string('x', 500) + i }).ToList());
+        store.Clean(new LogSettings(), DateTime.UtcNow);
+        Assert.Equal(new FileInfo(store.FilePath).Length, store.SizeBytes);
+        var wal = new FileInfo(store.FilePath + "-wal");
+        Assert.True(!wal.Exists || wal.Length <= LogStore.JournalSizeLimit, "the WAL after a checkpoint: " + (wal.Exists ? wal.Length : 0));
+        Assert.Equal(2_000, store.Query(new LogQuery()).Total);
+    }
+
     // ------------------------------------------------------------------ the areas and the levels
 
     [Theory]

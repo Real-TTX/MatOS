@@ -24,9 +24,11 @@ public class LogsModel : PageModel
     private readonly LogSink _sink;
     private readonly SystemConfigService _config;
     private readonly AuditLog _audit;
+    private readonly ILogger<LogsModel> _logger;
 
-    public LogsModel(LogStore store, LogLevels levels, LogSink sink, SystemConfigService config, AuditLog audit)
+    public LogsModel(LogStore store, LogLevels levels, LogSink sink, SystemConfigService config, AuditLog audit, ILogger<LogsModel> logger)
     {
+        _logger = logger;
         _store = store;
         _levels = levels;
         _sink = sink;
@@ -187,11 +189,22 @@ public class LogsModel : PageModel
         var areas = settings.Areas.Count == 0 ? "no area of its own" : string.Join(", ", settings.Areas.Select(a => $"{a.Key} {a.Value}"));
         _audit.Record("settings.logs", "Logs", $"level {settings.Level}, {areas}; kept {settings.KeepDays} days, audit {settings.AuditKeepDays} days, jobs {settings.JobKeepDays} days, at most {settings.MaxMegabytes} MB");
 
-        // Less to keep takes effect now, not at the next cleaning.
-        var (lines, entries) = _store.Clean(settings, DateTime.UtcNow);
-        TempData["StatusMessage"] = lines + entries > 0
-            ? $"The settings of the log are saved. {lines} old lines and {entries} old entries were removed."
-            : "The settings of the log are saved.";
+        // Less to keep takes effect now, not at the next cleaning; out of the request (a VACUUM can take a while), and a failure there leaves the save as it is.
+        var store = _store;
+        var logger = _logger;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var (lines, entries) = store.Clean(settings, DateTime.UtcNow);
+                logger.LogInformation("The log was cleaned after its settings were saved: {Lines} lines and {Entries} audit entries removed", lines, entries);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "The log could not be cleaned after its settings were saved; the daily cleaning tries again");
+            }
+        });
+        TempData["StatusMessage"] = "The settings of the log are saved. What they no longer keep is removed in the background.";
         return RedirectToPage("/Settings/Logs", new { view = "settings" });
     }
 

@@ -150,8 +150,15 @@ public class LoginModel : PageModel
         if (!result.Succeeded || result.User is null)
         {
             ErrorMessage = result.Error ?? "Sign-in failed.";
-            // The name tried, never the password; the person is not signed in, so the entry names who it claimed to be.
-            HttpContext.Audit("signin.failed", Input.Username, ErrorMessage, AuditOutcome.Failed, actor: new AuditActor(Input.Username ?? "anonymous", null, HttpAuditContext.IpOf(HttpContext.Connection.RemoteIpAddress), AuditVia.Web, HttpContext.TraceIdentifier));
+            // The name tried, never the password; the person is not signed in, so the entry names who it claimed to be. Anyone can send these: the throttle keeps a
+            // flood to a few entries a minute, and the next entry says how many were left out.
+            var ip = HttpAuditContext.IpOf(HttpContext.Connection.RemoteIpAddress);
+            var (record, leftOut) = HttpContext.RequestServices.GetRequiredService<FailedSignInThrottle>().Next(Input.Username, ip, DateTime.UtcNow);
+            if (record)
+            {
+                HttpContext.Audit("signin.failed", Input.Username, leftOut > 0 ? $"{ErrorMessage} ({leftOut} more of this name and address left out before)" : ErrorMessage,
+                    AuditOutcome.Failed, actor: new AuditActor(Input.Username ?? "anonymous", null, ip, AuditVia.Web, HttpContext.TraceIdentifier));
+            }
             return Page();
         }
 

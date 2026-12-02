@@ -31,29 +31,26 @@ public sealed class LogStore
 
     public string FilePath { get; }
 
-    /// <summary>The size of the file (with its write-ahead log) in bytes.</summary>
-    public long SizeBytes
-    {
-        get
-        {
-            long size = 0;
-            foreach (var file in new[] { FilePath, FilePath + "-wal" })
-            {
-                if (File.Exists(file))
-                {
-                    size += new FileInfo(file).Length;
-                }
-            }
+    /// <summary>The most failed sign-ins the audit log keeps (they come from anyone: a flood must not push out who did what).</summary>
+    public const int MaxFailedSignIns = 10_000;
 
-            return size;
-        }
-    }
+    /// <summary>The largest the write-ahead log is left after a checkpoint (each connection sets it).</summary>
+    public const long JournalSizeLimit = 16L * 1024 * 1024;
+
+    /// <summary>
+    /// The size of the database file in bytes: what the lines take once the write-ahead log is in it (<see cref="Clean"/> checkpoints before it measures). The WAL
+    /// is not counted: with pooled connections it is kept, at most <see cref="JournalSizeLimit"/> after a checkpoint.
+    /// </summary>
+    public long SizeBytes => File.Exists(FilePath) ? new FileInfo(FilePath).Length : 0;
 
     private SqliteConnection Open()
     {
         EnsureCreated();
         var connection = new SqliteConnection(_connectionString);
         connection.Open();
+        using var limit = connection.CreateCommand();
+        limit.CommandText = "PRAGMA journal_size_limit=" + JournalSizeLimit.ToString(CultureInfo.InvariantCulture) + ";";
+        limit.ExecuteNonQuery();
         return connection;
     }
 
@@ -344,18 +341,29 @@ public sealed class LogStore
             command.CommandText = "DELETE FROM AuditEntry WHERE Time < $before";
             command.Parameters.AddWithValue("$before", ToMillis(now.AddDays(-settings.AuditKeepDays)));
             entries = command.ExecuteNonQuery();
+
+            // Failed sign-ins come from anyone: however many are recorded, they keep at most their share and never push out who did what.
+            command.Parameters.Clear();
+            command.CommandText = "DELETE FROM AuditEntry WHERE Action = 'signin.failed' AND Id NOT IN (SELECT Id FROM AuditEntry WHERE Action = 'signin.failed' ORDER BY Id DESC LIMIT $keep)";
+            command.Parameters.AddWithValue("$keep", MaxFailedSignIns);
+            entries += command.ExecuteNonQuery();
         }
 
+        // The size is the database file once the write-ahead log is in it: a checkpoint first, then whole tenths of the oldest lines until it fits.
         var limit = settings.MaxMegabytes * 1024L * 1024L;
+        Compact(vacuum: false);
         for (var round = 0; round < 10 && SizeBytes > limit; round++)
         {
-            using var connection = Open();
-            using var command = connection.CreateCommand();
-            command.CommandText = "DELETE FROM LogEntry WHERE Id IN (SELECT Id FROM LogEntry ORDER BY Id LIMIT (SELECT MAX(1, COUNT(*) / 10) FROM LogEntry))";
-            var removed = command.ExecuteNonQuery();
+            int removed;
+            using (var connection = Open())
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = "DELETE FROM LogEntry WHERE Id IN (SELECT Id FROM LogEntry ORDER BY Id LIMIT (SELECT MAX(1, COUNT(*) / 10) FROM LogEntry))";
+                removed = command.ExecuteNonQuery();
+            }
+
             lines += removed;
-            command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE); VACUUM;";
-            command.ExecuteNonQuery();
+            Compact(vacuum: true);
             if (removed == 0)
             {
                 break;
@@ -364,13 +372,22 @@ public sealed class LogStore
 
         if (lines > 10_000)
         {
-            using var connection = Open();
-            using var command = connection.CreateCommand();
-            command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE); VACUUM;";
-            command.ExecuteNonQuery();
+            Compact(vacuum: true);
         }
 
         return (lines, entries);
+    }
+
+    /// <summary>
+    /// Moves the write-ahead log into the database and empties it (<c>wal_checkpoint(TRUNCATE)</c>), after a <c>VACUUM</c> when asked: a VACUUM in WAL mode writes the
+    /// whole database into the WAL, so the checkpoint comes after it, or the file would stay twice as large.
+    /// </summary>
+    private void Compact(bool vacuum)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = vacuum ? "VACUUM; PRAGMA wal_checkpoint(TRUNCATE);" : "PRAGMA wal_checkpoint(TRUNCATE);";
+        command.ExecuteNonQuery();
     }
 
     private static void AddRange(SqliteCommand command, List<string> where, DateTime? from, DateTime? to)

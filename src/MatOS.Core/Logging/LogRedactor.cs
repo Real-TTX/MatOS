@@ -6,41 +6,65 @@ namespace MatOS.Core.Logging;
 /// <summary>
 /// Takes the secrets out of a text before it is written anywhere (the kept log, the console, the log of a job): the values of names that sound like a
 /// secret (<c>password=</c>, <c>"token": "..."</c>, <c>X-Api-Key:</c>), Bearer and Basic credentials, the password in an address, a JSON web token, a private
-/// key, and every value MatOS ever unprotected (<see cref="LogSecrets"/>: the variables of the apps, the keys of the engines). Pure apart from that list;
-/// docs/ARCHITECTURE.md "Logging".
+/// key, the token of a shared link (<c>/s/&lt;token&gt;</c>), and every value MatOS ever unprotected (<see cref="LogSecrets"/>: the variables of the apps, the keys
+/// of the engines). Pure apart from that list; docs/ARCHITECTURE.md "Logging".
+/// <para>
+/// The patterns run on text anyone can send (a path, a name), so none may take long: every run is bounded, the runs that cannot give back what they took
+/// are atomic, a name is one bounded word that only counts when it is followed by <c>=</c> or <c>:</c> (whether it sounds secret is decided after the match),
+/// the input is cut at <see cref="MaxInput"/>, and each pattern has a timeout: a text that still takes too long is left out instead of written unchecked.
+/// </para>
 /// </summary>
-public static partial class LogRedactor
+public static class LogRedactor
 {
     /// <summary>What a secret becomes.</summary>
     public const string Mask = "***";
 
-    /// <summary>A name that holds a secret: a password, a token, a key, a credential, a cookie (any prefix and suffix: <c>MATDOCK_API_KEY</c>, <c>clientSecret</c>).</summary>
-    private const string SecretName = @"[A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential|authorization|cookie|signature)[A-Za-z0-9_.-]*";
+    /// <summary>Longer text is cut before it is checked.</summary>
+    public const int MaxInput = 32_000;
+
+    /// <summary>What a text becomes that could not be checked in time.</summary>
+    public const string LeftOut = "(left out: it could not be checked for secrets in time)";
+
+    private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The words that make a name secret (<c>MATDOCK_API_KEY</c>, <c>clientSecret</c>, <c>X-Api-Key</c>); a name is compared without case.</summary>
+    private static readonly string[] SecretWords =
+    [
+        "password", "passwd", "pwd", "secret", "token", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key",
+        "privatekey", "private_key", "private-key", "credential", "authorization", "cookie", "signature",
+    ];
+
+    // One word of a name: at most 64 letters, digits, _ . - ; atomic: the class holds neither = nor :, so a shorter word could not be followed by them either.
+    private const string Name = @"(?<name>(?>[A-Za-z0-9_.-]{1,64}))";
+
+    private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
     // "name": "value" (JSON) and name="value".
-    [GeneratedRegex("(?<head>\"?" + SecretName + "\"?\\s*[:=]\\s*)\"(?<value>(?:[^\"\\\\]|\\\\.)*)\"", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex QuotedPair();
+    private static readonly Regex QuotedPair = new(Name + @"(?<sep>""?\s{0,4}[:=]\s{0,4})""(?<value>(?>(?:[^""\\]|\\.){0,1024}))""", Options, Timeout);
 
     // name='value' (an .env line: MatOS writes the values single-quoted).
-    [GeneratedRegex(@"(?<head>\b" + SecretName + @"\s*[:=]\s*)'(?<value>[^'\r\n]*)'", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex SingleQuotedPair();
+    private static readonly Regex SingleQuotedPair = new(Name + @"(?<sep>\s{0,4}[:=]\s{0,4})'(?<value>(?>[^'\r\n]{0,1024}))'", Options, Timeout);
 
-    // name=value, name: value (a header, a query string, an .env line, a command line). The value ends at a space, a quote, & , ; or a closing bracket.
-    [GeneratedRegex("(?<head>\\b" + SecretName + "\\s*(?:=|:\\s*))(?<value>[^\\s\"'&,;)\\]}]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex PlainPair();
+    // name= and name: (a header, a query string, an .env line, a command line): only the name and the sign. The value is read after it (MaskPlainPairs), so a
+    // name that is not secret does not swallow its value, which may hold one that is (url=http://x?token=...).
+    private static readonly Regex PlainHead = new(Name + @"\s{0,4}(?:=|:\s{0,4})", Options, Timeout);
 
-    [GeneratedRegex(@"\b(?<scheme>Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex SchemeCredential();
+    /// <summary>What ends the value of a plain pair besides white space: a quote, &amp; , ; or a closing bracket.</summary>
+    private const string PlainValueEnds = "\"'&,;)]}";
 
-    // scheme://user:password@host
-    [GeneratedRegex(@"(?<scheme>[a-z][a-z0-9+.-]*://)(?<user>[^/\s:@]+):(?<password>[^/\s@]+)@", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex UrlPassword();
+    private const int MaxValue = 1024;
 
-    [GeneratedRegex(@"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", RegexOptions.CultureInvariant)]
-    private static partial Regex JsonWebToken();
+    private static readonly Regex SchemeCredential = new(@"\b(?<scheme>Bearer|Basic)\s{1,4}(?>[A-Za-z0-9._~+/=-]{6,4096})", Options, Timeout);
 
-    [GeneratedRegex(@"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", RegexOptions.CultureInvariant)]
-    private static partial Regex PrivateKey();
+    // scheme://user:password@host; none of the classes holds the character that ends it, so each run is atomic.
+    private static readonly Regex UrlPassword = new(@"(?<scheme>\b[a-z](?>[a-z0-9+.-]{0,20})://)(?<user>(?>[^/\s:@]{1,256})):(?>[^/\s@]{1,256})@", Options, Timeout);
+
+    private static readonly Regex JsonWebToken = new(@"\beyJ(?>[A-Za-z0-9_-]{8,4096})\.(?>[A-Za-z0-9_-]{8,8192})\.(?>[A-Za-z0-9_-]{8,4096})", RegexOptions.CultureInvariant, Timeout);
+
+    private static readonly Regex PrivateKey = new(@"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)", RegexOptions.CultureInvariant, Timeout);
+
+    // The token of a shared link (/s/<uuid>): whoever has it sees the app.
+    private static readonly Regex ShareLink = new(@"/s/(?>[0-9A-Fa-f-]{16,64})", RegexOptions.CultureInvariant, Timeout);
 
     /// <summary>The text without its secrets; the values of <see cref="LogSecrets"/> are masked as well.</summary>
     public static string Redact(string? text) => RedactOrdered(text, LogSecrets.Snapshot());
@@ -48,6 +72,20 @@ public static partial class LogRedactor
     /// <summary>The text without its secrets and without any of <paramref name="secrets"/> (values shorter than <see cref="LogSecrets.MinLength"/> are ignored; the longest first).</summary>
     public static string Redact(string? text, IReadOnlyCollection<string> secrets)
         => RedactOrdered(text, secrets.Count < 2 ? secrets : [.. secrets.OrderByDescending(s => s.Length)]);
+
+    /// <summary>Whether a name holds a secret (<c>DB_PASSWORD</c>, <c>X-Api-Key</c>).</summary>
+    public static bool IsSecretName(string name)
+    {
+        foreach (var word in SecretWords)
+        {
+            if (name.Contains(word, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>The same with <paramref name="secrets"/> already the longest first (<see cref="LogSecrets.Snapshot"/> is).</summary>
     private static string RedactOrdered(string? text, IReadOnlyCollection<string> secrets)
@@ -57,7 +95,7 @@ public static partial class LogRedactor
             return text ?? string.Empty;
         }
 
-        var result = text;
+        var result = text.Length > MaxInput ? text[..MaxInput] + " ..." : text;
         if (secrets.Count > 0)
         {
             foreach (var secret in secrets)
@@ -69,14 +107,58 @@ public static partial class LogRedactor
             }
         }
 
-        result = PrivateKey().Replace(result, "-----PRIVATE KEY " + Mask + "-----");
-        result = JsonWebToken().Replace(result, Mask);
-        result = SchemeCredential().Replace(result, m => m.Groups["scheme"].Value + " " + Mask);
-        result = UrlPassword().Replace(result, m => m.Groups["scheme"].Value + m.Groups["user"].Value + ":" + Mask + "@");
-        result = QuotedPair().Replace(result, m => m.Groups["value"].Length == 0 ? m.Value : m.Groups["head"].Value + "\"" + Mask + "\"");
-        result = SingleQuotedPair().Replace(result, m => m.Groups["value"].Length == 0 ? m.Value : m.Groups["head"].Value + "'" + Mask + "'");
-        result = PlainPair().Replace(result, m => m.Groups["value"].Value == Mask ? m.Value : m.Groups["head"].Value + Mask);
-        return result;
+        try
+        {
+            result = PrivateKey.Replace(result, "-----PRIVATE KEY " + Mask + "-----");
+            result = JsonWebToken.Replace(result, Mask);
+            result = ShareLink.Replace(result, "/s/" + Mask);
+            result = SchemeCredential.Replace(result, m => m.Groups["scheme"].Value + " " + Mask);
+            result = UrlPassword.Replace(result, m => m.Groups["scheme"].Value + m.Groups["user"].Value + ":" + Mask + "@");
+            result = QuotedPair.Replace(result, m => IsSecretName(m.Groups["name"].Value) && m.Groups["value"].Length > 0
+                ? m.Groups["name"].Value + m.Groups["sep"].Value + "\"" + Mask + "\""
+                : m.Value);
+            result = SingleQuotedPair.Replace(result, m => IsSecretName(m.Groups["name"].Value) && m.Groups["value"].Length > 0
+                ? m.Groups["name"].Value + m.Groups["sep"].Value + "'" + Mask + "'"
+                : m.Value);
+            return MaskPlainPairs(result);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return LeftOut;
+        }
+    }
+
+    /// <summary>The values of the plain pairs whose name is secret, masked: a value runs to white space or <see cref="PlainValueEnds"/>, at most <see cref="MaxValue"/> characters.</summary>
+    private static string MaskPlainPairs(string text)
+    {
+        System.Text.StringBuilder? built = null;
+        var copied = 0;
+        var match = PlainHead.Match(text);
+        while (match.Success)
+        {
+            var start = match.Index + match.Length;
+            if (IsSecretName(match.Groups["name"].Value))
+            {
+                var end = start;
+                while (end < text.Length && end - start < MaxValue && !char.IsWhiteSpace(text[end]) && PlainValueEnds.IndexOf(text[end]) < 0)
+                {
+                    end++;
+                }
+
+                if (end > start && !text.AsSpan(start, end - start).SequenceEqual(Mask))
+                {
+                    built ??= new System.Text.StringBuilder(text.Length);
+                    built.Append(text, copied, start - copied).Append(Mask);
+                    copied = end;
+                    match = PlainHead.Match(text, end);
+                    continue;
+                }
+            }
+
+            match = match.NextMatch();
+        }
+
+        return built is null ? text : built.Append(text, copied, text.Length - copied).ToString();
     }
 
     /// <summary>An address without its query and its password: what a log line of a call says of it (<c>/api/v1/stacks/x</c>, never <c>?token=</c>).</summary>

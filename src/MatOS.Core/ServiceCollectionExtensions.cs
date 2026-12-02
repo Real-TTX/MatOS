@@ -42,6 +42,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Logging.LogSink>();
         services.AddSingleton<Logging.LogLevels>();
         services.AddSingleton<Logging.LogStore>();
+        services.AddSingleton<Logging.FailedSignInThrottle>();
         services.AddScoped<Logging.AuditLog>();
         services.TryAddScoped<Logging.IAuditContext, Logging.SystemAuditContext>();
         services.ConfigureAll<HttpClientFactoryOptions>(options => options.HttpMessageHandlerBuilderActions.Add(builder =>

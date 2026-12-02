@@ -77,17 +77,24 @@ public sealed class LogSettings
 /// </summary>
 public sealed class LogLevels
 {
-    private readonly ConcurrentDictionary<string, LogLevel> _minimum = new(StringComparer.Ordinal);
-    private volatile LogSettings _settings = new();
+    // The settings and the levels worked out from them change together: a line asks one state, so a level of the settings before is never kept in the cache of
+    // the new ones (a cache that is cleared beside a new value could get an old level back from a line that read the old settings).
+    private volatile State _state = new(new LogSettings().Normalized());
 
-    public LogSettings Current => _settings;
+    public LogSettings Current => _state.Settings;
 
-    public void Apply(LogSettings settings)
-    {
-        _settings = settings.Normalized();
-        _minimum.Clear();
-    }
+    public void Apply(LogSettings settings) => _state = new State(settings.Normalized());
 
     public bool IsEnabled(string category, LogLevel level)
-        => level != LogLevel.None && level >= _minimum.GetOrAdd(category, c => _settings.MinimumFor(c));
+    {
+        var state = _state;
+        return level != LogLevel.None && level >= state.Minimum.GetOrAdd(category, state.Settings.MinimumFor);
+    }
+
+    private sealed class State(LogSettings settings)
+    {
+        public LogSettings Settings { get; } = settings;
+
+        public ConcurrentDictionary<string, LogLevel> Minimum { get; } = new(StringComparer.Ordinal);
+    }
 }
