@@ -5,6 +5,7 @@ using MatOS.Core.Engines;
 using MatOS.Core.Entities;
 using MatOS.Core.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using YamlDotNet.Serialization;
 
@@ -24,6 +25,8 @@ public sealed class AppReconciler
     private readonly ISecretProtector _protector;
     private readonly string _prefix;
 
+    private readonly ILogger<AppReconciler> _logger;
+
     public AppReconciler(
         MatOSDbContext db,
         MatDockClient matdock,
@@ -31,8 +34,10 @@ public sealed class AppReconciler
         CatalogService catalog,
         ISecretProtector protector,
         IOptions<MatOSOptions> options,
-        MatOS.Core.Nodes.NodeService nodes)
+        MatOS.Core.Nodes.NodeService nodes,
+        ILogger<AppReconciler> logger)
     {
+        _logger = logger;
         _nodes = nodes;
         _db = db;
         _matdock = matdock;
@@ -123,8 +128,9 @@ public sealed class AppReconciler
             };
             return true;
         }
-        catch (FormatException)
+        catch (FormatException ex)
         {
+            _logger.LogDebug(ex, "The stack {Stack} of MatDock does not describe an app of MatOS: it is not taken over", spec.Name);
             return false;
         }
     }

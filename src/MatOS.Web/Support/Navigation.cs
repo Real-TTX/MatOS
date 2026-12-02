@@ -115,6 +115,7 @@ public static class Navigation
                     new("Store", "/Settings/Store", null),
                     new("Updates", "/Settings/Updates", null, updateNotice is not null ? new NavBadge(string.Empty, "accent", updateNotice) : null),
                     new("System", "/Settings/System", null),
+                    new("Logs", "/Settings/Logs", null),
                     new("Setup wizard", "/Wizard", null),
                 ]),
             ]),

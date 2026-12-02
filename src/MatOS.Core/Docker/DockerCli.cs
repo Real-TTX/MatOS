@@ -127,9 +127,10 @@ public class DockerCli
             await source.CopyToAsync(process.StandardInput.BaseStream, ct);
             process.StandardInput.Close();
         }
-        catch (IOException)
+        catch (IOException ex)
         {
             // The process ended early (for example an error in the container); its exit code and stderr say why.
+            _logger.LogDebug(ex, "The docker CLI ended before it read all of its input");
         }
 
         await WaitAsync(process, ct);

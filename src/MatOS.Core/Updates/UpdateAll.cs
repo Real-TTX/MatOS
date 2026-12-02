@@ -1,5 +1,7 @@
 using MatOS.Core.Jobs;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Updates;
 
@@ -60,6 +62,10 @@ public sealed record UpdateHeadline(string Text, string Tone);
 /// </summary>
 public static class UpdateAll
 {
+    /// <summary>The log of Update all (the job's scope names the job).</summary>
+    private static ILogger LoggerOf(IServiceProvider services)
+        => services.GetService<ILoggerFactory>()?.CreateLogger(typeof(UpdateAll)) ?? NullLogger.Instance;
+
     public const string JobTitle = "Update all";
 
     public static UpdateAllPlan Plan(UpdateAllInput input)
@@ -288,6 +294,7 @@ public static class UpdateAll
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    LoggerOf(services).LogWarning(ex, "This computer could not be updated by Update all");
                     ctx.Log($"This computer could not be updated: {ex.Message}");
                     failed.Add("this computer");
                 }
@@ -302,6 +309,7 @@ public static class UpdateAll
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    LoggerOf(services).LogWarning(ex, "MatOS could not be updated by Update all");
                     ctx.Log($"MatOS could not be updated: {ex.Message}");
                     failed.Add("MatOS");
                 }

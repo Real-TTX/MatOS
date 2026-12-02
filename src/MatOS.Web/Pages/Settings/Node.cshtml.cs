@@ -1,3 +1,5 @@
+using MatOS.Web.Infrastructure;
+using MatOS.Core.Logging;
 using MatOS.Core.Apps;
 using MatOS.Core.Entities;
 using MatOS.Core.Nodes;
@@ -67,6 +69,7 @@ public class NodeModel : PageModel
         try
         {
             await _nodes.NewKeyAsync(id, HttpContext.RequestAborted);
+            this.Audit("node.key", Node.Name);
             StatusMessage = "MatDock made a new key. Put it on the VM, then test the connection.";
         }
         catch (InvalidOperationException ex)
@@ -88,6 +91,7 @@ public class NodeModel : PageModel
         try
         {
             await _nodes.RemoveAsync(id, HttpContext.RequestAborted);
+            this.Audit("node.remove", Node.Name);
             StatusMessage = $"{Node.Name} was removed. Its key may still be in the authorized keys on the VM: remove it there.";
             return RedirectToPage("/Settings/Nodes");
         }

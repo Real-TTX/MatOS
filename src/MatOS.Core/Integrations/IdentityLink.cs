@@ -5,6 +5,7 @@ using MatOS.Core.Data;
 using MatOS.Core.Docker;
 using MatOS.Core.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Integrations;
 
@@ -24,8 +25,12 @@ public sealed class IdentityLink
     private readonly AppAddresses _addresses;
     private readonly SelfBrandAssets _brand;
 
-    public IdentityLink(MatOSDbContext db, MatIdentityClient identity, SystemConfigService config, ProxyPublisher proxy, ComposeFiles files, DockerService docker, AppAddresses addresses, SelfBrandAssets brand)
+    private readonly ILogger<IdentityLink> _logger;
+
+    public IdentityLink(MatOSDbContext db, MatIdentityClient identity, SystemConfigService config, ProxyPublisher proxy, ComposeFiles files, DockerService docker, AppAddresses addresses, SelfBrandAssets brand,
+        ILogger<IdentityLink> logger)
     {
+        _logger = logger;
         _docker = docker;
         _addresses = addresses;
         _brand = brand;
@@ -126,6 +131,7 @@ public sealed class IdentityLink
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "MatIdentity did not take the look of MatOS's sign-in");
             log($"Warning: MatIdentity did not take the look of MatOS's sign-in: {ex.Message}");
         }
     }

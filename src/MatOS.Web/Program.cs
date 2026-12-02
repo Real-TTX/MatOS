@@ -43,6 +43,16 @@ builder.Services.AddMatOSOptions(builder.Configuration, upgrade, dataPath);
 var sessionLifetimeDays = MatOSConfiguration.Read(builder.Configuration).SessionLifetimeDays;
 
 // ---------------------------------------------------------------------------
+// Logging (docs/ARCHITECTURE.md "Logging"): the console without secrets, and the kept log in /data/logs (Settings, Logs) with the levels of the settings.
+// ---------------------------------------------------------------------------
+builder.Logging.AddConsole(options => options.FormatterName = RedactingConsoleFormatter.FormatterName)
+    .AddConsoleFormatter<RedactingConsoleFormatter, Microsoft.Extensions.Logging.Console.ConsoleFormatterOptions>();
+builder.Logging.Services.AddSingleton<ILoggerProvider, MatOS.Core.Logging.MatOSLoggerProvider>();
+// Every line reaches the kept log's own check (MatOS.Core.Logging.LogLevels); the console keeps the levels of appsettings.json.
+builder.Logging.AddFilter<MatOS.Core.Logging.MatOSLoggerProvider>(null, LogLevel.Trace);
+builder.Services.AddScoped<MatOS.Core.Logging.IAuditContext, HttpAuditContext>();
+
+// ---------------------------------------------------------------------------
 // Infrastructure services
 // ---------------------------------------------------------------------------
 
@@ -181,6 +191,8 @@ app.Use(async (context, next) =>
     await next(context);
 });
 app.UseAuthentication();
+// Every request in the log with the person as its scope, and the general entry of the audit log for a change (RequestLogging.cs).
+app.UseMiddleware<RequestLogMiddleware>();
 // First run: redirect everything to /Setup until an administrator exists.
 app.UseMiddleware<SetupGuardMiddleware>();
 app.UseMiddleware<PasswordChangeGuardMiddleware>();

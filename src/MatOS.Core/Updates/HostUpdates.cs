@@ -214,10 +214,12 @@ public sealed class HostUpdateService
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogDebug(ex, "MatDock did not say the updates of this computer");
             state.Unreachable(IsOutdated(ex), ex.Message, now);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
+            _logger.LogDebug(ex, "MatDock did not answer for the updates of this computer");
             state.Unreachable(false, ex.Message, now);
         }
 
@@ -240,6 +242,7 @@ public sealed class HostUpdateService
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The look for updates of this computer failed");
             log(ex.Message);
         }
 
@@ -282,6 +285,7 @@ public sealed class HostUpdateService
         catch (InvalidOperationException ex)
         {
             // Failed, or MatDock restarted with Docker and forgot the operation: the host knows.
+            _logger.LogWarning(ex, "MatDock lost the update of this computer: the host says how it ended");
             log(ex.Message);
             exit = await FollowOnHostAsync(unit, log, ct);
         }

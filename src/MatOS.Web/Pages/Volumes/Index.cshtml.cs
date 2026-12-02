@@ -1,3 +1,5 @@
+using MatOS.Web.Infrastructure;
+using MatOS.Core.Logging;
 using MatOS.Core.Volumes;
 using MatOS.Web.Controls;
 using Microsoft.AspNetCore.Mvc;
@@ -157,10 +159,12 @@ public class IndexModel : PageModel
             if (await _volumes.DeleteAsync(name, ct) is { } problem)
             {
                 problems.Add($"{name}: {problem}");
+                this.AuditFailed("volume.delete", name, problem);
             }
             else
             {
                 removed.Add(name);
+                this.Audit("volume.delete", name);
             }
         }
 

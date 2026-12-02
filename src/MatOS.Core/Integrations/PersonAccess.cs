@@ -1,6 +1,8 @@
 using MatOS.Core.Entities;
 using MatOS.Core.Users;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Integrations;
 
@@ -50,8 +52,11 @@ public sealed class PersonAccess
     private readonly UserService _users;
     private readonly IMemoryCache _cache;
 
-    public PersonAccess(MatIdentityPeople people, UserService users, IMemoryCache cache)
+    private readonly ILogger<PersonAccess> _logger;
+
+    public PersonAccess(MatIdentityPeople people, UserService users, IMemoryCache cache, ILogger<PersonAccess>? logger = null)
     {
+        _logger = logger ?? NullLogger<PersonAccess>.Instance;
         _people = people;
         _users = users;
         _cache = cache;
@@ -88,8 +93,9 @@ public sealed class PersonAccess
                     all.ToDictionary(a => a.ClientId, a => a.RolesByIdentity ? a.Roles.FirstOrDefault()?.Key : null, StringComparer.Ordinal));
             }
         }
-        catch (Exception) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
+            _logger.LogDebug(ex, "MatIdentity did not say what the person {Subject} may use: the home screen shows everything", subject);
             // Whatever goes wrong (MatIdentity does not answer, is too slow, has no SCIM yet, answers something else): the home screen never fails for it and shows
             // what it always showed, kept a minute like an answer, so a MatIdentity that is down is not asked at every look.
             apps = null;

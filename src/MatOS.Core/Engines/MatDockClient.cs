@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using MatOS.Core.Apps;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Engines;
 
@@ -12,8 +13,8 @@ public sealed class MatDockClient : EngineClient
 {
     private static readonly TimeSpan OperationTimeout = TimeSpan.FromMinutes(45);
 
-    public MatDockClient(EngineLocator locator, IHttpClientFactory http)
-        : base(locator, http)
+    public MatDockClient(EngineLocator locator, IHttpClientFactory http, ILogger<MatDockClient>? logger = null)
+        : base(locator, http, logger)
     {
     }
 
@@ -137,6 +138,7 @@ public sealed class MatDockClient : EngineClient
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
         {
+            Logger.LogDebug(ex, "MatDock has no stack {Stack}", name);
             return null;
         }
     }
@@ -237,6 +239,7 @@ public sealed class MatDockClient : EngineClient
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 409", StringComparison.Ordinal))
         {
+            Logger.LogDebug(ex, "The backup schedule {Schedule} runs already", name);
             return false;
         }
     }
@@ -280,6 +283,7 @@ public sealed class MatDockClient : EngineClient
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
         {
+            Logger.LogDebug(ex, "This MatDock has no backup targets yet");
             return null;
         }
     }
@@ -292,6 +296,7 @@ public sealed class MatDockClient : EngineClient
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
         {
+            Logger.LogDebug(ex, "MatDock has no backup target {TargetId}", id);
             return null;
         }
     }
@@ -355,6 +360,7 @@ public sealed class MatDockClient : EngineClient
             }
             catch (InvalidOperationException ex)
             {
+                Logger.LogWarning(ex, "MatDock kept the mark of Mattiverse on the stack {Stack}", name);
                 log($"Warning: MatDock kept the mark of Mattiverse on the stack {name}: {ex.Message}");
             }
         }
@@ -374,6 +380,7 @@ public sealed class MatDockClient : EngineClient
             }
             catch (InvalidOperationException ex)
             {
+                Logger.LogWarning(ex, "MatDock kept the mark of Mattiverse on the schedule {Schedule}", name);
                 log($"Warning: MatDock kept the mark of Mattiverse on the schedule {name}: {ex.Message}");
             }
         }
@@ -410,6 +417,7 @@ public sealed class MatDockClient : EngineClient
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
         {
+            Logger.LogDebug(ex, "MatDock has no volume {Volume}", name);
             return null;
         }
     }
@@ -451,6 +459,7 @@ public sealed class MatDockClient : EngineClient
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
         {
+            Logger.LogDebug(ex, "The volume {Volume} has no folder there", volume);
             return null;
         }
     }
@@ -464,6 +473,7 @@ public sealed class MatDockClient : EngineClient
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
         {
+            Logger.LogDebug(ex, "The volume {Volume} has nothing at that path", volume);
             return null;
         }
     }

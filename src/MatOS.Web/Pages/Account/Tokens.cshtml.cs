@@ -1,3 +1,4 @@
+using MatOS.Core.Logging;
 using MatOS.Core.Auth;
 using MatOS.Core.Entities;
 using MatOS.Web.Controls;
@@ -90,6 +91,10 @@ public class TokensModel : PageModel
         }
 
         var revoked = await _tokens.RevokeAsync(userId, token ?? string.Empty, HttpContext.RequestAborted);
+        if (revoked)
+        {
+            this.Audit("token.revoke", "An access token of " + User.GetUsername());
+        }
         StatusMessage = revoked ? "Token revoked. It no longer signs in." : "Token not found.";
         IsError = !revoked;
         return RedirectToPage();

@@ -1,3 +1,4 @@
+using MatOS.Core.Logging;
 using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Integrations;
 using MatOS.Core.Users;
@@ -140,12 +141,14 @@ public class EditModel : PageModel
                 HttpContext.RequestServices.GetRequiredService<MatOS.Core.Setup.GettingStartedService>().Forget();
             }
 
+            this.Audit(IsEdit ? "person.change" : "person.create", saved.UserName, IsEdit ? (Input.Administrator ? "Administrator" : "Person") + (Input.IsActive ? string.Empty : ", deactivated") + (input.Password is null ? string.Empty : ", a new password") : (input.Password is null ? "Invited by mail" : "With a starting password"));
             StatusMessage = IsEdit ? "Saved." : input.Password is null ? $"{saved.DisplayName} is created; MatIdentity sends the invitation to {saved.Email}." : $"{saved.DisplayName} is created.";
             IsError = false;
             return RedirectToPage(new { id = saved.Subject });
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
         {
+            this.AuditFailed(IsEdit ? "person.change" : "person.create", Input.UserName, ex.Message);
             ModelState.AddModelError(string.Empty, ex.Message);
             return Page();
         }
@@ -161,6 +164,7 @@ public class EditModel : PageModel
         try
         {
             var (ok, message) = await _people.RunActionAsync(Id!, action, await ActorAsync(), HttpContext.RequestAborted);
+            HttpContext.Audit("person.change", Person?.UserName ?? Id, action + ": " + message, ok ? AuditOutcome.Succeeded : AuditOutcome.Failed);
             StatusMessage = message;
             IsError = !ok;
         }
@@ -183,6 +187,7 @@ public class EditModel : PageModel
         try
         {
             await _people.DeletePersonAsync(Id!, await ActorAsync(), HttpContext.RequestAborted);
+            this.Audit("person.delete", Person?.UserName ?? Id);
             StatusMessage = "The person is deleted, and signed out of every app.";
             IsError = false;
             return RedirectToPage("/People/Index");

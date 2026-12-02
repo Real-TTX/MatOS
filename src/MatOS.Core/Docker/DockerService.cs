@@ -75,6 +75,7 @@ public sealed partial class DockerService
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
+            _logger.LogDebug(ex, "The docker CLI is not available");
             return Unavailable("The docker CLI is not available: " + ex.Message);
         }
     }

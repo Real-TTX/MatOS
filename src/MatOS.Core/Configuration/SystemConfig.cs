@@ -112,6 +112,9 @@ public sealed class SystemConfig
     /// <summary>Default theme for new users: system, light or dark.</summary>
     public string DefaultTheme { get; set; } = "system";
 
+    /// <summary>The settings of the log: the levels, per area as well, and how long the log, the audit log and the jobs are kept (Settings, Logs).</summary>
+    public global::MatOS.Core.Logging.LogSettings Logging { get; set; } = new();
+
     /// <summary>
     /// The names this install runs under, fixed at its first start (<see cref="RenameUpgrade"/>): <c>matos</c> for a new install, <c>mattiverse</c> for
     /// one that was installed as Mattiverse, whose apps and engines are on that network and in those projects.

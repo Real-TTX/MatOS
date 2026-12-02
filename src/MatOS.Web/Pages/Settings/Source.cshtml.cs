@@ -1,3 +1,5 @@
+using MatOS.Web.Infrastructure;
+using MatOS.Core.Logging;
 using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Sources;
 using Microsoft.AspNetCore.Mvc;
@@ -101,11 +103,13 @@ public class SourceModel : PageModel
         if (id is null)
         {
             var (source, _) = await _sources.AddAsync(input, Input.Token, ct);
+            this.Audit("source.add", source.Name, input.Url);
             StatusMessage = $"{source.Name} was added and is being fetched: its apps show in the store once it is done.";
             return RedirectToPage(new { id = source.Id });
         }
 
         var job = await _sources.UpdateAsync(id.Value, input, Input.Token, Input.RemoveToken, ct);
+        this.Audit("source.change", Input.Name.Trim(), input.Url);
         StatusMessage = job is not null ? $"{Input.Name.Trim()} was saved and is being fetched again." : $"{Input.Name.Trim()} was saved.";
         return RedirectToPage(new { id });
     }
@@ -138,6 +142,7 @@ public class SourceModel : PageModel
         }
 
         await _sources.DeleteAsync(id, HttpContext.RequestAborted);
+        this.Audit("source.remove", View!.Source.Name);
         StatusMessage = $"{View!.Source.Name} was removed: its apps left the store.";
         return RedirectToPage("/Settings/Store");
     }

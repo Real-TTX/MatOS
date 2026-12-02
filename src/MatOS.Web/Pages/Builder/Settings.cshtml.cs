@@ -1,3 +1,5 @@
+using MatOS.Web.Infrastructure;
+using MatOS.Core.Logging;
 using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Builder;
 using MatOS.Core.Catalog;
@@ -75,6 +77,11 @@ public class SettingsModel : BuilderPageModel
             }
 
             return await LoadAllAsync(id) ? Page() : NotFound();
+        }
+
+        if (outcome.Error is null)
+        {
+            this.Audit("builder.settings", Input.Name, "Name, look, model and how versions are applied");
         }
 
         return Done(id, outcome.Error, outcome.JobId is null ? "Settings saved." : "Settings saved: the installed app is deployed again with them.", "/Builder/Settings");

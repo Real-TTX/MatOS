@@ -7,6 +7,7 @@ using MatOS.Core.Entities;
 using MatOS.Core.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Volumes;
 
@@ -108,10 +109,12 @@ public sealed class VolumeService
     private readonly ISecretProtector _protector;
     private readonly IMemoryCache _cache;
     private readonly string _prefix;
+    private readonly ILogger<VolumeService> _logger;
 
     public VolumeService(MatDockClient client, MatDockEngine engine, MatOSDbContext db, CatalogService catalog, ISecretProtector protector, IMemoryCache cache,
-        Microsoft.Extensions.Options.IOptions<Configuration.MatOSOptions> options)
+        Microsoft.Extensions.Options.IOptions<Configuration.MatOSOptions> options, ILogger<VolumeService> logger)
     {
+        _logger = logger;
         _prefix = options.Value.ProjectPrefix;
         _client = client;
         _engine = engine;
@@ -136,8 +139,9 @@ public sealed class VolumeService
             {
                 available = await _client.GetStatusAsync(ct) is { ApiVersion: >= MatDockClient.VolumesApiVersion };
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
+                _logger.LogDebug(ex, "MatDock did not say whether it has volumes");
                 available = false;
             }
         }
@@ -189,8 +193,9 @@ public sealed class VolumeService
         {
             return Choices(await ListAsync(sizes: false, ct, all: true), _prefix);
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The volumes to choose from could not be listed");
             return [];
         }
     }
@@ -316,10 +321,12 @@ public sealed class VolumeService
             var body = ToBody(input);
             body["name"] = input.Name.Trim();
             await _client.CreateVolumeAsync(body, ct);
+            _logger.LogInformation("Made the volume {Volume} ({Kind})", input.Name.Trim(), input.Kind);
             return null;
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The volume {Volume} could not be made", input.Name);
             return Reason(ex);
         }
     }
@@ -352,10 +359,12 @@ public sealed class VolumeService
         try
         {
             await _client.ReplaceVolumeAsync(input.Name, ToBody(input), stored.ManagedBy ?? Owner.Name, ct);
+            _logger.LogInformation("Changed the volume {Volume} ({Kind})", input.Name, input.Kind);
             return null;
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The volume {Volume} could not be changed", input.Name);
             return Reason(ex);
         }
     }
@@ -386,6 +395,7 @@ public sealed class VolumeService
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The test of the volume {Volume} failed", input.Name);
             return (false, Reason(ex));
         }
     }
@@ -399,6 +409,7 @@ public sealed class VolumeService
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The test of the volume {Volume} failed", name);
             return (false, Reason(ex));
         }
     }
@@ -430,10 +441,12 @@ public sealed class VolumeService
         try
         {
             await _client.DeleteVolumeAsync(name, ct);
+            _logger.LogInformation("Removed the volume {Volume}", name);
             return null;
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The volume {Volume} could not be removed", name);
             return Reason(ex);
         }
     }
@@ -478,15 +491,15 @@ public sealed class VolumeService
 
     /// <summary>Writes an upload; <paramref name="overwrite"/> false refuses a file that exists. Returns the reason it was refused, or null.</summary>
     public async Task<string?> UploadAsync(string volume, string path, Stream content, long length, bool overwrite, CancellationToken ct = default)
-        => await Try(() => _client.UploadFileAsync(volume, path, content, length, overwrite, ct));
+        => await Try(volume, "upload", () => _client.UploadFileAsync(volume, path, content, length, overwrite, ct));
 
-    public Task<string?> MakeFolderAsync(string volume, string path, CancellationToken ct = default) => Try(() => _client.MakeFolderAsync(volume, path, ct));
+    public Task<string?> MakeFolderAsync(string volume, string path, CancellationToken ct = default) => Try(volume, "new folder", () => _client.MakeFolderAsync(volume, path, ct));
 
-    public Task<string?> MoveAsync(string volume, string from, string to, CancellationToken ct = default) => Try(() => _client.MoveFileAsync(volume, from, to, ct));
+    public Task<string?> MoveAsync(string volume, string from, string to, CancellationToken ct = default) => Try(volume, "move", () => _client.MoveFileAsync(volume, from, to, ct));
 
-    public Task<string?> DeleteFileAsync(string volume, string path, CancellationToken ct = default) => Try(() => _client.DeleteFileAsync(volume, path, ct));
+    public Task<string?> DeleteFileAsync(string volume, string path, CancellationToken ct = default) => Try(volume, "delete", () => _client.DeleteFileAsync(volume, path, ct));
 
-    private static async Task<string?> Try(Func<Task> action)
+    private async Task<string?> Try(string volume, string what, Func<Task> action)
     {
         try
         {
@@ -495,6 +508,7 @@ public sealed class VolumeService
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The {Operation} in the volume {Volume} was refused", what, volume);
             return Reason(ex);
         }
     }
