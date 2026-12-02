@@ -86,6 +86,24 @@ public static class BuilderRules
         return errors;
     }
 
+    /// <summary>The longest name of a model the person may choose for an app.</summary>
+    public const int MaxModel = 120;
+
+    /// <summary>
+    /// The model a person chose for an app (Settings, the chip of the composer): trimmed, and empty is null, the model of the binding. An error instead when it is
+    /// longer than <see cref="MaxModel"/>.
+    /// </summary>
+    public static (string? Model, string? Error) CleanModel(string? model)
+    {
+        var text = model?.Trim() ?? string.Empty;
+        return text.Length switch
+        {
+            0 => (null, null),
+            > MaxModel => (null, $"At most {MaxModel} characters."),
+            _ => (text, null),
+        };
+    }
+
     /// <summary>What is wrong with a change asked for, or null.</summary>
     public static string? CheckPrompt(string? prompt)
     {

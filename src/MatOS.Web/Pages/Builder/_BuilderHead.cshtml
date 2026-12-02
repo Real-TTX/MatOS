@@ -5,8 +5,9 @@
     var installed = Model.Installed;
     var inv = System.Globalization.CultureInfo.InvariantCulture;
 }
-@* The head of every page of an app of the builder: who it is, where it stands, what can be done with it, and the tabs of its workspace. *@
-<div class="mat-page__head">
+@* The head of every page of an app of the builder, compact: who it is and where it stands, the one everyday action (Open, or Review and install), the rest in the
+   menu More (the precedent of Apps/Details: Remove last and apart), then what waits for the person and the tabs of its workspace. *@
+<header class="mat-page__head mv-bhead">
     <div class="mv-apphead">
         <app-icon name="@app.Name" icon="@Model.IconUrl" size="lg" />
         <div class="mv-apphead__text">
@@ -32,10 +33,39 @@
                 {
                     <span class="mat-pill mat-pill--busy">The AI is working</span>
                 }
-                <span>@(Model.Manifest?.Tagline is { Length: > 0 } tagline ? tagline : "Made with the App Builder")</span>
+                <span class="mv-bhead__tagline">@(Model.Manifest?.Tagline is { Length: > 0 } tagline ? tagline : "Made with the App Builder")</span>
             </div>
         </div>
     </div>
+    <div class="mv-bhead__actions">
+        @if (Model.IsInstalled)
+        {
+            <a href="/Apps/Open?id=@installed!.Id" class="mat-btn mat-btn--primary" aria-label="Open @app.Name" data-tip="Open the app"><icon name="external" /><span>Open</span></a>
+        }
+        else if (Model.Built && installed is null && !Model.Busy)
+        {
+            <a href="/Builder/Review?id=@app.Id" class="mat-btn mat-btn--primary" aria-label="Review and install @app.Name" data-tip="What will be installed, then install it"><icon name="rocket" /><span>Review and install</span></a>
+        }
+        <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon" data-menu-toggle="builder-more" aria-haspopup="menu" aria-expanded="false" aria-label="More for @app.Name" data-tip="More"><icon name="more-horizontal" /></button>
+    </div>
+</header>
+<div class="mat-menu" id="builder-more" role="menu" aria-label="More for @app.Name" hidden>
+    @if (Model.IsInstalled)
+    {
+        <a class="mat-menu__item" role="menuitem" href="/Apps/Details?id=@installed!.Id"><icon name="info" /><span>The app's page</span></a>
+    }
+    @if (Model.Built)
+    {
+        <form method="post" asp-page="/Builder/App" asp-page-handler="Backup" asp-route-id="@app.Id">
+            <button type="submit" class="mat-menu__item" role="menuitem" data-builder-backup><icon name="save" /><span>Back up</span></button>
+        </form>
+    }
+    <a class="mat-menu__item mv-page-only" role="menuitem" href="/Builder"><icon name="back" /><span>All built apps</span></a>
+    <div class="mat-menu__sep" role="separator"></div>
+    <form method="post" asp-page="/Builder/App" asp-page-handler="Remove" asp-route-id="@app.Id">
+        <button type="submit" class="mat-menu__item mat-menu__item--danger" role="menuitem" data-builder-remove data-confirm-danger data-confirm-ok="Remove"
+                data-confirm="Remove @app.Name with its data, its source, every version and the conversation? Back it up first if you may want it again. This cannot be undone."><icon name="trash" /><span>Remove @app.Name</span></button>
+    </form>
 </div>
 
 @if (Model.Waits && !Model.Busy && Model.AppJob is null)
@@ -55,30 +85,6 @@
 {
     <div class="mat-alert mat-alert--info" role="status"><icon name="activity" /><div class="mat-alert__body">@appJob.Title is in progress. <a href="/Jobs/Details?id=@appJob.Id">Show the log</a></div></div>
 }
-
-<div class="mat-btn-row mat-btn-row--plain">
-    @if (Model.IsInstalled)
-    {
-        <a href="/Apps/Open?id=@installed!.Id" class="mat-btn mat-btn--primary"><icon name="external" /><span>Open</span></a>
-        <a href="/Apps/Details?id=@installed.Id" class="mat-btn mat-btn--secondary"><icon name="info" /><span>The app's page</span></a>
-    }
-    else if (Model.Built && installed is null && !Model.Busy)
-    {
-        <a href="/Builder/Review?id=@app.Id" class="mat-btn mat-btn--primary"><icon name="rocket" /><span>Review and install</span></a>
-    }
-    @if (Model.Built)
-    {
-        <form method="post" asp-page="/Builder/App" asp-page-handler="Backup" asp-route-id="@app.Id" class="mv-inline-form">
-            <button type="submit" class="mat-btn mat-btn--secondary"><icon name="save" /><span>Back up</span></button>
-        </form>
-    }
-    <a href="/Builder" class="mat-btn mat-btn--secondary mv-page-only"><icon name="back" /><span>All built apps</span></a>
-    <span class="mat-btn-row__spacer"></span>
-    <form method="post" asp-page="/Builder/App" asp-page-handler="Remove" asp-route-id="@app.Id" class="mv-inline-form mv-inline-form--end">
-        <button type="submit" class="mat-btn mat-btn--danger" data-confirm-danger data-confirm-ok="Remove"
-                data-confirm="Remove @app.Name with its data, its source, every version and the conversation? Back it up first if you may want it again. This cannot be undone."><icon name="trash" /><span>Remove</span></button>
-    </form>
-</div>
 
 <tab-bar model="Model.Tabs" label="@app.Name" />
 

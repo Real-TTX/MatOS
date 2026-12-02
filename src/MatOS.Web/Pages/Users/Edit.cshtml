@@ -1,21 +1,51 @@
 @page
 @model MatOS.Web.Pages.Users.EditModel
+@using MatOS.Web.Pages.People
 @{
-    ViewData["Title"] = Model.IsEdit ? "Edit user" : "New user";
-    ViewData["PageSub"] = Model.IsEdit ? "Change the name, the role or the password." : "Creates an account that can sign in.";
+    ViewData["Title"] = Model.IsEdit ? "Edit " + Model.Input.Username : "New MatOS account";
+    ViewData["PageSub"] = Model.IsEdit ? "Change the name, the role or the password." : "A local account that signs in to MatOS with its own password.";
     // MatOS's own accounts are a tab of People: the menu marks People (and so the switcher shows Administration).
     ViewData["ActiveHref"] = "/People";
-    ViewData["Crumbs"] = Crumbs.Of(("Users", "/Users"), (Model.IsEdit ? Model.Input.Username : "New user", null));
+    ViewData["Crumbs"] = Crumbs.Of(("People", "/People"), ("MatOS accounts", "/Users"), (Model.IsEdit ? Model.Input.Username : "New account", null));
     ViewData["Width"] = "narrow";
     var pwHint = Model.IsEdit ? "Leave blank to keep the current password." : "At least 8 characters.";
+    var account = Model.Account;
+}
+
+@if (account is not null)
+{
+    <section class="mat-card" aria-labelledby="account-signin-title" data-account-signin>
+        <div class="mat-card__head"><icon name="login" /><h2 class="mat-card__title" id="account-signin-title">Sign-in</h2></div>
+        <div class="mat-card__body">
+            <dl class="mat-kv">
+                <dt>Signs in</dt>
+                <dd>
+                    @if (string.IsNullOrEmpty(account.ExternalSubject))
+                    {
+                        <span>Locally, with its own password</span>
+                    }
+                    else
+                    {
+                        <span>Through MatIdentity</span>
+                        <small class="mv-kvnote"><a href="@PeopleView.PersonHref(account.ExternalSubject)">The person in People</a></small>
+                    }
+                </dd>
+                <dt>Last sign-in</dt>
+                <dd>@(account.LastLoginAt is { } login ? Format.DateTimeLocal(login) : "Never")</dd>
+                <dt>Created</dt>
+                <dd>@Format.DateTimeLocal(account.CreateDate)</dd>
+            </dl>
+        </div>
+    </section>
 }
 
 <form method="post" class="mat-form" novalidate>
     <input type="hidden" asp-for="Input.Id" />
     <partial name="_ValidationSummary" />
 
-    <div class="mat-card">
-        <div class="mat-card__body">
+    <section class="mat-card" aria-labelledby="account-form-title">
+        <div class="mat-card__head"><icon name="key" /><h2 class="mat-card__title" id="account-form-title">Account</h2></div>
+        <div class="mat-card__body mat-stack">
             <div class="mat-form__grid">
                 <mat-field label="Username" asp-for="Input.Username" required="true">
                     <input asp-for="Input.Username" class="mat-input" autocomplete="off" readonly="@Model.IsEdit" required data-msg-required="Please enter a username." />
@@ -27,20 +57,24 @@
 
                 <mat-field label="Role" asp-for="Input.Role">
                     <select asp-for="Input.Role" class="mat-select">
-                        <option value="Admin">Admin</option>
+                        <option value="Admin">Administrator</option>
                         <option value="User">User</option>
                     </select>
                 </mat-field>
+            </div>
 
-                <div class="mat-field">
-                    <span class="mat-label">Status</span>
-                    <label class="mat-check">
-                        <input asp-for="Input.IsActive" type="checkbox" />
-                        <span class="mat-check__text">Account is active</span>
-                    </label>
-                    <span class="mat-error"></span>
-                </div>
+            <label class="mat-switch">
+                <input asp-for="Input.IsActive" type="checkbox" />
+                <span class="mat-switch__track"></span>
+                <span>Active: may sign in</span>
+            </label>
+        </div>
+    </section>
 
+    <section class="mat-card" aria-labelledby="account-password-title">
+        <div class="mat-card__head"><icon name="lock" /><h2 class="mat-card__title" id="account-password-title">Password</h2></div>
+        <div class="mat-card__body">
+            <div class="mat-form__grid">
                 <mat-field label="Password" asp-for="Input.Password" required="@(!Model.IsEdit)" hint="@pwHint">
                     <input asp-for="Input.Password" type="password" class="mat-input" autocomplete="new-password" />
                 </mat-field>
@@ -50,10 +84,16 @@
                 </mat-field>
             </div>
         </div>
-    </div>
+    </section>
 
     <div class="mat-btn-row">
         <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
         <a href="/Users" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        @if (Model.IsEdit && !Model.IsOwn)
+        {
+            <span class="mat-btn-row__spacer"></span>
+            <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" asp-route-id="@Model.Input.Id" formnovalidate
+                    data-confirm="Delete the account @Model.Input.Username? It can no longer sign in to MatOS." data-confirm-ok="Delete" data-confirm-danger><icon name="trash" /><span>Delete</span></button>
+        }
     </div>
 </form>

@@ -434,4 +434,34 @@ public partial class WebUiTests
         Assert.Contains("~/js/builder.js", Read("Pages", "Builder", "App.cshtml"), StringComparison.Ordinal);
         Assert.Contains("data-builder-live=", Read("Pages", "Builder", "_BuilderLive.cshtml"), StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// The conversation of the App Builder is a chat (docs/ARCHITECTURE.md "The conversation"): a scroll area of its own, the composer always there with Build and Ask
+    /// as real radios (it works without the script), Send or Stop; the head keeps the rest in its menu More, Remove apart; Enter sends, but never in the middle of a
+    /// word an input method is still composing.
+    /// </summary>
+    [Fact]
+    public void The_conversation_of_the_App_Builder_is_a_chat_with_its_composer_always_at_the_bottom()
+    {
+        var page = Read("Pages", "Builder", "App.cshtml");
+        foreach (var part in new[] { "data-builder-scroll", "data-builder-send", "data-builder-stop", "data-builder-input", "data-builder-jump", "name=\"Mode\" value=\"ask\"", "name=\"Mode\" value=\"build\"", "form=\"builder-stop\"" })
+        {
+            Assert.Contains(part, page, StringComparison.Ordinal);
+        }
+
+        // The composer is drawn whatever the AI does: only its last button changes (Send or Stop).
+        var composer = page.IndexOf("id=\"composer\"", StringComparison.Ordinal);
+        Assert.True(composer > 0, "the composer");
+        Assert.DoesNotMatch(@"@if \(!Model\.Busy\)\s*\{\s*<form[^>]*id=""composer""", page);
+
+        var head = Read("Pages", "Builder", "_BuilderHead.cshtml");
+        Assert.Contains("data-menu-toggle=\"builder-more\"", head, StringComparison.Ordinal);
+        Assert.Contains("mat-menu__item--danger", head, StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(head, "/Apps/Open"));
+
+        var script = Read("wwwroot", "js", "builder.js");
+        Assert.Contains("isComposing", script, StringComparison.Ordinal);
+        Assert.Contains("requestSubmit", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("innerHTML", script, StringComparison.Ordinal);
+    }
 }

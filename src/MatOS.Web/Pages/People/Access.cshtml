@@ -1,96 +1,213 @@
 @page
 @model MatOS.Web.Pages.People.AccessModel
+@using MatOS.Web.Pages.People
+@using MatOS.Core.Integrations
 @{
-    ViewData["Title"] = Model.App.Name;
-    ViewData["PageSub"] = "What " + Model.Who + " may do in " + Model.App.Name + ".";
-    ViewData["Crumbs"] = Crumbs.Of(("People", "/People"), (Model.Who, Model.Back), (Model.App.Name, null));
-    ViewData["Width"] = "narrow";
-    var fromRole = Model.App.Permissions.Where(p => p.Roles.Contains(Model.EffectiveRole ?? string.Empty)).Select(p => p.Key).ToHashSet();
-    var also = Model.Access?.Via.Where(v => v != "person").ToList() ?? [];
+    var app = Model.App;
+    ViewData["Title"] = app.Name + " for " + Model.Who;
+    ViewData["PageSub"] = "What " + Model.Who + " may do in " + app.Name + ".";
+    ViewData["Crumbs"] = Model.Person is not null
+        ? Crumbs.Of(("People", "/People"), (Model.Who, Model.Back), (app.Name, null))
+        : Crumbs.Of(("People", "/People"), ("Groups", "/People/Groups"), (Model.Who, Model.Back), (app.Name, null));
+    var fromRole = app.Permissions.Where(p => p.Roles.Contains(Model.EffectiveRole ?? string.Empty)).Select(p => p.Key).ToHashSet();
+    var access = Model.Access;
 }
 
+@* What a person or a group is given in one app (docs/ARCHITECTURE.md "People"): the form of what is given directly, and beside it what the person ends up with
+   (also through their groups) or who in the group gets it. *@
 <form method="post" asp-route-person="@Model.PersonId" asp-route-group="@Model.GroupId" asp-route-app="@Model.AppId" class="mat-form" novalidate>
     <partial name="_ValidationSummary" />
 
-    <div class="mat-card">
-        <div class="mat-card__head"><icon name="apps" /><span class="mat-card__title">@Model.App.Name</span></div>
-        <div class="mat-card__body mat-stack">
-            @if (also.Count > 0)
-            {
-                <p class="mat-muted">@Model.Who may use it anyway: @MatOS.Web.Pages.People.EditModel.Via(also). What is given here adds to that.</p>
-            }
+    <div class="mv-appgrid">
+        <section class="mat-card" aria-labelledby="access-given-title">
+            <div class="mat-card__head"><app-icon name="@app.Name" icon="@Model.Icon" size="sm" /><h2 class="mat-card__title" id="access-given-title">Given directly</h2></div>
+            <div class="mat-card__body mat-stack">
+                <label class="mat-switch">
+                    <input type="checkbox" id="access-given" name="Given" value="true" checked="@Model.Given" />
+                    <span class="mat-switch__track"></span>
+                    <span>Give @app.Name to @Model.Who</span>
+                </label>
 
-            <label class="mat-check">
-                <input type="checkbox" name="Given" value="true" checked="@Model.Given" />
-                <span class="mat-check__text">Give @Model.App.Name to @Model.Who</span>
-            </label>
-
-            @if (!Model.App.RolesByIdentity)
-            {
-                <p class="mat-hint">@Model.App.Name gives roles and rights itself; MatIdentity only lets people in.</p>
-            }
-            else
-            {
-                <mat-field label="Role" for-id="access-role">
-                    <select class="mat-select" id="access-role" name="Role">
-                        <option value="">Default (@(Model.App.Roles.LastOrDefault()?.Label ?? "–"))</option>
-                        @foreach (var r in Model.App.Roles)
-                        {
-                            <option value="@r.Key" selected="@(Model.Role == r.Key)">@r.Label</option>
-                        }
-                    </select>
-                </mat-field>
-
-                @if (Model.App.Permissions.Count > 0)
+                @if (!app.RolesByIdentity)
                 {
-                    <fieldset class="mat-field mat-fieldset">
-                        <legend class="mat-label">Rights</legend>
-                        <div class="mat-options">
-                            @foreach (var p in Model.App.Permissions)
-                            {
-                                <label class="mat-check">
-                                    <input type="checkbox" name="Permissions" value="@p.Key" checked="@(Model.Permissions.Contains(p.Key) || fromRole.Contains(p.Key))" disabled="@fromRole.Contains(p.Key)" />
-                                    <span class="mat-check__text">@p.Label@if (fromRole.Contains(p.Key)) { <span class="mat-muted"> (comes with the role)</span> }</span>
-                                </label>
-                            }
-                        </div>
-                        <span class="mat-hint">On top of the role. Rights given to a group add up with these.</span>
-                    </fieldset>
+                    <p class="mat-hint">@app.Name gives roles and rights itself; MatIdentity only lets people in.</p>
                 }
-
-                @foreach (var q in Model.App.Quotas)
+                else
                 {
-                    var error = ViewData.ModelState[$"Quota[{q.Key}]"]?.Errors.FirstOrDefault()?.ErrorMessage;
-                    var usage = Model.UsageText(q);
-                    <div class="mat-field">
-                        <label class="mat-label" for="quota-@q.Key">@q.Label (@MatOS.Core.Integrations.MatIdentityPeople.UnitOf(q))</label>
-                        <input class="mat-input" type="text" inputmode="decimal" id="quota-@q.Key" name="Quota[@q.Key]" value="@Model.Quota.GetValueOrDefault(q.Key)"
-                               placeholder="The app's own setting" aria-invalid="@(error is null ? "false" : "true")" />
-                        <label class="mat-check">
-                            <input type="checkbox" name="Unlimited" value="@q.Key" checked="@Model.Unlimited.Contains(q.Key)" />
-                            <span class="mat-check__text">No limit</span>
-                        </label>
-                        @if (error is not null)
+                    <div class="mat-stack" data-show-if="#access-given" data-show-value="true" hidden="@(!Model.Given)">
+                        <mat-field label="Role" for-id="access-role">
+                            <select class="mat-select" id="access-role" name="Role">
+                                <option value="">Default (@(app.Roles.LastOrDefault()?.Label ?? "–"))</option>
+                                @foreach (var r in app.Roles)
+                                {
+                                    <option value="@r.Key" selected="@(Model.Role == r.Key)">@r.Label</option>
+                                }
+                            </select>
+                        </mat-field>
+
+                        @if (app.Permissions.Count > 0)
                         {
-                            <span class="mat-error">@error</span>
+                            <fieldset class="mat-field mat-fieldset">
+                                <legend class="mat-legend">Rights</legend>
+                                <div class="mat-options">
+                                    @foreach (var p in app.Permissions)
+                                    {
+                                        if (fromRole.Contains(p.Key))
+                                        {
+                                            @* What the role brings cannot be taken away here: no box to untick (the dependent block above would enable a disabled one again). *@
+                                            <div class="mat-check mv-check-fixed">
+                                                <icon name="check" />
+                                                <span class="mat-check__text">@p.Label <span class="mat-tag">Comes with the role</span></span>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <label class="mat-check">
+                                                <input type="checkbox" name="Permissions" value="@p.Key" checked="@Model.Permissions.Contains(p.Key)" />
+                                                <span class="mat-check__text">@p.Label</span>
+                                            </label>
+                                        }
+                                    }
+                                </div>
+                                <span class="mat-hint">On top of the role. Rights given to a group add up with these.</span>
+                            </fieldset>
                         }
-                        else if (usage is not null)
+
+                        @foreach (var q in app.Quotas)
                         {
-                            <span class="mat-hint">@usage</span>
+                            var error = ViewData.ModelState[$"Quota[{q.Key}]"]?.Errors.FirstOrDefault()?.ErrorMessage;
+                            var usage = Model.UsageText(q);
+                            var used = Model.UsedPercent(q);
+                            <div class="mat-field @(error is null ? "" : "is-invalid")">
+                                <label class="mat-label" for="quota-@q.Key">@q.Label</label>
+                                <div class="mv-quota-row">
+                                    <div class="mat-input-group">
+                                        <input class="mat-input" type="text" inputmode="decimal" id="quota-@q.Key" name="Quota[@q.Key]" value="@Model.Quota.GetValueOrDefault(q.Key)"
+                                               placeholder="The app's own setting" aria-invalid="@(error is null ? "false" : "true")" />
+                                        <span class="mat-input-addon">@MatIdentityPeople.UnitOf(q)</span>
+                                    </div>
+                                    <label class="mat-check">
+                                        <input type="checkbox" name="Unlimited" value="@q.Key" checked="@Model.Unlimited.Contains(q.Key)" />
+                                        <span class="mat-check__text">No limit</span>
+                                    </label>
+                                </div>
+                                @if (error is not null)
+                                {
+                                    <span class="mat-error">@error</span>
+                                }
+                                else if (usage is not null)
+                                {
+                                    <div class="mv-quota-usage">
+                                        @if (used is { } percent)
+                                        {
+                                            <div class="mat-meter" role="progressbar" aria-valuenow="@percent" aria-valuemin="0" aria-valuemax="100" aria-label="@q.Label used">
+                                                <div class="mat-meter__fill" data-value="@percent" data-tone="@(percent >= 95 ? "error" : percent >= 80 ? "warn" : "ok")"></div>
+                                            </div>
+                                        }
+                                        <span class="mat-hint">@usage</span>
+                                    </div>
+                                }
+                                else if (!string.IsNullOrEmpty(q.Hint))
+                                {
+                                    <span class="mat-hint">@q.Hint</span>
+                                }
+                            </div>
                         }
-                        else if (!string.IsNullOrEmpty(q.Hint))
+
+                        @if (app.Quotas.Count > 0)
                         {
-                            <span class="mat-hint">@q.Hint</span>
+                            <p class="mat-hint">An empty quota is the app's own setting. Without a value of the person's own, the largest value of their groups counts.</p>
                         }
                     </div>
                 }
+            </div>
+        </section>
 
-                @if (Model.App.Quotas.Count > 0)
-                {
-                    <p class="mat-muted">An empty quota is the app's own setting. Without a value of the person's own, the largest value of their groups counts.</p>
-                }
-            }
-        </div>
+        @if (Model.Person is { } person)
+        {
+            <section class="mat-card" aria-labelledby="access-result-title" data-access-result>
+                <div class="mat-card__head"><icon name="check-circle" /><h2 class="mat-card__title" id="access-result-title">What @person.DisplayName ends up with</h2></div>
+                <div class="mat-card__body mat-stack">
+                    <dl class="mat-kv">
+                        <dt>May use @app.Name</dt>
+                        <dd>@if (access is null) {<span class="mat-pill">No</span>} else {<span class="mat-pill mat-pill--ok">Yes</span>}</dd>
+                        @if (access is not null)
+                        {
+                            <dt>Through</dt>
+                            <dd>
+                                <span class="mat-chips mv-people-chips">
+                                    @foreach (var part in PeopleView.ViaParts(access, Model.Groups))
+                                    {
+                                        if (part.Href is null)
+                                        {
+                                            <span class="mat-tag">@part.Label</span>
+                                        }
+                                        else
+                                        {
+                                            <a class="mat-tag mv-taglink" href="@part.Href"><icon name="layers" />@part.Label</a>
+                                        }
+                                    }
+                                </span>
+                            </dd>
+                            <dt>Role</dt>
+                            <dd>@PeopleView.RoleOf(app, access)</dd>
+                            @if (app.Permissions.Count > 0)
+                            {
+                                var rights = app.Permissions.Where(p => access.Permissions.Contains(p.Key)).ToList();
+                                <dt>Rights</dt>
+                                <dd>
+                                    @if (rights.Count == 0)
+                                    {
+                                        <span class="mat-muted">None on top of the role</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="mat-chips mv-people-chips">@foreach (var r in rights) {<span class="mat-tag">@r.Label</span>}</span>
+                                    }
+                                </dd>
+                            }
+                            @foreach (var q in app.Quotas)
+                            {
+                                <dt>@q.Label</dt>
+                                <dd>@(Model.EffectiveQuota(q) ?? "The app's own setting")</dd>
+                            }
+                        }
+                    </dl>
+                    <p class="mat-hint">Groups add to what is given here; the largest quota counts. A change reaches the app at once.</p>
+                </div>
+            </section>
+        }
+        else if (Model.Group is { } group)
+        {
+            var names = Model.MemberNames;
+            <section class="mat-card" aria-labelledby="access-members-title" data-access-members>
+                <div class="mat-card__head"><icon name="users" /><h2 class="mat-card__title" id="access-members-title">Members who get it</h2></div>
+                <div class="mat-card__body mat-stack">
+                    @if (names.Count == 0)
+                    {
+                        <p class="mat-muted">@group.Name has no members yet: what is given here reaches whoever joins it.</p>
+                    }
+                    else
+                    {
+                        <span class="mv-people-members">
+                            <span class="mat-avatars" role="group" aria-label="Members: @PeopleView.NameList(names.Count > 8 ? [.. names.Take(7), $"{names.Count - 7} more"] : names)">
+                                @foreach (var n in names.Take(names.Count > 8 ? 7 : 8))
+                                {
+                                    <span class="@PeopleView.AvatarClass(n)" aria-hidden="true">@PeopleView.Initials(n)</span>
+                                }
+                                @if (names.Count > 8)
+                                {
+                                    <span class="mat-avatar mv-avatar-more" aria-hidden="true">+@(names.Count - 7)</span>
+                                }
+                            </span>
+                            <span class="mat-muted">@PeopleView.Count(names.Count, "member")</span>
+                        </span>
+                        <p class="mat-hint">What a group gives adds up with what each member is given themselves; the largest quota counts.</p>
+                    }
+                    <a class="mat-btn mat-btn--ghost mat-btn--sm" href="@PeopleView.GroupHref(group.Id)"><icon name="users" /><span>The members of @group.Name</span></a>
+                </div>
+            </section>
+        }
     </div>
 
     <div class="mat-btn-row">

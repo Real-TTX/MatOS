@@ -1,6 +1,8 @@
 using MatOS.Core.Logging;
 using System.Globalization;
 using MatOS.Core.Apps;
+using MatOS.Core.Catalog;
+using MatOS.Core.Configuration;
 using MatOS.Core.Integrations;
 using MatOS.Core.Users;
 using MatOS.Web.Infrastructure;
@@ -12,7 +14,8 @@ namespace MatOS.Web.Pages.People;
 /// <summary>
 /// What a person or a group is given in one app: whether at all, the role, the permissions on top of it, the quotas (MatDesign docs/ACCESS.md). The form is drawn
 /// from what MatIdentity keeps of the app (its roles, permissions and quotas, from the app's own /api); for a person it shows what they use of each quota when the
-/// app reports it (<c>/api/quotas/{subject}</c>). Saved as the person's or group's grants in MatIdentity (SCIM); the app hears of it at once.
+/// app reports it (<c>/api/quotas/{subject}</c>), and beside the form what they end up with (also through their groups). Saved as the person's or group's grants in
+/// MatIdentity (SCIM); the app hears of it at once.
 /// </summary>
 public class AccessModel : PageModel
 {
@@ -22,13 +25,17 @@ public class AccessModel : PageModel
     private readonly AppService _apps;
     private readonly PlatformClient _platform;
     private readonly UserService _users;
+    private readonly CatalogService _catalog;
+    private readonly SystemConfigService _config;
 
-    public AccessModel(MatIdentityPeople people, AppService apps, PlatformClient platform, UserService users)
+    public AccessModel(MatIdentityPeople people, AppService apps, PlatformClient platform, UserService users, CatalogService catalog, SystemConfigService config)
     {
         _people = people;
         _apps = apps;
         _platform = platform;
         _users = users;
+        _catalog = catalog;
+        _config = config;
     }
 
     [BindProperty(SupportsGet = true, Name = "person")]
@@ -49,11 +56,30 @@ public class AccessModel : PageModel
     /// <summary>The name of the person or group.</summary>
     public string Who => Person?.DisplayName ?? Group?.Name ?? string.Empty;
 
-    /// <summary>Where the page goes back to.</summary>
-    public string Back => Person is not null ? "/People/Edit?id=" + Uri.EscapeDataString(Person.Subject) : "/People/Group?id=" + Uri.EscapeDataString(Group!.Id);
+    /// <summary>Where the page goes back to: the tab Apps of the person or the group.</summary>
+    public string Back => Person is not null ? PeopleView.PersonHref(Person.Subject, "apps") : PeopleView.GroupHref(Group!.Id, "apps");
 
     /// <summary>What the person ends up with in the app (also through groups); null for a group or when they may not use it.</summary>
     public IdentityAccess? Access { get; private set; }
+
+    /// <summary>Every group of MatIdentity (the reasons of <see cref="Access"/> link to theirs).</summary>
+    public IReadOnlyList<IdentityGroup> Groups { get; private set; } = [];
+
+    /// <summary>The icon of the app (null: its initials).</summary>
+    public string? Icon { get; private set; }
+
+    /// <summary>The names of the members of the group, by name (a group's page Access).</summary>
+    public IReadOnlyList<string> MemberNames => Group is null ? [] : [.. Group.Members.Select(Group.NameOf).Order(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>The share of a quota the person uses (0 to 100), when the app reports it with a limit; else null.</summary>
+    public int? UsedPercent(IdentityQuota quota)
+        => Usage?.GetValueOrDefault(quota.Key) is { Limit: > 0 } usage ? (int)Math.Clamp(Math.Round(usage.Used * 100d / usage.Limit.Value), 0, 100) : null;
+
+    /// <summary>What the person ends up with of a quota, in words (the largest of their own value and their groups'), or null when nothing sets it.</summary>
+    public string? EffectiveQuota(IdentityQuota quota)
+        => Access?.Quotas.TryGetValue(quota.Key, out var value) == true
+            ? value is { } number ? $"{MatIdentityPeople.Show(quota, number)} {MatIdentityPeople.UnitOf(quota)}" : "No limit"
+            : null;
 
     /// <summary>What the person uses of each quota, when the app reports it.</summary>
     public IReadOnlyDictionary<string, PlatformQuotaUsage>? Usage { get; private set; }
@@ -234,6 +260,7 @@ public class AccessModel : PageModel
                 }
 
                 Access = Person.Access.FirstOrDefault(a => a.App == AppId);
+                Groups = await _people.GroupsAsync(ct);
                 // What the person uses, when the app is installed here and reports it (its client id is its slug).
                 if (app.Quotas.Count > 0 && await _apps.GetBySlugAsync(AppId, ct) is { } installed)
                 {
@@ -249,6 +276,7 @@ public class AccessModel : PageModel
                 }
             }
 
+            Icon = (await PeopleView.AppIconsAsync(_apps, _catalog, _config, ct)).GetValueOrDefault(AppId);
             return true;
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)

@@ -343,11 +343,10 @@ a.mv-stat { display: flex; }
 .mv-volumes__more { margin: var(--mat-space-4) 0 0; }
 .mv-volumes__ro { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--mat-space-2); align-self: end; min-height: var(--mat-control-h); }
 
-/* ---- The App Builder (Pages/Builder, js/builder.js): the versions as a conversation, the prompt, the diff of a version ---- */
+/* ---- The App Builder (Pages/Builder, js/builder.js): the built apps as cards, the compact head of an app, the conversation that fills the page with the composer at
+   its bottom, a version as a card, the files and the diff of a version, the form of a new app ---- */
 .mv-builder-prompt { min-height: 6rem; resize: vertical; }
 .mv-builder-history { display: flex; flex-direction: column; gap: var(--mat-space-3); margin: 0; padding: 0; list-style: none; }
-.mv-builder-version.is-current { box-shadow: inset 0 0 0 2px var(--mat-accent-soft-strong); }
-.mv-builder-version .mv-cellgroup { justify-content: flex-start; }
 .mv-builder-asked { margin: 0; padding: var(--mat-space-3) var(--mat-space-4); border-radius: var(--mat-radius-lg); background: var(--mat-accent-soft); color: var(--mat-text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mv-builder-answer { display: flex; gap: var(--mat-space-3); align-items: flex-start; }
 .mv-builder-answer .mat-icon { flex: none; margin-top: 3px; color: var(--mat-accent-text); }
@@ -363,52 +362,202 @@ a.mv-stat { display: flex; }
 /* A form with a button in a row of buttons keeps the place of its button (the toolkit orders the buttons themselves). */
 .mat-btn-row > .mv-inline-form { order: 1; }
 .mat-btn-row > .mv-inline-form--end { order: 3; }
-.mv-builder-row { min-width: 0; }
-.mv-builder-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
 .mv-plainlist { margin: 0; padding-left: var(--mat-space-5); }
 
-/* The conversation: the person's words on the right in the accent's tint, the AI's on the left with its mark; a version is a card of the AI's side. */
-.mv-chat__list { display: flex; flex-direction: column; gap: var(--mat-space-4); margin: 0; padding: 0; list-style: none; }
-.mv-chat__item { display: grid; gap: var(--mat-space-1); min-width: 0; }
-.mv-chat__item--me { justify-items: end; padding-left: min(12%, var(--mat-space-12)); }
-.mv-chat__item--ai { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--mat-space-3); padding-right: min(6%, var(--mat-space-8)); }
-.mv-chat__item--ai > .mv-chat__meta { grid-column: 2; }
-.mv-chat__bubble { min-width: 0; max-width: 100%; padding: var(--mat-space-3) var(--mat-space-4); border-radius: var(--mat-radius-lg); overflow-wrap: anywhere; }
-.mv-chat__item--me .mv-chat__bubble { background: var(--mat-accent-soft); color: var(--mat-text); white-space: pre-wrap; }
-.mv-chat__item--ai .mv-chat__bubble { display: flex; flex-direction: column; gap: var(--mat-space-3); border: 1px solid var(--mat-border); background: var(--mat-surface); box-shadow: var(--mat-shadow-1); }
+/* The built apps (Builder/Index): a gallery of cards, the whole card the link (LIST-18); the name and its state, the last word of the conversation, the version and when. */
+.mv-bapps { margin: 0; padding: 0; list-style: none; }
+.mv-bapp {
+  display: flex; flex-direction: column; gap: var(--mat-space-3); height: 100%;
+  padding: var(--mat-space-4); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg);
+  background: var(--mat-surface); color: var(--mat-text); text-decoration: none;
+  transition: border-color var(--mat-dur) var(--mat-ease), background-color var(--mat-dur) var(--mat-ease);
+}
+.mv-bapp:hover { border-color: var(--mat-text-faint); background: var(--mat-surface-2); color: var(--mat-text); text-decoration: none; }
+.mv-bapp:focus-visible { outline: none; box-shadow: var(--mat-focus-ring); }
+.mv-bapp__top { display: flex; align-items: center; gap: var(--mat-space-3); min-width: 0; }
+.mv-bapp__title { display: flex; flex-direction: column; align-items: flex-start; gap: var(--mat-space-1); min-width: 0; }
+.mv-bapp__name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+.mv-bapp__state { display: inline-flex; align-items: center; gap: var(--mat-space-2); }
+.mv-bapp__last { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); overflow-wrap: anywhere; }
+.mv-bapp__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1); margin-top: auto; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+
+/* A new app (Builder/New): the description first, as the big prompt of the page; the templates under it. */
+.mv-newprompt .mat-label { font-size: var(--mat-fs-lg); }
+.mv-newprompt .mv-builder-prompt { min-height: 10rem; font-size: var(--mat-fs-lg); line-height: var(--mat-lh); }
+
+/* The head of an app (_BuilderHead, every tab): the icon, the name, its state in pills, the one everyday action and the menu More, in one row. */
+.mv-bhead { align-items: center; gap: var(--mat-space-4); }
+.mv-bhead > .mv-apphead { flex: 1 1 auto; min-width: 0; }
+.mv-bhead h1 { font-size: var(--mat-fs-xl); overflow-wrap: anywhere; }
+.mv-bhead .mv-apphead__sub { font-size: var(--mat-fs-sm); }
+.mv-bhead__tagline { min-width: 0; overflow-wrap: anywhere; }
+.mv-bhead__actions { display: flex; flex: none; align-items: center; gap: var(--mat-space-2); }
+@media (max-width: 600px) {
+  .mv-bhead { gap: var(--mat-space-3); }
+  .mv-bhead .mv-appicon { width: 40px; height: 40px; font-size: var(--mat-fs-sm); }
+  .mv-bhead h1 { font-size: var(--mat-fs-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mv-bhead__tagline { display: none; }
+  /* The primary action keeps its icon; its name is in its aria-label. */
+  .mv-bhead__actions .mat-btn:not(.mat-btn--icon) { width: var(--mat-control-h); padding: 0; }
+  .mv-bhead__actions .mat-btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* The conversation fills the page (Builder/App): the head and the tabs stay, the turns scroll in an area of their own, the composer is always at the bottom.
+   The page fills the height of the shell (.mat-main, which then has nothing to scroll), the same in a window of the home screen. */
+.mat-page:has(> .mv-bchat) { flex: 1 1 0; min-height: 0; padding-bottom: calc(var(--mat-space-4) + var(--mat-safe-bottom)); }
+.mv-bchat { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--mat-space-4); min-height: 0; }
+.mv-bchat > :not(.mv-chat-wrap) { flex: none; }
+.mv-chat-wrap { position: relative; display: flex; flex: 1 1 0; min-height: 12rem; }
+.mv-chat {
+  display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0;
+  padding: var(--mat-space-4) var(--mat-space-1) var(--mat-space-8);
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--mat-scroll-thumb) transparent;
+  border-radius: var(--mat-radius-lg);
+  /* What scrolls away under the tabs fades out (a mask is only its alpha: the colour in it is any opaque token). */
+  -webkit-mask-image: linear-gradient(to bottom, transparent, var(--mat-text) var(--mat-space-4));
+  mask-image: linear-gradient(to bottom, transparent, var(--mat-text) var(--mat-space-4));
+}
+.mv-chat > * { flex: none; }
+/* The area takes the keys (arrows, Page Down) when it has the focus; its ring is drawn by the wrap, which the mask does not clip. */
+.mv-chat:focus-visible { outline: none; }
+.mv-chat-wrap:has(> .mv-chat:focus-visible) { border-radius: var(--mat-radius-lg); box-shadow: var(--mat-focus-ring); }
+.mv-chat__list, .mv-composer, .mv-chat__empty { width: 100%; max-width: 52rem; margin-inline: auto; }
+.mv-chat__empty { margin: auto; padding-block: var(--mat-space-8); }
+.mv-chat__starters { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--mat-space-2); margin-top: var(--mat-space-2); }
+.mv-chat__starters .mat-btn, .mv-suggestions .mat-btn { max-width: 100%; height: auto; min-height: var(--mat-control-h-sm); padding-block: var(--mat-space-1); border-color: var(--mat-border); border-radius: var(--mat-radius-pill); white-space: normal; text-align: left; line-height: var(--mat-lh-tight); }
+.mv-chat__starters .mat-btn:hover, .mv-suggestions .mat-btn:hover { border-color: var(--mat-accent); background: var(--mat-accent-soft); }
+.mv-chat__starters .mat-icon, .mv-suggestions .mat-icon { flex: none; color: var(--mat-accent-text); }
+.mv-chat__jump { position: absolute; left: 50%; bottom: var(--mat-space-3); z-index: 1; transform: translateX(-50%); border-color: var(--mat-border); border-radius: var(--mat-radius-pill); box-shadow: var(--mat-shadow-2); animation: mv-jump-in var(--mat-dur) var(--mat-ease); }
+@keyframes mv-jump-in { from { opacity: 0; transform: translate(-50%, 6px); } }
+
+/* A turn: the person's words on the right in a bubble of the accent's tint, the AI's on the left as plain text under its mark and name; what can be done with
+   an answer (its questions, a version, the AI at work) are cards of their own. */
+.mv-chat__list { display: flex; flex-direction: column; gap: var(--mat-space-6); margin-block: 0; padding: 0; list-style: none; }
+.mv-chat__item { display: grid; min-width: 0; }
+.mv-chat__item--me { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--mat-space-2); row-gap: var(--mat-space-1); padding-left: min(12%, var(--mat-space-12)); }
+.mv-chat__item--me > .mv-chat__bubble { grid-column: 1; justify-self: end; max-width: min(100%, 40rem); }
+.mv-chat__item--me > .mv-chat__me { grid-column: 2; grid-row: 1; align-self: end; width: 28px; height: 28px; font-size: var(--mat-fs-xs); }
+.mv-chat__item--me > .mv-chat__meta { grid-column: 1; justify-self: end; padding-right: var(--mat-space-2); }
+.mv-chat__item--ai { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--mat-space-3); row-gap: var(--mat-space-2); padding-right: min(6%, var(--mat-space-8)); }
+.mv-chat__item--ai > .mv-chat__avatar { grid-column: 1; grid-row: 1; }
+.mv-chat__item--ai > .mv-chat__head { grid-column: 2; grid-row: 1; }
+.mv-chat__item--ai > .mv-chat__bubble { grid-column: 2; grid-row: 2; }
 .mv-chat__avatar { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--mat-radius-pill); background: var(--mat-accent-soft); color: var(--mat-accent-text); }
+.mv-chat__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-2); min-width: 0; min-height: 2rem; }
+.mv-chat__head > .mv-chat__meta::before { content: "·"; margin-right: var(--mat-space-2); }
+.mv-chat__copy { margin-left: auto; color: var(--mat-text-muted); }
+.mv-chat__bubble { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.mv-chat__item--me .mv-chat__bubble { padding: var(--mat-space-3) var(--mat-space-4); border-radius: var(--mat-radius-xl); background: var(--mat-accent-soft); color: var(--mat-text); white-space: pre-wrap; }
+.mv-chat__item--ai .mv-chat__bubble { display: flex; flex-direction: column; gap: var(--mat-space-4); line-height: var(--mat-lh); }
 .mv-chat__meta { color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
-.mv-chat__label { margin: 0; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.mv-reply { display: flex; flex-direction: column; gap: var(--mat-space-2); }
+.mv-reply { display: flex; flex-direction: column; gap: var(--mat-space-3); }
 .mv-reply p, .mv-reply ul { margin: 0; }
-.mv-reply ul { padding-left: var(--mat-space-5); }
+.mv-reply ul { display: flex; flex-direction: column; gap: var(--mat-space-1); padding-left: var(--mat-space-5); }
 .mv-reply code { padding: 0 var(--mat-space-1); border-radius: var(--mat-radius-xs); background: var(--mat-surface-3); font-family: var(--mat-mono); font-size: .92em; }
 .mv-reply__code { margin: 0; max-height: 18rem; overflow: auto; white-space: pre; }
-.mv-questions { gap: var(--mat-space-3); }
+.mv-questions { gap: var(--mat-space-4); padding: var(--mat-space-4); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); background: var(--mat-surface); }
 .mv-question { display: flex; flex-direction: column; gap: var(--mat-space-2); margin: 0; padding: 0; border: 0; }
 .mv-question .mat-legend { padding: 0; font-weight: 600; }
-.mv-answers { display: flex; flex-direction: column; gap: var(--mat-space-1); padding: var(--mat-space-3); border-radius: var(--mat-radius); background: var(--mat-surface-2); }
+.mv-answers { display: flex; flex-direction: column; gap: var(--mat-space-1); padding: var(--mat-space-3) var(--mat-space-4); border-radius: var(--mat-radius-lg); background: var(--mat-surface-2); }
+.mv-answers__label { margin: 0; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); font-weight: 600; }
 .mv-suggestions { display: flex; flex-wrap: wrap; gap: var(--mat-space-2); }
-.mv-suggestions .mat-btn { max-width: 100%; height: auto; min-height: var(--mat-control-h-sm); white-space: normal; text-align: left; }
-.mv-composer { padding: var(--mat-space-4); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); background: var(--mat-surface); }
-.mv-composer__more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-3); }
-.mv-composer__more .mat-hint { flex: 1 1 18rem; margin: 0; }
 
-/* The AI at work (js/builder.js): its step, its words as they come, the files it writes. */
+/* The composer: one box with the text on top and a bar of tools under it (Build or Ask, the model, Fix from its log, Send or Stop), a line of hint below. The box
+   grows with the text up to a part of the screen, then the text scrolls in it. */
+.mv-composer { gap: var(--mat-space-2); }
+.mv-composer__box {
+  display: flex; flex-direction: column; min-width: 0;
+  border: 1px solid var(--mat-border); border-radius: var(--mat-radius-xl); background: var(--mat-surface); box-shadow: var(--mat-shadow-2);
+  transition: border-color var(--mat-dur) var(--mat-ease), box-shadow var(--mat-dur) var(--mat-ease);
+}
+.mv-composer__box:has(.mv-composer__input:focus) { border-color: var(--mat-accent); box-shadow: var(--mat-focus-ring), var(--mat-shadow-2); }
+.mv-composer__box:has(.mat-field.is-invalid) { border-color: var(--mat-danger); }
+.mv-composer .mat-field { gap: 0; }
+.mv-composer .mat-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mv-composer .mat-error { min-height: 0; padding: 0 var(--mat-space-4) var(--mat-space-1); }
+.mv-composer .mat-error:empty { display: none; }
+.mv-composer__input {
+  display: block; width: 100%; margin: 0;
+  field-sizing: content; min-height: calc(1lh + 2 * var(--mat-space-2)); max-height: min(40vh, 14rem);
+  padding: var(--mat-space-3) var(--mat-space-4) var(--mat-space-1);
+  border: 0; border-radius: var(--mat-radius-xl) var(--mat-radius-xl) 0 0; outline: none; box-shadow: none; background: transparent;
+  color: var(--mat-text); font: inherit; line-height: var(--mat-lh); resize: none; overflow-y: auto;
+}
+.mv-composer__input::placeholder { color: var(--mat-text-faint); }
+@media (pointer: coarse) { .mv-composer__input { font-size: max(1rem, 1em); } }
+.mv-composer__bar { display: flex; align-items: center; gap: var(--mat-space-1); min-width: 0; padding: var(--mat-space-1) var(--mat-space-2) var(--mat-space-2); }
+.mv-composer__bar > .mat-btn-row__spacer { order: 0; flex: 1 1 auto; min-width: var(--mat-space-1); }
+.mv-composer__mode { flex: none; margin-right: var(--mat-space-1); }
+.mv-composer__mode .mat-seg__btn { min-height: calc(var(--mat-control-h-sm) - 6px); padding: 0 var(--mat-space-3); font-size: var(--mat-fs-sm); }
+.mv-composer__mode .mat-seg__btn:has(input:checked) { background: var(--mat-surface); color: var(--mat-accent-text); box-shadow: var(--mat-shadow-1); }
+.mv-composer__mode .mat-seg__btn:has(input:focus-visible) { box-shadow: var(--mat-focus-ring); }
+.mv-composer__model, .mv-composer__fix { min-width: 0; color: var(--mat-text-muted); font-weight: 560; }
+.mv-composer__model .mv-composer__label { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-composer__send { flex: none; border-radius: var(--mat-radius-pill); }
+.mv-composer__hint { margin: 0; padding-inline: var(--mat-space-4); color: var(--mat-text-muted); font-size: var(--mat-fs-xs); text-align: center; transition: color var(--mat-dur) var(--mat-ease); }
+.mv-composer__hint--flash { color: var(--mat-accent-text); }
+@media (pointer: coarse) { .mv-composer__keys { display: none; } }
+.mv-in-window .mv-composer__box { box-shadow: var(--mat-shadow-1); }
+.mv-in-window .mv-composer__box:has(.mv-composer__input:focus) { box-shadow: var(--mat-focus-ring), var(--mat-shadow-1); }
+
+/* A phone: the bubbles take the width, the avatar of the person goes, and the bar keeps one row (the names of the model and of Fix are in their aria-labels). */
+@media (max-width: 600px) {
+  .mv-bchat { gap: var(--mat-space-3); }
+  .mv-chat { padding-inline: 0; }
+  .mv-chat__list { gap: var(--mat-space-5); }
+  .mv-chat__item--me { padding-left: var(--mat-space-6); }
+  .mv-chat__item--me > .mv-chat__me { display: none; }
+  .mv-chat__item--me > .mv-chat__bubble { max-width: 100%; }
+  .mv-chat__item--me > .mv-chat__meta { padding-right: 0; }
+  .mv-chat__item--ai { column-gap: var(--mat-space-2); padding-right: 0; }
+  .mv-chat__avatar { width: 1.75rem; height: 1.75rem; }
+  .mv-chat__head { min-height: 1.75rem; }
+  .mv-composer__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .mv-composer__model, .mv-composer__fix { width: var(--mat-control-h-sm); padding: 0; }
+  .mv-composer__mode .mat-seg__btn { padding: 0 var(--mat-space-2); }
+}
+
+/* A short window (a phone held sideways, a small window of the home screen): the page scrolls as any other, and the composer stays at the bottom of the screen. */
+@media (max-height: 520px) {
+  .mat-page:has(> .mv-bchat) { flex: 1 0 auto; }
+  .mv-bchat { flex: 1 0 auto; }
+  .mv-chat-wrap { flex: none; min-height: 0; }
+  .mv-chat { overflow: visible; padding-bottom: var(--mat-space-4); -webkit-mask-image: none; mask-image: none; }
+  .mv-chat__jump { display: none; }
+  .mv-composer { position: sticky; bottom: 0; z-index: 1; padding-block: var(--mat-space-2); background: var(--mat-bg); }
+}
+
+/* The AI at work (js/builder.js): its step, its words as they come with a blinking caret, the files it writes. The conversation follows the words. */
 .mv-live { display: flex; flex-direction: column; gap: var(--mat-space-3); min-width: 0; scroll-margin-top: var(--mat-space-12); }
-.mv-live__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2) var(--mat-space-3); }
+.mv-live__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2) var(--mat-space-3); width: fit-content; max-width: 100%; padding: var(--mat-space-2) var(--mat-space-3); border-radius: var(--mat-radius-pill); background: var(--mat-surface-2); box-shadow: inset 0 0 0 1px var(--mat-border); }
 .mv-live__summary { margin: 0; }
-.mv-live__text { max-height: 22rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mv-live__text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mv-live__text--streaming::after { content: ""; display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: text-bottom; background: var(--mat-accent); animation: mv-caret 1s steps(1) infinite; }
+@keyframes mv-caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .mv-live__text--streaming::after, .mv-chat__jump { animation: none; } }
 .mv-live__files { display: flex; flex-direction: column; gap: var(--mat-space-1); max-height: 16rem; margin: 0; padding: 0; overflow: auto; list-style: none; font-size: var(--mat-fs-sm); }
 .mv-live__file { display: flex; justify-content: space-between; gap: var(--mat-space-3); padding: var(--mat-space-1) var(--mat-space-2); border-radius: var(--mat-radius-sm); background: var(--mat-surface-2); }
 .mv-live__file > .mat-mono { min-width: 0; overflow-wrap: anywhere; }
 .mv-live__file.is-writing { background: var(--mat-accent-soft); }
 
-/* A version and its checklist. */
-.mv-version { display: flex; flex-direction: column; gap: var(--mat-space-3); min-width: 0; }
-.mv-version .mv-cellgroup { justify-content: flex-start; }
+/* A version: a card (the conversation, Versions) with its head, its summary, its checklist folded into one line while all is well, and its actions. The version in
+   use has a ring of the accent's tint. */
+.mv-version { display: flex; flex-direction: column; gap: var(--mat-space-3); min-width: 0; padding: var(--mat-space-4); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); background: var(--mat-surface); }
+.mv-version.is-current { box-shadow: inset 0 0 0 2px var(--mat-accent-soft-strong); }
+.mat-card .mv-version { padding: 0; border: 0; box-shadow: none; }
+.mv-version__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-2); }
+.mv-version__head > .mat-icon { color: var(--mat-accent-text); }
+.mv-version__when { margin-left: auto; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
 .mv-version__facts { margin: 0; }
 .mv-version__summary { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The buttons of a version: they wrap, and in a row of cards they sit at the bottom of each. */
+.mv-version__actions { flex-wrap: wrap; gap: var(--mat-space-1) var(--mat-space-2); margin-top: auto; }
+.mv-checks-fold > summary { gap: var(--mat-space-2); min-height: var(--mat-control-h-sm); color: var(--mat-text); font-size: var(--mat-fs-sm); font-weight: 600; }
+.mv-checks-fold > summary > .mat-accordion__chev { margin-left: var(--mat-space-1); }
+.mv-checks-fold--ok > summary > .mat-icon:first-child { color: var(--mat-success); }
+.mv-checks-fold--warning > summary > .mat-icon:first-child { color: var(--mat-warning); }
+.mv-checks-fold--failed > summary > .mat-icon:first-child { color: var(--mat-danger); }
+.mv-checks-fold > .mv-checks { padding: var(--mat-space-1) 0 var(--mat-space-1) var(--mat-space-6); }
 .mv-checks { display: flex; flex-direction: column; gap: var(--mat-space-1); margin: 0; padding: 0; list-style: none; font-size: var(--mat-fs-sm); }
 .mv-checks__item { display: flex; align-items: flex-start; gap: var(--mat-space-2); }
 .mv-checks__item > .mat-icon { flex: none; margin-top: 2px; color: var(--mat-text-muted); }
@@ -435,9 +584,6 @@ a.mv-stat { display: flex; }
 @media (max-width: 760px) {
   .mv-files { grid-template-columns: minmax(0, 1fr); }
   .mv-files__list { max-height: 16rem; }
-  .mv-chat__item--me { padding-left: 0; }
-  .mv-chat__item--ai { padding-right: 0; }
-  .mv-builder-last { max-width: 26ch; }
 }
 
 /* The templates of a new app: a tile each, the chosen one tinted. */
@@ -511,3 +657,56 @@ a.mv-stat { display: flex; }
 .mv-logmsg { overflow-wrap: anywhere; min-width: 14rem; }
 .mv-mono-sm { font-family: var(--mat-mono); font-size: var(--mat-fs-sm); }
 .mv-logentry { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---- People (Pages/People, Pages/Users): the head of a person or group, group tiles, chips in a cell, add forms ----
+   A person and a group have the head of an app (mv-apphero) with an avatar or a group tile in place of the icon; a group is a tile of the accent with the
+   icon layers, so it never looks like a person. An avatar takes one of the twelve hues of the app icons (mv-hue-N), the same name always the same colour.
+   Groups and apps in a cell are tags that wrap; a list in a card has the rows of the toolkit edge to edge (mv-cardlist); the forms that add people or groups
+   are a picker with its button beside it. */
+.mv-personhero > .mat-avatar--xl, .mv-personhero > .mv-grouptile--xl { align-self: start; }
+.mv-grouptile { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: var(--mat-radius); background: var(--mat-accent-soft-strong); color: var(--mat-accent-text); font-size: 1.15rem; }
+.mv-grouptile--sm { width: 28px; height: 28px; border-radius: var(--mat-radius-sm); font-size: .9rem; }
+.mv-grouptile--xl { width: 88px; height: 88px; border-radius: var(--mat-radius-xl); font-size: 2.4rem; }
+@media (max-width: 600px) {
+  .mv-personhero > .mat-avatar--xl, .mv-personhero > .mv-grouptile--xl { width: 56px; height: 56px; font-size: var(--mat-fs-lg); }
+  .mv-personhero > .mv-grouptile--xl { border-radius: var(--mat-radius-lg); font-size: 1.5rem; }
+}
+/* "+3" at the end of a row of avatars: quieter than a person. */
+.mat-avatar.mv-avatar-more { background: var(--mat-surface-3); color: var(--mat-text-muted); }
+.mv-people-members { display: inline-flex; align-items: center; gap: var(--mat-space-2); min-width: 0; }
+/* The groups of a person and the apps of a group: tags that wrap in their cell and, in the card of a phone, stand at its right end like every value. */
+.mv-people-chips { flex-wrap: wrap; gap: var(--mat-space-1); min-width: 0; }
+a.mv-taglink { background: var(--mat-accent-soft); color: var(--mat-accent-text); text-decoration: none; transition: background-color var(--mat-dur-fast) var(--mat-ease); }
+a.mv-taglink:hover { background: var(--mat-accent-soft-strong); text-decoration: none; }
+.mv-people-states { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--mat-space-1); }
+/* The groups of a person in the head of their page: links in the words of the line, a little stronger than the muted text around them. */
+.mv-people-links { min-width: 0; }
+.mv-people-links > a { color: var(--mat-text); font-weight: 560; }
+@media (max-width: 720px) { .mat-table td .mv-people-chips { justify-content: flex-end; } }
+/* A list in a flush card: the rows reach its edges and start where the head starts; the card draws the border. */
+.mv-cardlist { --mat-item-pad: var(--mat-card-pad, var(--mat-space-6)); border-block: 0; background: transparent; }
+@media (max-width: 600px) { .mv-cardlist { --mat-item-pad: var(--mat-card-pad, var(--mat-space-5)); } }
+.mat-card--flush > .mat-card__body > .mv-people-intro { margin: 0; padding: var(--mat-space-4) var(--mat-card-pad, var(--mat-space-6)) 0; }
+.mat-card--flush > .mat-card__body > .mv-people-intro + .mat-table-wrap { margin-top: var(--mat-space-3); border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+@media (max-width: 600px) { .mat-card--flush > .mat-card__body > .mv-people-intro { padding-inline: var(--mat-card-pad, var(--mat-space-5)); } }
+/* An empty part inside a card: quieter than the empty state of a list. */
+.mat-empty.mv-empty-sm { padding: var(--mat-space-6) var(--mat-space-4); }
+.mat-empty.mv-empty-sm .mat-empty__icon { width: 48px; height: 48px; font-size: 1.35rem; }
+/* The form that adds groups or people: the picker and its button in one row, the button under it on a phone. */
+.mv-people-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--mat-gap); }
+.mv-people-add > .mat-field { margin: 0; min-width: 0; }
+@media (max-width: 480px) {
+  .mv-people-add { grid-template-columns: minmax(0, 1fr); }
+  .mv-people-add > .mat-btn { width: 100%; justify-content: center; }
+}
+/* A right that comes with the role: ticked, and nothing to untick. */
+.mv-check-fixed { cursor: default; }
+.mv-check-fixed > .mat-icon { width: 18px; height: 18px; margin-top: 2px; color: var(--mat-accent-text); }
+/* A quota: its field with the unit, and No limit on the same line; the usage under it as a meter. */
+.mv-quota-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2) var(--mat-space-4); }
+.mv-quota-row > .mat-input-group { flex: 1 1 14rem; min-width: 0; }
+.mv-quota-row > .mat-input-group > .mat-input { min-width: 0; }
+.mv-quota-usage { display: flex; flex-direction: column; gap: var(--mat-space-1); margin-top: var(--mat-space-1); }
+/* A note with its button (the address not confirmed): the button under the text, so the text keeps the width on a phone. */
+.mv-alert-text { margin: 0; }
+.mv-alert-action { margin-top: var(--mat-space-2); }
