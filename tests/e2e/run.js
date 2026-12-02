@@ -2211,7 +2211,6 @@ async function backupTasks(signedIn, modes) {
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expectTrue(wide <= 1, `${what} scrolls sideways by ${wide}px`);
   };
-  for (const [mode, options] of modes) {
   // A throwaway task by hand, so the page of a task and its tabs are looked at on every stack (removed again at the end).
   const look = 'E2E look';
   const setup = await signedIn(modes[0][1]);
@@ -2228,6 +2227,7 @@ async function backupTasks(signedIn, modes) {
     await Promise.all([p.waitForURL(u => u.pathname === '/Backups'), p.click('[data-wizard-submit]')]);
     expectEqual(await p.locator(`[data-plans] [data-plan="${look}"]`).count(), 1, 'the task is there');
   });
+  for (const [mode, options] of modes) {
     const { ctx, page } = await signedIn(options);
     let taskHref = null;
     await check(`backups (${mode}): the strip on top and a card per task with its state, times, schedule, target and size`, async () => {
