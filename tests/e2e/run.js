@@ -4296,7 +4296,7 @@ async function homeAppMenus(page, signedIn) {
     await bar().filter({ hasText: 'View' }).click();
     expectTrue(await barMenu.isVisible(), 'View opens under its name');
     expectEqual(await barMenu.locator('[aria-checked="true"]').innerText(), 'General', 'View checks General');
-    expectEqual(await barMenu.locator('[role=menuitemcheckbox]').count(), 7, 'the seven parts of the settings (General, Address, Engines, Nodes, Store, Updates, System)');
+    expectEqual(await barMenu.locator('[role=menuitemcheckbox]').count(), 8, 'the eight parts of the settings (General, Address, Engines, Nodes, Store, Updates, System, Logs)');
     await barMenu.locator('.os-menu__item', { hasText: 'Address' }).click();
     await page.waitForFunction(() => location.hash === '#/Settings/Address');
     await page.waitForFunction(() => [...document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]')].map(b => b.textContent).join() === 'Settings,View,Help', null, { timeout: 15000 });
