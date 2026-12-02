@@ -31,7 +31,7 @@
 
     <tab-bar model="Model.Tabs" label="Backups" />
 
-    <div class="mat-stats mv-bk-stats" aria-label="Backups at a glance" data-bk-overview>
+    <div class="mat-stats mv-bk-stats" role="group" aria-label="Backups at a glance" data-bk-overview>
         <div class="mat-stat @(o.TotalApps > 0 && unprotected == 0 ? "mat-stat--success" : unprotected > 0 ? "mat-stat--warning" : "")" data-bk-stat="protected">
             <icon name="shield" class="mat-stat__icon" />
             <span class="mat-stat__label">Protected apps</span>
@@ -71,7 +71,7 @@
             <div class="mat-empty__title">No backup task yet</div>
             @if (Model.QuickTarget is { } quick)
             {
-                <p>Back up all apps every night to @quick.Name, keeping daily versions for 7 days, weekly ones for 4 weeks and monthly ones for 6 months. Or make a task of your own.</p>
+                <p>Back up all apps every night to @quick.Name, keeping daily versions for 7 days and weekly ones for 4 weeks. Or make a task of your own.</p>
                 <form method="post" asp-page-handler="Nightly" novalidate class="mat-btn-row">
                     <input type="hidden" name="zone" data-time-zone />
                     <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Back up all apps every night</span></button>

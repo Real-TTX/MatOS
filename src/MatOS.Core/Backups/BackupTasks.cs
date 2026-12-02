@@ -72,19 +72,11 @@ public static class BackupTasks
     public static string SubjectKey(BackupItem item) => item.IsVolume ? "volume:" + item.Volume : "app:" + item.AppSlug;
 
     /// <summary>
-    /// Whether a backup was made by a plan: MatDock names the plan of each backup; MatOS's own runner does not, so one of its scheduled backups belongs to each
-    /// of its own plans that holds the app.
+    /// Whether a backup was made by a plan: the backup names its plan (MatDock's <c>scheduleName</c>; MatOS's own runner writes it into the note,
+    /// <see cref="LocalBackupProvider.PlanOfNote"/>) and comes from the plan's engine. A backup of a plan that was deleted belongs to none.
     /// </summary>
     public static bool Belongs(BackupPlan plan, BackupItem item)
-    {
-        if (item.PlanName is { } name)
-        {
-            return string.Equals(name, plan.Name, StringComparison.Ordinal) && item.Engine == plan.Engine;
-        }
-
-        return plan.Engine == "local" && item.Engine == "local" && item.Kind == BackupKind.Scheduled && !item.IsVolume
-               && (plan.What.AllApps || plan.What.Apps.Contains(item.AppSlug, StringComparer.Ordinal));
-    }
+        => item.PlanName is { } name && string.Equals(name, plan.Name, StringComparison.Ordinal) && item.Engine == plan.Engine;
 
     /// <summary>The backups of a plan, newest first.</summary>
     public static List<BackupItem> Of(BackupPlan plan, IEnumerable<BackupItem> all)
@@ -94,20 +86,26 @@ public static class BackupTasks
     public static List<BackupItem> Unplanned(IEnumerable<BackupItem> all, IReadOnlyCollection<BackupPlan> plans)
         => all.Where(i => !plans.Any(p => Belongs(p, i))).OrderByDescending(i => i.CreatedUtc).ToList();
 
-    /// <summary>The runs of a task, newest first: backups that follow each other within <paramref name="gap"/> are one run.</summary>
+    /// <summary>
+    /// The runs of a task, newest first: backups that follow each other within <paramref name="gap"/> are one run, until an app or a volume comes a second
+    /// time (a run backs each up once: Back up now soon after the night, or an expression that runs often, is a run of its own).
+    /// </summary>
     public static List<BackupRunGroup> Runs(IEnumerable<BackupItem> items, TimeSpan gap)
     {
         var runs = new List<BackupRunGroup>();
         var current = new List<BackupItem>();
+        var subjects = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in items.OrderBy(i => i.CreatedUtc).ThenBy(i => i.Id, StringComparer.Ordinal))
         {
-            if (current.Count > 0 && item.CreatedUtc - current[^1].CreatedUtc > gap)
+            if (current.Count > 0 && (item.CreatedUtc - current[^1].CreatedUtc > gap || subjects.Contains(SubjectKey(item))))
             {
                 runs.Add(Group(current));
                 current = [];
+                subjects.Clear();
             }
 
             current.Add(item);
+            subjects.Add(SubjectKey(item));
         }
 
         if (current.Count > 0)
@@ -168,7 +166,8 @@ public static class BackupTasks
 
     /// <summary>
     /// How far a running plan is. The engine does not say: the backups of the newest run that are done count, out of what the plan backs up, and the one being
-    /// made names what is copied now. Null when the plan does not run.
+    /// made names what is copied now. The engine marks the last run when it ends, so a run that started after that mark is this one; a run before it is done
+    /// (0 so far). Null when the plan does not run.
     /// </summary>
     public static TaskProgress? ProgressOf(BackupPlan plan, IReadOnlyList<BackupRunGroup> runs, int installedApps, DateTime nowUtc)
     {
@@ -179,9 +178,9 @@ public static class BackupTasks
         }
 
         var total = Expected(plan, installedApps);
-        var current = newest is not null && (newest.Running || nowUtc - newest.EndedUtc < GapFor(plan.When)) && (plan.LastRun is null || newest.EndedUtc >= plan.LastRun.AtUtc)
-            ? newest
-            : null;
+        var current = newest is null ? null
+            : plan.LastRun is { } last ? (newest.StartedUtc > last.AtUtc ? newest : null)
+            : newest.Running || nowUtc - newest.EndedUtc < GapFor(plan.When) ? newest : null;
         var done = current?.Items.Count(i => i.Status != BackupStatus.Running) ?? 0;
         var now = current?.Items.FirstOrDefault(i => i.Status == BackupStatus.Running)?.Subject;
         return new TaskProgress(Math.Min(done, total), total, now);

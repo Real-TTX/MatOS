@@ -1,7 +1,8 @@
 /* MatOS: the backups (Pages/Backups, css/backups.css; docs/ARCHITECTURE.md "Backup tasks"). Plain JavaScript, no build step, no inline style in the markup.
    - The chart of a task's runs: each bar says its height in data-value (percent); this gives it as --mv-bk-h.
    - The wizard of a task: the summary of its last step ([data-bk-sum="what|where|when|keep"]) follows the fields of the steps before, with the words the
-     choices carry (data-bk-label) and the same phrases as the server (BackupPlan.cs: PlanWhen.Describe, PlanKeep.Describe). */
+     choices carry (data-bk-label) and the same phrases as the server (BackupPlan.cs: PlanWhen.Describe, PlanKeep.Describe); a link of the summary of
+     errors shows the step of its field. */
 (function () {
   'use strict';
 
@@ -78,6 +79,17 @@
     set('when', when());
     set('keep', keep());
   }
+
+  // A link of the summary of errors names a field that may be in a step that is hidden: that step is shown first (in the capture phase, before the
+  // toolkit moves the focus to the field).
+  document.addEventListener('click', function (e) {
+    var link = e.target.closest ? e.target.closest('[data-validation-summary] a[href^="#"]') : null;
+    var field = link && document.getElementById(link.getAttribute('href').slice(1));
+    var step = field && field.closest('.mat-wizard__step');
+    if (!step || !window.MatUi || !window.MatUi.wizard) { return; }
+    var steps = $$('.mat-wizard__step', form);
+    window.MatUi.wizard.go(form, steps.indexOf(step) + 1);
+  }, true);
 
   form.addEventListener('change', update);
   form.addEventListener('input', update);

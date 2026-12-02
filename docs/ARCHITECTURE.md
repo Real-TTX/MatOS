@@ -571,15 +571,16 @@ nothing of it but what MatDock lists.
 The owner's words: *the Backup app more like Synology (Hyper Backup) and prettier, more modern*. The pages show the plans as **tasks**; the model stays the plan
 above, nothing new is stored. `Core/Backups/BackupTasks.cs` (pure, `BackupTaskTests`) reads the lists the engines give:
 
-- **A task** is a plan with the backups it made (`Belongs`: MatDock names the plan of each backup, `scheduleName`; MatOS's own runner does not, so a scheduled
-  backup of its own belongs to each of its own plans that holds the app). The backups no plan made (by hand, before an update, of a deleted plan) are one more
-  task, *Backups by hand* (`BackupTasks.OtherId` = `other`).
+- **A task** is a plan with the backups it made (`Belongs`: a backup names its plan and comes from the plan's engine; MatDock names it, `scheduleName`, and
+  MatOS's own runner writes it into the note, `Plan '<name>'` or `Schedule '<name>'` of an older MatOS, read by `LocalBackupProvider.PlanOfNote`). The backups
+  no plan made (by hand, before an update, of a deleted plan) are one more task, *Backups by hand* (`BackupTasks.OtherId` = `other`); a new plan takes on none.
 - **A run** (`Runs`): MatDock keeps one backup per app and per volume, not the run, so backups that follow each other within a gap are one run (`GapFor`: three
-  hours for a plan of days, weeks or months; 20 minutes for an expression of its own; each backup by hand is its own). Its key is the id of its first backup.
+  hours for a plan of days, weeks or months; 20 minutes for an expression of its own; each backup by hand is its own), until an app or a volume comes a second
+  time (*Back up now* soon after the night is a run of its own). Its key is the id of its first backup.
 - **The state** in one word (`StateOf`): *Running* (MatDock says so, or a backup of it is being made), else how the last run ended (MatDock's `lastRunOk`, else
   the newest run), else *Never run*. *Paused* is a pill of its own.
 - **Progress** (`ProgressOf`): MatDock reports no percent, so a running task counts the finished backups of its newest run out of what it backs up (all apps:
-  the apps installed now) and names the one being made; without that, the meter is indeterminate.
+  the apps installed now) and names the one being made. MatDock sets `lastRunAt` when a run ends, so only a run that started after it is the one going on now.
 - **The strip on top** (`Overview`): the apps a task backs up by itself (on, not by hand only) of all apps, the last backup that worked, what needs attention
   (tasks whose last run failed, apps whose newest backup by hand failed), and the space the backups that worked take.
 
@@ -602,7 +603,8 @@ The pages (`Support/BackupBoard` loads it once per request, the engines one at a
   on the last N. An edited task opens on its summary. `?app=<slug>` starts a task for that app (the tab Backups of an app offers it).
 - **`/Backups/Restore`**: four steps, one page each (FORM-26 server-driven): **the task → the version (a run) → what (an app or a volume of it) → how** (to its
   place, or as a copy into new volumes), then a job with its live log. A link with `id` (a backup) starts on the last step; Back goes through the steps.
-- **The tab Backups of an app**: the tasks that hold it (or *Create a task for it*), then its versions with *Restore*.
+- **The tab Backups of an app**: the tasks that hold it, a warning and *Create a task for it* unless one of them backs it up by itself (the rule of the strip),
+  then its versions with *Restore*. A network share is not offered in the wizard (it is named as left out) and the server drops one that is posted.
 - **Not offered by MatDock** (docs/ENGINES.md "Not offered yet"), so the pages say so rather than pretend: an integrity check of a stored version on demand
   (the Settings tab explains that a restore reads the archive before it overwrites anything, and that a copy tries a version without touching the app), and
   looking at single files inside a version (restore it as a copy and open the copy under Files).

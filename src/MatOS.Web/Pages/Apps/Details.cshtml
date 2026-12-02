@@ -284,7 +284,8 @@
                     <icon name="shield" />
                     <h2 class="mat-card__title" id="app-tasks-title">Backup tasks</h2>
                 </div>
-                @if (Model.ProtectedBy.Count == 0)
+                @* The same rule as the strip of /Backups: a task protects the app when it is on and runs by itself (not by hand only). *@
+                @if (!Model.ProtectedBy.Any(p => p.Enabled && p.When.Repeat != MatOS.Core.Backups.PlanRepeat.Manual))
                 {
                     <div class="mat-card__body mat-stack">
                         <div class="mat-alert mat-alert--warning">
@@ -294,7 +295,7 @@
                         <p><a class="mat-btn mat-btn--primary mat-btn--sm" href="/Backups/Plan?app=@Uri.EscapeDataString(app.Slug)"><icon name="plus" /><span>Create a task for @app.Name</span></a></p>
                     </div>
                 }
-                else
+                @if (Model.ProtectedBy.Count > 0)
                 {
                     <ul class="mat-itemlist mat-itemlist--lines-inset">
                         @foreach (var plan in Model.ProtectedBy)

@@ -19,22 +19,70 @@ public class BackupTaskTests
         PlanRepeat repeat = PlanRepeat.Daily, string engine = "matdock")
         => new($"{engine}:{name}", engine, name, what ?? PlanWhat.Everything, new PlanWhen(repeat), PlanKeep.Tiers, null, true, enabled, true, last, null, running);
 
+    private static BackupItem Local(long id, string slug, string? note, BackupKind kind = BackupKind.Scheduled)
+        => LocalBackupProvider.ToItem(new Backup
+        {
+            Id = id, AppSlug = slug, AppName = slug, CatalogId = slug, Kind = kind, Status = BackupStatus.Succeeded, CreateDate = Night, SizeBytes = 10, Note = note,
+        });
+
     [Fact]
-    public void A_backup_belongs_to_the_plan_the_engine_names_and_MatOS_s_own_ones_to_its_plans_of_that_app()
+    public void A_backup_belongs_to_the_plan_it_names_of_the_same_engine()
     {
         var plan = Plan();
         Assert.True(BackupTasks.Belongs(plan, Item("1", "matdo", Night)));
         Assert.False(BackupTasks.Belongs(plan, Item("2", "matdo", Night, plan: "Weekly")));
         Assert.False(BackupTasks.Belongs(plan, Item("3", "matdo", Night, plan: null, kind: BackupKind.Manual)));
-
-        // MatOS's own runner does not name the plan: a scheduled backup of an app it holds is its.
-        var own = Plan("Own", new PlanWhat(false, ["matdo"], []), engine: "local");
-        Assert.True(BackupTasks.Belongs(own, Item("4", "matdo", Night, plan: null, engine: "local")));
-        Assert.False(BackupTasks.Belongs(own, Item("5", "matdrive", Night, plan: null, engine: "local")));
-        Assert.False(BackupTasks.Belongs(own, Item("6", "matdo", Night, plan: null, engine: "local", kind: BackupKind.Manual)));
+        Assert.False(BackupTasks.Belongs(plan, Item("4", "matdo", Night, engine: "local")));
 
         var all = new[] { Item("1", "matdo", Night), Item("3", "matdo", Night, plan: null, kind: BackupKind.Manual), Item("7", "matdo", Night, plan: "Gone") };
         Assert.Equal(["matdock:3", "matdock:7"], BackupTasks.Unplanned(all, [plan]).Select(i => i.Id).OrderBy(i => i));
+    }
+
+    [Fact]
+    public void MatOS_s_own_backups_name_their_plan_in_the_note_so_two_plans_of_one_app_and_a_deleted_plan_keep_theirs()
+    {
+        Assert.Equal("Nightly", LocalBackupProvider.PlanOfNote("Plan 'Nightly'"));
+        Assert.Equal("Old one", LocalBackupProvider.PlanOfNote("Schedule 'Old one'"));
+        Assert.Null(LocalBackupProvider.PlanOfNote("Before the update to 1.2"));
+        Assert.Null(LocalBackupProvider.PlanOfNote("Plan ''"));
+        Assert.Null(LocalBackupProvider.PlanOfNote(null));
+
+        var nightly = Plan("Nightly", new PlanWhat(false, ["matdo"], []), engine: "local");
+        var weekly = Plan("Weekly", new PlanWhat(true, [], []), engine: "local");
+        var mine = Local(1, "matdo", "Plan 'Nightly'");
+        var theirs = Local(2, "matdo", "Plan 'Weekly'");
+        var older = Local(3, "matdo", "Schedule 'Gone'");
+        var byHand = Local(4, "matdo", "Plan 'Nightly'", BackupKind.Manual);
+
+        Assert.Equal("Nightly", mine.PlanName);
+        Assert.Null(byHand.PlanName);
+        Assert.True(BackupTasks.Belongs(nightly, mine));
+        Assert.False(BackupTasks.Belongs(weekly, mine));
+        Assert.True(BackupTasks.Belongs(weekly, theirs));
+        Assert.False(BackupTasks.Belongs(nightly, theirs));
+
+        // A new plan of all apps takes on nothing of before: the backups of the deleted plan and by hand are nobody's.
+        var fresh = Plan("Fresh", PlanWhat.Everything, engine: "local");
+        Assert.Empty(BackupTasks.Of(fresh, [mine, theirs, older, byHand]));
+        Assert.Equal(TaskState.NeverRun, BackupTasks.StateOf(fresh, BackupTasks.Runs(BackupTasks.Of(fresh, [mine, theirs, older]), BackupTasks.DefaultGap)));
+        Assert.Equal(["local:3", "local:4"], BackupTasks.Unplanned([mine, theirs, older, byHand], [nightly, weekly, fresh]).Select(i => i.Id).OrderBy(i => i));
+    }
+
+    [Fact]
+    public void An_app_backed_up_twice_close_together_is_two_runs()
+    {
+        // Back up now an hour after the night: within the gap, but the app comes a second time.
+        var runs = BackupTasks.Runs(
+        [
+            Item("1", "matdo", Night),
+            Item("2", "matdrive", Night.AddMinutes(10)),
+            Item("3", "matdo", Night.AddHours(1)),
+            Item("4", "matdrive", Night.AddHours(1).AddMinutes(10)),
+        ], BackupTasks.GapFor(PlanWhen.Nightly()));
+
+        Assert.Equal(2, runs.Count);
+        Assert.Equal(["matdock:3", "matdock:4"], runs[0].Items.Select(i => i.Id));
+        Assert.Equal(["matdock:1", "matdock:2"], runs[1].Items.Select(i => i.Id));
     }
 
     [Fact]
@@ -124,6 +172,13 @@ public class BackupTaskTests
 
         Assert.Null(BackupTasks.ProgressOf(Plan(), yesterday, 3, Night));
         Assert.Null(new TaskProgress(0, 0, null).Percent);
+
+        // The engine marks a run when it ends: a run that ended before the mark is done, the new one has made nothing yet; one after the mark is this one.
+        var done = BackupTasks.Runs([Item("1", "matdo", Night), Item("2", "matdrive", Night.AddMinutes(5))], BackupTasks.DefaultGap);
+        var started = Plan(what: new PlanWhat(false, ["matdo", "matdrive"], []), running: true, last: new PlanRun(Night.AddMinutes(6), true, 2000, null));
+        Assert.Equal(new TaskProgress(0, 2, null), BackupTasks.ProgressOf(started, done, 7, Night.AddMinutes(8)));
+        var next = BackupTasks.Runs([Item("1", "matdo", Night), Item("2", "matdrive", Night.AddMinutes(5)), Item("3", "matdo", Night.AddMinutes(9))], BackupTasks.DefaultGap);
+        Assert.Equal(new TaskProgress(1, 2, null), BackupTasks.ProgressOf(started, next, 7, Night.AddMinutes(10)));
     }
 
     [Fact]

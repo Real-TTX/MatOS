@@ -124,7 +124,7 @@
                 <dl class="mat-kv mv-bk-summary">
                     <dt>Of</dt><dd>@(backup.IsVolume ? $"the volume {backup.Volume}" : backup.AppName)</dd>
                     <dt>Version</dt><dd>@Format.DateTimeLocal(backup.CreatedUtc) <span class="mat-muted">· @Format.Ago(backup.CreatedUtc)</span></dd>
-                    <dt>Made by</dt><dd>@(backup.PlanName is { } plan ? $"the task {plan}" : backup.Kind == BackupKind.PreUpdate ? "MatOS, before an update" : "By hand") @backup.Note</dd>
+                    <dt>Made by</dt><dd>@(backup.PlanName is { } plan ? $"the task {plan}" : backup.Kind == BackupKind.PreUpdate ? "MatOS, before an update" : "By hand")@(string.IsNullOrEmpty(backup.Note) ? "" : " · " + backup.Note)</dd>
                     <dt>Kept at</dt><dd>@(backup.TargetName ?? "this machine")</dd>
                     <dt>Content</dt><dd>@(backup.IsVolume ? "1 volume" : $"{backup.VolumeCount} volume{(backup.VolumeCount == 1 ? "" : "s")}, the compose file and the settings"), @Format.Size(backup.SizeBytes)</dd>
                     @if (!backup.IsVolume)
@@ -188,7 +188,7 @@
                     }
 
                     <div class="mat-btn-row mat-wizard__actions">
-                        <button type="submit" class="mat-btn mat-btn--danger" data-confirm="Restore @backup.Subject from the backup of @Format.DateTimeLocal(backup.CreatedUtc)?" data-confirm-ok="Restore"><icon name="restore" /><span>Restore</span></button>
+                        <button type="submit" class="mat-btn mat-btn--primary" data-restore-go data-confirm="Restore @backup.Subject from the backup of @Format.DateTimeLocal(backup.CreatedUtc)?" data-confirm-ok="Restore" data-confirm-danger><icon name="restore" /><span>Restore</span></button>
                         <a href="@Model.BackLink" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
                         <span class="mat-btn-row__spacer"></span>
                         <a href="@(task?.Href ?? "/Backups")" class="mat-btn mat-btn--ghost mat-btn--end">Cancel</a>

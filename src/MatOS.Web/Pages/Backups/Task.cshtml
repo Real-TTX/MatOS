@@ -208,7 +208,7 @@
                     <div class="mat-card__body">
                         <dl class="mat-kv">
                             <dt>Target</dt><dd>@task.Where</dd>
-                            <dt>Kept by</dt><dd>@(plan?.Engine == "local" || task.Items.All(i => i.Engine == "local") ? "MatOS itself" : "The backup engine")</dd>
+                            <dt>Kept by</dt><dd>@((plan is not null ? plan.Engine == "local" : task.Items.All(i => i.Engine == "local")) ? "MatOS itself" : "The backup engine")</dd>
                         </dl>
                     </div>
                 </section>
@@ -324,7 +324,7 @@
             break;
 
         default:
-            <div class="mat-stats mv-bk-stats" aria-label="@task.Name at a glance">
+            <div class="mat-stats mv-bk-stats" role="group" aria-label="@task.Name at a glance">
                 <div class="mat-stat @(task.State == TaskState.Failed ? "mat-stat--danger" : task.State == TaskState.Succeeded ? "mat-stat--success" : "mat-stat--info")">
                     <icon name="@task.Icon" class="mat-stat__icon" />
                     <span class="mat-stat__label">Last run</span>

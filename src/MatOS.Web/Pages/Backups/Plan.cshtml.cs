@@ -222,7 +222,7 @@ public class PlanModel : PageModel
 
         var all = Input.What != "chosen";
         var what = new PlanWhat(all, all ? [] : Input.Apps.Where(a => !string.IsNullOrWhiteSpace(a)).Distinct().ToList(),
-            Input.Volumes.Where(VolumePaths.IsVolumeName).Distinct().ToList());
+            Input.Volumes.Where(VolumePaths.IsVolumeName).Where(v => !Volumes.Any(x => x.Name == v && IsShare(x))).Distinct().ToList());
         if (all)
         {
             what = what with { Volumes = [] };
@@ -297,4 +297,13 @@ public class PlanModel : PageModel
     };
 
     private static string Value(long? id) => id?.ToString(CultureInfo.InvariantCulture) ?? "0";
+
+    /// <summary>A volume on a network share: its data is kept elsewhere, the engine leaves it out of a backup, so a task does not offer it.</summary>
+    public static bool IsShare(VolumeView volume) => volume.Kind is VolumeKind.Smb or VolumeKind.Nfs;
+
+    /// <summary>
+    /// The mark of a field the server found wrong (<c>is-invalid</c>), so the toolkit's wizard opens on the step that holds it (it looks for the mark), and
+    /// its message is seen; empty when the field is right.
+    /// </summary>
+    public string Invalid(string key) => ModelState.TryGetValue(key, out var entry) && entry.Errors.Count > 0 ? "is-invalid" : string.Empty;
 }

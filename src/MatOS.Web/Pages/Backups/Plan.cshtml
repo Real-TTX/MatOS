@@ -43,14 +43,14 @@
     <partial name="_ValidationSummary" />
 
     @* ------------------------------------------------------------ 1 What *@
-    <section class="mat-wizard__step" data-label="What" aria-labelledby="step-what" data-step="what">
+    <section class="mat-wizard__step" data-label="What" aria-labelledby="step-what">
         <h2 class="mat-wizard__title" id="step-what"><icon name="layers" /><span>What to back up</span></h2>
         <p class="mat-wizard__text">A backup of an app holds all its volumes (its data), its compose file and its settings, so it can be put back whole, even after the app was removed.</p>
-        <fieldset class="mat-field mat-fieldset">
+        <fieldset class="mat-field mat-fieldset @Model.Invalid("Input.What")">
             <legend class="mat-legend">Back up</legend>
             <div class="mat-choices">
                 <label class="mat-choice">
-                    <input type="radio" name="Input.What" value="all" checked="@(input.What != "chosen")" />
+                    <input type="radio" id="Input_What" name="Input.What" value="all" checked="@(input.What != "chosen")" />
                     <span class="mat-choice__text"><strong>All apps</strong><small>Every app, also the ones you install later.</small></span>
                 </label>
                 <label class="mat-choice">
@@ -84,29 +84,35 @@
 
             @if (Model.Volumes.Count > 0)
             {
+                @* A network share keeps its data elsewhere and is left out by the engine: it is named, never offered as a box (the toolkit's dependent fields
+                   would enable a disabled one again), and the server drops it (PlanModel.ToPlanInput). *@
+                var shares = Model.Volumes.Where(PlanModel.IsShare).ToList();
                 <fieldset class="mat-field mat-fieldset">
                     <legend class="mat-legend">Volumes</legend>
                     <div class="mat-checks">
-                        @foreach (var volume in Model.Volumes)
+                        @foreach (var volume in Model.Volumes.Where(v => !PlanModel.IsShare(v)))
                         {
-                            var elsewhere = volume.Kind is MatOS.Core.Volumes.VolumeKind.Smb or MatOS.Core.Volumes.VolumeKind.Nfs;
                             <label class="mat-check">
-                                <input type="checkbox" name="Input.Volumes" value="@volume.Name" checked="@input.Volumes.Contains(volume.Name)" disabled="@(elsewhere && !input.Volumes.Contains(volume.Name))" data-bk-label="@volume.Name" />
+                                <input type="checkbox" name="Input.Volumes" value="@volume.Name" checked="@input.Volumes.Contains(volume.Name)" data-bk-label="@volume.Name" />
                                 <span class="mat-check__text">
                                     <span class="mat-mono">@volume.Name</span>
-                                    <span class="mat-muted"> · @(elsewhere ? "a network share: its data is kept elsewhere and left out" : volume.Owner is { } owner ? "of " + owner.Name : volume.Description ?? volume.KindLabel)</span>
+                                    <span class="mat-muted"> · @(volume.Owner is { } owner ? "of " + owner.Name : volume.Description ?? volume.KindLabel)</span>
                                 </span>
                             </label>
                         }
                     </div>
                     <span class="mat-hint">A volume is copied as it is. Back up an app rather than its volumes: the app's backup holds them all and puts the app back whole.</span>
+                    @if (shares.Count > 0)
+                    {
+                        <span class="mat-hint" data-bk-shares>Left out, their data is kept on another machine: @string.Join(", ", shares.Select(s => s.Name)).</span>
+                    }
                 </fieldset>
             }
         </div>
     </section>
 
     @* ------------------------------------------------------------ 2 Where *@
-    <section class="mat-wizard__step" data-label="Where" aria-labelledby="step-where" data-step="where">
+    <section class="mat-wizard__step" data-label="Where" aria-labelledby="step-where">
         <h2 class="mat-wizard__title" id="step-where"><icon name="hard-drive" /><span>Where to keep the backups</span></h2>
         <p class="mat-wizard__text">Another machine keeps your data safe when this one breaks: a NAS, a server or storage in the cloud.</p>
         <fieldset class="mat-field mat-fieldset">
@@ -135,7 +141,7 @@
     </section>
 
     @* ------------------------------------------------------------ 3 When *@
-    <section class="mat-wizard__step" data-label="When" aria-labelledby="step-when" data-step="when">
+    <section class="mat-wizard__step" data-label="When" aria-labelledby="step-when">
         <h2 class="mat-wizard__title" id="step-when"><icon name="calendar" /><span>When to back up</span></h2>
         <p class="mat-wizard__text">At night is best: the apps are quiet and a stop is not noticed.</p>
         <fieldset class="mat-field mat-fieldset">
@@ -162,18 +168,18 @@
                 </select>
                 <span class="mat-error"></span>
             </div>
-            <div class="mat-field" data-show-if="Input.Repeat" data-show-value="Monthly" hidden="@(input.Repeat != PlanRepeat.Monthly)">
+            <div class="mat-field @Model.Invalid("Input.DayOfMonth")" data-show-if="Input.Repeat" data-show-value="Monthly" hidden="@(input.Repeat != PlanRepeat.Monthly)">
                 <label class="mat-label" for="Input_DayOfMonth">On day</label>
                 <input asp-for="Input.DayOfMonth" type="number" min="1" max="28" class="mat-input" data-msg-range="Choose a day from 1 to 28." />
                 <span class="mat-hint">1 to 28: every month has those.</span>
                 <span class="mat-error" asp-validation-for="Input.DayOfMonth"></span>
             </div>
-            <div class="mat-field" data-show-if="Input.Repeat" data-show-value="Daily,Weekly,Monthly" hidden="@(input.Repeat is PlanRepeat.Manual or PlanRepeat.Cron)">
+            <div class="mat-field @Model.Invalid("Input.Time")" data-show-if="Input.Repeat" data-show-value="Daily,Weekly,Monthly" hidden="@(input.Repeat is PlanRepeat.Manual or PlanRepeat.Cron)">
                 <label class="mat-label" for="Input_Time">At</label>
                 <input asp-for="Input.Time" type="time" class="mat-input" required data-msg-required="Please choose a time." />
                 <span class="mat-error" asp-validation-for="Input.Time"></span>
             </div>
-            <div class="mat-field mat-field--full" data-show-if="Input.Repeat" data-show-value="Cron" hidden="@(input.Repeat != PlanRepeat.Cron)">
+            <div class="mat-field mat-field--full @Model.Invalid("Input.Cron")" data-show-if="Input.Repeat" data-show-value="Cron" hidden="@(input.Repeat != PlanRepeat.Cron)">
                 <label class="mat-label" for="Input_Cron">Cron expression</label>
                 <input asp-for="Input.Cron" class="mat-input mat-mono" autocomplete="off" spellcheck="false" placeholder="0 */6 * * *" required data-msg-required="Please enter a cron expression." />
                 <span class="mat-hint">Minute, hour, day of the month, month, day of the week. 0 */6 * * * is every six hours.</span>
@@ -184,7 +190,7 @@
     </section>
 
     @* ------------------------------------------------------------ 4 How long *@
-    <section class="mat-wizard__step" data-label="How long" aria-labelledby="step-keep" data-step="keep">
+    <section class="mat-wizard__step" data-label="How long" aria-labelledby="step-keep">
         <h2 class="mat-wizard__title" id="step-keep"><icon name="archive" /><span>How long to keep versions</span></h2>
         <p class="mat-wizard__text">Each run makes a version per app and per volume. Older versions are thinned out so the newest days are close together and the past still reaches back.</p>
         <fieldset class="mat-field mat-fieldset">
@@ -223,7 +229,7 @@
     </section>
 
     @* ------------------------------------------------------------ 5 Summary *@
-    <section class="mat-wizard__step" data-label="Summary" aria-labelledby="step-sum" data-step="summary">
+    <section class="mat-wizard__step" data-label="Summary" aria-labelledby="step-sum">
         <h2 class="mat-wizard__title" id="step-sum"><icon name="check-circle" /><span>All set?</span></h2>
         <p class="mat-wizard__text">This is the task. Back leads to each step to change it.</p>
         <dl class="mat-kv mv-bk-summary" data-bk-summary>

@@ -136,7 +136,8 @@
 
   // ------------------------------------------------------------------ wizard: steps in one page, the bar above shows where you are
 
-  $$('[data-wizard]').forEach(function (wiz) {
+  // Not the toolkit's wizard (.mat-wizard, MatDesign FORM-26: matui.js runs that one), only the wizard of changes later (Pages/Wizard).
+  $$('[data-wizard]:not(.mat-wizard)').forEach(function (wiz) {
     var panels = $$('[data-step]', wiz);
     var bars = $$('.mat-steps li', wiz);
     var label = $('[data-step-label]', wiz);
