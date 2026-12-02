@@ -779,7 +779,7 @@ and from there through MatDock (apiVersion 11, docs/ENGINES.md "The file manager
 - **The places at the left**: Start, the switch of the views, the person's **favourites** (folders or volumes, kept in this browser, `matos.files.favs`: added by the
   menu of a folder or a volume, removed by their own menu), and the volumes of the view as the toolkit's tree (`mat-tree`: the groups of Apps open and close, the
   volume of where you are is marked). A volume's menu: open, add to favourites, properties (`Volumes/Details`), give to an app (`Volumes/Assign`).
-- **The folder**: **a list** (the toolkit's table; a click on a heading sorts by name, modified, type or size, a second turns it round; folders first) **or icons**
+- **The folder**: **a list** (the toolkit's table; a click on a heading sorts by name, modified, type or size, a second turns it round; folders first; the menu of the toolbar sorts too, in the icons and on a phone where the headings are hidden) **or icons**
   (`mat-gallery`, a picture shows itself), a search below the folder (MatDock's `find`, at most 500). Several are chosen by a click with Ctrl or Shift or by their checks.
 - **On a phone** (and a narrow window) it is one column: the path and the search on lines of their own, the places slide in from the left behind their button and go
   again when one is chosen; the start shows the places one under the other.
@@ -793,7 +793,7 @@ and from there through MatDock (apiVersion 11, docs/ENGINES.md "The file manager
 - **Download** of a file as it is; several, or a folder, as a **zip** that MatDock makes as it streams (nothing is kept on a disk).
 - **New folder, rename, copy and move**: by the menu, the bar, the keys (Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D duplicates) or by **dragging** onto a folder, a volume of the
   tree or a step of the path (Ctrl while dragging copies; to another volume is always a copy). A name that is taken gets a number (`photo (2).jpg`). Within a volume a
-  move and a copy of files are done at once; between volumes, and a copy of a folder, are a **job** (`JobKind.Files`, `FileJobs`): the page says so, follows the job's
+  move and a copy of files are done at once (the dialog *Copy to* names the app of each volume in the view Apps, *MatDrive › data*, so two apps' `data` never look alike); between volumes, and a copy of a folder, are a **job** (`JobKind.Files`, `FileJobs`): the page says so, follows the job's
   log and reads the folder again when it is done; Activity shows it too.
 - **Delete**: in a volume of MatOS that can be written it goes to the **bin** (`FileBin`, the hidden folder `.matos-bin` at the top of the volume: each thing in a folder
   `<time>-<random>~<the folder it came from, base64url>`), which the button *Bin* shows: put back (where it came from, a name that is taken there gets a number, a folder
