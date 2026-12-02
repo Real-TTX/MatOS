@@ -61,7 +61,6 @@ public static class Launcher
             new("Activity", "/Jobs", "activity", "os-ico--activity", activeJobs > 0 ? activeJobs : null, activeJobs == 1 ? "task running" : "tasks running"),
             new("Task Manager", "/Tasks", "bar-chart", "os-ico--tasks"),
             new("Files", "/Files", "folder-open", "os-ico--files"),
-            new("Volumes", "/Volumes", "hard-drive", "os-ico--volumes"),
             new("App Builder", "/Builder", "sparkles", "os-ico--builder"),
             new("People", "/People", "users", "os-ico--users"),
         ]

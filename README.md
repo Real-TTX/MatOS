@@ -92,11 +92,12 @@ you can edit it there, and MatOS keeps your change when it updates the app.
   The log of each; the apps can be started, stopped and restarted, the engines restarted
 - **Nodes** (Settings, *Nodes*): more Docker hosts, like the VMs of a homelab, reached by SSH through MatDock. An app is installed on the node you choose,
   moved to another later, backed up and updated there; the Task Manager has a tab per node
-- **Volumes** (`/Volumes`): the volumes of the apps and your own, with their size and **who uses them**; make one **on this machine or a network share** (SMB or NFS of
+- **Volumes** (a part of Files, `/Volumes`): the volumes of the apps and your own, with their size and **who uses them**; make one **on this machine or a network share** (SMB or NFS of
   your NAS), tested before it is saved, its password never shown again; give one to an app, copy it, remove the unused ones at once. **At the install** the store shows
   every volume an app makes, what it holds and where: each new, on a volume of yours, or on a **share made right there**, and **further folders** (your NAS at
   `/mnt/photos`, read-only or not); the same later on the app's page
-- **Files**, a real **file manager** (an app of the home screen): the volumes and shares as a tree, list or tiles, search, several chosen, uploads of any size by
+- **Files**, a **file explorer** like the one of Windows or a Mac (an app of the home screen): a start with your recent folders, the volumes **by app** (`myapp_data`
+  shows as `data` under its app) or as one list, favourites, back, forward and up, the path on top, a list with sortable columns or icons, search, several chosen, uploads of any size by
   dragging (in parts, with progress), a folder as a zip, copy and move by dragging (between volumes too), a **bin**, a preview of pictures, texts, PDFs, videos and
   sounds, a menu on a right click and the keys of a file manager
 - **Shared links** let someone without an account open one app
