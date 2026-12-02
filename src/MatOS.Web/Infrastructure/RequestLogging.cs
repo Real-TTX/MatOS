@@ -30,11 +30,15 @@ public sealed class HttpAuditContext : IAuditContext
             return new AuditActor(
                 signedIn ? user.GetUsername() ?? user.GetDisplayName() : "anonymous",
                 signedIn ? user.GetUserId() : null,
-                context.Connection.RemoteIpAddress?.ToString(),
+                IpOf(context.Connection.RemoteIpAddress),
                 AuditRules.ViaOf(context.Request.Path.Value ?? "/"),
                 context.TraceIdentifier);
         }
     }
+
+    /// <summary>An address as people read it: an IPv4 address that came in IPv6 form (<c>::ffff:10.0.0.2</c>) as IPv4.</summary>
+    public static string? IpOf(System.Net.IPAddress? address)
+        => address is null ? null : (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
 
     public void MarkRecorded()
     {

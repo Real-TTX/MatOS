@@ -151,7 +151,7 @@ public class LoginModel : PageModel
         {
             ErrorMessage = result.Error ?? "Sign-in failed.";
             // The name tried, never the password; the person is not signed in, so the entry names who it claimed to be.
-            HttpContext.Audit("signin.failed", Input.Username, ErrorMessage, AuditOutcome.Failed, actor: new AuditActor(Input.Username ?? "anonymous", null, HttpContext.Connection.RemoteIpAddress?.ToString(), AuditVia.Web, HttpContext.TraceIdentifier));
+            HttpContext.Audit("signin.failed", Input.Username, ErrorMessage, AuditOutcome.Failed, actor: new AuditActor(Input.Username ?? "anonymous", null, HttpAuditContext.IpOf(HttpContext.Connection.RemoteIpAddress), AuditVia.Web, HttpContext.TraceIdentifier));
             return Page();
         }
 
@@ -167,7 +167,7 @@ public class LoginModel : PageModel
             principal,
             new AuthenticationProperties { IsPersistent = Input.RememberMe });
 
-        HttpContext.Audit("signin", result.User.Username, "With the password of MatOS", AuditOutcome.Succeeded, actor: new AuditActor(result.User.Username, result.User.Id, HttpContext.Connection.RemoteIpAddress?.ToString(), AuditVia.Web, HttpContext.TraceIdentifier));
+        HttpContext.Audit("signin", result.User.Username, "With the password of MatOS", AuditOutcome.Succeeded, actor: new AuditActor(result.User.Username, result.User.Id, HttpAuditContext.IpOf(HttpContext.Connection.RemoteIpAddress), AuditVia.Web, HttpContext.TraceIdentifier));
 
         // Forced password change lands on the profile page via the guard middleware.
         return LocalRedirect(SafeReturnUrl());
