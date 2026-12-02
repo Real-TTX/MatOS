@@ -273,7 +273,7 @@
             }
             else
             {
-                <div class="mat-grid mat-grid--2 mv-bk-log">
+                <div class="@(plan is null ? "mat-stack" : "mat-grid mat-grid--2") mv-bk-log">
                     <section class="mat-card" aria-labelledby="runs-title" data-bk-runs>
                         <div class="mat-card__head"><icon name="activity" /><h2 class="mat-card__title" id="runs-title">Runs</h2></div>
                         <div class="mat-card__body">

@@ -596,7 +596,7 @@ The pages (`Support/BackupBoard` loads it once per request, the engines one at a
   *Resume*, *Check integrity* and *Delete the task*), then the tabs **Overview** (the last and the next run, the versions, the space; a chart of the newest 24
   runs, the height the size each wrote, the tone how it went; the recent runs), **Versions** (the version browser: an app or a volume on the left, its versions
   on the right with *Restore*, *Download*, *Delete*), **Settings** (what, where, when, how long, and the integrity check) and **Log** (every run as a timeline,
-  and the jobs of *Back up now* with their live logs).
+  and the jobs of *Back up now* with their live logs, found by their title: a job keeps no plan id, so an earlier task of the same name shows its jobs too).
 - **`/Backups/Plan`**: the wizard of the toolkit (MatDesign FORM-26, `data-wizard`, one form): **What → Where → When → How long → Summary**; the summary follows
   the fields (`js/backups.js`) and carries the name and *on/paused*. *How long* offers **Smart recycle** (daily for 7 days, weekly for 4 weeks, monthly for 6
   months: `PlanKeep.Tiers`, the tiers of MatDock), tiers of one's own, or the last N; where the tiers cannot run (an older MatDock, MatOS's own runner) it starts
