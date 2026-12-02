@@ -243,6 +243,15 @@ else
             <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="bin" data-has-bin><icon name="trash" /><span>Open the bin</span></button>
             <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="props" data-in-folder><icon name="info" /><span>Properties of the volume</span></button>
             <button type="button" class="mat-menu__item" role="menuitem" data-fm-act="refresh"><icon name="refresh" /><span>Reload</span><kbd>F5</kbd></button>
+            @* Sort by: in the list and the icons, at every width (the headings of the list are hidden on a phone). *@
+            <div class="mat-menu__sep" role="separator" data-in-folder></div>
+            <div role="group" aria-label="Sort by" data-in-folder>
+                <button type="button" class="mat-menu__item mv-fm__sortitem" role="menuitemradio" aria-checked="false" data-fm-sort-key="name"><icon name="check" /><span>Sort by name</span></button>
+                <button type="button" class="mat-menu__item mv-fm__sortitem" role="menuitemradio" aria-checked="false" data-fm-sort-key="modified"><icon name="check" /><span>Sort by modified</span></button>
+                <button type="button" class="mat-menu__item mv-fm__sortitem" role="menuitemradio" aria-checked="false" data-fm-sort-key="kind"><icon name="check" /><span>Sort by type</span></button>
+                <button type="button" class="mat-menu__item mv-fm__sortitem" role="menuitemradio" aria-checked="false" data-fm-sort-key="size"><icon name="check" /><span>Sort by size</span></button>
+                <button type="button" class="mat-menu__item mv-fm__sortitem" role="menuitemcheckbox" aria-checked="false" data-fm-sort-desc><icon name="check" /><span>Descending</span></button>
+            </div>
             <div class="mat-menu__sep" role="separator"></div>
             <a class="mat-menu__item" role="menuitem" href="/Volumes/Edit"><icon name="hard-drive" /><span>New volume or share</span></a>
             <a class="mat-menu__item" role="menuitem" href="/Volumes"><icon name="sliders" /><span>Manage volumes</span></a>

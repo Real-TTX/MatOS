@@ -554,6 +554,17 @@
     $$('[data-in-folder]', el.more).forEach(function (b) { b.hidden = !inFolder || (b.hasAttribute('data-write') && (!writable || state.mode === 'bin')); });
     $$('[data-has-bin]', el.more).forEach(function (b) { b.hidden = !(inFolder && state.root && state.root.hasBin) || state.mode === 'bin'; });
     $$('[data-fm-view]', fm).forEach(function (b) { b.disabled = !inFolder; b.setAttribute('aria-pressed', b.getAttribute('data-fm-view') === state.view ? 'true' : 'false'); });
+    $$('[data-fm-sort-key]', el.more).forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-fm-sort-key') === state.sort ? 'true' : 'false'); });
+    $$('[data-fm-sort-desc]', el.more).forEach(function (b) { b.setAttribute('aria-checked', state.desc ? 'true' : 'false'); });
+  }
+
+  // Sorts the folder: by a heading of the list or by the menu of the toolbar (which works in the icons and on a phone too). The person's choice is kept.
+  function sortBy(key, desc) {
+    state.sort = key;
+    state.desc = desc;
+    write('matos.files.sort', state.sort);
+    write('matos.files.desc', String(state.desc));
+    if (state.place === 'folder') { render(); } else { syncTools(); }
   }
 
   function render(error, more) {
@@ -1140,7 +1151,11 @@
     target.tree.setAttribute('data-tree', '');
     delete target.tree._matTree;
     api('GET', '/api/files/roots').then(function (roots) {
-      roots.filter(function (r) { return r.writable; }).forEach(function (r) { target.tree.appendChild(treeItem(r.name, '', volumeName(r.name), r.share, true)); });
+      // A volume of the dialog says whose it is: two apps may each have a "data" (the view Apps), so its app comes first; the whole name is its tip.
+      roots.filter(function (r) { return r.writable; })
+        .map(function (r) { var p = places[r.name]; return { root: r, label: state.by === 'apps' && p && p.groupName ? p.groupName + ' › ' + p.short : r.name }; })
+        .sort(function (a, b) { return a.label.localeCompare(b.label, lang, { numeric: true, sensitivity: 'base' }); })
+        .forEach(function (x) { target.tree.appendChild(treeItem(x.root.name, '', x.label, x.root.share, true)); });
       if (window.MatUi && window.MatUi.tree) { window.MatUi.tree.init(target.tree.parentNode); }
     }).catch(fail);
     el.target.showModal();
@@ -1441,10 +1456,7 @@
     var sortBtn = e.target.closest('[data-fm-sortby]');
     if (sortBtn) {
       var key = sortBtn.getAttribute('data-fm-sortby');
-      if (state.sort === key) { state.desc = !state.desc; } else { state.sort = key; state.desc = false; }
-      write('matos.files.sort', state.sort);
-      write('matos.files.desc', String(state.desc));
-      render();
+      sortBy(key, state.sort === key ? !state.desc : false);
       var again = $('[data-fm-sortby="' + key + '"]', el.list);
       if (again) { again.focus(); }
       return;
@@ -1598,7 +1610,10 @@
   [el.menu, el.folderMenu, el.placeMenu, el.more].forEach(function (menu) {
     menu.addEventListener('click', function (e) {
       var b = e.target.closest('[data-fm-act]');
-      if (b) { act(b.getAttribute('data-fm-act')); }
+      if (b) { act(b.getAttribute('data-fm-act')); return; }
+      var key = e.target.closest('[data-fm-sort-key]');
+      if (key) { sortBy(key.getAttribute('data-fm-sort-key'), state.desc); return; }
+      if (e.target.closest('[data-fm-sort-desc]')) { sortBy(state.sort, !state.desc); }
     });
     if (menu === el.more) { return; }
     menu.addEventListener('keydown', function (e) {

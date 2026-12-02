@@ -1631,6 +1631,27 @@ async function volumes(page) {
     expectEqual(await names(), ['big.bin', 'dot.png', 'hello.txt'], 'a second click turns it round');
     await page.click('[data-fm-sortby="name"]');
     expectEqual(await names(), ['big.bin', 'dot.png', 'hello.txt'], 'by name');
+    // The icons (and a phone, where the headings are hidden) sort through the menu of the toolbar.
+    await page.click('[data-fm-view="grid"]');
+    const sortMenu = async sel => { await page.click('[data-menu-toggle="fm-more"]'); await page.click('#fm-more ' + sel); };
+    await sortMenu('[data-fm-sort-key="size"]');
+    expectEqual(await names(), ['hello.txt', 'dot.png', 'big.bin'], 'the icons by size from the menu');
+    await sortMenu('[data-fm-sort-desc]');
+    expectEqual(await names(), ['big.bin', 'dot.png', 'hello.txt'], 'Descending from the menu');
+    await page.click('[data-menu-toggle="fm-more"]');
+    expectEqual(await page.locator('#fm-more [data-fm-sort-key="size"]').getAttribute('aria-checked'), 'true', 'the menu says how it sorts');
+    expectEqual(await page.locator('#fm-more [data-fm-sort-desc]').getAttribute('aria-checked'), 'true', 'and which way');
+    await page.click('#fm-more [data-fm-sort-desc]');
+    await sortMenu('[data-fm-sort-key="name"]');
+    await page.click('[data-fm-view="list"]');
+    // Copy to: every volume says whose it is (two apps may each have a "data").
+    await row('dot.png').click({ button: 'right' });
+    await page.locator('[data-fm-menu] [data-fm-act="copy"]').click();
+    await page.locator(`#fm-target[open] .mat-tree__item[data-fm-volume="${local}"]`).waitFor();
+    expectEqual((await page.locator(`#fm-target .mat-tree__item[data-fm-volume="${local}"] > .mat-tree__row .mat-tree__label`).innerText()).trim(), `MatOS › ${local}`, 'the target names its app');
+    const targets = await page.locator('#fm-target .mat-tree > .mat-tree__item > .mat-tree__row .mat-tree__label').allInnerTexts();
+    expectEqual(new Set(targets).size, targets.length, 'no two targets read the same: ' + targets.join(', '));
+    await page.locator('#fm-target [data-dialog-close]').first().click();
     // docs as a favourite, through the menu of the folder above it
     await page.click('[data-fm-up]');
     await shown();

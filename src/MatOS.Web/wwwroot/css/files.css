@@ -130,6 +130,7 @@ th.mat-num .mv-fm__sortbtn { flex-direction: row-reverse; }
 .mv-fm__upload.is-done small { color: var(--mat-success-text); }
 
 /* ---- The menu of a right click (the toolkit's menu, placed at the pointer by the script); the keys of an item at the end. */
+.mv-fm__sortitem[aria-checked="false"] .mat-icon { visibility: hidden; }
 .mv-fm__menu kbd, #fm-more kbd { margin-left: auto; color: var(--mat-text-faint); font-size: var(--mat-fs-xs); }
 
 /* ---- The preview: as large as the window allows. */
