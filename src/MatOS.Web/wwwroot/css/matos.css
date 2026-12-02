@@ -171,6 +171,12 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 .mv-wallthumb--none { display: grid; place-items: center; color: var(--mat-text-muted); }
 .mv-wallthumb--none .mat-icon { font-size: 1.6rem; }
 .mv-wallchoices .mat-choice { flex-direction: column; align-items: stretch; }
+/* The pictures in groups (Nature, Cars, ...), smaller tiles than a plain choice: four in a row on a wide page, two on a phone, where the line under the name is left out. */
+.mv-wallgroups { display: flex; flex-direction: column; gap: var(--mat-space-5); margin-top: var(--mat-space-3); }
+.mv-wallgroups > .mat-section { gap: var(--mat-space-2); }
+.mv-wallgroup { margin: 0; font-size: var(--mat-fs-md); font-weight: 600; color: var(--mat-text); }
+.mv-wallchoices { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); }
+@media (max-width: 700px) { .mv-wallchoices .mat-choice__text .mat-hint { display: none; } }
 
 /* What is going on at a glance: cards that show a number, two in a row on a phone. */
 .mv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--mat-gap); }

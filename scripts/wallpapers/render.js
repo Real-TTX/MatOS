@@ -1,6 +1,7 @@
 // The wallpapers of the home screen: draws them (orbit.js, views.js, scenes.js write SVG) and renders each to a JPEG for the screen and a small one for the picker.
 // Nothing is downloaded; every picture is drawn here. Run it again after changing a generator:
-//   cd tests/e2e && npm install && cd ../.. && node scripts/wallpapers/render.js
+//   cd tests/e2e && npm install && cd ../.. && node scripts/wallpapers/render.js [names...]
+// With names, only those pictures are rendered (the others stay as they are).
 // It uses Playwright with the installed Edge (like the browser checks). The JPEGs land in src/MatOS.Web/wwwroot/img/wallpapers.
 const { execFileSync } = require('child_process');
 const fs = require('fs');
@@ -9,7 +10,8 @@ const path = require('path');
 const { chromium } = require(path.join(__dirname, '..', '..', 'tests', 'e2e', 'node_modules', 'playwright-core'));
 
 const OUT = path.join(__dirname, '..', '..', 'src', 'MatOS.Web', 'wwwroot', 'img', 'wallpapers');
-const NAMES = ['orbit-dark', 'orbit-light', 'earth', 'jungle', 'lagoon', 'mountains', ...require('./scenes.js').names];
+const ALL = ['orbit-dark', 'orbit-light', 'earth', 'jungle', 'lagoon', 'mountains', ...require('./scenes.js').names, ...require('./more.js').names];
+const NAMES = process.argv.length > 2 ? ALL.filter(n => process.argv.slice(2).includes(n)) : ALL;
 const SIZES = [['', 2560, 1600, 82], ['-thumb', 480, 300, 80]];
 
 (async () => {
@@ -17,6 +19,7 @@ const SIZES = [['', 2560, 1600, 82], ['-thumb', 480, 300, 80]];
   execFileSync(process.execPath, [path.join(__dirname, 'orbit.js'), tmp], { stdio: 'inherit' });
   execFileSync(process.execPath, [path.join(__dirname, 'views.js'), tmp], { stdio: 'inherit' });
   execFileSync(process.execPath, [path.join(__dirname, 'scenes.js'), tmp], { stdio: 'inherit' });
+  execFileSync(process.execPath, [path.join(__dirname, 'more.js'), tmp], { stdio: 'inherit' });
   fs.mkdirSync(OUT, { recursive: true });
 
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
