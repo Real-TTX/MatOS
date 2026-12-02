@@ -414,7 +414,7 @@ else if (Model.HostRestarting)
                                         <app-icon name="@row.App.Name" icon="@row.Icon" />
                                     </span>
                                     <div class="mat-item__body">
-                                        <a class="mat-item__title" href="/Apps/Details?id=@row.App.Id">@row.App.Name</a>
+                                        <a class="mat-item__title" href="/Apps/Details?id=@row.App.Id&tab=updates">@row.App.Name</a>
                                         <div class="mv-upd-app__words" id="upd-app-@row.App.Id-words" data-live="@live">
                                             @foreach (var item in state?.Items ?? [])
                                             {

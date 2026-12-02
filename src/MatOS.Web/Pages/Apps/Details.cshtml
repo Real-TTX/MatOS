@@ -7,21 +7,107 @@
     ViewData["OwnHead"] = true;
     ViewData["Crumbs"] = Crumbs.Of(("Apps", "/Apps"), (app.Name, null));
     var isAdmin = User.IsAdmin();
+    var installed = app.Lifecycle == AppLifecycle.Installed;
     var running = Model.Runtime.State is RuntimeState.Running or RuntimeState.Partial or RuntimeState.Unhealthy;
+    var busy = Model.IsBusy;
+    // What an administrator may still do with an app that is neither going nor failed; the engines are part of MatOS and stay.
+    var removable = isAdmin && app.Lifecycle is not (AppLifecycle.Removing or AppLifecycle.Failed) && !app.IsCore;
+    var upd = Model.UpdateState;
     // An address as a person reads it: without http:// and the slash at the end.
     string Bare(string url) => url.Replace("https://", "").Replace("http://", "").TrimEnd('/');
 }
 
-<div class="mat-stack" @(Model.IsBusy ? "data-autorefresh=4000" : "")>
-    <div class="mat-page__head">
-        <div class="mv-apphead">
-            <app-icon name="@app.Name" icon="@Model.Catalog?.Icon" size="lg" />
-            <div class="mv-apphead__text">
-                <h1>@app.Name</h1>
-                <div class="mv-apphead__sub"><partial name="_StatusPill" model="Model.Status" /><span>@(Model.Catalog?.Tagline ?? app.CatalogId)</span></div>
+@* The page of an app (docs/ARCHITECTURE.md "The page of an app"): its head on every tab (what it is, how it is, the everyday buttons and a menu with the rest,
+   Uninstall last), then the tabs. The Overview shows it at a glance in cards; the updates, backups, logs, links and the stack's files have a tab each. *@
+<div class="mat-stack mv-apppage" @(busy ? "data-autorefresh=4000" : "")>
+    <header class="mat-card mv-apphero" aria-labelledby="app-name">
+        <app-icon name="@app.Name" icon="@Model.Catalog?.Icon" size="xl" />
+        <div class="mv-apphero__text">
+            <div class="mv-apphero__title">
+                <h1 id="app-name">@app.Name</h1>
+                <partial name="_StatusPill" model="Model.Status" />
             </div>
+            <p class="mv-apphero__tagline">@(Model.Catalog?.Tagline ?? app.CatalogId)</p>
+            <ul class="mv-apphero__meta" aria-label="About @app.Name">
+                @if (Model.Version is { } version)
+                {
+                    <li data-app-version><icon name="tag" /><span>Version @version</span></li>
+                }
+                @if (Model.OpenUrl is not null)
+                {
+                    <li><icon name="globe" /><a href="@Model.OpenUrl" target="_blank" rel="noopener">@Bare(Model.OpenUrl)</a></li>
+                }
+                @if (Model.RunsOn is not null)
+                {
+                    <li data-runs-on><icon name="server" /><span>Runs on</span>@if (isAdmin) {<a href="/Settings/Nodes">@Model.RunsOn</a>} else {<span>@Model.RunsOn</span>}</li>
+                }
+                @if (app.SourceName is { } heroSource)
+                {
+                    <li><icon name="git" /><span>From @heroSource</span></li>
+                }
+            </ul>
         </div>
-    </div>
+        <div class="mat-actions mv-apphero__actions">
+            @if (Model.CanOpen)
+            {
+                <a href="/Apps/Open?id=@app.Id" class="mat-btn mat-btn--primary"><icon name="external" /><span>Open</span></a>
+            }
+            @if (isAdmin && app.Lifecycle == AppLifecycle.Failed)
+            {
+                <form method="post" asp-page-handler="Retry" asp-route-id="@app.Id">
+                    <button type="submit" class="mat-btn mat-btn--primary"><icon name="refresh" /><span>Try again</span></button>
+                </form>
+                @* A failed install can be removed right here to start over (the engines too). *@
+                <a href="/Apps/Uninstall?id=@app.Id" class="mat-btn mat-btn--danger"><icon name="trash" /><span>Remove</span></a>
+            }
+            @if (isAdmin && installed)
+            {
+                <form method="post" asp-page-handler="@(running ? "Stop" : "Start")" asp-route-id="@app.Id">
+                    <button type="submit" class="mat-btn mat-btn--secondary" disabled="@busy"><icon name="@(running ? "stop" : "play")" /><span>@(running ? "Stop" : "Start")</span></button>
+                </form>
+                @if (running)
+                {
+                    <form method="post" asp-page-handler="Restart" asp-route-id="@app.Id">
+                        <button type="submit" class="mat-btn mat-btn--secondary" disabled="@busy"><icon name="refresh" /><span>Restart</span></button>
+                    </form>
+                }
+                @if (Model.UpdatePending)
+                {
+                    <a href="/Apps/Update?id=@app.Id" class="mat-btn mat-btn--secondary @(busy ? "is-disabled" : "")" aria-disabled="@(busy ? "true" : null)" data-app-update-head><icon name="arrow-up" /><span>Update</span><span class="mat-badge mat-badge--dot" aria-label="An update is waiting"></span></a>
+                }
+            }
+            @if (isAdmin && app.Lifecycle != AppLifecycle.Failed)
+            {
+                <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mv-apphero__more" data-menu-toggle="app-more" aria-haspopup="menu" aria-expanded="false" aria-label="More for @app.Name" data-tip="More"><icon name="more-horizontal" /></button>
+            }
+        </div>
+    </header>
+
+    @if (isAdmin && app.Lifecycle != AppLifecycle.Failed)
+    {
+        @* The rest of what can be done with the app; Uninstall last and apart. What a running job would disturb waits until it is done. *@
+        <div class="mat-menu" id="app-more" role="menu" aria-label="More for @app.Name" hidden>
+            @if (installed && !busy)
+            {
+                <a class="mat-menu__item" role="menuitem" href="/Backups/Create?appId=@app.Id"><icon name="save" /><span>Back up now</span></a>
+                <a class="mat-menu__item" role="menuitem" href="/Apps/Update?id=@app.Id"><icon name="arrow-up" /><span>Update</span></a>
+            }
+            <a class="mat-menu__item" role="menuitem" href="/Apps/Share?id=@app.Id"><icon name="link" /><span>Share a link</span></a>
+            @if (removable && !busy && Model.Catalog is { Core: false })
+            {
+                <a class="mat-menu__item" role="menuitem" href="/Apps/Folders?id=@app.Id"><icon name="hard-drive" /><span>Data folders</span></a>
+            }
+            @if (removable && !busy && Model.CanMove)
+            {
+                <a class="mat-menu__item" role="menuitem" href="/Apps/Move?id=@app.Id"><icon name="server" /><span>Move to another node</span></a>
+            }
+            @if (removable && !busy)
+            {
+                <div class="mat-menu__sep" role="separator"></div>
+                <a class="mat-menu__item mat-menu__item--danger" role="menuitem" href="/Apps/Uninstall?id=@app.Id" data-app-uninstall><icon name="trash" /><span>Uninstall @app.Name</span></a>
+            }
+        </div>
+    }
 
     @if (!string.IsNullOrEmpty(app.StatusMessage))
     {
@@ -42,44 +128,18 @@
         </div>
     }
 
-    <div class="mat-actions">
-        @if (Model.CanOpen)
-        {
-            <a href="/Apps/Open?id=@app.Id" class="mat-btn mat-btn--primary"><icon name="external" /><span>Open</span></a>
-        }
-        @if (isAdmin && app.Lifecycle == AppLifecycle.Failed)
-        {
-            <form method="post" asp-page-handler="Retry" asp-route-id="@app.Id">
-                <button type="submit" class="mat-btn mat-btn--primary"><icon name="refresh" /><span>Try again</span></button>
-            </form>
-        }
-        @if (isAdmin && app.Lifecycle is AppLifecycle.Installed)
-        {
-            <form method="post" asp-page-handler="@(running ? "Stop" : "Start")" asp-route-id="@app.Id">
-                <button type="submit" class="mat-btn mat-btn--secondary" disabled="@Model.IsBusy"><icon name="@(running ? "stop" : "play")" /><span>@(running ? "Stop" : "Start")</span></button>
-            </form>
-            @if (running)
-            {
-                <form method="post" asp-page-handler="Restart" asp-route-id="@app.Id">
-                    <button type="submit" class="mat-btn mat-btn--secondary" disabled="@Model.IsBusy"><icon name="refresh" /><span>Restart</span></button>
-                </form>
-            }
-            <a href="/Apps/Update?id=@app.Id" class="mat-btn mat-btn--secondary @(Model.IsBusy ? "is-disabled" : "")" aria-disabled="@(Model.IsBusy ? "true" : null)"><icon name="arrow-up" /><span>Update</span></a>
-            <a href="/Backups/Create?appId=@app.Id" class="mat-btn mat-btn--secondary @(Model.IsBusy ? "is-disabled" : "")" aria-disabled="@(Model.IsBusy ? "true" : null)"><icon name="save" /><span>Back up</span></a>
-        }
-        @* A failed install can be removed right here to start over (the engines too). An app that works is uninstalled at the end of its overview, away from the everyday buttons. *@
-        @if (isAdmin && app.Lifecycle == AppLifecycle.Failed)
-        {
-            <a href="/Apps/Uninstall?id=@app.Id" class="mat-btn mat-btn--danger mat-btn--end mat-ms-auto"><icon name="trash" /><span>Remove</span></a>
-        }
-    </div>
-
     <tab-bar model="Model.Tabs" label="@app.Name" />
 
     @switch (Model.ActiveTab)
     {
         case "logs":
-            <div class="mat-card">
+            @* The log of one container of the app (docs/ARCHITECTURE.md "The page of an app": the tab Logs). *@
+            <section class="mat-card" aria-labelledby="app-logs-title" data-app-logs>
+                <div class="mat-card__head">
+                    <icon name="terminal" />
+                    <h2 class="mat-card__title" id="app-logs-title">Log</h2>
+                    <a href="/Apps/Details?id=@app.Id&tab=logs&container=@Model.Container" class="mat-btn mat-btn--ghost mat-btn--sm mat-ms-auto"><icon name="refresh" /><span>Refresh</span></a>
+                </div>
                 <div class="mat-card__body mat-stack">
                     @if (Model.Containers.Count > 1)
                     {
@@ -97,13 +157,124 @@
                             </div>
                         </form>
                     }
-                    <pre class="mat-code mv-log mv-log--tall" aria-label="Log of @(Model.Container ?? app.Name)">@Model.LogText</pre>
-                    <div class="mat-actions">
-                        <a href="/Apps/Details?id=@app.Id&tab=logs&container=@Model.Container" class="mat-btn mat-btn--secondary"><icon name="refresh" /><span>Refresh</span></a>
-                    </div>
+                    <pre class="mat-code mv-log mv-log--tall" tabindex="0" aria-label="Log of @(Model.Container ?? app.Name)">@Model.LogText</pre>
                 </div>
-            </div>
+            </section>
             <partial name="_AppActivity" model="app.Slug" />
+            break;
+
+        case "updates":
+            @* The updates of this app (docs/ARCHITECTURE.md "The updates of the apps"): its version, what the last look found, Check now, Update, and what the
+               automatic updates do with it. The same state as Settings, Updates. *@
+            var off = Model.UpdateEffective == MatOS.Core.Updates.AppUpdatePolicy.Off;
+            <div class="mv-appgrid" id="app-updates" data-app-updates-of="@app.Slug">
+                <section class="mat-card" aria-labelledby="app-version-title">
+                    <div class="mat-card__head"><icon name="tag" /><h2 class="mat-card__title" id="app-version-title">Version</h2></div>
+                    <div class="mat-card__body">
+                        <dl class="mat-kv">
+                            <dt>Version</dt>
+                            <dd>@(Model.Version ?? "Not said")</dd>
+                            @if (Model.Image is { } image)
+                            {
+                                <dt>Image</dt>
+                                <dd><code>@image</code></dd>
+                            }
+                            @if (app.SourceName is { } sourceName)
+                            {
+                                @* docs/ARCHITECTURE.md "App sources": the source its entry came from; its updates come with that source's fetch. *@
+                                <dt>From the source</dt>
+                                <dd data-app-source><a href="/Settings/Source?id=@app.SourceId">@sourceName</a></dd>
+                            }
+                            else
+                            {
+                                <dt>From</dt>
+                                <dd>@(Model.Catalog?.Name ?? app.CatalogId) in the store</dd>
+                            }
+                            <dt>Installed</dt>
+                            <dd>@Format.DateTimeLocal(app.CreateDate)</dd>
+                        </dl>
+                    </div>
+                </section>
+
+                <section class="mat-card" aria-labelledby="app-updates-title">
+                    <div class="mat-card__head">
+                        <icon name="arrow-up" />
+                        <h2 class="mat-card__title" id="app-updates-title">Updates</h2>
+                        <span class="mat-ms-auto">
+                            @if (upd is { Pending: true })
+                            {
+                                <span class="mat-pill mat-pill--accent">@upd.Summary</span>
+                            }
+                            else if (upd?.CheckedAt is null)
+                            {
+                                <span class="mat-pill">Not looked for</span>
+                            }
+                            else if (upd.Problems.Count > 0)
+                            {
+                                <span class="mat-pill mat-pill--warn">Could not check</span>
+                            }
+                            else
+                            {
+                                <span class="mat-pill mat-pill--ok">Up to date</span>
+                            }
+                        </span>
+                    </div>
+                    <div class="mat-card__body mat-stack">
+                        @if ((upd?.Items.Count ?? 0) + (upd?.Problems.Count ?? 0) > 0)
+                        {
+                            <ul class="mv-applist">
+                                @foreach (var item in upd?.Items ?? [])
+                                {
+                                    <li>@item.Text</li>
+                                }
+                                @foreach (var problem in upd?.Problems ?? [])
+                                {
+                                    <li>@problem</li>
+                                }
+                            </ul>
+                        }
+                        <dl class="mat-kv">
+                            <dt>Looked for</dt>
+                            <dd>@(upd?.CheckedAt is { } looked ? Format.Ago(looked) + (upd.Source == "registry" ? " (by MatOS)" : string.Empty) : "Not yet")</dd>
+                            @if (upd is { UpdatedAt: { } tried })
+                            {
+                                <dt>Last update</dt>
+                                <dd><span class="mat-pill mat-pill--@(upd.UpdateOk == true ? "ok" : "error")">@(upd.UpdateOk == true ? "Done" : "Failed")</span> @Format.Ago(tried): @upd.UpdateMessage</dd>
+                            }
+                        </dl>
+                        <div class="mat-actions">
+                            <a href="/Apps/Update?id=@app.Id" class="mat-btn @(upd is { Pending: true } ? "mat-btn--primary" : "mat-btn--secondary") @(busy ? "is-disabled" : "")" aria-disabled="@(busy ? "true" : null)" data-app-update-now><icon name="download" /><span>@(upd is { Pending: true } ? "Update now" : "Update")</span></a>
+                            <form method="post" asp-page-handler="CheckUpdates" asp-route-id="@app.Id">
+                                <button type="submit" class="mat-btn mat-btn--ghost" disabled="@busy"><icon name="refresh" /><span>Check now</span></button>
+                            </form>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="mat-card mv-appgrid__wide" aria-labelledby="app-auto-title">
+                    <div class="mat-card__head"><icon name="clock" /><h2 class="mat-card__title" id="app-auto-title">Automatic updates</h2></div>
+                    <div class="mat-card__body">
+                        <form method="post" class="mat-form" asp-page-handler="UpdatePolicy" asp-route-id="@app.Id" novalidate data-app-update-policy>
+                            <div class="mat-field">
+                                <label class="mat-label" for="app-update-policy">Automatic updates of @app.Name</label>
+                                <select class="mat-select" id="app-update-policy" name="Policy">
+                                    @foreach (var choice in MatOS.Core.Updates.AppUpdatePolicy.Choices)
+                                    {
+                                        <option value="@choice" selected="@(choice == Model.UpdatePolicy)">@(choice == MatOS.Core.Updates.AppUpdatePolicy.Default
+                                            ? $"As the automatic updates say ({(Model.AutomaticMode == MatOS.Core.Updates.UpdateMode.Off ? "only tell me" : "install automatically")})"
+                                            : MatOS.Core.Updates.AppUpdatePolicy.Label(choice))</option>
+                                    }
+                                </select>
+                                <span class="mat-hint">@(off ? "Its updates are not looked for; Update still works." : "Install automatically: in the night's window (Settings, Updates), with a backup first. Only tell me: a mark and a notification.")</span>
+                                <span class="mat-error"></span>
+                            </div>
+                            <div class="mat-btn-row">
+                                <button type="submit" class="mat-btn mat-btn--secondary"><icon name="save" /><span>Save</span></button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+            </div>
             break;
 
         case "backups":
@@ -113,7 +284,7 @@
                     <div class="mat-empty">
                         <span class="mat-empty__icon"><icon name="save" /></span>
                         <div class="mat-empty__title">No backups of this app yet</div>
-                        <p>A backup copies the data of the app, so you can go back if something goes wrong.</p>
+                        <p>A backup copies the data of the app, so you can go back if something goes wrong. A plan backs it up on its own: <a href="/Backups">Backups</a>.</p>
                         <a href="/Backups/Create?appId=@app.Id" class="mat-btn mat-btn--primary"><icon name="plus" /><span>Back up now</span></a>
                     </div>
                 </div>
@@ -147,6 +318,7 @@
                 </div>
                 <div class="mat-actions">
                     <a href="/Backups/Create?appId=@app.Id" class="mat-btn mat-btn--primary"><icon name="plus" /><span>Back up now</span></a>
+                    <a href="/Backups" class="mat-btn mat-btn--ghost"><icon name="calendar" /><span>Backup plans</span></a>
                 </div>
             }
             break;
@@ -175,11 +347,11 @@
             else
             {
                 <div class="mat-card">
-                    <div class="mat-card__head"><icon name="file" /><span class="mat-card__title">docker-compose.yml</span></div>
-                    <div class="mat-card__body"><pre class="mat-code mv-log" tabindex="0">@Model.Files.Compose</pre></div>
+                    <div class="mat-card__head"><icon name="file-text" /><span class="mat-card__title">docker-compose.yml</span><button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm mat-ms-auto" data-copy="#app-compose" aria-label="Copy docker-compose.yml" data-tip="Copy"><icon name="copy" /></button></div>
+                    <div class="mat-card__body"><pre class="mat-code mv-log" id="app-compose" tabindex="0">@Model.Files.Compose</pre></div>
                 </div>
                 <div class="mat-card">
-                    <div class="mat-card__head"><icon name="file" /><span class="mat-card__title">.env</span></div>
+                    <div class="mat-card__head"><icon name="file-text" /><span class="mat-card__title">.env</span></div>
                     <div class="mat-card__body"><pre class="mat-code mv-log" tabindex="0">@Model.Files.Env</pre></div>
                 </div>
             }
@@ -230,271 +402,229 @@
             break;
 
         default:
-            @if (isAdmin && Model.Credentials.Count > 0)
+            @* At a glance: is it running, what it uses, when it was backed up, whether an update waits. *@
+            <section class="mv-stats" aria-label="@app.Name at a glance" data-app-glance>
+                <div class="mat-card mat-stat mv-stat">
+                    <span class="mv-stat__icon"><icon name="box" /></span>
+                    <div class="mv-stat__body">
+                        <div class="mat-stat__value">@Model.Runtime.Running <small>of @Model.Runtime.Total</small></div>
+                        <div class="mat-stat__label">Running</div>
+                    </div>
+                </div>
+                @if (Model.CpuPercent is { } cpu)
+                {
+                    <div class="mat-card mat-stat mv-stat">
+                        <span class="mv-stat__icon"><icon name="activity" /></span>
+                        <div class="mv-stat__body">
+                            <div class="mat-stat__value">@MatOS.Core.Tasks.TaskFormat.Percent(cpu)</div>
+                            <div class="mat-stat__label">CPU</div>
+                        </div>
+                    </div>
+                }
+                @if (Model.MemoryBytes is { } memory)
+                {
+                    <div class="mat-card mat-stat mv-stat">
+                        <span class="mv-stat__icon"><icon name="bar-chart" /></span>
+                        <div class="mv-stat__body">
+                            <div class="mat-stat__value">@MatOS.Core.Tasks.TaskFormat.Size(memory)</div>
+                            <div class="mat-stat__label">Memory</div>
+                        </div>
+                    </div>
+                }
+                @if (isAdmin)
+                {
+                    <a class="mat-card mat-stat mv-stat" href="/Apps/Details?id=@app.Id&tab=backups">
+                        <span class="mv-stat__icon"><icon name="save" /></span>
+                        <div class="mv-stat__body">
+                            <div class="mat-stat__value">@(app.LastBackupAt is { } lastBackup ? Format.Ago(lastBackup) : "Never")</div>
+                            <div class="mat-stat__label">Last backup</div>
+                        </div>
+                    </a>
+                    @if (installed)
+                    {
+                        <a class="mat-card mat-stat mv-stat" href="/Apps/Details?id=@app.Id&tab=updates" data-app-glance-updates>
+                            <span class="mv-stat__icon"><icon name="arrow-up" /></span>
+                            <div class="mv-stat__body">
+                                <div class="mat-stat__value">@(upd is { Pending: true } ? upd.Summary : upd?.CheckedAt is null ? "Not looked" : upd.Problems.Count > 0 ? "Unknown" : "Up to date")</div>
+                                <div class="mat-stat__label">Updates</div>
+                            </div>
+                        </a>
+                    }
+                }
+            </section>
+
+            @* The catalog's notes are for whoever looks after the app (a database inside the stack, what to back up together). *@
+            @if (isAdmin)
             {
-                // A sentence (how the first account comes about) reads under its name; a value (a user name, a password) stands at the end of the row.
-                Func<MatOS.Core.Apps.CredentialLine, bool> IsSentence = c => !c.Secret && c.Value.Contains(' ');
-                // One sentence alone is said once: its name is the heading, the row is only the sentence.
-                var only = Model.Credentials.Count == 1 && IsSentence(Model.Credentials[0]) ? Model.Credentials[0] : null;
-                <section class="mat-stack mat-stack--sm" aria-labelledby="app-first-sign-in">
-                    <h2 class="mat-itemlist__header" id="app-first-sign-in">@(only?.Label ?? "Signing in the first time")</h2>
-                    <ul class="mat-itemlist mat-itemlist--inset mv-facts" aria-labelledby="app-first-sign-in">
-                        @for (var i = 0; i < Model.Credentials.Count; i++)
-                        {
-                            var credential = Model.Credentials[i];
-                            var sentence = IsSentence(credential);
-                            <li class="mat-item @(sentence ? "mat-item--wrap" : "")">
-                                <div class="mat-item__main">
-                                    <span class="mat-item__body">
-                                        @if (only is not null)
+                @foreach (var note in Model.Catalog?.Notes ?? [])
+                {
+                    <div class="mat-alert mat-alert--info"><icon name="info" /><div class="mat-alert__body">@note</div></div>
+                }
+            }
+
+            <div class="mv-appgrid">
+                @if (Model.OpenUrl is not null || !string.IsNullOrEmpty(Model.InternalAddress))
+                {
+                    <section class="mat-card" aria-labelledby="app-addresses-title">
+                        <div class="mat-card__head"><icon name="globe" /><h2 class="mat-card__title" id="app-addresses-title">Addresses</h2></div>
+                        <div class="mat-card__body">
+                            <dl class="mat-kv">
+                                @if (Model.OpenUrl is not null)
+                                {
+                                    <dt>Address</dt>
+                                    <dd><a href="@Model.OpenUrl" target="_blank" rel="noopener">@Bare(Model.OpenUrl)</a></dd>
+                                }
+                                @if (Model.Frame is { } frame)
+                                {
+                                    <dt>Window</dt>
+                                    <dd data-window-fact>@(frame.Embeddable ? "Opens in the window" : "Opens in a new tab")@if (!frame.Embeddable && frame.Reason is not null) {<small class="mv-kvnote">@frame.Reason</small>}</dd>
+                                }
+                                @if (!string.IsNullOrEmpty(Model.InternalAddress))
+                                {
+                                    <dt>For other apps</dt>
+                                    <dd><code>@Model.InternalAddress</code><small class="mv-kvnote">On the Docker network "@MatOSOptions.Value.NetworkName"</small></dd>
+                                }
+                            </dl>
+                        </div>
+                    </section>
+                }
+
+                @if (isAdmin && Model.Credentials.Count > 0)
+                {
+                    // A sentence (how the first account comes about) reads as a paragraph; a value (a user name, a password) can be copied, a secret shown.
+                    Func<MatOS.Core.Apps.CredentialLine, bool> IsSentence = c => !c.Secret && c.Value.Contains(' ');
+                    // One sentence alone is said once: its name is the heading, the card only the sentence.
+                    var only = Model.Credentials.Count == 1 && IsSentence(Model.Credentials[0]) ? Model.Credentials[0] : null;
+                    <section class="mat-card" aria-labelledby="app-first-sign-in">
+                        <div class="mat-card__head"><icon name="key" /><h2 class="mat-card__title" id="app-first-sign-in">@(only?.Label ?? "Signing in the first time")</h2></div>
+                        <div class="mat-card__body mat-stack">
+                            @foreach (var credential in Model.Credentials.Where(IsSentence))
+                            {
+                                <p class="mv-appnote">@if (only is null) {<strong>@credential.Label</strong><text> </text>}@credential.Value</p>
+                            }
+                            @if (Model.Credentials.Any(c => !IsSentence(c)))
+                            {
+                                <dl class="mat-kv">
+                                    @for (var i = 0; i < Model.Credentials.Count; i++)
+                                    {
+                                        var credential = Model.Credentials[i];
+                                        if (IsSentence(credential))
                                         {
-                                            <span class="mat-item__title">@credential.Value</span>
+                                            continue;
+                                        }
+                                        <dt>@credential.Label</dt>
+                                        <dd class="mv-secret">
+                                            @if (credential.Secret)
+                                            {
+                                                <span class="mv-secret__value" id="secret-@i" data-secret="@credential.Value" data-shown="0">••••••••••</span>
+                                                <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-reveal="secret-@i" aria-pressed="false" aria-label="Show or hide @credential.Label" data-tip="Show or hide"><icon name="eye" /></button>
+                                            }
+                                            else
+                                            {
+                                                <span>@credential.Value</span>
+                                            }
+                                            <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-copy="@credential.Value" aria-label="Copy @credential.Label" data-tip="Copy"><icon name="copy" /></button>
+                                        </dd>
+                                    }
+                                </dl>
+                            }
+                        </div>
+                    </section>
+                }
+
+                @if (Model.Connections.Count > 0)
+                {
+                    @* What the app gets from other apps through the bindings (MatOS is the broker); the app's own Connections page says more, Manage shows it. *@
+                    <section class="mat-card" aria-labelledby="app-connections-title" data-app-connections>
+                        <div class="mat-card__head"><icon name="plug" /><h2 class="mat-card__title" id="app-connections-title">Connections</h2></div>
+                        <div class="mat-card__body">
+                            <ul class="mv-conns">
+                                @foreach (var connection in Model.Connections)
+                                {
+                                    <li class="mv-conn" data-capability="@connection.Capability">
+                                        <span class="mv-conn__icon"><icon name="@connection.Icon" /></span>
+                                        <span class="mv-conn__text"><span class="mv-conn__label">@connection.Label</span><code>@connection.Capability</code></span>
+                                        @if (connection.Provider is { } provider)
+                                        {
+                                            <span class="mat-pill mat-pill--ok">@provider</span>
                                         }
                                         else
                                         {
-                                            <span class="mat-item__title">@credential.Label</span>
-                                            @if (sentence)
-                                            {
-                                                <span class="mat-item__text">@credential.Value</span>
-                                            }
+                                            <span class="mat-pill mat-pill--plain">Not connected</span>
                                         }
-                                    </span>
-                                    @if (credential.Secret)
-                                    {
-                                        <span class="mat-item__end mv-secret">
-                                            <span class="mv-secret__value" id="secret-@i" data-secret="@credential.Value" data-shown="0">••••••••••</span>
-                                            <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-reveal="secret-@i" aria-pressed="false" aria-label="Show or hide @credential.Label" data-tip="Show or hide"><icon name="eye" /></button>
-                                            <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-copy="@credential.Value" aria-label="Copy @credential.Label" data-tip="Copy"><icon name="copy" /></button>
-                                        </span>
-                                    }
-                                    else if (!sentence)
-                                    {
-                                        <span class="mat-item__end">
-                                            <span>@credential.Value</span>
-                                            <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-copy="@credential.Value" aria-label="Copy @credential.Label" data-tip="Copy"><icon name="copy" /></button>
-                                        </span>
-                                    }
-                                </div>
-                            </li>
-                        }
-                    </ul>
-                </section>
-            }
-
-            @* The updates of this app (an administrator's; docs/ARCHITECTURE.md "The updates of the apps"): what the last look found, Check now, Update, and what the
-               automatic updates do with it. The same state as Settings, Updates. *@
-            @if (isAdmin && app.Lifecycle == AppLifecycle.Installed)
-            {
-                var upd = Model.UpdateState;
-                var off = Model.UpdateEffective == MatOS.Core.Updates.AppUpdatePolicy.Off;
-                <section class="mat-stack mat-stack--sm" aria-labelledby="app-updates-title" id="app-updates" data-app-updates-of="@app.Slug">
-                    <h2 class="mat-itemlist__header" id="app-updates-title">Updates</h2>
-                    <ul class="mat-itemlist mat-itemlist--inset mv-facts" aria-label="Updates">
-                        <li class="mat-item mat-item--wrap">
-                            <div class="mat-item__main">
-                                <span class="mat-item__body">
-                                    <span class="mat-item__title">State</span>
-                                    @foreach (var item in upd?.Items ?? [])
-                                    {
-                                        <span class="mat-item__text">@item.Text</span>
-                                    }
-                                    @foreach (var problem in upd?.Problems ?? [])
-                                    {
-                                        <span class="mat-item__text">@problem</span>
-                                    }
-                                </span>
-                                <span class="mat-item__end">
-                                    @if (upd is { Pending: true })
-                                    {
-                                        <span class="mat-pill mat-pill--accent">@upd.Summary</span>
-                                    }
-                                    else if (upd?.CheckedAt is null)
-                                    {
-                                        <span class="mat-pill">Not looked for</span>
-                                    }
-                                    else if (upd.Problems.Count > 0)
-                                    {
-                                        <span class="mat-pill mat-pill--warn">Could not check</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="mat-pill mat-pill--ok">Up to date</span>
-                                    }
-                                </span>
-                            </div>
-                        </li>
-                        @if (upd?.CheckedAt is { } looked)
-                        {
-                            <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Looked for</span></span><span class="mat-item__end"><span>@Format.Ago(looked)@(upd.Source == "registry" ? " (by MatOS)" : string.Empty)</span></span></div></li>
-                        }
-                        @if (upd is { UpdatedAt: { } tried })
-                        {
-                            <li class="mat-item mat-item--wrap">
-                                <div class="mat-item__main">
-                                    <span class="mat-item__body"><span class="mat-item__title">Last update</span><span class="mat-item__text">@Format.Ago(tried): @upd.UpdateMessage</span></span>
-                                    <span class="mat-item__end"><span class="mat-pill mat-pill--@(upd.UpdateOk == true ? "ok" : "error")">@(upd.UpdateOk == true ? "Done" : "Failed")</span></span>
-                                </div>
-                            </li>
-                        }
-                    </ul>
-                    <div class="mat-actions">
-                        @if (upd is { Pending: true })
-                        {
-                            <a href="/Apps/Update?id=@app.Id" class="mat-btn mat-btn--primary @(Model.IsBusy ? "is-disabled" : "")" aria-disabled="@(Model.IsBusy ? "true" : null)" data-app-update-now><icon name="download" /><span>Update now</span></a>
-                        }
-                        <form method="post" asp-page-handler="CheckUpdates" asp-route-id="@app.Id">
-                            <button type="submit" class="mat-btn mat-btn--ghost" disabled="@Model.IsBusy"><icon name="refresh" /><span>Check now</span></button>
-                        </form>
-                    </div>
-                    <form method="post" class="mat-form" asp-page-handler="UpdatePolicy" asp-route-id="@app.Id" novalidate>
-                        <div class="mat-field">
-                            <label class="mat-label" for="app-update-policy">Automatic updates of @app.Name</label>
-                            <select class="mat-select" id="app-update-policy" name="Policy">
-                                @foreach (var choice in MatOS.Core.Updates.AppUpdatePolicy.Choices)
-                                {
-                                    <option value="@choice" selected="@(choice == Model.UpdatePolicy)">@(choice == MatOS.Core.Updates.AppUpdatePolicy.Default
-                                        ? $"As the automatic updates say ({(Model.AutomaticMode == MatOS.Core.Updates.UpdateMode.Off ? "only tell me" : "install automatically")})"
-                                        : MatOS.Core.Updates.AppUpdatePolicy.Label(choice))</option>
+                                    </li>
                                 }
-                            </select>
-                            <span class="mat-hint">@(off ? "Its updates are not looked for; Update still works." : "Install automatically: in the night's window (Settings, Updates), with a backup first. Only tell me: a mark and a notification.")</span>
-                            <span class="mat-error"></span>
+                            </ul>
                         </div>
-                        <div class="mat-btn-row">
-                            <button type="submit" class="mat-btn mat-btn--secondary"><icon name="save" /><span>Save</span></button>
-                        </div>
-                    </form>
-                </section>
-            }
+                    </section>
+                }
 
-            <section class="mat-stack mat-stack--sm" aria-labelledby="app-about">
-                <h2 class="mat-itemlist__header" id="app-about">About this app</h2>
-                <ul class="mat-itemlist mat-itemlist--inset mv-facts" aria-labelledby="app-about">
-                    @if (Model.OpenUrl is not null)
-                    {
-                        <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Address</span></span><span class="mat-item__end"><a href="@Model.OpenUrl" target="_blank" rel="noopener">@Bare(Model.OpenUrl)</a></span></div></li>
-                    }
-                    @if (Model.Frame is { } frame)
-                    {
-                        <li class="mat-item mat-item--wrap"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Window</span>@if (!frame.Embeddable && frame.Reason is not null) {<span class="mat-item__text">@frame.Reason</span>}</span><span class="mat-item__end"><span>@(frame.Embeddable ? "Opens in the window" : "Opens in a new tab")</span></span></div></li>
-                    }
-                    @if (Model.RunsOn is not null)
-                    {
-                        <li class="mat-item" data-runs-on><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Runs on</span></span><span class="mat-item__end">@if (isAdmin) {<a href="/Settings/Nodes">@Model.RunsOn</a>} else {<span>@Model.RunsOn</span>}</span></div></li>
-                    }
-                    <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Installed</span></span><span class="mat-item__end"><span>@Format.DateTimeLocal(app.CreateDate)</span></span></div></li>
-                    @if (app.SourceName is { } sourceName)
-                    {
-                        @* docs/ARCHITECTURE.md "App sources": the source its entry came from; its updates come with that source's fetch. *@
-                        <li class="mat-item" data-app-source><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">From the source</span></span><span class="mat-item__end">@if (isAdmin) {<a href="/Settings/Source?id=@app.SourceId">@sourceName</a>} else {<span>@sourceName</span>}</span></div></li>
-                    }
-                    @if (app.LastUpdatedAt is { } updated)
-                    {
-                        <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Last update</span></span><span class="mat-item__end"><span>@Format.DateTimeLocal(updated)</span></span></div></li>
-                    }
-                    @if (isAdmin)
-                    {
-                        <li class="mat-item">
-                            <div class="mat-item__main">
-                                <span class="mat-item__body"><span class="mat-item__title">Last backup</span></span>
-                                <span class="mat-item__end">
-                                    @if (app.LastBackupAt is { } backup)
-                                    {
-                                        <span>@Format.DateTimeLocal(backup)</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="mat-muted">Never</span>
-                                    }
-                                </span>
-                            </div>
-                        </li>
-                    }
-                    @if (Model.Catalog?.Homepage is { Length: > 0 } homepage)
-                    {
-                        <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Project</span></span><span class="mat-item__end"><a href="@homepage" target="_blank" rel="noopener">@Bare(homepage)</a></span></div></li>
-                    }
-                </ul>
-            </section>
-
-            @* What a newcomer does not need waits behind a click: the address inside, where the engines keep the app, its containers. *@
-            <details class="mat-collapse mv-details">
-                <summary><span>Technical details</span><span class="mat-accordion__chev" aria-hidden="true"><icon name="chevron-down" /></span></summary>
-                <div class="mat-accordion__body">
-                    @* The notes of the catalog are for whoever looks after the app (a database inside the stack, what to back up together). *@
-                    @if (isAdmin)
-                    {
-                        @foreach (var note in Model.Catalog?.Notes ?? [])
-                        {
-                            <div class="mat-alert mat-alert--info"><icon name="info" /><div class="mat-alert__body">@note</div></div>
-                        }
-                    }
-                    <section class="mat-stack mat-stack--sm" aria-labelledby="app-inside">
-                        <h2 class="mat-itemlist__header" id="app-inside">Where it lives</h2>
-                        <ul class="mat-itemlist mat-itemlist--inset mv-facts" aria-labelledby="app-inside">
-                            @if (!string.IsNullOrEmpty(Model.InternalAddress))
+                <section class="mat-card" aria-labelledby="app-about">
+                    <div class="mat-card__head"><icon name="info" /><h2 class="mat-card__title" id="app-about">About this app</h2></div>
+                    <div class="mat-card__body">
+                        <dl class="mat-kv">
+                            <dt>Installed</dt>
+                            <dd>@Format.DateTimeLocal(app.CreateDate)</dd>
+                            @if (app.LastUpdatedAt is { } lastUpdate)
                             {
-                                <li class="mat-item mat-item--wrap"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Address for other apps</span><span class="mat-item__text">On the Docker network "@MatOSOptions.Value.NetworkName"</span></span><span class="mat-item__end"><code>@Model.InternalAddress</code></span></div></li>
+                                <dt>Last update</dt>
+                                <dd>@Format.DateTimeLocal(lastUpdate)</dd>
                             }
-                            <li class="mat-item mat-item--wrap"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Project</span><span class="mat-item__text">@(Model.Catalog?.Name ?? app.CatalogId) from the store</span></span><span class="mat-item__end"><code>@app.ProjectName</code></span></div></li>
+                            @if (app.SourceName is { } aboutSource)
+                            {
+                                <dt>From the source</dt>
+                                <dd data-app-source>@if (isAdmin) {<a href="/Settings/Source?id=@app.SourceId">@aboutSource</a>} else {<span>@aboutSource</span>}</dd>
+                            }
+                            @if (Model.Catalog?.Homepage is { Length: > 0 } homepage)
+                            {
+                                <dt>Website</dt>
+                                <dd><a href="@homepage" target="_blank" rel="noopener">@Bare(homepage)</a></dd>
+                            }
+                            <dt>Compose project</dt>
+                            <dd><code>@app.ProjectName</code></dd>
                             @foreach (var link in Model.EngineLinks)
                             {
-                                <li class="mat-item mat-item--wrap"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">@link.Label</span><span class="mat-item__text">Marked "Managed by matos" there</span></span><span class="mat-item__end"><a href="@link.Url" target="_blank" rel="noopener">@link.Engine</a></span></div></li>
+                                <dt>@link.Label</dt>
+                                <dd><a href="@link.Url" target="_blank" rel="noopener">In @link.Engine</a><small class="mv-kvnote">Marked "Managed by matos" there</small></dd>
                             }
-                        </ul>
-                    </section>
+                        </dl>
+                    </div>
+                </section>
 
-                    @if (Model.Containers.Count == 0)
-                    {
-                        <div class="mat-card">
+                <section class="mat-card mat-card--flush mv-appgrid__wide" aria-labelledby="app-containers">
+                    <div class="mat-card__head"><icon name="box" /><h2 class="mat-card__title" id="app-containers">Containers</h2></div>
+                    <div class="mat-card__body">
+                        @if (Model.Containers.Count == 0)
+                        {
                             <div class="mat-empty">
                                 <span class="mat-empty__icon"><icon name="box" /></span>
                                 <div class="mat-empty__title">Nothing is running</div>
                                 <p>Start the app and its parts appear here.</p>
                             </div>
-                        </div>
-                    }
-                    else
-                    {
-                        <section class="mat-stack mat-stack--sm" aria-labelledby="app-containers">
-                            <h2 class="mat-itemlist__header" id="app-containers">Containers</h2>
+                        }
+                        else
+                        {
                             <div class="mat-table-wrap">
                                 <table class="mat-table">
                                     <caption class="mat-sr-only">Containers of @app.Name</caption>
-                                    <thead><tr><th scope="col">Container</th><th scope="col" class="mat-hide-sm">Image</th><th scope="col">Status</th><th scope="col" class="mat-hide-sm">Ports</th></tr></thead>
+                                    <thead><tr><th scope="col">Container</th><th scope="col">Status</th><th scope="col" class="mat-hide-sm">Image</th><th scope="col" class="mat-hide-sm">Ports</th></tr></thead>
                                     <tbody>
                                         @foreach (var container in Model.Containers)
                                         {
                                             <tr>
                                                 <td data-label="Container"><div class="mat-table__name"><span>@container.Service<small>@container.Name</small></span></div></td>
-                                                <td data-label="Image" class="mat-hide-sm mat-mono mat-text-break">@container.Image</td>
                                                 <td data-label="Status"><span class="mat-pill @(container.IsRunning ? "mat-pill--ok" : "")">@container.Status</span></td>
+                                                <td data-label="Image" class="mat-hide-sm mat-mono mat-text-break">@container.Image</td>
                                                 <td data-label="Ports" class="mat-hide-sm mat-muted mat-text-break">@(string.IsNullOrEmpty(container.Ports) ? "–" : container.Ports)</td>
                                             </tr>
                                         }
                                     </tbody>
                                 </table>
                             </div>
-                        </section>
-                    }
-                </div>
-            </details>
-
-            @* The engines are part of MatOS and stay; an app of your own can go. A failed install is removed from the top of the page. *@
-            @if (isAdmin && app.Lifecycle is not (AppLifecycle.Removing or AppLifecycle.Failed) && !app.IsCore)
-            {
-                <div class="mat-actions">
-                    @if (Model.Catalog is { Core: false })
-                    {
-                        <a href="/Apps/Folders?id=@app.Id" class="mat-btn mat-btn--secondary @(Model.IsBusy ? "is-disabled" : "")" aria-disabled="@(Model.IsBusy ? "true" : null)"><icon name="hard-drive" /><span>Data folders</span></a>
-                    }
-                    @if (Model.CanMove)
-                    {
-                        <a href="/Apps/Move?id=@app.Id" class="mat-btn mat-btn--secondary @(Model.IsBusy ? "is-disabled" : "")" aria-disabled="@(Model.IsBusy ? "true" : null)"><icon name="server" /><span>Move to another node</span></a>
-                    }
-                    <a href="/Apps/Uninstall?id=@app.Id" class="mat-btn mat-btn--danger @(Model.IsBusy ? "is-disabled" : "")" aria-disabled="@(Model.IsBusy ? "true" : null)"><icon name="trash" /><span>Uninstall @app.Name</span></a>
-                </div>
-            }
+                        }
+                    </div>
+                </section>
+            </div>
             break;
     }
 </div>
