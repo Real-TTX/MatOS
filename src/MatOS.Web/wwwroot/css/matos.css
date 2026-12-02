@@ -172,10 +172,15 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 
 /* What is going on at a glance: cards that show a number, two in a row on a phone. */
 .mv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--mat-gap); }
-.mv-stat { display: flex; align-items: center; gap: var(--mat-space-3); }
+.mv-stat { display: flex; flex-direction: row; align-items: center; gap: var(--mat-space-3); }
+.mv-stat__body { min-width: 0; }
 .mv-stat .mat-stat__value small { font-size: var(--mat-fs-md); font-weight: 500; color: var(--mat-text-muted); }
-@media (max-width: 600px) { .mv-stat__icon { display: none; } }
 .mv-stat__icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--mat-radius); background: var(--mat-accent-soft); color: var(--mat-accent-text); font-size: 1.25rem; }
+/* On a phone the numbers are two in a row without their icons; an odd last one takes the row. */
+@media (max-width: 600px) {
+  .mv-stat__icon { display: none; }
+  .mv-stats > .mv-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 
 /* ---- The store: a gallery of cards ---- */
 .mat-card.mv-store-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--mat-space-3); padding: var(--mat-space-4); height: 100%; }
@@ -188,6 +193,43 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 .mv-apphead { display: flex; align-items: center; gap: var(--mat-space-4); min-width: 0; }
 .mv-apphead__text { min-width: 0; }
 .mv-apphead__sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2); margin-top: var(--mat-space-1); color: var(--mat-text-muted); }
+/* The page of an app (Apps/Details): its head is a card with a soft tint of the accent (icon, name and state, what it is, a line of facts, the everyday buttons and
+   the menu with the rest at the end); under the tabs the Overview is a strip of figures and cards in two columns, one on a narrow screen or window. */
+.mv-apphero {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--mat-space-4) var(--mat-space-5);
+  padding: var(--mat-card-pad, var(--mat-space-6));
+  background: linear-gradient(120deg, color-mix(in srgb, var(--mat-accent-soft) 80%, transparent), transparent 55%), var(--mat-surface);
+}
+.mv-apphero__text { display: flex; flex-direction: column; gap: var(--mat-space-1); min-width: 0; }
+.mv-apphero__title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2) var(--mat-space-3); min-width: 0; }
+.mv-apphero__title h1 { margin: 0; font-size: var(--mat-fs-2xl); line-height: var(--mat-lh-tight); overflow-wrap: anywhere; }
+.mv-apphero__tagline { margin: 0; color: var(--mat-text-muted); }
+.mv-apphero__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1) var(--mat-space-4); margin: var(--mat-space-1) 0 0; padding: 0; list-style: none; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mv-apphero__meta li { display: inline-flex; align-items: center; gap: var(--mat-space-1); min-width: 0; overflow-wrap: anywhere; }
+.mv-apphero__meta .mat-icon { flex: none; color: var(--mat-text-faint); }
+.mv-apphero__actions { grid-column: 2; }
+.mv-apphero__actions .mat-btn .mat-badge--dot { margin-left: calc(var(--mat-space-1) * -1); }
+.mv-apphero__more { margin-left: auto; }
+@media (max-width: 600px) {
+  .mv-apphero { gap: var(--mat-space-3) var(--mat-space-4); }
+  .mv-apphero > .mv-appicon--xl { width: 56px; height: 56px; font-size: var(--mat-fs-lg); align-self: start; }
+  .mv-apphero__title h1 { font-size: var(--mat-fs-xl); }
+  .mv-apphero__actions { grid-column: 1 / -1; }
+}
+.mv-appgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mat-gap); align-items: start; }
+.mv-appgrid > .mv-appgrid__wide { grid-column: 1 / -1; }
+@media (max-width: 760px) { .mv-appgrid { grid-template-columns: minmax(0, 1fr); } }
+a.mv-stat { display: flex; }
+.mv-kvnote { display: block; margin-top: 2px; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.mv-appnote { margin: 0; }
+.mv-applist { margin: 0; padding-left: var(--mat-space-5); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); overflow-wrap: anywhere; }
+/* A connection: what it is for (an icon, the plain name and the capability), and who provides it. */
+.mv-conns { display: flex; flex-direction: column; gap: var(--mat-space-3); margin: 0; padding: 0; list-style: none; }
+.mv-conn { display: flex; align-items: center; gap: var(--mat-space-3); min-width: 0; }
+.mv-conn__icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--mat-radius); background: var(--mat-accent-soft); color: var(--mat-accent-text); }
+.mv-conn__text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: var(--mat-lh-tight); }
+.mv-conn__text code { color: var(--mat-text-muted); font-size: var(--mat-fs-xs); background: none; padding: 0; }
+.mv-conn__label { font-weight: 600; }
 .mv-secret { display: inline-flex; align-items: center; gap: var(--mat-space-2); flex-wrap: wrap; }
 .mv-secret__value { font-family: var(--mat-mono); overflow-wrap: anywhere; }
 

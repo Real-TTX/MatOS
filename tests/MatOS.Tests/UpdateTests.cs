@@ -42,6 +42,16 @@ public class UpdateTests
     }
 
     [Theory]
+    [InlineData("ghcr.io/real-ttx/matdrive:1.4.2", "1.4.2")]
+    [InlineData("localhost:5000/app:v2", "v2")]
+    [InlineData("vaultwarden/server:latest", null)]
+    [InlineData("vaultwarden/server", null)]
+    [InlineData("localhost:5000/app", null)]
+    [InlineData("ghcr.io/real-ttx/matos@sha256:abc", null)]
+    public void The_page_of_an_app_names_a_tag_as_its_version_unless_it_is_latest(string text, string? version)
+        => Assert.Equal(version, ImageReference.Parse(text)!.VersionTag);
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("a b")]

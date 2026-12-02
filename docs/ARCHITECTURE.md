@@ -934,6 +934,26 @@ MatOS uses **MatUi**, the UI toolkit of [MatDesign](https://github.com/Real-TTX/
 - **The logo** stays the planet with its orbit, not the flat glyph tile that MatDesign's rule IDENT-03 describes: the owner prefers it.
 - Mobile first where it counts: a drawer for the menu, tables become cards, dialogs are full screen, safe-area insets for notches.
 
+### The page of an app
+
+`Apps/Details` (reworked 2026-12-02: the owner found it neither pretty nor easy to take in) is one head and tabs, and it looks the same in a window of the home screen,
+where the tabs are a segmented control.
+
+- **The head** (`mv-apphero`, a card with a soft tint of the accent) on every tab: the icon, the name and its state, the tagline, a line of facts (the version: what the
+  app says through the platform contract, else the tag of its image unless it is `latest`, `ImageReference.VersionTag`; the address; the node it runs on when there
+  are nodes; the app source), and the everyday buttons: *Open*, *Stop*/*Start*, *Restart*, *Update* only while one waits (a dot). Everything else is in the menu
+  behind the button with the three dots (`#app-more`, the toolkit's `data-menu-toggle`): *Back up now*, *Update*, *Share a link*, *Data folders*, *Move to another
+  node*, and *Uninstall* last, apart, in red; while a job runs only *Share a link* is there. A failed install offers *Try again* and *Remove* in the head itself.
+- **The tabs**: *Overview* and *Logs* for everyone; for an administrator also *Manage* (an app of the platform contract, `Apps/Manage`), *Updates* (its version,
+  the image, the source, what the last look found, *Update*, *Check now*, the choice for the night; Settings, Updates links its apps there), *Backups*, *Sharing*
+  and *Compose* (the stack's files, the query `tab=files` as before).
+- **The Overview**: a strip of figures (`mv-stats`: containers running, CPU and memory of its containers from the Task Manager's reading through MatDock when it
+  measured them, the last backup and the updates, both links to their tab), the catalog's notes, then cards in two columns (one in a narrow window or on a phone):
+  *Addresses* (the address, whether it opens in the window, the address for other apps), *Signing in the first time*, *Connections* (its bindings as a consumer in
+  plain words with the app that provides each, and what its entry consumes that nothing provides yet: `CapabilityNames`, no app is named in code), *About this app*
+  (installed, last update, the source, the project, the stack and where the engines keep it) and *Containers* across both columns.
+- The tab *Logs* is a card of its own (`data-app-logs`), so a richer log viewer can take its place.
+
 ### The home screen: MatOS
 
 The home screen is a **small operating system** (the owner's choice of 2026-11-08/09, modelled on iOS, umbrelOS and the older matOS desktop), not a page of the toolkit:

@@ -6,6 +6,7 @@ using MatOS.Core.Data;
 using MatOS.Core.Docker;
 using MatOS.Core.Engines;
 using MatOS.Core.Entities;
+using MatOS.Core.Integrations;
 using MatOS.Core.Jobs;
 using MatOS.Core.Security;
 using MatOS.Web.Controls;
@@ -31,6 +32,8 @@ public class DetailsModel : PageModel
     private readonly SystemConfigService _config;
     private readonly FrameProbe _frames;
     private readonly MatOS.Core.Nodes.NodeService _nodes;
+    private readonly BindingBroker _broker;
+    private readonly AppManifests _manifests;
 
     public DetailsModel(
         AppService apps,
@@ -45,9 +48,13 @@ public class DetailsModel : PageModel
         AppUrls urls,
         SystemConfigService config,
         FrameProbe frames,
-        MatOS.Core.Nodes.NodeService nodes)
+        MatOS.Core.Nodes.NodeService nodes,
+        BindingBroker broker,
+        AppManifests manifests)
     {
         _nodes = nodes;
+        _broker = broker;
+        _manifests = manifests;
         _apps = apps;
         _catalog = catalog;
         _docker = docker;
@@ -106,33 +113,70 @@ public class DetailsModel : PageModel
 
     [TempData] public string? StatusMessage { get; set; }
 
-    public string ActiveTab => Tab switch { "logs" => "logs", "backups" => "backups", "files" => "files", "sharing" => "sharing", _ => "overview" };
+    /// <summary>
+    /// The tab that is open. Overview, Logs: everyone; Updates, Backups, Sharing and Compose (the stack's files, the query <c>files</c> as before): an administrator.
+    /// </summary>
+    public string ActiveTab => Tab switch
+    {
+        "logs" => "logs",
+        "updates" or "backups" or "files" or "sharing" when User.IsAdmin() => Tab,
+        _ => "overview",
+    };
 
     public TabBarModel Tabs
     {
         get
         {
-            var tabs = new List<TabItem>
-            {
-                new() { Title = "Overview", Href = $"/Apps/Details?id={Id}", Icon = "info", Active = ActiveTab == "overview" },
-                new() { Title = "Logs", Href = $"/Apps/Details?id={Id}&tab=logs", Icon = "terminal", Active = ActiveTab == "logs" },
-            };
-            if (User.IsAdmin())
+            string Href(string tab) => tab == "overview" ? $"/Apps/Details?id={Id}" : $"/Apps/Details?id={Id}&tab={tab}";
+            TabItem Item(string tab, string title, string icon, string? badge = null) => new() { Title = title, Href = Href(tab), Icon = icon, Active = ActiveTab == tab, Badge = badge };
+
+            var tabs = new List<TabItem> { Item("overview", "Overview", "info") };
+            var admin = User.IsAdmin();
+            if (admin)
             {
                 // An app that describes itself (the platform contract) is managed on a page drawn from its description.
                 if (Catalog?.Platform == true)
                 {
-                    tabs.Insert(1, new() { Title = "Manage", Href = $"/Apps/Manage?id={Id}", Icon = "sliders", Active = false });
+                    tabs.Add(new() { Title = "Manage", Href = $"/Apps/Manage?id={Id}", Icon = "sliders", Active = false });
                 }
 
-                tabs.Add(new() { Title = "Backups", Href = $"/Apps/Details?id={Id}&tab=backups", Icon = "save", Active = ActiveTab == "backups" });
-                tabs.Add(new() { Title = "Files", Href = $"/Apps/Details?id={Id}&tab=files", Icon = "file", Active = ActiveTab == "files" });
-                tabs.Add(new() { Title = "Sharing", Href = $"/Apps/Details?id={Id}&tab=sharing", Icon = "link", Active = ActiveTab == "sharing" });
+                if (App.Lifecycle == AppLifecycle.Installed)
+                {
+                    tabs.Add(Item("updates", "Updates", "arrow-up", UpdatePending ? "1" : null));
+                }
+
+                tabs.Add(Item("backups", "Backups", "save"));
+            }
+
+            tabs.Add(Item("logs", "Logs", "terminal"));
+            if (admin)
+            {
+                tabs.Add(Item("sharing", "Sharing", "link"));
+                tabs.Add(Item("files", "Compose", "file-text"));
             }
 
             return new TabBarModel { Tabs = tabs };
         }
     }
+
+    /// <summary>An update waits for this app (what the last look found).</summary>
+    public bool UpdatePending => UpdateState is { Pending: true };
+
+    /// <summary>The version of the app as it says it (the platform contract), else the tag of its image when that names one (not <c>latest</c>); null otherwise.</summary>
+    public string? Version { get; private set; }
+
+    /// <summary>The image of the app's main container (its web service, else its first).</summary>
+    public string? Image { get; private set; }
+
+    /// <summary>What the containers of the app use right now (a share of the host and bytes); null while nobody measured it (stopped, or MatDock did not answer).</summary>
+    public double? CpuPercent { get; private set; }
+
+    public long? MemoryBytes { get; private set; }
+
+    /// <summary>What the app gets from other apps (its bindings as a consumer, and what its entry asks for that is not bound), in plain words.</summary>
+    public List<ConnectionRow> Connections { get; private set; } = new();
+
+    public sealed record ConnectionRow(string Capability, string Label, string Icon, string? Provider);
 
     public bool CanOpen => App.Lifecycle == AppLifecycle.Installed && App.UiService is not null;
     /// <summary>What was last found about the updates of this app (an administrator's), its own choice and what applies (docs/ARCHITECTURE.md "The updates of the apps").</summary>
@@ -169,7 +213,7 @@ public class DetailsModel : PageModel
                 MatOS.Core.Updates.AppUpdateService.CheckJob([app.Id]), HttpContext.RequestAborted);
         }
 
-        return RedirectToPage(null, null, new { id = app.Id }, "app-updates");
+        return RedirectToPage(null, null, new { id = app.Id, tab = "updates" }, "app-updates");
     }
 
     /// <summary>Saves what the automatic updates do with this app.</summary>
@@ -187,7 +231,7 @@ public class DetailsModel : PageModel
 
         await updates.SetPolicyAsync(app.Id, Policy, HttpContext.RequestAborted);
         StatusMessage = $"Automatic updates of {app.Name}: {MatOS.Core.Updates.AppUpdatePolicy.Label(Policy)}.";
-        return RedirectToPage(null, null, new { id = app.Id }, "app-updates");
+        return RedirectToPage(null, null, new { id = app.Id, tab = "updates" }, "app-updates");
     }
 
     public bool IsBusy => App.Lifecycle is AppLifecycle.Installing or AppLifecycle.Removing || ActiveJob is not null;
@@ -212,8 +256,16 @@ public class DetailsModel : PageModel
             CanMove = User.IsAdmin() && nodes.Count > 1 && AppService.CannotMove(App) is null;
         }
 
+        var main = Containers.FirstOrDefault(c => c.Service == App.UiService) ?? Containers.FirstOrDefault();
+        Image = main?.Image;
+        Version = (await _manifests.GetAsync(App, ct: ct))?.App.Version is { Length: > 0 } said ? said : MatOS.Core.Updates.ImageReference.Parse(Image)?.VersionTag;
+
         switch (ActiveTab)
         {
+            case "overview":
+                await LoadUsageAsync(ct);
+                Connections = await ConnectionsAsync(ct);
+                break;
             case "logs":
                 var container = Containers.FirstOrDefault(c => c.Name == Container) ?? Containers.FirstOrDefault();
                 Container = container?.Name;
@@ -365,6 +417,41 @@ public class DetailsModel : PageModel
         }
 
         return links;
+    }
+
+    /// <summary>What the running containers of the app use, from the Task Manager's reading (MatDock); nothing when it was not measured.</summary>
+    private async Task LoadUsageAsync(CancellationToken ct)
+    {
+        if (!Containers.Any(c => c.IsRunning))
+        {
+            return;
+        }
+
+        var (tasks, measured) = await _runtime.ListTasksAsync(ct, App.NodeId);
+        var own = tasks.Where(t => t.Own && t.Container.Instance == App.Slug && t.CpuPercent is not null).ToList();
+        if (!measured || own.Count == 0)
+        {
+            return;
+        }
+
+        CpuPercent = own.Sum(t => t.CpuPercent ?? 0);
+        MemoryBytes = own.Sum(t => t.MemoryBytes ?? 0);
+    }
+
+    /// <summary>The bindings of the app as a consumer, then what its entry consumes that nothing provides yet.</summary>
+    private async Task<List<ConnectionRow>> ConnectionsAsync(CancellationToken ct)
+    {
+        var bound = await _broker.ListAsync(App, ct);
+        var rows = bound.Select(b => new ConnectionRow(b.Capability, CapabilityNames.Label(b.Capability), CapabilityNames.Icon(b.Capability), b.Provider)).ToList();
+        foreach (var wanted in Catalog?.Consumes ?? [])
+        {
+            if (rows.All(r => r.Capability != wanted.Capability))
+            {
+                rows.Add(new ConnectionRow(wanted.Capability, CapabilityNames.Label(wanted.Capability), CapabilityNames.Icon(wanted.Capability), null));
+            }
+        }
+
+        return rows;
     }
 
     /// <summary>The <c>.env</c> of an app holds its secrets; the page shows the keys and hides the values of secret variables.</summary>
