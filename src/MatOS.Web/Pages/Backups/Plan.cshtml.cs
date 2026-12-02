@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using System.Text.Json;
 using MatOS.Core.Backups;
 using MatOS.Core.Configuration;
 using MatOS.Core.Data;
@@ -117,11 +118,22 @@ public class PlanModel : PageModel
         public bool Enabled { get; set; } = true;
     }
 
-    /// <summary><paramref name="app"/>: a new task for that app (the tab Backups of an app offers it).</summary>
-    public async Task<IActionResult> OnGetAsync(string? id, long? target, string? app)
+    /// <summary>The key of the form kept while a target is added (<see cref="OnPostAddTargetAsync"/>), read once when the wizard comes back.</summary>
+    private const string DraftKey = "BackupTaskDraft";
+
+    /// <summary>
+    /// <paramref name="app"/>: a new task for that app (the tab Backups of an app offers it). <paramref name="draft"/>: back from "Add a target", the form as it
+    /// was (<paramref name="target"/> the target just made, chosen).
+    /// </summary>
+    public async Task<IActionResult> OnGetAsync(string? id, long? target, string? app, bool draft = false)
     {
         await LoadAsync();
-        if (!string.IsNullOrEmpty(id))
+        if (draft && TempData[DraftKey] is string kept && JsonSerializer.Deserialize<InputModel>(kept) is { } restored)
+        {
+            Input = restored;
+            StartStep = 2;
+        }
+        else if (!string.IsNullOrEmpty(id))
         {
             var plan = await _backups.GetPlanAsync(id, HttpContext.RequestAborted);
             if (plan is null || !plan.Ours)
@@ -142,11 +154,15 @@ public class PlanModel : PageModel
                 Input.Apps = [app];
             }
 
-            // Smart recycle needs the tiers of the backup engine (an older one, or MatOS's own runner, keeps the last N).
-            var probe = new PlanInput { Name = "probe", Keep = PlanKeep.Tiers };
-            if (await _backups.CannotSaveAsync(probe, Apps, HttpContext.RequestAborted) is not null)
+            await FitDefaultsAsync();
+        }
+
+        if (IsEdit && draft)
+        {
+            // a draft of an edited task keeps its id; it must still be one of MatOS's own
+            if (await _backups.GetPlanAsync(Input.Id!, HttpContext.RequestAborted) is not { Ours: true })
             {
-                Input.KeepMode = "last";
+                return NotFound();
             }
         }
 
@@ -159,10 +175,48 @@ public class PlanModel : PageModel
         return Page();
     }
 
+    /// <summary>
+    /// The defaults of a new task fitted to where it will run: Smart recycle and a target need the backup engine; a task of an app MatOS runs itself (MatDock
+    /// among them), or with an older engine, keeps the last N, and on this machine for MatOS's own runner.
+    /// </summary>
+    private async Task FitDefaultsAsync()
+    {
+        var what = Input.What == "chosen" ? new PlanWhat(false, Input.Apps, []) : PlanWhat.Everything;
+        var probe = new PlanInput { Name = "probe", What = what, Keep = PlanKeep.Tiers, TargetId = BackupDestination.Parse(Input.Target).TargetId };
+        if (await _backups.CannotSaveAsync(probe, Apps, HttpContext.RequestAborted) is null)
+        {
+            return;
+        }
+
+        Input.KeepMode = "last";
+        probe.Keep = PlanKeep.LastOf(Input.KeepLast);
+        if (await _backups.CannotSaveAsync(probe, Apps, HttpContext.RequestAborted) is not null)
+        {
+            Input.Target = "0";
+        }
+    }
+
+    /// <summary>The step the wizard opens on (0: the toolkit's choice: the first, the summary of an edited task, a step with an error).</summary>
+    public int StartStep { get; private set; }
+
     public async Task<IActionResult> OnPostAsync()
     {
         await LoadAsync();
+        var existing = IsEdit ? await OwnPlanAsync() : null;
+        if (IsEdit && existing is null)
+        {
+            return NotFound();
+        }
+
         var input = ToPlanInput();
+
+        // A task keeps its name: its versions and its log are found by it (BackupTasks.Belongs), and the engine knows a schedule only by its name.
+        if (existing is not null)
+        {
+            input.Name = existing.Name;
+            Input.Name = existing.Name;
+        }
+
         if (ModelState.IsValid && await _backups.CannotSaveAsync(input, Apps, HttpContext.RequestAborted) is { } problem)
         {
             ModelState.AddModelError(string.Empty, problem);
@@ -188,16 +242,39 @@ public class PlanModel : PageModel
         return RedirectToPage("/Backups/Index");
     }
 
+    /// <summary>"Add a target" in step 2: the form is kept for one request and the target editor comes back to the wizard with it.</summary>
+    public async Task<IActionResult> OnPostAddTargetAsync()
+    {
+        if (IsEdit && await OwnPlanAsync() is null)
+        {
+            return NotFound();
+        }
+
+        ModelState.Clear();
+        TempData[DraftKey] = JsonSerializer.Serialize(Input);
+        var back = "/Backups/Plan?draft=true" + (IsEdit ? "&id=" + Uri.EscapeDataString(Input.Id!) : "");
+        return Redirect("/Backups/TargetEdit?returnUrl=" + Uri.EscapeDataString(back));
+    }
+
     public async Task<IActionResult> OnPostDeleteAsync()
     {
         if (!string.IsNullOrEmpty(Input.Id))
         {
+            if (await OwnPlanAsync() is null)
+            {
+                return NotFound();
+            }
+
             await _backups.DeletePlanAsync(Input.Id, HttpContext.RequestAborted);
             StatusMessage = "The task was deleted. Its backups are kept.";
         }
 
         return RedirectToPage("/Backups/Index");
     }
+
+    /// <summary>The plan of the posted id when MatOS made it; null for one set up outside MatOS (it is only changed and deleted where it was made).</summary>
+    private async Task<BackupPlan?> OwnPlanAsync()
+        => await _backups.GetPlanAsync(Input.Id!, HttpContext.RequestAborted) is { Ours: true } plan ? plan : null;
 
     /// <summary>The form as a plan; a time that cannot be read is an error of its field. A blank name is made from what and when.</summary>
     private PlanInput ToPlanInput()

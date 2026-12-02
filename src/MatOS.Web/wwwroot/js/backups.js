@@ -11,10 +11,18 @@
 
   // ------------------------------------------------------------------ the chart
 
-  $$('.mv-bk-chart__bar[data-value]').forEach(function (bar) {
-    var value = Math.max(0, Math.min(100, parseFloat(bar.getAttribute('data-value')) || 0));
-    bar.style.setProperty('--mv-bk-h', value + '%');
-  });
+  function sizeBars(scope) {
+    $$('.mv-bk-chart__bar[data-value]', scope).forEach(function (bar) {
+      var value = Math.max(0, Math.min(100, parseFloat(bar.getAttribute('data-value')) || 0));
+      bar.style.setProperty('--mv-bk-h', value + '%');
+    });
+  }
+
+  sizeBars(document);
+  // A running task fetches parts of its page again (js/matos.js data-live): the bars that come new get their heights too.
+  if ($('[data-live]') && window.MutationObserver) {
+    new MutationObserver(function () { sizeBars(document); }).observe(document.body, { childList: true, subtree: true });
+  }
 
   // ------------------------------------------------------------------ the summary of the wizard
 

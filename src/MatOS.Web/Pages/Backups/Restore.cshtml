@@ -15,6 +15,7 @@
 }
 
 @* The restore in four steps, one page each (MatDesign FORM-26: the server draws the step and the bar; the rows are the way on, Back a link). *@
+<div class="mv-bk">
 <div class="mat-card mat-wizard mv-bk-wizard" data-restore-step="@step">
     <div class="mat-wizard__head">
         <span class="mv-bk-tile mv-bk-tile--lg" data-tone="accent"><icon name="restore" /></span>
@@ -210,4 +211,5 @@
             <a href="@(task?.Href ?? "/Backups")" class="mat-btn mat-btn--ghost mat-btn--end">Cancel</a>
         </div>
     }
+</div>
 </div>

@@ -829,7 +829,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
       await Promise.all([page.waitForURL(u => u.pathname === '/Backups'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
       expectEqual(await page.locator('[data-plans] [data-plan="E2E plan"]').count(), 0, 'the task is gone');
     } finally {
-      await removeTask(page, 'E2E plan'); // also when a check above failed
+      try { await removeTask(page, 'E2E plan'); } catch (e) { console.log('        cleanup: ' + e.message.split(String.fromCharCode(10))[0]); } // also when a check above failed; its own error does not hide that one
     }
   });
   await check('backup targets: a third tab, a form per kind, a test, a password never shown again, deleting asks first', async () => {
@@ -2003,6 +2003,18 @@ async function removeTask(page, name) {
   }
 }
 
+// Deletes every backup of a task (all apps and volumes) through the list of all backups; a task deleted keeps its backups, and a new task of the same name
+// would take them back.
+async function removeBackupsOf(page, name) {
+  for (let i = 0; i < 30; i++) {
+    await page.goto(BASE + '/Backups/History?plan=' + encodeURIComponent(name), { waitUntil: 'networkidle' });
+    const button = page.locator('[data-history] tbody tr form[action*="handler=Delete"] button').first();
+    if (await button.count() === 0) { return; }
+    await button.click();
+    await Promise.all([page.waitForNavigation(), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+  }
+}
+
 // The backup tasks for real (docs/ARCHITECTURE.md "Backup tasks"): MATOS_E2E_BACKUP_APP (the slug of an installed app; it is copied live, never stopped) and a
 // volume with a file; with MATOS_E2E_FTP="<host>:<port>:<user>:<password>:<folder>[:<none|explicit|implicit>]" (a throwaway FTP server in the shared network) the
 // backups go to an FTP target, else to this machine. A task made in the wizard, by hand only; Back up now, its card, its page (the chart, the version browser,
@@ -2063,6 +2075,7 @@ async function backupPlans(page) {
 
   await check('backup tasks: the wizard makes a task for one app and one volume, by hand, keeping the last 3', async () => {
     await removeTask(page, plan); // one left behind by an earlier run
+    await removeBackupsOf(page, plan); // and its backups: a new task of the same name would take them back
     await page.goto(BASE + '/Backups/Plan');
     // 1 What
     await page.check('input[name="Input.What"][value="chosen"]');
@@ -2105,7 +2118,9 @@ async function backupPlans(page) {
     await jobEnds(page, 10);
     await page.goto(BASE + '/Backups');
     const text = await card().innerText();
-    expectTrue(/Succeeded/.test(text) && /[0-9.,]+ (B|KB|MB|GB)/.test(text), 'the last run worked, with its size: ' + text);
+    expectTrue(/Succeeded/.test(text), 'the last run worked: ' + text);
+    const size = await card().locator('.mv-bk-facts > div').first().locator('dd small').innerText();
+    expectTrue(/^[1-9][0-9.,]* (B|KB|MB|GB)$/.test(size.trim()), 'the last run says what it wrote: ' + size);
     expectEqual(await card().getAttribute('data-state'), 'succeeded', 'its state');
     expectTrue(/[1-9]/.test(await page.locator('[data-bk-stat="space"] .mat-stat__value').innerText()), 'the strip counts the space');
   });
@@ -2162,13 +2177,7 @@ async function backupPlans(page) {
   });
 
   await check('backup tasks: the backups, the task, the target and the volumes are removed again', async () => {
-    for (const subject of [volume, appName]) {
-      await page.goto(BASE + '/Backups/History?plan=' + encodeURIComponent(plan));
-      const row = page.locator(`[data-history] tr[data-backup="${subject}"]`).first();
-      if (await row.count() === 0) { continue; }
-      await row.locator('form[action*="handler=Delete"] button').click();
-      await Promise.all([page.waitForNavigation(), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
-    }
+    await removeBackupsOf(page, plan);
 
     await removeTask(page, plan);
     await page.goto(BASE + '/Backups');
@@ -2203,6 +2212,22 @@ async function backupTasks(signedIn, modes) {
     expectTrue(wide <= 1, `${what} scrolls sideways by ${wide}px`);
   };
   for (const [mode, options] of modes) {
+  // A throwaway task by hand, so the page of a task and its tabs are looked at on every stack (removed again at the end).
+  const look = 'E2E look';
+  const setup = await signedIn(modes[0][1]);
+  await check('backups: a throwaway task by hand, so a task page is always there to look at', async () => {
+    const p = setup.page;
+    await removeTask(p, look);
+    await p.goto(BASE + '/Backups/Plan');
+    for (let i = 0; i < 2; i++) { await p.click('[data-wizard-next]'); }
+    await p.check('input[name="Input.Repeat"][value="Manual"]');
+    await p.click('[data-wizard-next]');
+    await p.check('input[name="Input.KeepMode"][value="last"]');
+    await p.click('[data-wizard-next]');
+    await p.fill('#Input_Name', look);
+    await Promise.all([p.waitForURL(u => u.pathname === '/Backups'), p.click('[data-wizard-submit]')]);
+    expectEqual(await p.locator(`[data-plans] [data-plan="${look}"]`).count(), 1, 'the task is there');
+  });
     const { ctx, page } = await signedIn(options);
     let taskHref = null;
     await check(`backups (${mode}): the strip on top and a card per task with its state, times, schedule, target and size`, async () => {
@@ -2223,7 +2248,8 @@ async function backupTasks(signedIn, modes) {
         expectTrue(/^(Succeeded|Failed|Running|Never run)$/.test((await c.locator('.mv-bk-task__pills .mat-pill').first().innerText()).replace(/^State:\s*/, '').trim()), 'the state in a word');
         expectEqual((await c.locator('.mv-bk-facts dt').allInnerTexts()).map(t => t.trim().toLowerCase()), ['last run', 'next run', 'schedule', 'target', 'size'], 'the facts of a task');
       }
-      taskHref = await cards.count() ? await cards.first().locator('a.mv-bk-task__head').getAttribute('href') : null;
+      const lookHead = page.locator(`[data-plans] [data-plan="${look}"] a.mv-bk-task__head`);
+      taskHref = await lookHead.count() ? await lookHead.getAttribute('href') : await cards.count() ? await cards.first().locator('a.mv-bk-task__head').getAttribute('href') : null;
       await sideways(page, '/Backups');
       await shot(page, `backups-${mode}`);
     });
@@ -2273,7 +2299,7 @@ async function backupTasks(signedIn, modes) {
       expectEqual(await page.locator('.mat-steps li.is-active').count(), 1, 'one step is current');
       await sideways(page, 'the restore');
       await shot(page, `backups-restore-${mode}`);
-      if (await page.locator('[data-restore-task]').count() === 0) { return; }
+      if (await page.locator('[data-restore-task]').count() === 0) { console.log('        (skipped: nothing to restore on this stack, steps 2 to 4 not looked at)'); return; }
       await Promise.all([page.waitForURL(/task=/), page.locator('[data-restore-task]').first().click()]);
       await Promise.all([page.waitForURL(/run=/), page.locator('[data-restore-run]').first().click()]);
       await Promise.all([page.waitForURL(/id=/), page.locator('[data-restore-item]').first().click()]);
@@ -2306,6 +2332,12 @@ async function backupTasks(signedIn, modes) {
     }
     await ctx.close();
   }
+  await check('backups: the throwaway task is removed again', async () => {
+    await removeTask(setup.page, look);
+    await setup.page.goto(BASE + '/Backups');
+    expectEqual(await setup.page.locator(`[data-plans] [data-plan="${look}"]`).count(), 0, 'it is gone');
+  });
+  await setup.ctx.close();
 }
 
 async function firstStart(browser, errors) {

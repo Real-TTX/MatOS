@@ -9,11 +9,13 @@
     var board = Model.Board;
     var o = board.Overview;
     var unprotected = o.TotalApps - o.ProtectedApps;
+    // While a task runs, only the strip and the cards are fetched again (js/matos.js data-live): a menu, a question, the focus and the scroll stay.
+    var live = Model.AnyRunning ? "5000" : null;
 }
 
 @* The task list of Hyper Backup (docs/ARCHITECTURE.md "Backup tasks"): a card per task rather than a table, since a task is a thing with a state, two times,
    a rhythm, a place and a size, and Back up now and Restore of its own. Every backup in one list with search, filters and sort is /Backups/History. *@
-<div class="mat-stack mv-bk" @(Model.AnyRunning ? "data-autorefresh=5000" : "")>
+<div class="mat-stack mv-bk">
     @if (board.MatDockSilent)
     {
         <div class="mat-alert mat-alert--warning">
@@ -31,7 +33,7 @@
 
     <tab-bar model="Model.Tabs" label="Backups" />
 
-    <div class="mat-stats mv-bk-stats" role="group" aria-label="Backups at a glance" data-bk-overview>
+    <div class="mat-stats mv-bk-stats" role="group" aria-label="Backups at a glance" id="bk-overview" data-live="@live" data-bk-overview>
         <div class="mat-stat @(o.TotalApps > 0 && unprotected == 0 ? "mat-stat--success" : unprotected > 0 ? "mat-stat--warning" : "")" data-bk-stat="protected">
             <icon name="shield" class="mat-stat__icon" />
             <span class="mat-stat__label">Protected apps</span>
@@ -87,7 +89,7 @@
     }
     else
     {
-        <section aria-labelledby="tasks-title" data-plans>
+        <section aria-labelledby="tasks-title" id="bk-tasks" data-live="@live" data-plans>
             <h2 class="mat-sr-only" id="tasks-title">Backup tasks</h2>
             <ul class="mv-bk-tasks" role="list">
                 @foreach (var task in board.Tasks)

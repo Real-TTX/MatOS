@@ -60,8 +60,8 @@ public class TaskModel : PageModel
     [TempData] public string? StatusMessage { get; set; }
     [TempData] public bool IsError { get; set; }
 
-    /// <summary>A bar of the chart: its height in percent of the largest run, its tone and what it says.</summary>
-    public sealed record ChartBar(int Percent, string Tone, string Label, string Title);
+    /// <summary>A bar of the chart: its height in percent of the largest run, its tone, what it says, and whether its date is written under it.</summary>
+    public sealed record ChartBar(int Percent, string Tone, string Label, string Title, bool ShowLabel);
 
     public TabBarModel Tabs => new()
     {
@@ -116,12 +116,18 @@ public class TaskModel : PageModel
         return Page();
     }
 
-    /// <summary>The newest runs as bars (<see cref="BackupTasks.Chart"/>) with their date and what each did.</summary>
+    /// <summary>
+    /// The newest runs as bars (<see cref="BackupTasks.Chart"/>) with their date and what each did. Up to 8 bars each has its date; more have one every fourth,
+    /// counted from the newest, so the dates never run into each other.
+    /// </summary>
     public static List<ChartBar> BuildChart(IReadOnlyList<BackupRunGroup> runs)
-        => BackupTasks.Chart(runs, ChartRuns)
-            .Select(b => new ChartBar(b.Percent, b.Tone, b.Run.StartedUtc.ToLocalTime().ToString("MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-                $"{Format.DateTimeLocal(b.Run.StartedUtc)}: {BackupBoard.RunText(b.Run)}"))
+    {
+        var bars = BackupTasks.Chart(runs, ChartRuns);
+        var step = bars.Count <= 8 ? 1 : 4;
+        return bars.Select((b, i) => new ChartBar(b.Percent, b.Tone, b.Run.StartedUtc.ToLocalTime().ToString("MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                $"{Format.DateTimeLocal(b.Run.StartedUtc)}: {BackupBoard.RunText(b.Run)}", (bars.Count - 1 - i) % step == 0))
             .ToList();
+    }
 
     /// <summary>Back up now: a job runs the plan (also a paused one) and shows its log.</summary>
     public async Task<IActionResult> OnPostRunAsync(string id)
@@ -136,8 +142,15 @@ public class TaskModel : PageModel
         return RedirectToPage("/Jobs/Details", new { id = jobId });
     }
 
+    /// <summary>Pauses or resumes a task MatOS made (never one set up outside MatOS: it is only changed where it was made).</summary>
     public async Task<IActionResult> OnPostPauseAsync(string id, bool resume)
     {
+        var plan = await _backups.GetPlanAsync(id, HttpContext.RequestAborted);
+        if (plan is null || !plan.Ours)
+        {
+            return NotFound();
+        }
+
         try
         {
             await _backups.SetPlanEnabledAsync(id, resume, HttpContext.RequestAborted);
@@ -170,6 +183,13 @@ public class TaskModel : PageModel
     {
         await _backups.DeleteAsync(backup, HttpContext.RequestAborted);
         StatusMessage = "The version was deleted.";
+        var board = await BackupBoard.LoadAsync(HttpContext.RequestServices, HttpContext.RequestAborted);
+        if (board.Find(id) is null)
+        {
+            // the last of the backups by hand: the task is gone with it
+            return RedirectToPage("/Backups/Index");
+        }
+
         return Redirect($"/Backups/Task?id={Uri.EscapeDataString(id)}&tab=versions" + (of is null ? "" : "&of=" + Uri.EscapeDataString(of)));
     }
 }

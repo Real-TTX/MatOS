@@ -104,6 +104,13 @@ public sealed class BackupBoard
 
     public string AppNameOf(string slug) => Apps.FirstOrDefault(a => a.Slug == slug)?.Name ?? slug;
 
+    /// <summary>The tasks that back up one app (a plan of its engine that holds it: BackupTasks.AppsOf), with the same states as /Backups.</summary>
+    public List<BackupTaskView> TasksOf(InstalledApp app)
+        => Tasks.Where(t => t.Plan is { } plan && BackupTasks.AppsOf(plan, [new InstalledRef(app.Slug, app.Engine)]).Any()).ToList();
+
+    /// <summary>Whether a task backs the app up by itself (on, not by hand only): the rule of the strip on top.</summary>
+    public static bool Protects(BackupTaskView task) => task.Plan is { Enabled: true } plan && plan.When.Repeat != PlanRepeat.Manual;
+
     public BackupTaskView? Find(string id) => Tasks.FirstOrDefault(t => t.Id == id);
 
     public static async Task<BackupBoard> LoadAsync(IServiceProvider services, CancellationToken ct)
@@ -117,7 +124,7 @@ public sealed class BackupBoard
         var plans = await hub.ListPlansAsync(ct);
         var items = await hub.ListAsync(ct);
         var targets = await services.GetRequiredService<BackupTargetService>().ListAsync(ct);
-        var installed = apps.Where(a => a.Lifecycle == AppLifecycle.Installed).Select(a => a.Slug).ToList();
+        var installed = apps.Where(a => a.Lifecycle == AppLifecycle.Installed).Select(a => new InstalledRef(a.Slug, a.Engine)).ToList();
 
         string Name(string slug) => apps.FirstOrDefault(a => a.Slug == slug)?.Name ?? slug;
         string WhereOf(long? id) => id is { } t ? targets.FirstOrDefault(x => x.Id == t)?.Name ?? "a target that was removed" : "This machine";
@@ -138,7 +145,7 @@ public sealed class BackupBoard
                 State = state,
                 Items = mine,
                 Runs = runs,
-                Progress = BackupTasks.ProgressOf(plan, runs, installed.Count, DateTime.UtcNow),
+                Progress = BackupTasks.ProgressOf(plan, runs, installed, DateTime.UtcNow),
                 LastRunUtc = BackupTasks.LastRunAt(plan, runs),
                 LastRunBytes = BackupTasks.LastRunBytes(plan, runs),
                 What = plan.What.Describe(Name),
@@ -215,6 +222,15 @@ public sealed class BackupBoard
 
         return parts.Count == 0 ? "Nothing yet" : string.Join(" and ", parts);
     }
+
+    /// <summary>The class of a run in the toolkit's timeline, from its tone (the same on every tab and in the chart).</summary>
+    public static string TimelineClass(BackupRunGroup run) => run.Tone switch
+    {
+        "ok" => "mat-timeline__ok",
+        "warn" => "mat-timeline__warn",
+        "error" => "mat-timeline__error",
+        _ => string.Empty,
+    };
 
     /// <summary>A run in words: "2 apps and 1 volume, 1.2 GB" and how many failed.</summary>
     public static string RunText(BackupRunGroup run)

@@ -285,7 +285,7 @@
                     <h2 class="mat-card__title" id="app-tasks-title">Backup tasks</h2>
                 </div>
                 @* The same rule as the strip of /Backups: a task protects the app when it is on and runs by itself (not by hand only). *@
-                @if (!Model.ProtectedBy.Any(p => p.Enabled && p.When.Repeat != MatOS.Core.Backups.PlanRepeat.Manual))
+                @if (!Model.ProtectedBy.Any(MatOS.Web.Support.BackupBoard.Protects))
                 {
                     <div class="mat-card__body mat-stack">
                         <div class="mat-alert mat-alert--warning">
@@ -298,17 +298,17 @@
                 @if (Model.ProtectedBy.Count > 0)
                 {
                     <ul class="mat-itemlist mat-itemlist--lines-inset">
-                        @foreach (var plan in Model.ProtectedBy)
+                        @foreach (var task in Model.ProtectedBy)
                         {
-                            var failed = plan.LastRun?.Ok == false;
+                            var tile = task.Tone switch { "ok" => "mat-item__tile--ok", "error" => "mat-item__tile--error", "busy" => "mat-item__tile--info", _ => "" };
                             <li class="mat-item">
-                                <a class="mat-item__main" href="/Backups/Task?id=@Uri.EscapeDataString(plan.Id)" data-app-task="@plan.Name">
-                                    <span class="mat-item__lead"><span class="mat-item__tile @(plan.Running ? "mat-item__tile--info" : failed ? "mat-item__tile--error" : plan.LastRun is null ? "" : "mat-item__tile--ok")"><icon name="@(plan.Running ? "refresh" : failed ? "x-circle" : plan.LastRun is null ? "clock" : "check-circle")" /></span></span>
+                                <a class="mat-item__main" href="@task.Href" data-app-task="@task.Name">
+                                    <span class="mat-item__lead"><span class="mat-item__tile @tile"><icon name="@task.Icon" /></span></span>
                                     <span class="mat-item__body">
-                                        <span class="mat-item__title">@plan.Name</span>
-                                        <span class="mat-item__text">@plan.When.Describe()@(plan.Enabled ? "" : " · paused")@(plan.LastRun is { } run ? $" · last run {Format.Ago(run.AtUtc)}" : " · never run")</span>
+                                        <span class="mat-item__title">@task.Name</span>
+                                        <span class="mat-item__text">@task.When@(task.Paused ? " · paused" : "")@(task.LastRunUtc is { } last ? $" · last run {Format.Ago(last)}" : " · never run")</span>
                                     </span>
-                                    <span class="mat-item__end"><span class="mat-pill @(plan.Running ? "mat-pill--busy" : failed ? "mat-pill--error" : plan.LastRun is null ? "mat-pill--plain" : "mat-pill--ok")">@(plan.Running ? "Running" : failed ? "Failed" : plan.LastRun is null ? "Never run" : "Succeeded")</span><icon name="chevron-right" class="mat-item__chevron" /></span>
+                                    <span class="mat-item__end"><span class="mat-pill @task.Pill">@task.Word</span><icon name="chevron-right" class="mat-item__chevron" /></span>
                                 </a>
                             </li>
                         }

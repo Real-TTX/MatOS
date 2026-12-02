@@ -10,20 +10,24 @@
     ViewData["Backups"] = true;
     var running = task.State == TaskState.Running;
     var restoreHref = "/Backups/Restore?task=" + Uri.EscapeDataString(task.Id);
+    // While it runs, only the parts that change are fetched again (js/matos.js data-live): the menu, a question, the focus and the scroll stay.
+    var live = running ? "5000" : null;
 }
 
 @* One task of the backups (docs/ARCHITECTURE.md "Backup tasks"): its head on every tab, then Overview, Versions, Settings and Log. *@
-<div class="mat-stack mv-bk" @(running ? "data-autorefresh=5000" : "")>
+<div class="mat-stack mv-bk">
     <header class="mat-card mv-bk-hero" aria-labelledby="task-name">
-        <span class="mv-bk-tile mv-bk-tile--lg" data-tone="@task.Tone"><icon name="@(task.IsOther ? "save" : task.Icon)" /></span>
+        <span class="mv-bk-live" id="bk-tile" data-live="@live"><span class="mv-bk-tile mv-bk-tile--lg" data-tone="@task.Tone"><icon name="@(task.IsOther ? "save" : task.Icon)" /></span></span>
         <div class="mv-bk-hero__text">
             <div class="mv-bk-hero__title">
                 <h1 id="task-name">@task.Name</h1>
-                <span class="mat-pill @task.Pill" data-task-state><span class="mat-sr-only">State: </span>@task.Word</span>
-                @if (task.Paused)
-                {
-                    <span class="mat-pill mat-pill--warn">Paused</span>
-                }
+                <span class="mv-bk-hero__pills" id="bk-state" data-live="@live">
+                    <span class="mat-pill @task.Pill" data-task-state><span class="mat-sr-only">State: </span>@task.Word</span>
+                    @if (task.Paused)
+                    {
+                        <span class="mat-pill mat-pill--warn">Paused</span>
+                    }
+                </span>
             </div>
             <p class="mv-bk-hero__sub">@task.What</p>
             <ul class="mv-bk-hero__meta" aria-label="About @task.Name">
@@ -38,9 +42,11 @@
         <div class="mat-actions mv-bk-hero__actions">
             @if (plan is not null)
             {
-                <form method="post" asp-page-handler="Run" asp-route-id="@plan.Id">
-                    <button type="submit" class="mat-btn mat-btn--primary" disabled="@running" data-task-run><icon name="play" /><span>Back up now</span></button>
-                </form>
+                <span class="mv-bk-live" id="bk-run" data-live="@live">
+                    <form method="post" asp-page-handler="Run" asp-route-id="@plan.Id">
+                        <button type="submit" class="mat-btn mat-btn--primary" disabled="@running" data-task-run><icon name="play" /><span>Back up now</span></button>
+                    </form>
+                </span>
             }
             else
             {
@@ -67,7 +73,7 @@
                     <button type="submit" class="mat-menu__item" role="menuitem"><icon name="@(plan.Enabled ? "pause" : "play")" /><span>@(plan.Enabled ? "Pause the schedule" : "Resume the schedule")</span></button>
                 </form>
             }
-            <a class="mat-menu__item" role="menuitem" href="@Model.Here("settings")#integrity"><icon name="shield" /><span>Check integrity</span></a>
+            <a class="mat-menu__item" role="menuitem" href="@Model.Here("settings")#integrity"><icon name="shield" /><span>About the integrity check</span></a>
             <div class="mat-menu__sep" role="separator"></div>
             <form class="mat-menu__form" method="post" asp-page-handler="DeletePlan" asp-route-id="@plan.Id" data-confirm="Delete the task “@task.Name”? Its backups are kept." data-confirm-ok="Delete" data-confirm-danger>
                 <button type="submit" class="mat-menu__item mat-menu__item--danger" role="menuitem" data-task-delete><icon name="trash" /><span>Delete the task</span></button>
@@ -75,6 +81,7 @@
         </div>
     }
 
+    <div class="mv-bk-live" id="bk-progress" data-live="@live">
     @if (task.Progress is { } progress)
     {
         <div class="mat-card mv-bk-running" data-bk-progress>
@@ -98,8 +105,11 @@
             <div class="mat-alert__body"><strong>The last run failed.</strong> @(task.Message ?? "See the log for what happened.") <a href="@Model.Here("log")">Show the log</a></div>
         </div>
     }
+    </div>
 
     <tab-bar model="Model.Tabs" label="@task.Name" />
+
+    <div class="mat-stack" id="bk-tab" data-live="@live">
 
     @switch (Model.Tab)
     {
@@ -122,7 +132,7 @@
                             {
                                 var current = subject.Key == Model.Subject?.Key;
                                 <li class="mat-item">
-                                    <a class="mat-item__main @(current ? "is-active" : "")" href="@Model.Here("versions", subject.Key)" aria-current="@(current ? "true" : null)" data-bk-subject="@subject.Key">
+                                    <a class="mat-item__main" href="@(Model.Here("versions", subject.Key) + "#versions-title")" aria-current="@(current ? "true" : null)" data-bk-subject="@subject.Key">
                                         <span class="mat-item__lead">
                                             @if (subject.IsVolume)
                                             {
@@ -241,8 +251,8 @@
                 <section class="mat-card" aria-labelledby="integrity" id="integrity-card">
                     <div class="mat-card__head"><icon name="shield" /><h2 class="mat-card__title" id="integrity">Integrity check</h2></div>
                     <div class="mat-card__body mat-stack">
-                        <p>The backup engine does not check a stored version on demand yet. Each archive is read before anything is overwritten by a restore, so a broken one never replaces good data.</p>
-                        <p class="mat-muted">To try a version without touching the app, restore it as a copy: it lands in new volumes beside the old ones, which Files opens.</p>
+                        <p>The backup engine does not check a stored version on demand yet, and a damaged archive is only found while it is restored: a restore to its place may have emptied the volume by then.</p>
+                        <p class="mat-muted">So try a version as a copy first: it lands in new volumes beside the old ones, which Files opens, and nothing running is touched.</p>
                         @if (task.Versions > 0)
                         {
                             <p><a class="mat-btn mat-btn--secondary mat-btn--sm" href="@restoreHref"><icon name="restore" /><span>Restore as a copy</span></a></p>
@@ -280,9 +290,9 @@
                             <ol class="mat-timeline">
                                 @foreach (var run in task.Runs.Take(50))
                                 {
-                                    <li class="@(run.Running ? "" : run.Ok ? "mat-timeline__ok" : run.Bytes > 0 ? "mat-timeline__warn" : "mat-timeline__error")" data-run="@run.Key">
+                                    <li class="@BackupBoard.TimelineClass(run)" data-run="@run.Key">
                                         <span class="mat-timeline__time">@Format.DateTimeLocal(run.StartedUtc) · @Format.Ago(run.StartedUtc)</span>
-                                        <strong>@(run.Running ? "Running" : run.Ok ? "Succeeded" : run.Bytes > 0 ? "Partly failed" : "Failed")</strong>: @BackupBoard.RunText(run)
+                                        <strong>@run.Word</strong>: @BackupBoard.RunText(run)
                                         @foreach (var failed in run.Items.Where(i => i.Status == BackupStatus.Failed && i.Error is not null))
                                         {
                                             <small class="mat-d-block mat-muted">@failed.Subject: @failed.Error</small>
@@ -368,7 +378,10 @@
                             {
                                 <li class="mv-bk-chart__col" data-tip="@bar.Title">
                                     <span class="mv-bk-chart__bar" data-tone="@bar.Tone" data-value="@bar.Percent"></span>
-                                    <span class="mv-bk-chart__label">@bar.Label</span>
+                                    @if (bar.ShowLabel)
+                                    {
+                                        <span class="mv-bk-chart__label">@bar.Label</span>
+                                    }
                                     <span class="mat-sr-only">@bar.Title</span>
                                 </li>
                             }
@@ -377,6 +390,10 @@
                             <li data-tone="ok">Succeeded</li>
                             <li data-tone="warn">Partly failed</li>
                             <li data-tone="error">Failed</li>
+                            @if (Model.Chart.Any(b => b.Tone == "busy"))
+                            {
+                                <li data-tone="busy">Running</li>
+                            }
                         </ul>
                     }
                 </div>
@@ -394,9 +411,9 @@
                         <ol class="mat-timeline">
                             @foreach (var run in task.Runs.Take(5))
                             {
-                                <li class="@(run.Running ? "" : run.Ok ? "mat-timeline__ok" : run.Bytes > 0 ? "mat-timeline__warn" : "mat-timeline__error")">
+                                <li class="@BackupBoard.TimelineClass(run)">
                                     <span class="mat-timeline__time">@Format.DateTimeLocal(run.StartedUtc)</span>
-                                    <strong>@(run.Running ? "Running" : run.Ok ? "Succeeded" : "Failed")</strong>: @BackupBoard.RunText(run)
+                                    <strong>@run.Word</strong>: @BackupBoard.RunText(run)
                                 </li>
                             }
                         </ol>
@@ -405,6 +422,7 @@
             }
             break;
     }
+    </div>
 </div>
 
 @section Scripts {

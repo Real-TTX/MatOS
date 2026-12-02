@@ -5,6 +5,9 @@
 
 .mv-bk { container-type: inline-size; container-name: mv-bk; min-width: 0; }
 
+/* A part a running task fetches again (data-live) without being a box of its own. */
+.mv-bk-live { display: contents; }
+
 /* ---- The tile of a state: a shape and a tone, never only a colour (COLOR-04). */
 .mv-bk-tile { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: var(--mat-radius); background: var(--mat-surface-3); color: var(--mat-text-muted); font-size: 1.15rem; }
 .mv-bk-tile--lg { width: 56px; height: 56px; border-radius: var(--mat-radius-lg); font-size: 1.6rem; }
@@ -58,6 +61,7 @@
 .mv-bk-hero { display: flex; align-items: center; gap: var(--mat-space-4); padding: var(--mat-space-5); }
 .mv-bk-hero__text { flex: 1 1 auto; min-width: 0; }
 .mv-bk-hero__title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--mat-space-2); }
+.mv-bk-hero__pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-1); }
 .mv-bk-hero__title h1 { margin: 0; font-size: var(--mat-fs-2xl); line-height: var(--mat-lh-tight); overflow-wrap: anywhere; }
 .mv-bk-hero__sub { margin: var(--mat-space-1) 0 0; color: var(--mat-text-muted); }
 .mv-bk-hero__meta { display: flex; flex-wrap: wrap; gap: var(--mat-space-1) var(--mat-space-4); margin: var(--mat-space-2) 0 0; padding: 0; list-style: none; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
@@ -68,9 +72,6 @@
 /* ---- The version browser: the apps and volumes beside their versions. */
 .mv-bk-browser { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: var(--mat-gap); align-items: start; }
 .mv-bk-browser__side { padding: var(--mat-space-2); }
-.mv-bk-browser__side .mat-item__main { border-radius: var(--mat-radius); }
-.mv-bk-browser__side .mat-item__main[aria-current="true"] { background: var(--mat-accent-soft); }
-.mv-bk-browser__side .mat-item__main[aria-current="true"] .mat-item__title { color: var(--mat-accent-text); }
 .mv-bk-browser__main { min-width: 0; }
 .mv-bk-version .mat-item__main { cursor: default; }
 .mv-bk-version__actions { display: flex; align-items: center; gap: var(--mat-space-1); }
@@ -90,6 +91,7 @@
 .mv-bk-legend li::before { content: ""; width: 10px; height: 10px; border-radius: var(--mat-radius-xs); background: var(--mat-success); }
 .mv-bk-legend li[data-tone="warn"]::before { background: var(--mat-warning); }
 .mv-bk-legend li[data-tone="error"]::before { background: var(--mat-danger); }
+.mv-bk-legend li[data-tone="busy"]::before { background: var(--mat-info); }
 .mv-bk-head-link { margin-left: auto; }
 
 /* ---- The wizards (a task, a restore) and their summary. */
@@ -101,9 +103,9 @@
 /* ---- Narrow: a phone, or a window as narrow as one. */
 @container mv-bk (max-width: 720px) {
     .mv-bk-browser { grid-template-columns: minmax(0, 1fr); }
-    .mv-bk-chart__col:not(:first-child):not(:last-child) .mv-bk-chart__label { visibility: hidden; }
 }
 @container mv-bk (max-width: 560px) {
+    .mv-bk-chart__col:not(:last-child) .mv-bk-chart__label { visibility: hidden; }
     .mv-bk-hero { flex-wrap: wrap; padding: var(--mat-space-4); }
     .mv-bk-wizard { padding: var(--mat-space-4); }
     .mv-bk-hero__text { flex-basis: calc(100% - 72px); }

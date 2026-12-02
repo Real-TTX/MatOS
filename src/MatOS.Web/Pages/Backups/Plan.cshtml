@@ -10,7 +10,6 @@
     ViewData["Width"] = "narrow";
     ViewData["Backups"] = true;
     var input = Model.Input;
-    var back = "/Backups/Plan" + (Model.IsEdit ? "?id=" + Uri.EscapeDataString(input.Id!) : "");
     var cancel = Model.IsEdit ? "/Backups/Task?id=" + Uri.EscapeDataString(input.Id!) : "/Backups";
     (PlanRepeat Value, string Title, string Note)[] repeats =
     [
@@ -24,7 +23,8 @@
 
 @* The wizard of a backup task (docs/ARCHITECTURE.md "Backup tasks"; MatDesign FORM-26, all steps in one form: data-wizard shows one at a time, the fields of
    the others are posted too). An edited task starts on the summary, from where Back leads to each step. js/backups.js writes the summary as the fields change. *@
-<form method="post" class="mat-card mat-wizard mat-form mv-bk-wizard" novalidate data-wizard data-plan-form data-start="@(Model.IsEdit ? "5" : null)">
+<div class="mv-bk">
+<form method="post" class="mat-card mat-wizard mat-form mv-bk-wizard" novalidate data-wizard data-plan-form data-start="@(Model.StartStep > 0 ? Model.StartStep.ToString() : Model.IsEdit ? "5" : null)">
     <input type="hidden" asp-for="Input.Id" />
     <input type="hidden" asp-for="Input.TimeZone" data-time-zone data-time-zone-label="plan-zone" />
 
@@ -132,7 +132,7 @@
                 }
             </div>
         </fieldset>
-        <p><a class="mat-btn mat-btn--secondary mat-btn--sm" href="/Backups/TargetEdit?returnUrl=@Uri.EscapeDataString(back)"><icon name="plus" /><span>Add a target</span></a> <span class="mat-muted">SMB, WebDAV, SFTP, FTP or S3: made once, used by every task.</span></p>
+        <p><button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm" asp-page-handler="AddTarget" formnovalidate data-bk-add-target><icon name="plus" /><span>Add a target</span></button> <span class="mat-muted">SMB, WebDAV, SFTP, FTP or S3: made once, used by every task. What you chose here is kept.</span></p>
 
         <label class="mat-check">
             <input asp-for="Input.StopApps" type="checkbox" />
@@ -239,9 +239,18 @@
             <dt>Keeps</dt><dd data-bk-sum="keep">@Model.Summary.Keep</dd>
         </dl>
         <div class="mat-form__grid">
-            <mat-field label="Name" asp-for="Input.Name" hint="Leave it empty for a name from what and when." full="true">
-                <input asp-for="Input.Name" class="mat-input" maxlength="200" placeholder="All apps every night" />
-            </mat-field>
+            @if (Model.IsEdit)
+            {
+                <mat-field label="Name" asp-for="Input.Name" hint="A task keeps its name: its versions and its log are found by it." full="true">
+                    <input asp-for="Input.Name" class="mat-input" readonly />
+                </mat-field>
+            }
+            else
+            {
+                <mat-field label="Name" asp-for="Input.Name" hint="Leave it empty for a name from what and when. It cannot be changed later." full="true">
+                    <input asp-for="Input.Name" class="mat-input" maxlength="200" placeholder="All apps every night" />
+                </mat-field>
+            }
             <div class="mat-field mat-field--full">
                 <label class="mat-check">
                     <input asp-for="Input.Enabled" type="checkbox" />
@@ -267,6 +276,7 @@
         <button type="submit" class="mat-btn mat-btn--danger mat-btn--sm" data-confirm="Delete the task “@input.Name”? Its backups are kept." data-confirm-ok="Delete" data-confirm-danger><icon name="trash" /><span>Delete the task</span></button>
     </form>
 }
+</div>
 
 @section Scripts {
     <script src="~/js/backups.js" asp-append-version="true"></script>

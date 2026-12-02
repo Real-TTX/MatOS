@@ -212,7 +212,8 @@ The backup tasks (docs/ARCHITECTURE.md "Backup tasks") use only the endpoints ab
 are grouped by MatOS from `createdAt`, and *Back up now* is `/run`. **Not offered yet**, so MatOS says so instead of pretending (a later apiVersion could add them;
 nothing in MatOS calls them today):
 
-- an **integrity check** of a stored backup on demand (MatDock reads an archive before a restore overwrites anything; restic's `check` runs only as a scheduled
+- an **integrity check** of a stored backup on demand (MatDock opens the archive and then empties the volume before it extracts: a damaged archive is only found
+  midway, with the old data gone, so MatOS offers the restore as a copy to try a version; restic's `check` runs only as a scheduled
   action of its own, not per backup through the API);
 - the **files inside a backup** (a listing and a single file of a bundle's archive): MatOS offers the restore as a copy into a new volume and Files instead;
 - the **progress of a run** in percent: MatOS counts the backups of the run that are done out of what the plan holds.
