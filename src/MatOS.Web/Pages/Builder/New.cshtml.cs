@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace MatOS.Web.Pages.Builder;
 
-/// <summary>A new app: described in the person's words, with the stack and the switches of the family.</summary>
+/// <summary>A new app: started from a template or a blank page, described in the person's words, with the stack and the switches of the family, planned with the AI first or written at once.</summary>
 public class NewModel : PageModel
 {
     private readonly BuilderService _builder;
@@ -24,8 +24,29 @@ public class NewModel : PageModel
 
     public bool HasAi { get; private set; }
 
-    public async Task OnGetAsync()
+    /// <summary>The template the form was filled from, or null.</summary>
+    public BuilderTemplate? Template { get; private set; }
+
+    public async Task OnGetAsync(string? template)
     {
+        if (BuilderTemplates.Find(template) is { } chosen)
+        {
+            Template = chosen;
+            var s = chosen.Switches;
+            Input = new NewInput
+            {
+                Name = chosen.Name,
+                Description = chosen.Description,
+                Stack = chosen.Stack,
+                MatUi = s.MatUi,
+                Identity = s.Identity,
+                Ai = s.Ai,
+                Mail = s.Mail,
+                Notify = s.Notify,
+                Platform = s.Platform,
+            };
+        }
+
         await LoadAsync();
     }
 
@@ -33,7 +54,7 @@ public class NewModel : PageModel
     {
         var ct = HttpContext.RequestAborted;
         var request = new NewAppRequest(Input.Name, Input.Description, Input.Stack,
-            new BuilderSwitches(Input.MatUi, Input.Identity, Input.Ai, Input.Mail, Input.Notify, Input.Platform));
+            new BuilderSwitches(Input.MatUi, Input.Identity, Input.Ai, Input.Mail, Input.Notify, Input.Platform), Input.PlanFirst);
         var (app, _, errors) = await _builder.CreateAsync(request, ct);
         if (app is null)
         {
@@ -46,7 +67,7 @@ public class NewModel : PageModel
             return Page();
         }
 
-        return RedirectToPage("/Builder/App", new { id = app.Id });
+        return RedirectToPage("/Builder/App", null, new { id = app.Id }, "live");
     }
 
     private async Task LoadAsync()
@@ -78,5 +99,8 @@ public class NewModel : PageModel
         public bool Notify { get; set; }
 
         public bool Platform { get; set; }
+
+        /// <summary>The AI plans the app with the person first (a plan and its questions), before anything is written.</summary>
+        public bool PlanFirst { get; set; } = true;
     }
 }

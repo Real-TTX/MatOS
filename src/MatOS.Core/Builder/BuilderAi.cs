@@ -120,25 +120,73 @@ public sealed class BuilderAi
     public Task ForgetAsync(CancellationToken ct) => _config.SetSecretAsync(SecretKey, null, ct);
 
     /// <summary>
-    /// One answer of the AI for <paramref name="messages"/>, streamed: <paramref name="progress"/> hears how many characters came so far now and then. A refused key
-    /// (401) is renewed once.
+    /// One answer of the AI for <paramref name="messages"/>, streamed: <paramref name="onText"/> hears every piece of text as it comes (the page shows it live). The model
+    /// is <paramref name="model"/> when the app chose one, else the binding's. A refused key (401) is renewed once.
     /// </summary>
-    public async Task<ChatAnswer> ChatAsync(IReadOnlyList<ChatMessage> messages, Action<string> log, Action<int> progress, CancellationToken ct)
+    public async Task<ChatAnswer> ChatAsync(IReadOnlyList<ChatMessage> messages, Action<string> log, Action<string> onText, string? model, CancellationToken ct)
     {
-        var settings = await ConnectAsync(log, renew: false, ct);
+        var settings = WithModel(await ConnectAsync(log, renew: false, ct), model);
         try
         {
-            return await SendAsync(settings, messages, progress, ct);
+            return await SendAsync(settings, messages, onText, ct);
         }
         catch (AiRefusedException ex) when (ex.Status == 401)
         {
             log("MatAi did not take the kept key: asking for a new one.");
-            settings = await ConnectAsync(log, renew: true, ct);
-            return await SendAsync(settings, messages, progress, ct);
+            settings = WithModel(await ConnectAsync(log, renew: true, ct), model);
+            return await SendAsync(settings, messages, onText, ct);
         }
     }
 
-    private async Task<ChatAnswer> SendAsync(AiSettings settings, IReadOnlyList<ChatMessage> messages, Action<int> progress, CancellationToken ct)
+    /// <summary>
+    /// The models MatAi offers the App Builder (<c>GET /models</c> of the binding, OpenAI's list), for the choice per app; empty when MatAi is not there or does not
+    /// list them. Never throws.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> ModelsAsync(CancellationToken ct)
+    {
+        try
+        {
+            var settings = await ConnectAsync(_ => { }, renew: false, ct);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            using var request = new HttpRequestMessage(HttpMethod.Get, settings.Url.TrimEnd('/') + "/models");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.Key);
+            request.Headers.Add("X-MatAi-Tags", Tag);
+            using var response = await _http.CreateClient(HttpClientName).SendAsync(request, timeout.Token);
+            if (!response.IsSuccessStatusCode)
+            {
+                return [settings.Model];
+            }
+
+            var models = ReadModels(await response.Content.ReadAsStringAsync(timeout.Token));
+            return models.Contains(settings.Model) ? models : [settings.Model, .. models];
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or OperationCanceledException or JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>The ids of OpenAI's list of models (<c>{"data": [{"id": ...}]}</c>), sorted, at most 100.</summary>
+    public static List<string> ReadModels(string body)
+    {
+        try
+        {
+            return JsonNode.Parse(body)?["data"] is JsonArray data
+                ? data.OfType<JsonObject>().Select(m => m["id"]?.GetValue<string>()).OfType<string>().Where(id => id.Length is > 0 and <= 120)
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(100).ToList()
+                : [];
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        {
+            return [];
+        }
+    }
+
+    private static AiSettings WithModel(AiSettings settings, string? model)
+        => string.IsNullOrWhiteSpace(model) ? settings : settings with { Model = model.Trim() };
+
+    private async Task<ChatAnswer> SendAsync(AiSettings settings, IReadOnlyList<ChatMessage> messages, Action<string> onText, CancellationToken ct)
     {
         using var overall = CancellationTokenSource.CreateLinkedTokenSource(ct);
         overall.CancelAfter(MaxAnswer);
@@ -179,7 +227,6 @@ public sealed class BuilderAi
             var text = new StringBuilder();
             var tokens = 0;
             string? finish = null;
-            var reported = 0;
             try
             {
                 await using var stream = await response.Content.ReadAsStreamAsync(silence.Token);
@@ -199,13 +246,13 @@ public sealed class BuilderAi
                     }
 
                     text.Append(chunk.Delta);
+                    if (chunk.Delta.Length > 0)
+                    {
+                        onText(chunk.Delta);
+                    }
+
                     tokens = chunk.Tokens ?? tokens;
                     finish = chunk.FinishReason ?? finish;
-                    if (text.Length - reported >= 4000)
-                    {
-                        reported = text.Length;
-                        progress(text.Length);
-                    }
                 }
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -215,7 +262,6 @@ public sealed class BuilderAi
                     : $"MatAi was silent for {MaxSilence.TotalMinutes:0} minutes.");
             }
 
-            progress(text.Length);
             return new ChatAnswer(text.ToString(), tokens, finish);
         }
     }

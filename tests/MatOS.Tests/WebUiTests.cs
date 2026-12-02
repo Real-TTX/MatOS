@@ -416,4 +416,22 @@ public partial class WebUiTests
 
         Assert.Empty(problems);
     }
+
+    /// <summary>The App Builder: the icons of its templates are in the sprite, its workspace has its five tabs, and only the conversation loads the live script.</summary>
+    [Fact]
+    public void The_App_Builder_names_icons_of_the_sprite_and_its_workspace_has_its_tabs()
+    {
+        var sprite = Sprite();
+        Assert.All(MatOS.Core.Builder.BuilderTemplates.All, t => Assert.Contains(t.Icon, sprite));
+
+        var head = Read("Pages", "Builder", "BuilderPageModel.cs");
+        foreach (var tab in new[] { "App", "Files", "Versions", "Settings", "Entry" })
+        {
+            Assert.Contains($"Href = $\"/Builder/{tab}?id=", head, StringComparison.Ordinal);
+            Assert.Contains("<partial name=\"_BuilderHead\" model=\"Model\" />", Read("Pages", "Builder", tab + ".cshtml"), StringComparison.Ordinal);
+        }
+
+        Assert.Contains("~/js/builder.js", Read("Pages", "Builder", "App.cshtml"), StringComparison.Ordinal);
+        Assert.Contains("data-builder-live=", Read("Pages", "Builder", "_BuilderLive.cshtml"), StringComparison.Ordinal);
+    }
 }

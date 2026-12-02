@@ -2,12 +2,18 @@ using System.Text;
 
 namespace MatOS.Core.Builder;
 
-/// <summary>What the AI is asked to do: write a new app, change one, or fix a build that failed.</summary>
+/// <summary>
+/// What the AI is asked to do: write a new app, change one, fix what failed, change one from the log of the installed app — or talk: answer a question about it,
+/// or plan a new one with the person before anything is written.
+/// </summary>
 public enum BuilderTask
 {
     New,
     Change,
     Fix,
+    Ask,
+    Plan,
+    Log,
 }
 
 /// <summary>What the instructions are put together from: the task, the app's slug, the stack (asked for, or the one the app has), the switches, and the toolkit MatOS has.</summary>
@@ -21,7 +27,10 @@ public sealed record InstructionInput(BuilderTask Task, string Slug, string Stac
 public static class BuilderInstructions
 {
     /// <summary>The version of the instructions: raised with every change of the files, kept with every version of an app.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
+
+    /// <summary>Whether the task is talk (an answer in words, <c>reply.md</c>) rather than files.</summary>
+    public static bool IsTalk(BuilderTask task) => task is BuilderTask.Ask or BuilderTask.Plan;
 
     private const string ResourcePrefix = "builder/";
 
@@ -31,6 +40,12 @@ public static class BuilderInstructions
         var s = input.Switches;
         var stack = input.Stack;
         var auto = stack == BuilderStacks.Auto;
+        if (IsTalk(input.Task))
+        {
+            // Talk: who it is, the stacks and how MatOS runs an app (to plan and explain), the answer in words.
+            return ["role.md", "stacks.md", "container.md", "options.md", "reply.md", input.Task == BuilderTask.Plan ? "task-plan.md" : "task-ask.md"];
+        }
+
         var parts = new List<string> { "role.md", "format.md", "stacks.md" };
         if (auto || stack == BuilderStacks.DotNet)
         {
@@ -47,7 +62,7 @@ public static class BuilderInstructions
             parts.Add("static.md");
         }
 
-        parts.AddRange(["security.md", "container.md", "screens.md", s.MatUi ? "matui.md" : "look-plain.md", "icon.md"]);
+        parts.AddRange(["security.md", "container.md", "options.md", "screens.md", s.MatUi ? "matui.md" : "look-plain.md", "icon.md"]);
         if (s.Identity) parts.Add("identity.md");
         if (s.Ai) parts.Add("ai.md");
         if (s.Mail) parts.Add("mail.md");
@@ -56,9 +71,14 @@ public static class BuilderInstructions
         parts.Add(input.Task switch
         {
             BuilderTask.New => "task-new.md",
-            BuilderTask.Change => "task-change.md",
+            BuilderTask.Change or BuilderTask.Log => "task-change.md",
             _ => "task-fix.md",
         });
+        if (input.Task == BuilderTask.Log)
+        {
+            parts.Add("task-log.md");
+        }
+
         return parts;
     }
 

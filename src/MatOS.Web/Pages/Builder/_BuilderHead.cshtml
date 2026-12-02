@@ -1,0 +1,91 @@
+@model MatOS.Web.Pages.Builder.BuilderPageModel
+@using MatOS.Core.Builder
+@{
+    var app = Model.App;
+    var installed = Model.Installed;
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+}
+@* The head of every page of an app of the builder: who it is, where it stands, what can be done with it, and the tabs of its workspace. *@
+<div class="mat-page__head">
+    <div class="mv-apphead">
+        <app-icon name="@app.Name" icon="@Model.IconUrl" size="lg" />
+        <div class="mv-apphead__text">
+            <h1>@app.Name</h1>
+            <div class="mv-apphead__sub">
+                @if (Model.Built)
+                {
+                    <span class="mat-pill mat-pill--info">Version @app.CurrentVersion.ToString(inv)</span>
+                }
+                @if (Model.IsInstalled)
+                {
+                    <span class="mat-pill mat-pill--ok">@(Model.Waits ? $"Installed: version {app.AppliedVersion.ToString(inv)}" : "Installed")</span>
+                }
+                else if (installed is not null)
+                {
+                    <span class="mat-pill mat-pill--busy">@installed.Lifecycle</span>
+                }
+                else
+                {
+                    <span class="mat-pill">Not installed</span>
+                }
+                @if (Model.Busy)
+                {
+                    <span class="mat-pill mat-pill--busy">The AI is working</span>
+                }
+                <span>@(Model.Manifest?.Tagline is { Length: > 0 } tagline ? tagline : "Made with the App Builder")</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (Model.Waits && !Model.Busy && Model.AppJob is null)
+{
+    <div class="mat-alert mat-alert--info" role="status" data-builder-waits>
+        <icon name="info" />
+        <div class="mat-alert__body">
+            Version @app.CurrentVersion.ToString(inv) is built and tried; @installed!.Name still runs version @app.AppliedVersion.ToString(inv). New versions wait for you (Settings).
+            <form method="post" asp-page="/Builder/App" asp-page-handler="Apply" asp-route-id="@app.Id" class="mv-inline-form">
+                <button type="submit" class="mat-btn mat-btn--primary mat-btn--sm"><icon name="rocket" /><span>Apply version @app.CurrentVersion.ToString(inv)</span></button>
+            </form>
+        </div>
+    </div>
+}
+
+@if (Model.AppJob is { } appJob)
+{
+    <div class="mat-alert mat-alert--info" role="status"><icon name="activity" /><div class="mat-alert__body">@appJob.Title is in progress. <a href="/Jobs/Details?id=@appJob.Id">Show the log</a></div></div>
+}
+
+<div class="mat-btn-row mat-btn-row--plain">
+    @if (Model.IsInstalled)
+    {
+        <a href="/Apps/Open?id=@installed!.Id" class="mat-btn mat-btn--primary"><icon name="external" /><span>Open</span></a>
+        <a href="/Apps/Details?id=@installed.Id" class="mat-btn mat-btn--secondary"><icon name="info" /><span>The app's page</span></a>
+    }
+    else if (Model.Built && installed is null && !Model.Busy)
+    {
+        <a href="/Builder/Review?id=@app.Id" class="mat-btn mat-btn--primary"><icon name="rocket" /><span>Review and install</span></a>
+    }
+    @if (Model.Built)
+    {
+        <form method="post" asp-page="/Builder/App" asp-page-handler="Backup" asp-route-id="@app.Id" class="mv-inline-form">
+            <button type="submit" class="mat-btn mat-btn--secondary"><icon name="save" /><span>Back up</span></button>
+        </form>
+    }
+    <a href="/Builder" class="mat-btn mat-btn--secondary mv-page-only"><icon name="back" /><span>All built apps</span></a>
+    <span class="mat-btn-row__spacer"></span>
+    <form method="post" asp-page="/Builder/App" asp-page-handler="Remove" asp-route-id="@app.Id" class="mv-inline-form mv-inline-form--end">
+        <button type="submit" class="mat-btn mat-btn--danger" data-confirm-danger data-confirm-ok="Remove"
+                data-confirm="Remove @app.Name with its data, its source, every version and the conversation? Back it up first if you may want it again. This cannot be undone."><icon name="trash" /><span>Remove</span></button>
+    </form>
+</div>
+
+<tab-bar model="Model.Tabs" label="@app.Name" />
+
+@if (Model.Busy && Model.ActiveTab != "conversation")
+{
+    <div class="mat-alert mat-alert--info" role="status">
+        <icon name="sparkles" />
+        <div class="mat-alert__body">The AI is working on @(Model.Working is { } w ? $"version {w.Number.ToString(inv)}" : "an answer"). <a href="/Builder/App?id=@app.Id#live">Follow it in the conversation</a></div>
+    </div>
+}

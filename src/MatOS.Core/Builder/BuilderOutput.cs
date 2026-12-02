@@ -213,7 +213,139 @@ public static partial class BuilderOutput
         }
 
         manifest.DataPath = data;
+        NormalizeExtras(manifest, problems);
     }
+
+    public const int MaxOptions = 12;
+    public const int MaxVolumes = 4;
+
+    /// <summary>The names an option may not take: what MatOS, the bindings, the companions or the stacks set themselves.</summary>
+    private static readonly string[] ReservedPrefixes = ["MAT_", "MATAI_", "MATSMTP_", "MATOS_", "MV_", "OIDC_", "POSTGRES_", "REDIS_", "ASPNETCORE_", "DOTNET_", "NODE_", "MADE_"];
+
+    private static readonly string[] ReservedKeys = ["TZ", "PORT", "DATA_PATH", "DATABASE_URL", "PATH", "HOME", "HOSTNAME", "USER", "LANG"];
+
+    /// <summary>
+    /// What a manifest may ask of MatOS beyond its port and data folder, made safe: options with a key of its own (not one MatOS or a binding sets), a type MatOS
+    /// knows and a default that fits into <c>.env</c>; volumes with a plain name at a path of their own (not over the data folder, the source or the system);
+    /// companions of the fixed list; a health path that is a plain path. What does not fit is left out with a note.
+    /// </summary>
+    public static void NormalizeExtras(BuilderManifest manifest, List<string> problems)
+    {
+        var health = (manifest.HealthPath ?? string.Empty).Trim();
+        if (health.Length == 0)
+        {
+            health = BuilderManifest.DefaultHealthPath;
+        }
+        else if (!HealthPattern().IsMatch(health) || health.Contains("..", StringComparison.Ordinal))
+        {
+            problems.Add($"The health path {health} is not a plain path: {BuilderManifest.DefaultHealthPath} is used.");
+            health = BuilderManifest.DefaultHealthPath;
+        }
+
+        manifest.HealthPath = health;
+
+        var options = new List<BuilderOption>();
+        foreach (var option in manifest.OptionList)
+        {
+            var key = (option.Key ?? string.Empty).Trim();
+            if (!OptionKey().IsMatch(key) || ReservedKeys.Contains(key) || ReservedPrefixes.Any(p => key.StartsWith(p, StringComparison.Ordinal)))
+            {
+                problems.Add($"The option {key} cannot be used: its name must be capitals, digits and _, and not one MatOS sets itself.");
+                continue;
+            }
+
+            if (options.Any(o => o.Key == key))
+            {
+                continue;
+            }
+
+            if (options.Count == MaxOptions)
+            {
+                problems.Add($"More than {MaxOptions} options: the rest are left out.");
+                break;
+            }
+
+            var type = (option.Type ?? "text").Trim().ToLowerInvariant() switch
+            {
+                "secret" or "password" => "secret",
+                "number" or "int" or "integer" => "number",
+                _ => "text",
+            };
+            var value = option.Default is null ? null : OneLine(option.Default, 200).Replace("’", "'", StringComparison.Ordinal);
+            if (value is not null && (value.Contains('\'') || type == "secret"
+                || (type == "number" && !int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _))))
+            {
+                // A secret never has a default (it is generated), a single quote cannot be written into .env, and a number is a whole number (as MatOS checks it).
+                value = null;
+            }
+
+            options.Add(new BuilderOption
+            {
+                Key = key,
+                Label = OneLine(option.Label, 60) is { Length: > 0 } label ? label : key,
+                Type = type,
+                Default = string.IsNullOrEmpty(value) ? null : value,
+                Help = OneLine(option.Help, 200) is { Length: > 0 } help ? help : null,
+                Required = option.Required && type != "secret",
+            });
+        }
+
+        manifest.Options = options;
+
+        var volumes = new List<BuilderVolume>();
+        foreach (var volume in manifest.VolumeList)
+        {
+            var name = (volume.Name ?? string.Empty).Trim().ToLowerInvariant();
+            var path = (volume.Path ?? string.Empty).Trim().TrimEnd('/');
+            if (!VolumeName().IsMatch(name) || name is "data" or "source" || BuilderCompanions.IsKnown(name) || volumes.Any(v => v.Name == name))
+            {
+                problems.Add($"The volume {name} cannot be used: a plain name (letters, digits, -) that is not data, source or a companion.");
+                continue;
+            }
+
+            if (!DataPathPattern().IsMatch(path) || path.Split('/').Any(s => s is "." or "..") || ForbiddenData.Any(f => path == f || path.StartsWith(f + "/", StringComparison.Ordinal))
+                || Overlaps(path, manifest.DataPath) || volumes.Any(v => Overlaps(path, v.Path)))
+            {
+                problems.Add($"The volume {name} at {path} cannot be used: a path of its own, not in or over the data folder, the source or the system.");
+                continue;
+            }
+
+            if (volumes.Count == MaxVolumes)
+            {
+                problems.Add($"More than {MaxVolumes} volumes: the rest are left out.");
+                break;
+            }
+
+            volumes.Add(new BuilderVolume { Name = name, Path = path, Label = OneLine(volume.Label, 60) is { Length: > 0 } label ? label : name });
+        }
+
+        manifest.Volumes = volumes;
+
+        var companions = new List<string>();
+        foreach (var companion in manifest.CompanionList)
+        {
+            var name = (companion ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "postgresql" or "postgres" or "pg" => BuilderCompanions.Postgres,
+                var other => other,
+            };
+            if (!BuilderCompanions.IsKnown(name))
+            {
+                problems.Add($"The companion {companion} is not one MatOS runs (only {string.Join(", ", BuilderCompanions.All)}).");
+                continue;
+            }
+
+            if (!companions.Contains(name))
+            {
+                companions.Add(name);
+            }
+        }
+
+        manifest.Companions = companions;
+    }
+
+    private static bool Overlaps(string a, string b)
+        => a == b || a.StartsWith(b + "/", StringComparison.Ordinal) || b.StartsWith(a + "/", StringComparison.Ordinal);
 
     /// <summary>Folders an app's data must not be put over.</summary>
     private static readonly string[] ForbiddenData = ["/source", "/proc", "/sys", "/dev", "/etc", "/bin", "/sbin", "/lib", "/lib64", "/usr", "/boot", "/run", "/var/run"];
@@ -232,4 +364,13 @@ public static partial class BuilderOutput
 
     [GeneratedRegex("^/[a-z0-9_][a-z0-9/_.-]*$")]
     private static partial Regex DataPathPattern();
+
+    [GeneratedRegex("^/[A-Za-z0-9/_.-]{0,100}$")]
+    private static partial Regex HealthPattern();
+
+    [GeneratedRegex("^[A-Z][A-Z0-9_]{1,40}$")]
+    private static partial Regex OptionKey();
+
+    [GeneratedRegex("^[a-z][a-z0-9-]{0,20}$")]
+    private static partial Regex VolumeName();
 }

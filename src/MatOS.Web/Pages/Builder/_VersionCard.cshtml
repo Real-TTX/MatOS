@@ -1,0 +1,79 @@
+@model MatOS.Web.Pages.Builder.BuilderVersionCard
+@using MatOS.Core.Builder
+@{
+    var app = Model.App;
+    var version = Model.Version;
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    var (state, pill) = MatOS.Web.Pages.Builder.BuilderPageModel.StateOf(version);
+    var isCurrent = version.Number == app.CurrentVersion && version.State == BuildState.Built;
+    var isApplied = Model.Installed && version.Number == app.AppliedVersion && version.State == BuildState.Built;
+    var checks = BuildCheck.FromJson(version.ChecksJson);
+}
+@* One version: what came of it (the AI's summary or why it failed), its checklist, and what can be done with it. *@
+<div class="mv-version @(isCurrent ? "is-current" : "")" data-version="@version.Number">
+    <div class="mv-cellgroup">
+        <strong>Version @version.Number.ToString(inv)</strong>
+        <span class="mat-pill @pill">@state</span>
+        @if (isCurrent)
+        {
+            <span class="mat-pill mat-pill--info">In use</span>
+        }
+        @if (isApplied)
+        {
+            <span class="mat-pill mat-pill--ok">Installed</span>
+        }
+        <span class="mat-muted">@Format.Ago(version.UpdateDate)</span>
+    </div>
+    @if (Model.Prompt)
+    {
+        <div class="mv-builder-asked"><span class="mat-sr-only">You asked: </span>@version.Prompt</div>
+    }
+    @if (version.Summary is { Length: > 0 } summary)
+    {
+        <p class="mv-version__summary">@summary</p>
+    }
+    @if (version.Error is { Length: > 0 } error)
+    {
+        <div class="mat-alert mat-alert--danger" role="status"><icon name="x-circle" /><div class="mat-alert__body">@error</div></div>
+    }
+    @if (checks.Count > 0)
+    {
+        <ul class="mv-checks" aria-label="What was checked of version @version.Number.ToString(inv)">
+            @foreach (var check in checks)
+            {
+                <li class="mv-checks__item mv-checks__item--@check.State">
+                    <icon name="@(check.State switch { BuildCheck.Ok => "check-circle", BuildCheck.Failed => "x-circle", BuildCheck.Warning => "alert", _ => "circle" })" />
+                    <span><strong>@check.Name</strong><span class="mat-sr-only">: @BuildCheck.Word(check.State)</span>@(check.Detail is { Length: > 0 } d ? " · " + d : "")</span>
+                </li>
+            }
+        </ul>
+    }
+    @{
+        var facts = new List<string>();
+        if (version.State == BuildState.Built) { facts.Add($"{version.FileCount} files, {version.ChangedCount} changed"); }
+        if (version.Fixes > 0) { facts.Add($"fixed by the AI {version.Fixes}× before it worked"); }
+        if (version.Tokens > 0) { facts.Add($"{version.Tokens.ToString("N0", inv)} tokens"); }
+    }
+    @if (facts.Count > 0)
+    {
+        <p class="mat-muted mat-small mv-version__facts">@string.Join(" · ", facts)</p>
+    }
+    <div class="mat-btn-row mat-btn-row--plain">
+        @if (version.State == BuildState.Built)
+        {
+            <a class="mat-btn mat-btn--secondary mat-btn--sm" href="/Builder/Version?id=@app.Id&amp;n=@version.Number"><icon name="code" /><span>Changes</span></a>
+            <a class="mat-btn mat-btn--ghost mat-btn--sm" href="/Builder/Files?id=@app.Id&amp;n=@version.Number"><icon name="folder-open" /><span>Files</span></a>
+            @if ((!isCurrent || (Model.Installed && !isApplied)) && !Model.Busy)
+            {
+                <form method="post" asp-page="/Builder/App" asp-page-handler="Use" asp-route-id="@app.Id" asp-route-number="@version.Number" class="mv-inline-form">
+                    <button type="submit" class="mat-btn mat-btn--ghost mat-btn--sm"
+                            data-confirm="@(Model.Installed ? $"Use version {version.Number} again? The installed app is updated to it; its data stays." : $"Use version {version.Number} again?")" data-confirm-ok="Use it"><icon name="restore" /><span>Use this version</span></button>
+                </form>
+            }
+        }
+        @if (version.JobId is { } job && version.State is BuildState.Built or BuildState.Failed)
+        {
+            <a class="mat-btn mat-btn--ghost mat-btn--sm" href="/Jobs/Details?id=@job"><icon name="file-text" /><span>Log</span></a>
+        }
+    </div>
+</div>
