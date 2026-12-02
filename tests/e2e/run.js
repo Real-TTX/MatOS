@@ -1093,12 +1093,18 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
         await p.click('button[formaction*="handler=Delete"]');
         await p.locator('dialog.mat-dialog[open] .mat-btn--danger').click();
         await p.waitForURL(u => !u.pathname.startsWith('/People/Edit'));
+        await p.waitForLoadState('networkidle');
       }
-      await p.goto(BASE + '/Users?q=' + encodeURIComponent(name));
+      // the page after the delete may still be settling: a goto it aborts (net::ERR_ABORTED, never sent) is tried once more, else the account would stay
+      await p.goto(BASE + '/Users?q=' + encodeURIComponent(name)).catch(e => {
+        if (!/ERR_ABORTED/.test(e.message)) { throw e; }
+        return p.goto(BASE + '/Users?q=' + encodeURIComponent(name));
+      });
       const row = p.locator('table.mat-table tbody tr', { hasText: name });
       if (await row.count() > 0) {
         await row.first().locator('button[aria-label^="Delete"]').click();
-        await p.locator('dialog.mat-dialog[open] .mat-btn--danger').click();
+        // the page is already /Users: wait for the delete itself, else the next goto aborts its POST and the account stays
+        await Promise.all([p.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/Users'), p.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
         await p.waitForLoadState('networkidle');
         await p.goto(BASE + '/Users?q=' + encodeURIComponent(name));
       }
@@ -4598,7 +4604,9 @@ async function homeAppMenus(page, signedIn) {
     await page.click('#os-brand-menu [data-os-do="desktop"]');
     await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length === 0);
     expectTrue(await page.locator('[data-os-appmenu]').isHidden(), 'the desktop in front has no menus');
-    await page.locator('.os-dock [data-win-id], .os-dock [data-dock-key="s:settings"]').first().click();
+    // the window's own thing in the dock: Settings kept there when it opens /Settings, else the icon of the window (with an update waiting, Settings in the
+    // dock leads to /Settings/Updates, another window)
+    await page.locator('.os-dock [data-win-id][data-title="Settings"], .os-dock [data-window="/Settings"]').first().click();
     await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length === 4);
     await page.click('.os-status__brand');
     await page.click('#os-brand-menu [data-os-do="close-all"]');
