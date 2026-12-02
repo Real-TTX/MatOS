@@ -5,6 +5,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using MatOS.Core.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace MatOS.Core.Integrations;
@@ -82,9 +84,11 @@ public sealed partial class ServicesClient
 
     private readonly IHttpClientFactory _http;
     private readonly MatOSOptions _options;
+    private readonly ILogger<ServicesClient> _logger;
 
-    public ServicesClient(IHttpClientFactory http, IOptions<MatOSOptions> options)
+    public ServicesClient(IHttpClientFactory http, IOptions<MatOSOptions> options, ILogger<ServicesClient>? logger = null)
     {
+        _logger = logger ?? NullLogger<ServicesClient>.Instance;
         _http = http;
         _options = options.Value;
     }
@@ -409,12 +413,14 @@ public sealed partial class ServicesClient
         {
             response = await client.SendAsync(request, ct);
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex)
         {
+            _logger.LogDebug(ex, "MatOS Services could not be reached for {Path}", path);
             return new ServicesResult<JsonNode>(null, true, null, UnreachableMessage);
         }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
         {
+            _logger.LogDebug(ex, "MatOS Services did not answer {Path} in time", path);
             return new ServicesResult<JsonNode>(null, true, null, UnreachableMessage);
         }
 
@@ -426,6 +432,7 @@ public sealed partial class ServicesClient
         }
         catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException) && !ct.IsCancellationRequested)
         {
+            _logger.LogDebug(ex, "The answer of MatOS Services to {Path} broke off", path);
             return new ServicesResult<JsonNode>(null, true, null, UnreachableMessage, response.StatusCode);
         }
 
@@ -436,9 +443,10 @@ public sealed partial class ServicesClient
             {
                 node = JsonNode.Parse(text);
             }
-            catch (JsonException)
+            catch (JsonException ex)
             {
                 // A page of a proxy in front of the service (a 502 while it restarts): the service itself did not answer.
+                _logger.LogDebug(ex, "MatOS Services answered {Path} with HTTP {Status} and no JSON", path, (int)response.StatusCode);
                 return new ServicesResult<JsonNode>(null, true, null, UnreachableMessage, response.StatusCode);
             }
         }

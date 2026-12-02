@@ -1,4 +1,6 @@
 using MatOS.Core.Entities;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Backups;
 
@@ -9,10 +11,12 @@ namespace MatOS.Core.Backups;
 public sealed class BackupHub
 {
     private readonly IReadOnlyList<IBackupProvider> _providers;
+    private readonly ILogger<BackupHub> _logger;
 
-    public BackupHub(IEnumerable<IBackupProvider> providers)
+    public BackupHub(IEnumerable<IBackupProvider> providers, ILogger<BackupHub>? logger = null)
     {
         _providers = providers.ToList();
+        _logger = logger ?? NullLogger<BackupHub>.Instance;
     }
 
     /// <summary>The provider of an engine id (<c>matdock</c> or <c>local</c>).</summary>
@@ -55,6 +59,7 @@ public sealed class BackupHub
             catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
             {
                 // One engine not answering must not hide the backups of the other.
+                _logger.LogWarning(ex, "The backups of {Engine} could not be listed", provider.Engine);
             }
         }
 
@@ -72,21 +77,36 @@ public sealed class BackupHub
         => ForId(id).GetAsync(SplitId(id).Raw, ct);
 
     /// <summary>Backs up an app where its engine keeps backups; <paramref name="destination"/> null = the default target (else this machine).</summary>
-    public Task RunAsync(InstalledApp app, BackupKind kind, bool stopContainers, string? note, Action<string> log, CancellationToken ct = default, BackupDestination? destination = null)
-        => For(app).BackupAsync(app, kind, stopContainers, note, destination ?? BackupDestination.Default, log, ct);
+    public async Task RunAsync(InstalledApp app, BackupKind kind, bool stopContainers, string? note, Action<string> log, CancellationToken ct = default, BackupDestination? destination = null)
+    {
+        _logger.LogInformation("Backing up {App} ({Kind}) through {Engine}", app.Slug, kind, For(app).Engine);
+        await For(app).BackupAsync(app, kind, stopContainers, note, destination ?? BackupDestination.Default, log, ct);
+        _logger.LogInformation("{App} is backed up ({Kind})", app.Slug, kind);
+    }
 
-    public Task RestoreAsync(string id, bool backupCurrentFirst, Action<string> log, CancellationToken ct = default)
-        => ForId(id).RestoreAsync(SplitId(id).Raw, backupCurrentFirst, log, ct);
+    public async Task RestoreAsync(string id, bool backupCurrentFirst, Action<string> log, CancellationToken ct = default)
+    {
+        _logger.LogInformation("Restoring the backup {BackupId} (back up the current state first: {BackupFirst})", id, backupCurrentFirst);
+        await ForId(id).RestoreAsync(SplitId(id).Raw, backupCurrentFirst, log, ct);
+        _logger.LogInformation("Restored the backup {BackupId}", id);
+    }
 
-    public Task DeleteAsync(string id, CancellationToken ct = default)
-        => ForId(id).DeleteAsync(SplitId(id).Raw, ct);
+    public async Task DeleteAsync(string id, CancellationToken ct = default)
+    {
+        await ForId(id).DeleteAsync(SplitId(id).Raw, ct);
+        _logger.LogInformation("Deleted the backup {BackupId}", id);
+    }
 
     public Task<BackupDownload?> OpenDownloadAsync(string id, CancellationToken ct = default)
         => ForId(id).OpenDownloadAsync(SplitId(id).Raw, ct);
 
 
-    public Task RestoreCopiesAsync(string id, IReadOnlyList<VolumeCopy> copies, Action<string> log, CancellationToken ct = default)
-        => ForId(id).RestoreCopiesAsync(SplitId(id).Raw, copies, log, ct);
+    public async Task RestoreCopiesAsync(string id, IReadOnlyList<VolumeCopy> copies, Action<string> log, CancellationToken ct = default)
+    {
+        _logger.LogInformation("Restoring the backup {BackupId} as {Count} copy(ies)", id, copies.Count);
+        await ForId(id).RestoreCopiesAsync(SplitId(id).Raw, copies, log, ct);
+        _logger.LogInformation("Restored the backup {BackupId} as a copy", id);
+    }
 
     // ------------------------------------------------------------------ plans
 
@@ -102,6 +122,7 @@ public sealed class BackupHub
             catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
             {
                 // see ListAsync
+                _logger.LogWarning(ex, "The backup plans of {Engine} could not be listed", provider.Engine);
             }
         }
 
@@ -162,16 +183,29 @@ public sealed class BackupHub
         }
 
         await provider.SavePlanAsync(input, ct);
+        _logger.LogInformation("{Change} the backup plan {Plan} ({Engine}, {When}, keep {Keep})", string.IsNullOrEmpty(input.Id) ? "Added" : "Changed", input.Name, provider.Engine,
+            input.When, input.Keep);
     }
 
-    public Task DeletePlanAsync(string id, CancellationToken ct = default)
-        => ForId(id).DeletePlanAsync(SplitId(id).Raw, ct);
+    public async Task DeletePlanAsync(string id, CancellationToken ct = default)
+    {
+        await ForId(id).DeletePlanAsync(SplitId(id).Raw, ct);
+        _logger.LogInformation("Deleted the backup plan {PlanId}", id);
+    }
 
-    public Task<bool> RunPlanAsync(string id, Action<string> log, CancellationToken ct = default)
-        => ForId(id).RunPlanAsync(SplitId(id).Raw, log, ct);
+    public async Task<bool> RunPlanAsync(string id, Action<string> log, CancellationToken ct = default)
+    {
+        _logger.LogInformation("Running the backup plan {PlanId} now", id);
+        var started = await ForId(id).RunPlanAsync(SplitId(id).Raw, log, ct);
+        _logger.LogInformation("The backup plan {PlanId} {Outcome}", id, started ? "ran" : "runs already");
+        return started;
+    }
 
-    public Task SetPlanEnabledAsync(string id, bool enabled, CancellationToken ct = default)
-        => ForId(id).SetPlanEnabledAsync(SplitId(id).Raw, enabled, ct);
+    public async Task SetPlanEnabledAsync(string id, bool enabled, CancellationToken ct = default)
+    {
+        await ForId(id).SetPlanEnabledAsync(SplitId(id).Raw, enabled, ct);
+        _logger.LogInformation("The backup plan {PlanId} is {State}", id, enabled ? "on" : "paused");
+    }
 
     /// <summary>The copies of the plans on every node with apps (MatDock runs a schedule in one environment); nothing without MatDock.</summary>
     public async Task SyncNodeSchedulesAsync(Action<string> log, CancellationToken ct = default)

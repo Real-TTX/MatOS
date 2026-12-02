@@ -3,6 +3,7 @@ using System.Text.Json;
 using MatOS.Core.Entities;
 using MatOS.Core.Jobs;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Builder;
 
@@ -110,6 +111,8 @@ public sealed partial class BuilderService
                 }
 
                 log($"{parsed.Files.Count} file(s) written, {parsed.Deletes.Count} removed; the source has {tree.Count} file(s).");
+                _logger.LogInformation("The AI wrote version {Version} of {App}: {Written} file(s) written, {Removed} removed, {Files} in all", number, app.Slug,
+                    parsed.Files.Count, parsed.Deletes.Count, tree.Count);
                 problems.AddRange(BuilderChecks.Check(tree));
                 checks = [new BuildCheck("The source", problems.Count == 0 ? BuildCheck.Ok : BuildCheck.Failed, problems.Count == 0 ? $"{tree.Count} files, checked." : problems[0])];
                 string? buildOutput = null;
@@ -122,6 +125,7 @@ public sealed partial class BuilderService
                     var (built, output) = await BuildImageAsync(app, number, tree, switches, log, work);
                     if (built)
                     {
+                        _logger.LogInformation("Built the image of version {Version} of {App}", number, app.Slug);
                         var image = BuiltEntry.ImageOf(app.Slug, number);
                         checks.Add(new BuildCheck("The image", BuildCheck.Ok, await ImageSizeAsync(image, work)));
                         live.Phase = "Trying";
@@ -129,6 +133,7 @@ public sealed partial class BuilderService
                         checks.AddRange(smoke.Checks);
                         if (smoke.Passed)
                         {
+                            _logger.LogInformation("Version {Version} of {App} passed the smoke test", number, app.Slug);
                             checks.Add(new BuildCheck("The icon", BuildCheck.Ok, app.IconLocked ? "Yours, kept." : "Drawn by the AI, checked."));
                             version.Fixes = fixes;
                             await _db.Entry(app).ReloadAsync(work);
@@ -137,18 +142,21 @@ public sealed partial class BuilderService
                         }
 
                         log("It did not start as it should: " + smoke.Problem);
+                        _logger.LogWarning("Version {Version} of {App} failed the smoke test: {Problem}", number, app.Slug, smoke.Problem);
                         problems.Add(smoke.Problem!);
                         startLog = smoke.Log.Length > 0 ? smoke.Log : "(the app wrote nothing to its log)";
                         await _cli.RunAsync(["image", "rm", image], ct: CancellationToken.None);
                     }
                     else
                     {
+                        _logger.LogWarning("The image of version {Version} of {App} could not be built", number, app.Slug);
                         checks.Add(new BuildCheck("The image", BuildCheck.Failed, "docker build failed."));
                         buildOutput = output;
                     }
                 }
                 else
                 {
+                    _logger.LogWarning("The source of version {Version} of {App} was refused: {Problem}", number, app.Slug, problems[0]);
                     foreach (var problem in problems)
                     {
                         log("Refused: " + problem);
@@ -341,7 +349,12 @@ public sealed partial class BuilderService
         {
             if (!ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
             {
+                _logger.LogWarning(ex, "MatDock did not remove the source volume {Volume} of {App}", app.SourceVolume, app.Slug);
                 log($"Warning: MatDock did not remove the volume {app.SourceVolume}: {ex.Message}");
+            }
+            else
+            {
+                _logger.LogDebug(ex, "The source volume {Volume} of {App} was gone already", app.SourceVolume, app.Slug);
             }
         }
 
@@ -379,6 +392,7 @@ public sealed partial class BuilderService
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 409", StringComparison.Ordinal))
         {
             // The folder is there already.
+            _logger.LogDebug(ex, "The folder of the versions of {App} is there already", app.Slug);
         }
 
         await _matdock.UploadFileAsync(app.SourceVolume, ZipPath(version.Number), new MemoryStream(zip), zip.Length, overwrite: true, ct);
@@ -416,6 +430,7 @@ public sealed partial class BuilderService
         WriteEntry(app);
         await WriteHistoryAsync(app, CancellationToken.None);
         log($"Version {version.Number} of {app.Name} is built.");
+        _logger.LogInformation("Version {Version} of {App} is built ({Fixes} fix(es))", version.Number, app.Slug, version.Fixes);
         if (running && !app.AutoApply)
         {
             log($"The installed app stays on version {app.AppliedVersion} until you apply version {version.Number}.");
@@ -519,9 +534,10 @@ public sealed partial class BuilderService
                     Directory.Delete(folder, recursive: true);
                 }
             }
-            catch (IOException)
+            catch (IOException ex)
             {
                 // Left for the next build to overwrite: it has a folder of its own anyway.
+                _logger.LogDebug(ex, "The build folder {Folder} could not be removed", folder);
             }
         }
     }
@@ -583,6 +599,7 @@ public sealed partial class BuilderService
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
         {
             // The zips are what matters; the history is written again with the next version.
+            _logger.LogWarning(ex, "The history of {App} could not be kept in its source volume", app.Slug);
         }
     }
 }

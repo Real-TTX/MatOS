@@ -16,6 +16,8 @@
 // with a data folder (`folders`) that is installed with it on the share and uninstalled again. MATOS_E2E_ONLY=volumes runs only that section.
 // MCP (docs/ARCHITECTURE.md "MCP"): a token made in the account, the endpoint called with it, then revoked. MATOS_E2E_MCP_APP=<catalog id> also installs that app
 // through install_app and removes it through uninstall_app. MATOS_E2E_ONLY=mcp runs only that section.
+// The log (docs/ARCHITECTURE.md "Logging"): a failed sign-in and a token made and revoked in the audit log without their secrets, the filters, a line and its request,
+// the download as text and JSON lines, the settings saved and put back, the log of an app on its page, light, dark and phone. MATOS_E2E_ONLY=logs runs only that section.
 // The notifications: a test raised through the API in the bell and the center (light, dark, phone), the rules, notify without a token, and with MatSMTP a
 // test mail MatSMTP accepts. MATOS_E2E_ONLY=notifications runs only that section.
 // The home screen: the menu of MatOS behind the logo, the dock the person keeps (by its menu and by dragging), the folders of the person (an app dropped on
@@ -82,7 +84,7 @@ function expectEqual(actual, expected, what) {
 
 const pages = [
   '/', '/Apps', '/Store', '/Store/Install?id=matfile', '/Backups', '/Backups/Create', '/Backups/Plan', '/Backups/Targets', '/Backups/TargetEdit', '/Volumes', '/Volumes/Edit', '/Jobs', '/Tasks',
-  '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Store', '/Settings/Source', '/Settings/Updates', '/Settings/System', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
+  '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Store', '/Settings/Source', '/Settings/Updates', '/Settings/System', '/Settings/Logs', '/Settings/Logs?view=audit', '/Settings/Logs?view=settings', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
   '/Notifications', '/Builder', '/Builder/New',
   '/Start',
 ];
@@ -145,10 +147,13 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'apppage'].includes(process.env.MATOS_E2E_ONLY)) {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage'].includes(process.env.MATOS_E2E_ONLY)) {
     if (process.env.MATOS_E2E_ONLY === 'apppage') {
       console.log('The page of an app');
       await appPage(signedIn, modes);
+    } else if (process.env.MATOS_E2E_ONLY === 'logs') {
+      console.log('The log and the audit log');
+      await logs(browser, page, signedIn, modes);
     } else if (process.env.MATOS_E2E_ONLY === 'sources') {
       console.log('App sources');
       await sources(page);
@@ -878,6 +883,8 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   await volumes(page);
   console.log('MCP');
   await mcp(page);
+  console.log('The log and the audit log');
+  await logs(browser, page, signedIn, modes);
   await check('the wizard (to change the setup later) walks through four steps, the engines under Advanced', async () => {
     await page.goto(BASE + '/Wizard');
     expectEqual(await page.locator('.mv-step').count(), 4, 'steps');
@@ -2381,6 +2388,162 @@ async function mcp(page) {
     const refused = await call('tools/call', { name: 'whoami', arguments: {} });
     expectEqual(refused.status, 401, 'a revoked token gets 401');
   });
+}
+
+// The log (docs/ARCHITECTURE.md "Logging"): a failed sign-in, an access token made and revoked are in the audit log with who did them, never their secrets;
+// the filters of the log (level, area, a request), a line opened in full, the download as text and JSON lines, the settings saved and put back, the log of an
+// app on its page; light, dark and on a phone. MATOS_E2E_ONLY=logs runs only that section.
+async function logs(browser, page, signedIn, modes) {
+  const stamp = Date.now();
+  const wrongName = `e2e-logs-${stamp}@example.com`;
+  const wrongPassword = `WrongPass-${stamp}-x`;
+  const tokenName = `e2e logs ${stamp}`;
+  let secret = null;
+  const downloadOf = async url => {
+    const response = await page.request.get(BASE + url);
+    expectEqual(response.status(), 200, 'the download ' + url);
+    return { type: response.headers()['content-type'] || '', disposition: response.headers()['content-disposition'] || '', text: await response.text() };
+  };
+
+  await check('logs: a failed sign-in is in the audit log with the name tried, never the password', async () => {
+    const ctx = await browser.newContext();
+    const other = await ctx.newPage();
+    await other.goto(BASE + '/Account/Login?local=1');
+    await other.fill('#Input_Username', wrongName);
+    await other.fill('#Input_Password', wrongPassword);
+    await Promise.all([other.waitForLoadState('load'), other.click('button[type=submit]')]);
+    expectTrue(other.url().includes('/Account/Login'), 'the sign-in is refused');
+    await ctx.close();
+
+    await page.goto(BASE + '/Settings/Logs?view=audit&q=' + encodeURIComponent(wrongName));
+    const row = page.locator('tr[data-action="signin.failed"]', { hasText: wrongName });
+    expectEqual(await row.count(), 1, 'the failed sign-in is listed');
+    expectTrue((await row.innerText()).includes('Failed'), 'as failed');
+    const audit = await downloadOf(`/Settings/Logs?handler=Download&view=audit&q=${encodeURIComponent(wrongName)}&format=txt`);
+    expectTrue(audit.text.includes('signin.failed ' + wrongName), 'the download names it: ' + audit.text.slice(0, 200));
+    for (const view of ['', 'view=audit&']) {
+      const found = await downloadOf(`/Settings/Logs?handler=Download&${view}q=${encodeURIComponent(wrongPassword)}&format=txt`);
+      expectEqual(found.text.trim(), '', 'the password is nowhere in ' + (view || 'the log'));
+    }
+  });
+
+  await check('logs: an access token made and revoked is in the audit log, its secret is nowhere', async () => {
+    await page.goto(BASE + '/Account/TokenAdd');
+    await page.fill('#Name', tokenName);
+    await page.selectOption('#Days', '7');
+    await Promise.all([page.waitForLoadState('load'), page.click('form.mat-form button[type=submit]')]);
+    await page.locator('pre.mat-code').first().waitFor();
+    secret = (await page.locator('pre.mat-code').first().innerText()).trim();
+    await page.goto(BASE + '/Account/Tokens?q=' + encodeURIComponent(tokenName));
+    await page.locator('table.mat-table tbody tr', { hasText: tokenName }).locator('button[aria-label^="Revoke"]').click();
+    await page.locator('dialog.mat-dialog[open] .mat-btn--danger').click();
+    await page.waitForLoadState('networkidle');
+
+    await page.goto(BASE + '/Settings/Logs?view=audit&kind=token');
+    expectTrue(await page.locator('tr[data-action="token.create"]', { hasText: tokenName }).count() >= 1, 'the token made is listed with its name');
+    expectTrue(await page.locator('tr[data-action="token.revoke"]').count() >= 1, 'the revoke is listed');
+    const whoCell = await page.locator('tr[data-action="token.create"]', { hasText: tokenName }).first().locator('td[data-label="Who"]').innerText();
+    expectEqual(whoCell.trim(), USER, 'who made it');
+    for (const view of ['', 'view=audit&']) {
+      const found = await downloadOf(`/Settings/Logs?handler=Download&${view}q=${encodeURIComponent(secret.slice(4, 20))}&format=txt`);
+      expectEqual(found.text.trim(), '', 'the secret is nowhere in ' + (view || 'the log'));
+    }
+  });
+
+  await check('logs: the filters of the log: a level, the calls to the engines, the lines of one request', async () => {
+    // A page that asks MatDock, so there is a call to show.
+    await page.goto(BASE + '/Settings/Engines', { waitUntil: 'networkidle' });
+    await page.goto(BASE + '/Settings/Logs?level=Warning');
+    const levels = await page.locator('tr[data-log-line] td[data-label="Level"]').allInnerTexts();
+    expectTrue(levels.every(l => ['Warning', 'Error', 'Critical'].includes(l.trim())), 'only warnings and errors: ' + levels.join(', '));
+    await page.goto(BASE + '/Settings/Logs?area=web&q=' + encodeURIComponent('/Account/TokenAdd'));
+    const line = page.locator('tr[data-log-line]').first();
+    expectTrue(await line.count() === 1, 'the request of the token is in the log');
+    expectTrue((await line.innerText()).includes('answered'), 'with its status');
+    await page.goto(BASE + '/Settings/Logs?area=http');
+    const calls = await page.locator('tr[data-log-line]').count();
+    if (calls > 0) {
+      const first = await page.locator('tr[data-log-line] td[data-label="Message"]').first().innerText();
+      expectTrue(/answered \d{3} in \d+ ms|failed after|cancelled after/.test(first), 'a call names its status and time: ' + first);
+      expectTrue(!first.includes('?'), 'never its query: ' + first);
+    }
+    // A line opened in full, then every line of its request.
+    await page.goto(BASE + '/Settings/Logs?area=web&q=' + encodeURIComponent('/Account/TokenAdd'));
+    await Promise.all([page.waitForURL(/\/Settings\/LogEntry/), page.locator('tr[data-log-line] td[data-label="Message"] a').first().click()]);
+    expectEqual(await page.locator('[data-log-entry]').count(), 1, 'the line in full');
+    await Promise.all([page.waitForURL(/request=/), page.click('a:has-text("All lines of this request")')]);
+    expectTrue(await page.locator('tr[data-log-line]').count() >= 1, 'the lines of the request');
+  });
+
+  await check('logs: the download as text and as JSON lines', async () => {
+    const text = await downloadOf('/Settings/Logs?handler=Download&area=web&format=txt');
+    expectTrue(text.type.startsWith('text/plain'), 'text: ' + text.type);
+    expectTrue(/attachment; filename=.?matos-log-/.test(text.disposition), 'a file: ' + text.disposition);
+    expectTrue(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}Z (TRACE|DEBUG|INFO |WARN |ERROR|CRIT ) web /m.test(text.text), 'lines of the web: ' + text.text.slice(0, 120));
+    const json = await downloadOf('/Settings/Logs?handler=Download&area=web&format=jsonl');
+    const lines = json.text.trim().split('\n');
+    expectTrue(lines.length >= 1, 'lines');
+    const first = JSON.parse(lines[0]);
+    expectEqual(first.area, 'web', 'the area of a line');
+    expectTrue(typeof first.message === 'string' && first.time, 'time and message');
+  });
+
+  await check('logs: the settings are saved, recorded and put back', async () => {
+    await page.goto(BASE + '/Settings/Logs?view=settings');
+    const before = { level: await page.inputValue('#Level'), keep: await page.inputValue('#KeepDays'), web: await page.inputValue('#area-web') };
+    await page.selectOption('#Level', 'Debug');
+    await page.fill('#KeepDays', '30');
+    await page.locator('[data-log-areas] > summary').click();
+    await page.selectOption('#area-web', 'Information');
+    await Promise.all([page.waitForURL(/view=settings/), page.click('form[data-log-settings] button[type=submit]')]);
+    expectEqual(await page.inputValue('#Level'), 'Debug', 'the level is kept');
+    expectEqual(await page.inputValue('#KeepDays'), '30', 'the days are kept');
+    expectEqual(await page.inputValue('#area-web'), 'Information', 'the level of an area is kept');
+    await page.goto(BASE + '/Settings/Logs?view=audit&kind=settings');
+    expectTrue(await page.locator('tr[data-action="settings.logs"]').count() >= 1, 'the change is in the audit log');
+    // Back as they were.
+    await page.goto(BASE + '/Settings/Logs?view=settings');
+    await page.selectOption('#Level', before.level);
+    await page.fill('#KeepDays', before.keep);
+    await page.locator('[data-log-areas] > summary').click();
+    await page.selectOption('#area-web', before.web);
+    await Promise.all([page.waitForURL(/view=settings/), page.click('form[data-log-settings] button[type=submit]')]);
+    expectEqual(await page.inputValue('#Level'), before.level, 'the level is back');
+  });
+
+  await check('logs: the page of an app shows what MatOS logged of it and who did what', async () => {
+    await page.goto(BASE + '/Apps');
+    const link = page.locator('a[href*="/Apps/Details?id="]').first();
+    expectTrue(await link.count() === 1, 'an installed app');
+    const id = new URL(await link.getAttribute('href'), BASE).searchParams.get('id');
+    await page.goto(BASE + `/Apps/Details?id=${id}&tab=logs`);
+    const section = page.locator('[data-app-activity]');
+    expectEqual(await section.count(), 1, 'the section of the log of MatOS');
+    const slug = await section.getAttribute('data-app-activity');
+    expectTrue(await section.locator(`a[href="/Settings/Logs?app=${slug}"]`).count() === 1, 'the way to its whole log');
+  });
+
+  for (const [mode, options] of modes) {
+    const { ctx, page: shown } = await signedIn(options);
+    await check(`logs (${mode}): the log, the audit log, the settings and a line fit and have no inline style`, async () => {
+      await shown.goto(BASE + '/Settings/Logs');
+      const id = await shown.locator('tr[data-log-line]').first().getAttribute('data-log-line');
+      await shown.goto(BASE + '/Settings/Logs?view=audit');
+      const audit = await shown.locator('tr[data-audit-entry]').first().getAttribute('data-audit-entry');
+      for (const url of ['/Settings/Logs', '/Settings/Logs?view=audit', '/Settings/Logs?view=settings', '/Settings/LogEntry?id=' + id, '/Settings/LogEntry?audit=' + audit]) {
+        const response = await shown.goto(BASE + url, { waitUntil: 'networkidle' });
+        expectEqual(response.status(), 200, url);
+        await shown.evaluate(t => document.documentElement.setAttribute('data-theme', t), mode === 'dark' ? 'dark' : 'light');
+        const wide = await shown.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expectTrue(wide <= 1, `${url} scrolls sideways by ${wide}px`);
+        expectEqual(await shown.locator('[style]').count(), 0, url + ' elements with an inline style');
+        if (process.env.MATOS_E2E_SHOTS) {
+          await shown.screenshot({ path: `${process.env.MATOS_E2E_SHOTS}/logs-${mode}-${url.replace(/[^a-z0-9]+/gi, '-')}.png`, fullPage: true });
+        }
+      }
+    });
+    await ctx.close();
+  }
 }
 
 // The notifications (docs/ARCHITECTURE.md "Notifications"): a test raised through the API shows in the bell and in the center, light, dark and on a phone;
@@ -4220,7 +4383,7 @@ async function homeAppMenus(page, signedIn) {
     await bar().filter({ hasText: 'View' }).click();
     expectTrue(await barMenu.isVisible(), 'View opens under its name');
     expectEqual(await barMenu.locator('[aria-checked="true"]').innerText(), 'General', 'View checks General');
-    expectEqual(await barMenu.locator('[role=menuitemcheckbox]').count(), 7, 'the seven parts of the settings (General, Address, Engines, Nodes, Store, Updates, System)');
+    expectEqual(await barMenu.locator('[role=menuitemcheckbox]').count(), 8, 'the eight parts of the settings (General, Address, Engines, Nodes, Store, Updates, System, Logs)');
     await barMenu.locator('.os-menu__item', { hasText: 'Address' }).click();
     await page.waitForFunction(() => location.hash === '#/Settings/Address');
     await page.waitForFunction(() => [...document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]')].map(b => b.textContent).join() === 'Settings,View,Help', null, { timeout: 15000 });

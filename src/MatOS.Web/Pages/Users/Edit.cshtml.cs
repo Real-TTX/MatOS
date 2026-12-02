@@ -1,3 +1,5 @@
+using MatOS.Web.Infrastructure;
+using MatOS.Core.Logging;
 using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Entities;
 using MatOS.Core.Users;
@@ -105,6 +107,7 @@ public class EditModel : PageModel
                 return NotFound();
             }
 
+            this.Audit("user.change", Input.Username, $"{Input.Role}" + (Input.IsActive ? string.Empty : ", deactivated") + (string.IsNullOrEmpty(Input.Password) ? string.Empty : ", a new password"));
             StatusMessage = "User saved.";
         }
         else
@@ -116,6 +119,7 @@ public class EditModel : PageModel
             }
 
             await _userService.CreateAsync(Input.Username, displayName, Input.Password!, Input.Role, mustChangePassword: false, HttpContext.RequestAborted);
+            this.Audit("user.create", Input.Username.Trim(), Input.Role.ToString());
             StatusMessage = "User created.";
         }
 

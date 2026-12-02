@@ -1,3 +1,5 @@
+using MatOS.Web.Infrastructure;
+using MatOS.Core.Logging;
 using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Engines;
 using MatOS.Core.Nodes;
@@ -85,6 +87,7 @@ public class NodeAddModel : PageModel
             return Page();
         }
 
+        this.Audit("node.add", Input.Name, Input.Host + (added.Connected ? ", connected" : ", not connected yet"));
         StatusMessage = added.Connected
             ? $"{added.Name} was added and MatDock reaches it."
             : $"{added.Name} was added. Put the key below on the VM, then test the connection.";

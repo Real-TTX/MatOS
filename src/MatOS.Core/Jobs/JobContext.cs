@@ -25,7 +25,7 @@ public sealed class JobContext
 
     public CancellationToken Cancellation { get; }
 
-    /// <summary>Appends one line to the job's log (visible live in the UI).</summary>
+    /// <summary>Appends one line to the job's log (visible live in the UI), without its secrets (<see cref="Logging.LogRedactor"/>).</summary>
     public void Log(string line) => _logs.Append(JobId, line);
 }
 
@@ -42,7 +42,7 @@ public sealed class JobLogStore
         var builder = _logs.GetOrAdd(jobId, _ => new StringBuilder());
         lock (builder)
         {
-            builder.Append(line.TrimEnd('\r', '\n')).Append('\n');
+            builder.Append(Logging.LogRedactor.Redact(line.TrimEnd('\r', '\n'))).Append('\n');
         }
     }
 

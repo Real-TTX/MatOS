@@ -4,6 +4,7 @@ using MatOS.Core.Entities;
 using MatOS.Core.Jobs;
 using MatOS.Core.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Sources;
 
@@ -35,8 +36,11 @@ public sealed class AppSourceService
     private readonly CatalogService _catalog;
     private readonly JobService _jobs;
 
-    public AppSourceService(MatOSDbContext db, ISecretProtector protector, SourceFetcher fetcher, CatalogService catalog, JobService jobs)
+    private readonly ILogger<AppSourceService> _logger;
+
+    public AppSourceService(MatOSDbContext db, ISecretProtector protector, SourceFetcher fetcher, CatalogService catalog, JobService jobs, ILogger<AppSourceService> logger)
     {
+        _logger = logger;
         _db = db;
         _protector = protector;
         _fetcher = fetcher;
@@ -117,6 +121,7 @@ public sealed class AppSourceService
         Apply(source, input);
         _db.AppSources.Add(source);
         await _db.SaveChangesAsync(ct);
+        _logger.LogInformation("Added the app source {Source} ({SourceId}, branch {Branch})", source.Name, source.Id, source.Branch ?? "default");
         var job = await QueueFetchAsync(source.Id, ct);
         return (source, job ?? 0);
     }
@@ -147,6 +152,7 @@ public sealed class AppSourceService
         }
 
         await _db.SaveChangesAsync(ct);
+        _logger.LogInformation("Changed the app source {Source} ({SourceId}, on: {Enabled}, fetched again: {Refetch})", source.Name, id, source.Enabled, refetch);
         _catalog.Reload();
         return refetch ? await QueueFetchAsync(id, ct) : null;
     }
@@ -158,6 +164,7 @@ public sealed class AppSourceService
         source.UpdateState = UpdateState.Deleted;
         source.TokenProtected = null;
         await _db.SaveChangesAsync(ct);
+        _logger.LogInformation("Removed the app source {Source} ({SourceId})", source.Name, id);
         _fetcher.Remove(id);
         _catalog.Reload();
     }
@@ -208,8 +215,9 @@ public sealed class AppSourceService
             {
                 token = _protector.Unprotect(protectedToken);
             }
-            catch (System.Security.Cryptography.CryptographicException)
+            catch (System.Security.Cryptography.CryptographicException ex)
             {
+                _logger.LogWarning(ex, "The access token of the app source {Source} can no longer be read", source.Name);
                 source.FetchError = "The access token can no longer be read (the keys of this MatOS changed): enter it again.";
                 source.LastFetchDate = DateTime.UtcNow;
                 await _db.SaveChangesAsync(CancellationToken.None);
@@ -225,9 +233,11 @@ public sealed class AppSourceService
             source.FetchError = null;
             source.LastFetchDate = source.LastSuccessDate = DateTime.UtcNow;
             await _db.SaveChangesAsync(CancellationToken.None);
+            _logger.LogInformation("Fetched the app source {Source}: branch {Branch} at {Commit} (changed: {Changed})", source.Name, result.Branch, result.Commit, result.Changed);
         }
         catch (SourceFetchException ex)
         {
+            _logger.LogWarning("The app source {Source} could not be fetched: {Reason}", source.Name, ex.Message);
             source.FetchError = ex.Message;
             source.LastFetchDate = DateTime.UtcNow;
             await _db.SaveChangesAsync(CancellationToken.None);
@@ -238,6 +248,7 @@ public sealed class AppSourceService
         var report = _catalog.ReportOf(id);
         var apps = _catalog.GetAll().Where(a => a.SourceId == id).Select(a => a.Name).ToList();
         log(apps.Count == 0 ? "It offers no app in the store." : $"In the store: {string.Join(", ", apps)}.");
+        _logger.LogInformation("The app source {Source} offers {Count} app(s) with {Problems} problem(s)", source.Name, apps.Count, report?.Problems.Count ?? 0);
         foreach (var problem in report?.Problems ?? [])
         {
             log($"Not offered or changed: {problem.File}: {problem.Message}");

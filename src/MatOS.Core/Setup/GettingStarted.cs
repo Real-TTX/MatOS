@@ -7,6 +7,7 @@ using MatOS.Core.Integrations;
 using MatOS.Core.Users;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Setup;
 
@@ -144,9 +145,12 @@ public sealed class GettingStartedService
     private readonly BackupTargetService _targets;
     private readonly UserService _users;
     private readonly IMemoryCache _cache;
+    private readonly ILogger<GettingStartedService> _logger;
 
-    public GettingStartedService(SystemConfigService config, MatOSDbContext db, MatIdentityPeople people, BackupHub backups, BackupTargetService targets, UserService users, IMemoryCache cache)
+    public GettingStartedService(SystemConfigService config, MatOSDbContext db, MatIdentityPeople people, BackupHub backups, BackupTargetService targets, UserService users, IMemoryCache cache,
+        ILogger<GettingStartedService> logger)
     {
+        _logger = logger;
         _targets = targets;
         _config = config;
         _db = db;
@@ -212,6 +216,7 @@ public sealed class GettingStartedService
             }
             catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
             {
+                _logger.LogDebug(ex, "MatIdentity did not say how many people there are for Getting started");
                 people = null;
             }
         }
@@ -223,6 +228,7 @@ public sealed class GettingStartedService
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
+            _logger.LogDebug(ex, "The backup plans could not be listed for Getting started");
             schedules = false;
         }
 
@@ -235,6 +241,7 @@ public sealed class GettingStartedService
             }
             catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
             {
+                _logger.LogDebug(ex, "The backup targets could not be listed for Getting started");
                 target = null;
             }
         }

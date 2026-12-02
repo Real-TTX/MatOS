@@ -3,6 +3,8 @@ using System.Threading.Channels;
 using MatOS.Core.Data;
 using MatOS.Core.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Jobs;
 
@@ -45,8 +47,14 @@ public sealed class JobService
     private readonly JobQueue _queue;
     private readonly JobLogStore _logs;
 
-    public JobService(MatOSDbContext db, JobQueue queue, JobLogStore logs)
+    private readonly Logging.AuditLog? _audit;
+
+    private readonly ILogger<JobService> _logger;
+
+    public JobService(MatOSDbContext db, JobQueue queue, JobLogStore logs, Logging.AuditLog? audit = null, ILogger<JobService>? logger = null)
     {
+        _logger = logger ?? NullLogger<JobService>.Instance;
+        _audit = audit;
         _db = db;
         _queue = queue;
         _logs = logs;
@@ -75,14 +83,37 @@ public sealed class JobService
             }
             catch (DbUpdateException ex) when (attempt < 5 && ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 6 })
             {
+                _logger.LogDebug(ex, "The database was busy while a job was saved: attempt {Attempt} again", attempt + 1);
                 await Task.Delay(TimeSpan.FromMilliseconds(150 * attempt), ct);
             }
         }
 
+        // Who asked for it (a person through a page, the API or MCP, else MatOS itself): the audit log names every job queued (docs/ARCHITECTURE.md "Logging").
+        _audit?.Record(AuditActionOf(kind), title, "Queued as job " + job.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), app?.Slug);
         _logs.Start(job.Id);
         _queue.Enqueue(job.Id, work, lane);
         return job.Id;
     }
+
+    /// <summary>The action of the audit log a job stands for (<c>app.install</c>); a kind without its own words is <c>job.&lt;kind&gt;</c>.</summary>
+    public static string AuditActionOf(JobKind kind) => kind switch
+    {
+        JobKind.Install => "app.install",
+        JobKind.Update => "app.update",
+        JobKind.Uninstall => "app.uninstall",
+        JobKind.Start => "app.start",
+        JobKind.Stop => "app.stop",
+        JobKind.Restart => "app.restart",
+        JobKind.Move => "app.move",
+        JobKind.Redeploy => "app.folders",
+        JobKind.Backup => "backup.run",
+        JobKind.Restore => "backup.restore",
+        JobKind.Volume => "volume.assign",
+        JobKind.Build => "builder.build",
+        JobKind.Source => "source.fetch",
+        JobKind.Files => "files.job",
+        _ => "job." + kind.ToString().ToLowerInvariant(),
+    };
 
     /// <summary>
     /// Takes a job off the queue before the worker reaches it: it ends as failed with <paramref name="reason"/>. False when it is not waiting any more (the

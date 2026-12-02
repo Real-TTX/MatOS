@@ -11,6 +11,7 @@ using MatOS.Core.Jobs;
 using MatOS.Core.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Builder;
 
@@ -46,11 +47,13 @@ public sealed partial class BuilderService
     private readonly RuntimeReader _runtime;
     private readonly ISecretProtector _protector;
     private readonly string? _subnets;
+    private readonly ILogger<BuilderService> _logger;
 
     public BuilderService(MatOSDbContext db, JobService jobs, AppService apps, MatDockClient matdock, ComposeFiles files, CatalogService catalog, AppPaths paths, BuilderAi ai,
         BuilderToolkit toolkit, BuilderSmoke smoke, BuilderLive live, DockerCli cli, DockerService docker, RuntimeReader runtime, ISecretProtector protector,
-        Microsoft.Extensions.Options.IOptions<MatOSOptions> options)
+        Microsoft.Extensions.Options.IOptions<MatOSOptions> options, ILogger<BuilderService> logger)
     {
+        _logger = logger;
         _db = db;
         _jobs = jobs;
         _apps = apps;
@@ -89,6 +92,7 @@ public sealed partial class BuilderService
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
         {
+            _logger.LogDebug(ex, "MatDock did not answer the App Builder's check");
             return "MatDock does not answer, and the App Builder keeps the source of every app in a volume of MatDock. Look at MatDock (System), then come back.";
         }
     }
@@ -138,6 +142,7 @@ public sealed partial class BuilderService
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
         {
+            _logger.LogWarning(ex, "MatDock did not make the source volume {Volume} of the new app {App}", volume, slug);
             errors[string.Empty] = "MatDock did not make the volume of the source: " + ex.Message;
             return (null, null, errors);
         }
@@ -157,6 +162,7 @@ public sealed partial class BuilderService
             SourceVolume = volume,
         };
         _db.BuiltApps.Add(app);
+        _logger.LogInformation("A new app {App} in the App Builder ({Stack}, planned first: {PlanFirst})", slug, app.Stack, request.PlanFirst);
         if (request.PlanFirst)
         {
             app.Messages.Add(new BuiltMessage { Kind = BuilderMessageKind.Describe, Text = app.Description });
@@ -302,6 +308,7 @@ public sealed partial class BuilderService
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
         {
+            _logger.LogWarning(ex, "The log of {App} could not be read for a fix", installed.Slug);
             return BuilderOutcome.Refused("The log of the app could not be read: " + ex.Message);
         }
 
@@ -440,7 +447,9 @@ public sealed partial class BuilderService
         var installedApp = result.App!;
         app.InstalledAppId = installedApp.Id;
         await _db.SaveChangesAsync(ct);
-        return new BuilderOutcome(await _jobs.EnqueueAsync(JobKind.Install, $"Install {installedApp.Name}", installedApp, AppJobs.Install(installedApp.Id), ct), null);
+        var installJob = await _jobs.EnqueueAsync(JobKind.Install, $"Install {installedApp.Name}", installedApp, AppJobs.Install(installedApp.Id), ct);
+        _logger.LogInformation("The install of the built app {App} is queued as job {JobId}", installedApp.Slug, installJob);
+        return new BuilderOutcome(installJob, null);
     }
 
     /// <summary>

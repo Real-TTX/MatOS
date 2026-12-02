@@ -8,6 +8,8 @@ using MatOS.Core.Docker;
 using MatOS.Core.Entities;
 using MatOS.Core.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Engines;
 
@@ -65,11 +67,15 @@ public abstract class EngineClient
     private readonly EngineLocator _locator;
     private readonly IHttpClientFactory _http;
 
-    protected EngineClient(EngineLocator locator, IHttpClientFactory http)
+    protected EngineClient(EngineLocator locator, IHttpClientFactory http, ILogger? logger = null)
     {
         _locator = locator;
         _http = http;
+        Logger = logger ?? NullLogger.Instance;
     }
+
+    /// <summary>The log of the engine's client (its own category, so the line lands in the engine's area).</summary>
+    protected ILogger Logger { get; }
 
     /// <summary>Catalog id of the engine (<c>matdock</c>).</summary>
     protected abstract string CatalogId { get; }
@@ -95,6 +101,7 @@ public abstract class EngineClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
+            Logger.LogDebug(ex, "{Engine} did not answer its status", DisplayName);
             return null;
         }
     }
@@ -140,6 +147,7 @@ public abstract class EngineClient
         {
             using var request = new HttpRequestMessage(method, $"{endpoint.BaseUrl}/api/v1/{path}");
             request.Headers.Add("X-Api-Key", endpoint.ApiKey);
+            request.Options.Set(Logging.OutboundLogHandler.TargetOption, DisplayName);
             if (body is not null)
             {
                 request.Content = JsonContent.Create(body);
@@ -152,6 +160,7 @@ public abstract class EngineClient
             }
             catch (InvalidOperationException ex) when (IsRefused(ex) && DateTime.UtcNow < deadline)
             {
+                Logger.LogDebug(ex, "{Engine} refused the connection, waiting for it to come back", DisplayName);
                 await Task.Delay(RetryDelay, ct);
             }
         }
@@ -240,6 +249,7 @@ public abstract class EngineClient
         var endpoint = await FindAsync(ct) ?? throw new InvalidOperationException($"{DisplayName} is not installed.");
         using var request = new HttpRequestMessage(HttpMethod.Get, $"{endpoint.BaseUrl}/api/v1/{path}");
         request.Headers.Add("X-Api-Key", endpoint.ApiKey);
+        request.Options.Set(Logging.OutboundLogHandler.TargetOption, DisplayName);
 
         var client = _http.CreateClient("engine");
         client.Timeout = TimeSpan.FromHours(2);
@@ -258,6 +268,7 @@ public abstract class EngineClient
         var endpoint = await FindAsync(ct) ?? throw new InvalidOperationException($"{DisplayName} is not installed.");
         using var request = new HttpRequestMessage(method, $"{endpoint.BaseUrl}/api/v1/{path}");
         request.Headers.Add("X-Api-Key", endpoint.ApiKey);
+        request.Options.Set(Logging.OutboundLogHandler.TargetOption, DisplayName);
         request.Content = new StreamContent(content);
         request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
         if (length is { } bytes)
@@ -289,6 +300,7 @@ public abstract class EngineClient
         var endpoint = await FindAsync(ct) ?? throw new InvalidOperationException($"{DisplayName} is not installed.");
         var request = new HttpRequestMessage(HttpMethod.Get, $"{endpoint.BaseUrl}/api/v1/{path}");
         request.Headers.Add("X-Api-Key", endpoint.ApiKey);
+        request.Options.Set(Logging.OutboundLogHandler.TargetOption, DisplayName);
         if (!string.IsNullOrWhiteSpace(range))
         {
             request.Headers.TryAddWithoutValidation("Range", range);

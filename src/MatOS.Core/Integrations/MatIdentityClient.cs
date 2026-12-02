@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using MatOS.Core.Catalog;
 using MatOS.Core.Engines;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Integrations;
 
@@ -15,8 +16,8 @@ public sealed class MatIdentityClient : EngineClient
 {
     public const string CatalogIdValue = EngineIds.MatIdentity;
 
-    public MatIdentityClient(EngineLocator locator, IHttpClientFactory http)
-        : base(locator, http)
+    public MatIdentityClient(EngineLocator locator, IHttpClientFactory http, ILogger<MatIdentityClient>? logger = null)
+        : base(locator, http, logger)
     {
     }
 
@@ -96,6 +97,7 @@ public sealed class MatIdentityClient : EngineClient
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
         {
             // Gone already.
+            Logger.LogDebug(ex, "MatIdentity had no client {Client} any more", clientId);
         }
     }
 }

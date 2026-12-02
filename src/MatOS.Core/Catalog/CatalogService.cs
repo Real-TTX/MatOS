@@ -101,6 +101,7 @@ public sealed class CatalogService
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                _logger.LogWarning(ex, "The files of the app source {Source} could not be read", source.Name);
                 reports[source.Id] = new SourceReport(source.Id, [], [new SourceProblem("/", "Its files could not be read: " + ex.Message)]);
             }
         }

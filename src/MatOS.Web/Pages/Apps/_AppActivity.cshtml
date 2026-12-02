@@ -1,0 +1,63 @@
+@model string
+@using MatOS.Core.Logging
+@inject LogStore Logs
+@*
+    What MatOS logged of one app and who did what to it (docs/ARCHITECTURE.md "Logging"), below the log of its containers on the tab Logs of its page.
+    The model is the slug of the app. Administrators only: the log names people, addresses and requests.
+*@
+@if (User.IsAdmin())
+{
+    var slug = Model;
+    var lines = Logs.Query(new LogQuery { App = slug, Level = LogLevel.Information, Take = 30 });
+    var entries = Logs.QueryAudit(new AuditQuery { App = slug, Take = 10 });
+    <section class="mat-stack mat-stack--sm" aria-label="What MatOS logged of this app" data-app-activity="@slug">
+        <h2 class="mat-itemlist__header">What MatOS did</h2>
+        @if (lines.Items.Count == 0)
+        {
+            <p class="mat-hint">Nothing logged of this app in the time the log keeps.</p>
+        }
+        else
+        {
+            <div class="mat-table-wrap">
+                <table class="mat-table mv-logtable">
+                    <caption class="mat-sr-only">What MatOS logged of this app</caption>
+                    <thead><tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Message</th></tr></thead>
+                    <tbody>
+                        @foreach (var line in lines.Items)
+                        {
+                            <tr>
+                                <td data-label="Time" class="mat-nowrap mat-muted mv-mono-sm">@MatOS.Web.Pages.Settings.LogsModel.Time(line.Time)</td>
+                                <td data-label="Level" class="mv-statuscell"><span class="@MatOS.Web.Pages.Settings.LogsModel.LevelPill(line.Level)">@MatOS.Web.Pages.Settings.LogsModel.LevelLabel(line.Level)</span></td>
+                                <td data-label="Message" class="mv-logmsg"><a href="/Settings/LogEntry?id=@line.Id">@(line.Message.Length > 200 ? line.Message[..200] + " …" : line.Message)</a></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        @if (entries.Items.Count > 0)
+        {
+            <h2 class="mat-itemlist__header">Who did what</h2>
+            <ul class="mat-itemlist mat-itemlist--inset mat-itemlist--lines-inset mv-facts" aria-label="Who did what to this app">
+                @foreach (var entry in entries.Items)
+                {
+                    <li class="mat-item">
+                        <a class="mat-item__main" href="/Settings/LogEntry?audit=@entry.Id">
+                            <span class="mat-item__body">
+                                <span class="mat-item__title">@AuditActions.Describe(entry.Action)</span>
+                                <span class="mat-item__text">@entry.Actor · @MatOS.Web.Pages.Settings.LogsModel.Time(entry.Time)</span>
+                            </span>
+                            <span class="mat-item__end"><span class="@MatOS.Web.Pages.Settings.LogsModel.OutcomePill(entry.Outcome)">@MatOS.Web.Pages.Settings.LogsModel.OutcomeLabel(entry.Outcome)</span><icon name="chevron-right" /></span>
+                        </a>
+                    </li>
+                }
+            </ul>
+        }
+
+        <div class="mat-actions">
+            <a href="/Settings/Logs?app=@Uri.EscapeDataString(slug)" class="mat-btn mat-btn--secondary" data-window><icon name="file-text" /><span>The whole log of this app</span></a>
+            <a href="/Settings/Logs?view=audit&app=@Uri.EscapeDataString(slug)" class="mat-btn mat-btn--ghost" data-window><icon name="shield" /><span>Its audit log</span></a>
+        </div>
+    </section>
+}

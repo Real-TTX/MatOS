@@ -122,6 +122,7 @@ public sealed class ProxyPublisher
 
         var url = UrlFor(host);
         log($"Published {app.Name} at {url}");
+        _logger.LogInformation("Wrote the route {Host} of {App} to Matcad", host, app.Slug);
         var tracked = await _db.InstalledApps.FirstOrDefaultAsync(a => a.Id == app.Id, ct);
         if (tracked is not null)
         {
@@ -145,9 +146,11 @@ public sealed class ProxyPublisher
         {
             await _matcad.DeleteRouteAsync(HostFor(app.Slug, config.BaseDomain), ct);
             log($"Removed the route of {app.Name}.");
+            _logger.LogInformation("Removed the route of {App} from Matcad", app.Slug);
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The route of {App} could not be removed from Matcad", app.Slug);
             log($"Could not remove the route of {app.Name}: {ex.Message}");
         }
     }
@@ -169,10 +172,12 @@ public sealed class ProxyPublisher
                     foreach (var host in await _matcad.RemoveManagedExceptAsync(new HashSet<string>(), ct))
                     {
                         log($"Removed the route {host}: there is no domain any more.");
+                        _logger.LogInformation("Removed the route {Host} from Matcad: there is no domain any more", host);
                     }
                 }
                 catch (InvalidOperationException ex)
                 {
+                    _logger.LogWarning(ex, "The routes of MatOS could not be cleaned up in Matcad");
                     log($"Could not clean up in Matcad: {ex.Message}");
                 }
             }
@@ -228,10 +233,12 @@ public sealed class ProxyPublisher
                 foreach (var host in await _matcad.RemarkLegacyRoutesAsync(hosts, ct))
                 {
                     log($"The route {host} that Mattiverse made is MatOS's now.");
+                    _logger.LogInformation("Took over the route {Host} that Mattiverse made", host);
                 }
             }
             catch (InvalidOperationException ex)
             {
+                _logger.LogWarning(ex, "The routes of Mattiverse in Matcad could not be taken over");
                 log($"Warning: the routes of Mattiverse in Matcad could not be taken over: {ex.Message}");
             }
         }
@@ -241,16 +248,19 @@ public sealed class ProxyPublisher
             foreach (var host in await _matcad.RemoveManagedExceptAsync(wanted, ct))
             {
                 log($"Removed the route {host}, which MatOS does not need any more.");
+                _logger.LogInformation("Removed the route {Host} from Matcad: MatOS does not need it any more", host);
             }
 
             // Matcad refuses to drop a provider that a route still uses: the wildcard route went first.
             if (providerId is null && await _matcad.DeleteProviderAsync(ProviderName, Mattiverse.ProviderName, ct))
             {
                 log("Removed the DNS account from Matcad.");
+                _logger.LogInformation("Removed the DNS account from Matcad");
             }
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The routes of MatOS could not be cleaned up in Matcad");
             log($"Could not clean up in Matcad: {ex.Message}");
         }
     }
@@ -282,10 +292,12 @@ public sealed class ProxyPublisher
 
             var id = await _matcad.UpsertProviderAsync(ProviderName, provider.MatcadType, DnsProviders.ToMatcad(provider, credentials), Mattiverse.ProviderName, ct);
             log($"Matcad uses your {provider.Name} account for the certificates.");
+            _logger.LogInformation("Gave Matcad the DNS account ({Provider}) for the certificates", provider.Name);
             return id;
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "Matcad did not take the DNS account");
             log($"Could not give Matcad the DNS account: {ex.Message}");
             return null;
         }
@@ -315,10 +327,12 @@ public sealed class ProxyPublisher
 
             var id = await _matcad.UpsertProviderAsync(ProviderName, HostedCertificates.MatcadType, credentials, Mattiverse.ProviderName, ct);
             log($"The certificate of {config.BaseDomain} comes through the DNS challenge of MatOS Services.");
+            _logger.LogInformation("Gave Matcad the DNS challenge of MatOS Services for {Domain}", config.BaseDomain);
             return id;
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "Matcad did not take the DNS challenge of MatOS Services");
             log($"Could not give Matcad the DNS challenge of MatOS Services: {ex.Message}");
             return null;
         }
@@ -332,10 +346,12 @@ public sealed class ProxyPublisher
             var target = UrlFor(SelfHost(baseDomain));
             await _matcad.UpsertWildcardRouteAsync(baseDomain, providerId, target, "MatOS wildcard", ct);
             log($"One wildcard certificate for *.{baseDomain} (DNS challenge); other names on it lead to {target}.");
+            _logger.LogInformation("Wrote the wildcard route *.{Domain} to Matcad", baseDomain);
             return true;
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The wildcard route *.{Domain} could not be written to Matcad", baseDomain);
             log($"Could not create the wildcard route: {ex.Message}");
             return false;
         }
@@ -354,10 +370,12 @@ public sealed class ProxyPublisher
         {
             await _matcad.UpsertRouteAsync(host, $"http://{self}:{SelfPort()}", "MatOS", ct);
             log($"Published MatOS at {UrlFor(host)}");
+            _logger.LogInformation("Wrote the route {Host} of MatOS to Matcad", host);
             return true;
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The route {Host} of MatOS could not be written to Matcad", host);
             log($"Could not publish MatOS: {ex.Message}");
             return false;
         }
@@ -384,6 +402,7 @@ public sealed class ProxyPublisher
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The route {Host} of Matcad's own page could not be written", host);
             log($"Could not publish {app.Name} on {host}: {ex.Message}");
             await SetOwnUrlAsync(null, ct);
             return null;
@@ -391,6 +410,7 @@ public sealed class ProxyPublisher
 
         await SetOwnUrlAsync(UrlFor(host), ct);
         log($"Published {app.Name} at {UrlFor(host)}");
+        _logger.LogInformation("Wrote the route {Host} of Matcad's own page", host);
         return host;
     }
 

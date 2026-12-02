@@ -4,6 +4,7 @@ using MatOS.Core.Data;
 using MatOS.Core.Engines;
 using MatOS.Core.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Integrations;
 
@@ -25,8 +26,12 @@ public sealed class RouteFrameHeaders
     private readonly AppAddresses _addresses;
     private readonly IHttpClientFactory _http;
 
-    public RouteFrameHeaders(MatOSDbContext db, MatcadClient matcad, FrameLink frames, CatalogService catalog, AppAddresses addresses, IHttpClientFactory http)
+    private readonly ILogger<RouteFrameHeaders> _logger;
+
+    public RouteFrameHeaders(MatOSDbContext db, MatcadClient matcad, FrameLink frames, CatalogService catalog, AppAddresses addresses, IHttpClientFactory http,
+        ILogger<RouteFrameHeaders> logger)
     {
+        _logger = logger;
         _db = db;
         _matcad = matcad;
         _frames = frames;
@@ -85,6 +90,7 @@ public sealed class RouteFrameHeaders
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "The frame headers of {App} could not be set in Matcad", consumer.Slug);
             log($"Warning: the frame headers of {consumer.Name} could not be set in Matcad: {ex.Message}");
         }
     }
@@ -108,8 +114,9 @@ public sealed class RouteFrameHeaders
                 ? (MatcadClient.ResponseHeadersOf(route), route["allowEmbedding"]?.GetValue<bool>() == true)
                 : null;
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
+            _logger.LogDebug(ex, "Matcad did not answer the route of {App}", app.Slug);
             return null;
         }
     }
@@ -137,6 +144,7 @@ public sealed class RouteFrameHeaders
             {
                 if (attempt >= attempts)
                 {
+                    _logger.LogDebug(ex, "{App} did not answer the probe of its frame headers", app.Slug);
                     return null;
                 }
 

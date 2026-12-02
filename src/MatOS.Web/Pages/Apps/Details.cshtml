@@ -160,6 +160,7 @@
                     <pre class="mat-code mv-log mv-log--tall" tabindex="0" aria-label="Log of @(Model.Container ?? app.Name)">@Model.LogText</pre>
                 </div>
             </section>
+            <partial name="_AppActivity" model="app.Slug" />
             break;
 
         case "updates":

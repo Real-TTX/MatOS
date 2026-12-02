@@ -3,6 +3,8 @@ using MatOS.Core.Engines;
 using MatOS.Core.Jobs;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Volumes;
 
@@ -40,8 +42,11 @@ public sealed class FileManagerService
     private readonly VolumeService _volumes;
     private readonly IMemoryCache _cache;
 
-    public FileManagerService(MatDockClient client, MatDockEngine engine, VolumeService volumes, IMemoryCache cache)
+    private readonly ILogger<FileManagerService> _logger;
+
+    public FileManagerService(MatDockClient client, MatDockEngine engine, VolumeService volumes, IMemoryCache cache, ILogger<FileManagerService>? logger = null)
     {
+        _logger = logger ?? NullLogger<FileManagerService>.Instance;
         _client = client;
         _engine = engine;
         _volumes = volumes;
@@ -63,8 +68,9 @@ public sealed class FileManagerService
             {
                 available = await _client.GetStatusAsync(ct) is { ApiVersion: >= MatDockClient.FilesApiVersion };
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
+                _logger.LogDebug(ex, "MatDock did not say whether it has the file manager");
                 available = false;
             }
         }
@@ -278,6 +284,7 @@ public sealed class FileManagerService
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "A part of an upload into the volume {Volume} was refused", volume);
             return new UploadPart(false, 0, VolumeService.Reason(ex));
         }
     }
@@ -403,7 +410,7 @@ public sealed class FileManagerService
 
     private const string NameRule = "A name is one word or more, without / \\ or :.";
 
-    private static async Task<string?> Try(Func<Task> action)
+    private async Task<string?> Try(Func<Task> action)
     {
         try
         {
@@ -412,6 +419,7 @@ public sealed class FileManagerService
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "MatDock refused a change of the file manager");
             return VolumeService.Reason(ex);
         }
     }

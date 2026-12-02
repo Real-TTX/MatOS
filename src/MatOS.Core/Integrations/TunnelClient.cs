@@ -152,6 +152,7 @@ public sealed class TunnelClient : BackgroundService
 
             using var session = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, changed);
             string? key = null;
+            string? reason = null;
             try
             {
                 key = await WantedKeyAsync(stoppingToken);
@@ -164,7 +165,8 @@ public sealed class TunnelClient : BackgroundService
                 }
 
                 await RunControlAsync(key, session.Token, stoppingToken, () => failures = 0);
-                Fail("The address service closed the connection.");
+                reason = "The address service closed the connection.";
+                Fail(reason);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -173,13 +175,15 @@ public sealed class TunnelClient : BackgroundService
             catch (OperationCanceledException) when (changed.IsCancellationRequested)
             {
                 // The settings changed: look again at once.
+                _logger.LogInformation("The settings of the tunnel changed: it connects again");
                 failures = 0;
                 SetDisconnected();
                 continue;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
-                Fail(Describe(ex));
+                reason = Describe(ex);
+                Fail(reason);
                 _logger.LogDebug(ex, "The tunnel to the address service failed.");
             }
 
@@ -189,7 +193,18 @@ public sealed class TunnelClient : BackgroundService
                 continue;
             }
 
-            var pause = TunnelProtocol.Backoff(failures++);
+            // The first failure after a connection is a warning; the attempts after it, with a growing pause, only say so in detail.
+            var pause = TunnelProtocol.Backoff(failures);
+            if (failures == 0)
+            {
+                _logger.LogWarning("The tunnel to the address service is down ({Reason}): it tries again in {Pause}", reason, pause);
+            }
+            else
+            {
+                _logger.LogDebug("The tunnel to the address service is still down ({Reason}), attempt {Attempt}: it tries again in {Pause}", reason, failures + 1, pause);
+            }
+
+            failures++;
             lock (_gate)
             {
                 _nextAttemptAt = DateTime.UtcNow + pause;
@@ -396,6 +411,7 @@ public sealed class TunnelClient : BackgroundService
             }
             catch (Exception ex) when (ex is SocketException or OperationCanceledException && !stopping.IsCancellationRequested)
             {
+                _logger.LogDebug(ex, "A stream of the tunnel found no Matcad to pass it to");
                 failure = "Matcad does not answer.";
                 ForgetTarget();
             }
