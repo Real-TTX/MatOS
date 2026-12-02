@@ -1093,12 +1093,18 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
         await p.click('button[formaction*="handler=Delete"]');
         await p.locator('dialog.mat-dialog[open] .mat-btn--danger').click();
         await p.waitForURL(u => !u.pathname.startsWith('/People/Edit'));
+        await p.waitForLoadState('networkidle');
       }
-      await p.goto(BASE + '/Users?q=' + encodeURIComponent(name));
+      // the page after the delete may still be settling: a goto it aborts (net::ERR_ABORTED, never sent) is tried once more, else the account would stay
+      await p.goto(BASE + '/Users?q=' + encodeURIComponent(name)).catch(e => {
+        if (!/ERR_ABORTED/.test(e.message)) { throw e; }
+        return p.goto(BASE + '/Users?q=' + encodeURIComponent(name));
+      });
       const row = p.locator('table.mat-table tbody tr', { hasText: name });
       if (await row.count() > 0) {
         await row.first().locator('button[aria-label^="Delete"]').click();
-        await p.locator('dialog.mat-dialog[open] .mat-btn--danger').click();
+        // the page is already /Users: wait for the delete itself, else the next goto aborts its POST and the account stays
+        await Promise.all([p.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/Users'), p.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
         await p.waitForLoadState('networkidle');
         await p.goto(BASE + '/Users?q=' + encodeURIComponent(name));
       }
