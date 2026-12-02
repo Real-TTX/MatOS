@@ -1,3 +1,4 @@
+using MatOS.Core.Logging;
 using MatOS.Core.Auth;
 using MatOS.Core.Users;
 using MatOS.Web.Infrastructure;
@@ -42,6 +43,7 @@ public class ExternalModel : PageModel
         if (user is null)
         {
             Problem = "Your account in MatOS is disabled.";
+            HttpContext.Audit("signin.failed", username, "Through the single sign-on: the account in MatOS is disabled", AuditOutcome.Denied, actor: new AuditActor(username, null, HttpAuditContext.IpOf(HttpContext.Connection.RemoteIpAddress), AuditVia.Web, HttpContext.TraceIdentifier));
             return Page();
         }
 
@@ -56,6 +58,7 @@ public class ExternalModel : PageModel
             properties.StoreTokens([new AuthenticationToken { Name = LogoutModel.IdTokenName, Value = idToken }]);
         }
 
+        HttpContext.Audit("signin", user.Username, "Through the single sign-on of MatIdentity", AuditOutcome.Succeeded, actor: new AuditActor(user.Username, user.Id, HttpAuditContext.IpOf(HttpContext.Connection.RemoteIpAddress), AuditVia.Web, HttpContext.TraceIdentifier));
         await HttpContext.SignInAsync(AuthConstants.CookieScheme, PrincipalFactory.Build(user, session.Token), properties);
         return LocalRedirect(!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) ? returnUrl : "/");
     }

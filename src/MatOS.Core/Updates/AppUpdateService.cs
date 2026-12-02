@@ -197,6 +197,7 @@ public sealed class AppUpdateService
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "Docker could not be asked for the images of {App}", app.Slug);
             state.Problems.Add($"Docker could not be asked: {ex.Message.TrimEnd('.')}.");
         }
 
@@ -252,6 +253,7 @@ public sealed class AppUpdateService
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
+            _logger.LogDebug(ex, "The deployed stack of {App} could not be read to compare it with its catalog entry", app.Slug);
             return;
         }
 
@@ -317,6 +319,7 @@ public sealed class AppUpdateService
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _logger.LogWarning(ex, "{App} could not be updated", app.Slug);
                 log($"{app.Name} could not be updated: {ex.Message}");
                 failed.Add(app.Name);
                 await RecordAsync(app.Id, false, ex.Message, CancellationToken.None);

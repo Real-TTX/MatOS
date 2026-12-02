@@ -1,3 +1,4 @@
+using MatOS.Core.Logging;
 using System.Globalization;
 using MatOS.Core.Apps;
 using MatOS.Core.Integrations;
@@ -164,6 +165,7 @@ public class AccessModel : PageModel
                 PersonAccess.ForgetEveryone();
             }
 
+            this.Audit("person.access", Who, Given ? $"Given {App.Name}" + (Role is { Length: > 0 } ? $" as {Role}" : string.Empty) : $"{App.Name} no longer given directly");
             StatusMessage = Given ? $"Saved: {Who} in {App.Name}. The app takes it at once." : $"{App.Name} is no longer given to {Who} directly.";
             IsError = false;
             return Redirect(Back);

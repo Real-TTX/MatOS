@@ -1,0 +1,246 @@
+@page
+@model MatOS.Web.Pages.Settings.LogsModel
+@using MatOS.Core.Logging
+@{
+    ViewData["Title"] = "Logs";
+    ViewData["PageSub"] = "What MatOS did, and who did what.";
+    ViewData["Crumbs"] = Crumbs.Of(("Settings", "/Settings"), ("Logs", null));
+}
+
+@{ ViewData["AppMenu"] = new MatOS.Core.Integrations.AppMenu("Log", [
+    MatOS.Core.Integrations.AppMenuItem.Link("Log", "/Settings/Logs"),
+    MatOS.Core.Integrations.AppMenuItem.Link("Audit log", "/Settings/Logs?view=audit"),
+    MatOS.Core.Integrations.AppMenuItem.Link("Settings of the log", "/Settings/Logs?view=settings")]); }
+<partial name="_SettingsTabs" model="@("logs")" />
+
+@* docs/ARCHITECTURE.md "Logging": the kept log of MatOS, the audit log and their settings. The logs of the containers are on the page of each app. *@
+<div class="mat-stack">
+<tab-bar model="Model.Tabs" label="Logs" />
+
+@if (Model.Log is { } log)
+{
+    <div class="mat-list" data-logs>
+        <partial name="_Toolbar" model="log.Toolbar" />
+
+        @if (Request.Query["request"].ToString() is { Length: > 0 } request)
+        {
+            <div class="mat-alert mat-alert--info" role="status"><icon name="filter" /><div class="mat-alert__body">The lines of the request <span class="mat-mono">@request</span>. <a href="/Settings/Logs">Show all lines</a></div></div>
+        }
+        else if (Request.Query["app"].ToString() is { Length: > 0 } appFilter)
+        {
+            <div class="mat-alert mat-alert--info" role="status"><icon name="filter" /><div class="mat-alert__body">The lines of the app <span class="mat-mono">@appFilter</span>. <a href="/Settings/Logs">Show all lines</a></div></div>
+        }
+        else if (Request.Query["job"].ToString() is { Length: > 0 } jobFilter)
+        {
+            <div class="mat-alert mat-alert--info" role="status"><icon name="filter" /><div class="mat-alert__body">The lines of job @jobFilter. <a href="/Jobs/Details?id=@jobFilter">The job's own log</a> · <a href="/Settings/Logs">Show all lines</a></div></div>
+        }
+
+        @if (log.Items.Count == 0)
+        {
+            <div class="mat-empty">
+                <span class="mat-empty__icon"><icon name="file-text" /></span>
+                @if (log.Filtered || Request.Query.ContainsKey("request") || Request.Query.ContainsKey("app") || Request.Query.ContainsKey("job"))
+                {
+                    <div class="mat-empty__title">Nothing matches</div>
+                    <p>Change the search or the filter.</p>
+                    <a class="mat-btn mat-btn--secondary" href="/Settings/Logs">Reset the tools</a>
+                }
+                else
+                {
+                    <div class="mat-empty__title">The log is empty</div>
+                    <p>What MatOS does shows up here as it happens.</p>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="mat-table-wrap">
+                <table class="mat-table mv-logtable">
+                    <caption class="mat-sr-only">The log of MatOS</caption>
+                    <thead>
+                        <tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col" class="mat-hide-sm">Area</th><th scope="col">Message</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var line in log.Items)
+                        {
+                            var scope = LogFormat.Scope(line with { RequestId = null, User = null });
+                            <tr data-log-line="@line.Id">
+                                <td data-label="Time" class="mat-nowrap mat-muted mv-mono-sm">@LogsModel.Time(line.Time)</td>
+                                <td data-label="Level" class="mv-statuscell"><span class="@LogsModel.LevelPill(line.Level)">@LogsModel.LevelLabel(line.Level)</span></td>
+                                <td data-label="Area" class="mat-hide-sm mat-muted">@LogAreas.NameOf(line.Area)</td>
+                                <td data-label="Message" class="mv-logmsg">
+                                    <a href="/Settings/LogEntry?id=@line.Id">@(line.Message.Length > 240 ? line.Message[..240] + " …" : line.Message)</a>
+                                    @if (scope.Length > 0 || line.Exception is not null)
+                                    {
+                                        <div class="mat-hint">@scope@(line.Exception is null ? "" : (scope.Length > 0 ? " · " : "") + "with an error")</div>
+                                    }
+                                </td>
+                                <td class="mat-table__cell-actions">
+                                    <div class="mat-table__actions">
+                                        <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Settings/LogEntry?id=@line.Id" aria-label="Open the line of @LogsModel.Time(line.Time)" data-tip="Open"><icon name="chevron-right" /></a>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        <partial name="_Pager" model="log.Pager" />
+    </div>
+
+    <div class="mat-actions">
+        <a class="mat-btn mat-btn--secondary" href="@Model.DownloadUrl("txt")" data-log-download><icon name="download" /><span>Download as text</span></a>
+        <a class="mat-btn mat-btn--ghost" href="@Model.DownloadUrl("jsonl")"><icon name="code" /><span>As JSON lines</span></a>
+    </div>
+    <p class="mat-hint">The download takes what the search and the filter show, at most @LogsModel.DownloadLimit.ToString("N0") lines. Passwords, tokens and keys never reach the log.</p>
+}
+else if (Model.Audit is { } audit)
+{
+    <div class="mat-list" data-audit>
+        <partial name="_Toolbar" model="audit.Toolbar" />
+
+        @if (audit.Items.Count == 0)
+        {
+            <div class="mat-empty">
+                <span class="mat-empty__icon"><icon name="shield" /></span>
+                @if (audit.Filtered)
+                {
+                    <div class="mat-empty__title">Nothing matches</div>
+                    <p>Change the search or the filter.</p>
+                    <a class="mat-btn mat-btn--secondary" href="/Settings/Logs?view=audit">Reset the tools</a>
+                }
+                else
+                {
+                    <div class="mat-empty__title">Nothing recorded yet</div>
+                    <p>Installs, changes to the settings, people and sign-ins show up here with who did them.</p>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="mat-table-wrap">
+                <table class="mat-table mv-logtable">
+                    <caption class="mat-sr-only">The audit log</caption>
+                    <thead>
+                        <tr><th scope="col">Time</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Outcome</th><th scope="col" class="mat-hide-sm">From</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entry in audit.Items)
+                        {
+                            <tr data-audit-entry="@entry.Id" data-action="@entry.Action">
+                                <td data-label="Time" class="mat-nowrap mat-muted mv-mono-sm">@LogsModel.Time(entry.Time)</td>
+                                <td data-label="Who">@entry.Actor</td>
+                                <td data-label="What" class="mv-logmsg">
+                                    <a href="/Settings/LogEntry?audit=@entry.Id">@AuditActions.Describe(entry.Action)</a>
+                                    @if (!string.IsNullOrEmpty(entry.Target))
+                                    {
+                                        <div class="mat-hint">@entry.Target</div>
+                                    }
+                                </td>
+                                <td data-label="Outcome" class="mv-statuscell"><span class="@LogsModel.OutcomePill(entry.Outcome)">@LogsModel.OutcomeLabel(entry.Outcome)</span></td>
+                                <td data-label="From" class="mat-hide-sm mat-muted">@entry.Via@(string.IsNullOrEmpty(entry.Ip) ? "" : " · " + entry.Ip)</td>
+                                <td class="mat-table__cell-actions">
+                                    <div class="mat-table__actions">
+                                        <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Settings/LogEntry?audit=@entry.Id" aria-label="Open the entry of @LogsModel.Time(entry.Time)" data-tip="Open"><icon name="chevron-right" /></a>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        <partial name="_Pager" model="audit.Pager" />
+    </div>
+
+    <div class="mat-actions">
+        <a class="mat-btn mat-btn--secondary" href="@Model.DownloadUrl("txt")"><icon name="download" /><span>Download as text</span></a>
+    </div>
+}
+else
+{
+    var settings = Model;
+    <form method="post" asp-page-handler="Settings" class="mat-form" novalidate data-log-settings>
+        <partial name="_ValidationSummary" />
+
+        <div class="mat-card">
+            <div class="mat-card__head"><icon name="sliders" /><span class="mat-card__title">How much is kept</span></div>
+            <div class="mat-card__body">
+                <div class="mat-form__grid">
+                    <mat-field label="Level" asp-for="Level" hint="Lines of this level and the more serious ones are kept. Debug says much more and fills the log faster." full="true">
+                        <select asp-for="Level" class="mat-select">
+                            @foreach (var level in LogSettings.Choices)
+                            {
+                                <option value="@level">@LogsModel.LevelLabel(level)</option>
+                            }
+                        </select>
+                    </mat-field>
+                </div>
+            </div>
+        </div>
+
+        <details class="mat-collapse mv-details" data-log-areas>
+            <summary><span>A level per area (@(settings.Areas.Count(a => !string.IsNullOrEmpty(a.Value))) of their own)</span><span class="mat-accordion__chev" aria-hidden="true"><icon name="chevron-down" /></span></summary>
+            <div class="mat-accordion__body">
+                <div class="mat-card">
+                    <div class="mat-card__body">
+                        <p class="mat-hint">An area that follows the general level needs nothing here. Web requests, the database and the calls of the framework keep only warnings unless you choose more.</p>
+                        <div class="mat-form__grid">
+                            @foreach (var area in LogAreas.All)
+                            {
+                                var current = settings.Areas.GetValueOrDefault(area.Id) ?? string.Empty;
+                                var id = "area-" + area.Id;
+                                <mat-field label="@area.Name" for-id="@id">
+                                    <select id="@id" name="Areas[@area.Id]" class="mat-select">
+                                        <option value="" selected="@(current.Length == 0)">Like the general level</option>
+                                        @foreach (var level in LogSettings.Choices)
+                                        {
+                                            <option value="@level" selected="@(current == level.ToString())">@LogsModel.LevelLabel(level)</option>
+                                        }
+                                    </select>
+                                </mat-field>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </details>
+
+        <div class="mat-card">
+            <div class="mat-card__head"><icon name="clock" /><span class="mat-card__title">How long it is kept</span></div>
+            <div class="mat-card__body">
+                <div class="mat-form__grid">
+                    <mat-field label="The log, in days" asp-for="KeepDays" hint="1 to 365.">
+                        <input asp-for="KeepDays" class="mat-input" type="number" min="1" max="365" required data-msg-required="How many days?" data-msg-range="1 to 365 days." />
+                    </mat-field>
+                    <mat-field label="The audit log, in days" asp-for="AuditKeepDays" hint="7 to 3650: who did what is worth keeping longer.">
+                        <input asp-for="AuditKeepDays" class="mat-input" type="number" min="7" max="3650" required data-msg-required="How many days?" data-msg-range="7 to 3650 days." />
+                    </mat-field>
+                    <mat-field label="Finished jobs, in days" asp-for="JobKeepDays" hint="7 to 3650. A job an app source or a built app points at stays.">
+                        <input asp-for="JobKeepDays" class="mat-input" type="number" min="7" max="3650" required data-msg-required="How many days?" data-msg-range="7 to 3650 days." />
+                    </mat-field>
+                    <mat-field label="The log at most, in MB" asp-for="MaxMegabytes" hint="10 to 10000. Beyond it the oldest lines go first.">
+                        <input asp-for="MaxMegabytes" class="mat-input" type="number" min="10" max="10000" required data-msg-required="How many megabytes?" data-msg-range="10 to 10000 MB." />
+                    </mat-field>
+                </div>
+            </div>
+        </div>
+
+        <ul class="mat-itemlist mat-itemlist--inset mat-itemlist--lines-inset mv-facts" aria-label="The file of the log">
+            <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">The file of the log</span><span class="mat-item__text">In the data of MatOS, logs/@LogStore.FileName</span></span><span class="mat-item__end">@Format.Size(Model.FileBytes)</span></div></li>
+            @if (Model.Dropped > 0)
+            {
+                <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Lines left out</span><span class="mat-item__text">They came faster than the log could write them, since MatOS started</span></span><span class="mat-item__end">@Model.Dropped</span></div></li>
+            }
+        </ul>
+
+        <div class="mat-btn-row">
+            <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
+            <a href="/Settings" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        </div>
+    </form>
+}
+</div>

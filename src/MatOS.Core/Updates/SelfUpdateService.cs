@@ -277,6 +277,7 @@ public sealed class SelfUpdateService
                 catch (IOException ex)
                 {
                     // A file that is written right now (a log): the rest of the backup counts more than it.
+                    _logger.LogWarning(ex, "{File} is not in the copy of the data before the update", relative);
                     log($"Warning: {relative} is not in the backup: {ex.Message}");
                 }
             }

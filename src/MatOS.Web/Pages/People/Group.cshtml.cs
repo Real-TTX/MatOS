@@ -1,3 +1,4 @@
+using MatOS.Core.Logging;
 using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Integrations;
 using MatOS.Core.Users;
@@ -72,6 +73,7 @@ public class GroupModel : PageModel
         try
         {
             var saved = await _people.SaveGroupAsync(Id, Name.Trim(), [.. Members.Distinct(StringComparer.Ordinal)], await ActorAsync(), HttpContext.RequestAborted);
+            this.Audit(IsEdit ? "group.change" : "group.create", saved.Name, $"{Members.Distinct(StringComparer.Ordinal).Count()} members");
             PersonAccess.ForgetEveryone();
             StatusMessage = IsEdit ? "Saved. The apps of the group hear of the members who came or went." : $"The group {saved.Name} is created. Now give it its apps.";
             IsError = false;
@@ -94,6 +96,7 @@ public class GroupModel : PageModel
         try
         {
             await _people.DeleteGroupAsync(Id!, await ActorAsync(), HttpContext.RequestAborted);
+            this.Audit("group.delete", Name is { Length: > 0 } ? Name : Id);
             PersonAccess.ForgetEveryone();
             StatusMessage = "The group is deleted; its members keep what they were given themselves.";
             IsError = false;

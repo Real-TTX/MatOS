@@ -10,6 +10,7 @@ using MatOS.Core.Docker;
 using MatOS.Core.Entities;
 using MatOS.Core.Integrations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Notifications;
 
@@ -33,9 +34,11 @@ public sealed class MatOSMail
     private readonly AppAddresses _addresses;
     private readonly SystemConfigService _config;
     private readonly DockerService _docker;
+    private readonly ILogger<MatOSMail> _logger;
 
-    public MatOSMail(MatOSDbContext db, PlatformClient platform, AppAddresses addresses, SystemConfigService config, DockerService docker)
+    public MatOSMail(MatOSDbContext db, PlatformClient platform, AppAddresses addresses, SystemConfigService config, DockerService docker, ILogger<MatOSMail> logger)
     {
+        _logger = logger;
         _db = db;
         _platform = platform;
         _addresses = addresses;
@@ -114,8 +117,9 @@ public sealed class MatOSMail
                 ? JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new Dictionary<string, string>()
                 : new Dictionary<string, string>();
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
+            _logger.LogWarning(ex, "The kept relay user of MatOS at MatSMTP could not be read: it is asked for again");
             return new Dictionary<string, string>();
         }
     }
@@ -148,10 +152,12 @@ public sealed class MatOSMail
         catch (SmtpException ex)
         {
             var signIn = ex.StatusCode is SmtpStatusCode.ClientNotPermitted or (SmtpStatusCode)535 or (SmtpStatusCode)530;
+            _logger.LogWarning(ex, "MatSMTP did not take a mail of MatOS ({Status}, sign-in refused: {SignIn})", ex.StatusCode, signIn);
             return (false, signIn, new MailOutcome(false, "MatSMTP did not take the mail: " + ex.Message));
         }
         catch (Exception ex) when (ex is InvalidOperationException or FormatException or IOException)
         {
+            _logger.LogWarning(ex, "MatSMTP could not be reached to send a mail of MatOS");
             return (false, false, new MailOutcome(false, "MatSMTP could not be reached: " + ex.Message));
         }
     }

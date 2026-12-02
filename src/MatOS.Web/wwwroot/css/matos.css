@@ -459,3 +459,8 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
   .mv-facts .mv-upd-app > .mat-item__main { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "lead body" ". end" ". more"; }
   .mv-facts .mv-upd-app .mv-upd-app__end { justify-content: flex-start; padding-top: var(--mat-space-2); }
 }
+
+/* The log (Settings, Logs; the log of an app on its page; docs/ARCHITECTURE.md "Logging"): a long message wraps anywhere, the time in the figures of code. */
+.mv-logmsg { overflow-wrap: anywhere; min-width: 14rem; }
+.mv-mono-sm { font-family: var(--mat-mono); font-size: var(--mat-fs-sm); }
+.mv-logentry { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -6,6 +6,8 @@ using MatOS.Core.Catalog;
 using MatOS.Core.Docker;
 using MatOS.Core.Entities;
 using MatOS.Core.Security;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Integrations;
 
@@ -109,9 +111,11 @@ public sealed class PlatformClient
     private readonly ISecretProtector _protector;
     private readonly DockerService _docker;
     private readonly ComposeFiles _files;
+    private readonly ILogger<PlatformClient> _logger;
 
-    public PlatformClient(IHttpClientFactory http, CatalogService catalog, ISecretProtector protector, DockerService docker, ComposeFiles files)
+    public PlatformClient(IHttpClientFactory http, CatalogService catalog, ISecretProtector protector, DockerService docker, ComposeFiles files, ILogger<PlatformClient>? logger = null)
     {
+        _logger = logger ?? NullLogger<PlatformClient>.Instance;
         _http = http;
         _catalog = catalog;
         _protector = protector;
@@ -138,6 +142,7 @@ public sealed class PlatformClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or NotSupportedException or InvalidOperationException)
         {
+            _logger.LogDebug(ex, "The platform definition of {App} could not be read", app.Slug);
             return null;
         }
     }
@@ -162,6 +167,7 @@ public sealed class PlatformClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
+            _logger.LogDebug(ex, "The state of {App} could not be read", app.Slug);
             return null;
         }
     }
@@ -182,6 +188,7 @@ public sealed class PlatformClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
+            _logger.LogWarning(ex, "The settings of {App} could not be read", app.Slug);
             return new Dictionary<string, JsonElement>();
         }
     }
@@ -202,6 +209,7 @@ public sealed class PlatformClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
+            _logger.LogWarning(ex, "The settings of {App} could not be saved", app.Slug);
             return new PlatformResult(false, "The app is not reachable: " + ex.Message, new Dictionary<string, string>());
         }
     }
@@ -228,6 +236,7 @@ public sealed class PlatformClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
+            _logger.LogWarning(ex, "The action {Action} of {App} could not be run", actionId, app.Slug);
             return new PlatformResult(false, "The app is not reachable: " + ex.Message, new Dictionary<string, string>());
         }
     }
@@ -250,6 +259,7 @@ public sealed class PlatformClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
+            _logger.LogWarning(ex, "{Provider} could not bind {Consumer} for {Capability}", provider.Slug, consumer, capability);
             return new PlatformBindResult(false, new Dictionary<string, JsonElement>(), ex.Message);
         }
     }
@@ -276,6 +286,7 @@ public sealed class PlatformClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
+            _logger.LogWarning(ex, "{Provider} could not remove the binding of {Consumer} for {Capability}", provider.Slug, consumer, capability);
             return false;
         }
     }
@@ -290,6 +301,7 @@ public sealed class PlatformClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
+            _logger.LogDebug(ex, "The widget {Widget} of {App} could not be read", id, app.Slug);
             return null;
         }
     }
@@ -304,6 +316,7 @@ public sealed class PlatformClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
+            _logger.LogDebug(ex, "The quotas of {App} could not be read", app.Slug);
             return null;
         }
     }
@@ -318,6 +331,7 @@ public sealed class PlatformClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
+            _logger.LogDebug(ex, "The connections of {App} could not be read", app.Slug);
             return null;
         }
     }

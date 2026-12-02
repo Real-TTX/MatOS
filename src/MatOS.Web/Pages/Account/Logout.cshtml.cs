@@ -1,3 +1,4 @@
+using MatOS.Core.Logging;
 using MatOS.Core.Auth;
 using MatOS.Core.Configuration;
 using MatOS.Core.Users;
@@ -27,6 +28,11 @@ public class LogoutModel : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            this.Audit("signout", User.GetUsername());
+        }
+
         var token = User.GetSessionToken();
         if (!string.IsNullOrEmpty(token))
         {

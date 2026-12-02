@@ -10,6 +10,7 @@ using MatOS.Core.Docker;
 using MatOS.Core.Entities;
 using MatOS.Core.Integrations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Builder;
 
@@ -53,9 +54,12 @@ public sealed class BuilderAi
     private readonly SystemConfigService _config;
     private readonly DockerService _docker;
     private readonly IHttpClientFactory _http;
+    private readonly ILogger<BuilderAi> _logger;
 
-    public BuilderAi(MatOSDbContext db, PlatformClient platform, AppManifests manifests, AppAddresses addresses, SystemConfigService config, DockerService docker, IHttpClientFactory http)
+    public BuilderAi(MatOSDbContext db, PlatformClient platform, AppManifests manifests, AppAddresses addresses, SystemConfigService config, DockerService docker, IHttpClientFactory http,
+        ILogger<BuilderAi> logger)
     {
+        _logger = logger;
         _db = db;
         _platform = platform;
         _manifests = manifests;
@@ -132,6 +136,7 @@ public sealed class BuilderAi
         }
         catch (AiRefusedException ex) when (ex.Status == 401)
         {
+            _logger.LogInformation(ex, "MatAi did not take the kept key of the App Builder: asking for a new one");
             log("MatAi did not take the kept key: asking for a new one.");
             settings = WithModel(await ConnectAsync(log, renew: true, ct), model);
             return await SendAsync(settings, messages, onText, ct);
@@ -163,6 +168,7 @@ public sealed class BuilderAi
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or OperationCanceledException or JsonException)
         {
+            _logger.LogDebug(ex, "MatAi did not list its models");
             return [];
         }
     }
@@ -319,8 +325,9 @@ public sealed class BuilderAi
                 ? JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new Dictionary<string, string>()
                 : new Dictionary<string, string>();
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
+            _logger.LogWarning(ex, "The kept connection of the App Builder to MatAi could not be read: it is made again");
             return new Dictionary<string, string>();
         }
     }

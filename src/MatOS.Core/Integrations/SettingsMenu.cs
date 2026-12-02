@@ -17,6 +17,7 @@ public static class SettingsMenu
         ("store", "Store", "/Settings/Store"),
         ("updates", "Updates", "/Settings/Updates"),
         ("system", "System", "/Settings/System"),
+        ("logs", "Logs", "/Settings/Logs"),
     ];
 
     public static IReadOnlyList<AppMenu> For(string current, AppMenu? page = null, string appName = "MatOS")

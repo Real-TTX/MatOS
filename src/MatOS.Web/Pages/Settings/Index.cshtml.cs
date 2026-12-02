@@ -1,3 +1,5 @@
+using MatOS.Web.Infrastructure;
+using MatOS.Core.Logging;
 using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Configuration;
 using MatOS.Core.Data;
@@ -140,6 +142,25 @@ public class IndexModel : PageModel
             c.Backups.Retention = Input.BackupRetention;
             c.Backups.StopContainers = Input.BackupStopContainers;
         }, ct);
+
+        // The audit log names what changed, never the credentials of the DNS account.
+        var changed = new List<string>();
+        if (!string.Equals(before.InstanceName, Input.InstanceName.Trim(), StringComparison.Ordinal))
+        {
+            changed.Add("the name");
+        }
+
+        if (domainChanged)
+        {
+            changed.Add("the domain " + (baseDomain ?? "(none)"));
+        }
+
+        if (dnsChanged)
+        {
+            changed.Add("the DNS account " + (provider?.Name ?? "(none)"));
+        }
+
+        this.Audit("settings.change", "General", changed.Count == 0 ? "Saved without changes to the name, the domain or DNS" : "Changed " + string.Join(", ", changed));
 
         // The sign-in at MatIdentity carries the name of the instance: a new name goes there too (a short call; a failure only leaves the old name there).
         if (!string.Equals(before.InstanceName, Input.InstanceName.Trim(), StringComparison.Ordinal) && before.Identity is not null)

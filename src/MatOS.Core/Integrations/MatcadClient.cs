@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using MatOS.Core.Engines;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Integrations;
 
@@ -20,8 +21,8 @@ public sealed record RouteHeader(string Name, string Value);
 public sealed class MatcadClient : EngineClient
 {
 
-    public MatcadClient(EngineLocator locator, IHttpClientFactory http)
-        : base(locator, http)
+    public MatcadClient(EngineLocator locator, IHttpClientFactory http, ILogger<MatcadClient>? logger = null)
+        : base(locator, http, logger)
     {
     }
 
@@ -206,8 +207,9 @@ public sealed class MatcadClient : EngineClient
             return (await GetAsync("status", ct))?["capabilities"] is JsonArray capabilities
                 && capabilities.Any(c => c is JsonValue value && value.TryGetValue<string>(out var name) && name == capability);
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
+            Logger.LogDebug(ex, "Matcad did not say whether it has the capability {Capability}", capability);
             return false;
         }
     }

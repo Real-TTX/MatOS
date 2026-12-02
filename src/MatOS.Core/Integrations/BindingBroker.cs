@@ -8,6 +8,8 @@ using MatOS.Core.Entities;
 using MatOS.Core.Notifications;
 using MatOS.Core.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Integrations;
 
@@ -36,6 +38,7 @@ public sealed class BindingBroker
     private readonly RouteFrameHeaders _frameHeaders;
     private readonly NotifyLink _notify;
     private readonly ToolsLink? _tools;
+    private readonly ILogger<BindingBroker> _logger;
 
     public BindingBroker(
         MatOSDbContext db,
@@ -48,8 +51,10 @@ public sealed class BindingBroker
         FrameLink frames,
         RouteFrameHeaders frameHeaders,
         NotifyLink notify,
-        ToolsLink? tools = null)
+        ToolsLink? tools = null,
+        ILogger<BindingBroker>? logger = null)
     {
+        _logger = logger ?? NullLogger<BindingBroker>.Instance;
         _notify = notify;
         _tools = tools;
         _db = db;
@@ -155,6 +160,7 @@ public sealed class BindingBroker
             app.NotifySince = tracked.NotifySince;
             changed.Add(app.Id);
             log(wantsNotify ? $"{app.Name} hands its notifications to MatOS (notify)." : $"{app.Name} no longer uses notify.");
+            _logger.LogInformation("{App} {Change} MatOS for notify", app.Slug, wantsNotify ? "is bound to" : "is no longer bound to");
         }
 
         // What it provides: every consumer that has no provider yet (one that has keeps it).
@@ -214,6 +220,11 @@ public sealed class BindingBroker
 
         _db.AppBindings.RemoveRange(given);
         await _db.SaveChangesAsync(ct);
+        if (given.Count > 0)
+        {
+            _logger.LogInformation("Removed the {Count} binding(s) {App} provided: {Capabilities}", given.Count, app.Slug, string.Join(", ", given.Select(b => b.Capability).Distinct()));
+        }
+
         return given.Select(b => b.ConsumerAppId).ToHashSet();
     }
 
@@ -445,6 +456,7 @@ public sealed class BindingBroker
                 VariablesProtected = _protector.Protect(JsonSerializer.Serialize(variables)),
             });
             await _db.SaveChangesAsync(ct);
+            _logger.LogInformation("Took over the binding of {App} to {Provider} for {Capability} from an earlier MatOS", app.Slug, provider.Slug, capability);
         }
     }
 
@@ -471,6 +483,7 @@ public sealed class BindingBroker
         }
         catch (Exception ex) when (ex is CryptographicException or FormatException)
         {
+            _logger.LogDebug(ex, "A value of an earlier MatOS was not protected: it is taken as it is");
             return value;
         }
     }
@@ -515,6 +528,7 @@ public sealed class BindingBroker
 
         if (!answer.Ok || variables is null)
         {
+            _logger.LogWarning("{Provider} did not bind {App} for {Capability}: {Reason}", provider.Slug, consumer.Slug, wanted.Capability, answer.Error ?? "a secret is missing");
             log($"Warning: {provider.Name} did not bind {consumer.Name} for {wanted.Capability}: {answer.Error ?? "a secret is missing"}.");
             return BindOutcome.Failed;
         }
@@ -527,6 +541,7 @@ public sealed class BindingBroker
             if (reachable is null)
             {
                 await _platform.UnbindAsync(provider, wanted.Capability, consumer.Slug, ct);
+                _logger.LogInformation("{App} runs on another node, where {Provider} cannot be reached for {Capability}: not bound", consumer.Slug, provider.Slug, wanted.Capability);
                 log($"{consumer.Name} runs on another node, where {provider.Name} cannot be reached for {wanted.Capability}: {consumer.Name} keeps its own settings for it.");
                 return existing is not null && await DropAsync(consumer, existing, _ => { }, ct) ? BindOutcome.Changed : BindOutcome.Unchanged;
             }
@@ -564,6 +579,16 @@ public sealed class BindingBroker
 
         await _db.SaveChangesAsync(ct);
         _manifests.Forget(consumer);
+        if (existing is null)
+        {
+            _logger.LogInformation("Bound {App} to {Provider} for {Capability}", consumer.Slug, provider.Slug, wanted.Capability);
+        }
+        else
+        {
+            _logger.LogInformation("Changed the binding of {App} for {Capability}: {Provider} {How}", consumer.Slug, wanted.Capability, provider.Slug,
+                sameProvider ? "answered other values" : "is its provider now");
+        }
+
         log($"{consumer.Name} uses {provider.Name} for {wanted.Capability}{(wanted.Label is { Length: > 0 } label ? $" ({label})" : string.Empty)}.");
         return BindOutcome.Changed;
     }
@@ -622,6 +647,7 @@ public sealed class BindingBroker
 
         _db.AppBindings.Remove(binding);
         await _db.SaveChangesAsync(ct);
+        _logger.LogInformation("Removed the binding of {App} for {Capability}", consumer.Slug, binding.Capability);
         log($"{consumer.Name} no longer uses {binding.Capability}.");
         return true;
     }
@@ -680,6 +706,7 @@ public sealed class BindingBroker
         catch (Exception ex) when (ex is JsonException or CryptographicException)
         {
             // The key ring was lost: the binding is renewed the next time.
+            _logger.LogWarning(ex, "The values of the binding {BindingId} for {Capability} cannot be read: it is renewed", binding.Id, binding.Capability);
             return new Dictionary<string, string>();
         }
     }

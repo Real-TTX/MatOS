@@ -225,6 +225,7 @@ public sealed partial class AppService
 
         _db.InstalledApps.Add(app);
         await _db.SaveChangesAsync(ct);
+        _logger.LogInformation("The install of {App} ({CatalogId}) is prepared{OnNode}", app.Slug, catalog.Id, app.NodeId is null ? string.Empty : " on a node");
 
         var conflicts = await _ports.FindConflictsAsync(catalog, variables, app.ProjectName, ct, app.NodeId);
         return new PrepareResult(app, [], conflicts);
@@ -245,6 +246,7 @@ public sealed partial class AppService
             app.Engine = engine.Id;
             await _db.SaveChangesAsync(ct);
             log(engine.Id == "matdock" ? "MatDock runs this app." : "MatOS runs this app itself (docker compose).");
+            _logger.LogInformation("Installing {App} through {Engine}", app.Slug, engine.Id);
             if (app.NodeId is not null)
             {
                 log($"It runs on the node {await _nodes.NameOfAsync(app.NodeId, ct)} ({app.NodeAddress}).");
@@ -294,6 +296,7 @@ public sealed partial class AppService
             app.StatusMessage = null;
             await _db.SaveChangesAsync(ct);
             log($"{app.Name} is installed.");
+            _logger.LogInformation("{App} is installed and runs", app.Slug);
 
             await ProvisionAsync(app, catalog, log, ct);
             await ConnectBindingsAsync(app, log, ct);
@@ -326,6 +329,7 @@ public sealed partial class AppService
         var catalog = _catalog.Get(app.CatalogId) ?? throw new InvalidOperationException($"The catalog entry '{app.CatalogId}' no longer exists.");
         var config = await _config.GetAsync(ct);
 
+        _logger.LogInformation("Updating {App} (backup first: {BackupFirst})", app.Slug, backupFirst);
         if (backupFirst)
         {
             log("Backing up before the update ...");
@@ -347,6 +351,7 @@ public sealed partial class AppService
         if (!changed)
         {
             log("Already up to date: no newer images.");
+            _logger.LogInformation("{App} is up to date already", app.Slug);
             return;
         }
 
@@ -362,6 +367,7 @@ public sealed partial class AppService
         app.StatusMessage = null;
         await _db.SaveChangesAsync(ct);
         log($"{app.Name} is up to date.");
+        _logger.LogInformation("{App} is updated{Customized}", app.Slug, customized ? " (its own stack kept)" : string.Empty);
 
         // MatIdentity was deployed again with its public address as the issuer (it follows the address of this machine and the domain): MatOS's own
         // sign-in follows it, as after its install; else the two no longer match and nobody can sign in to MatOS through it.
@@ -441,6 +447,7 @@ public sealed partial class AppService
         app.StatusMessage = null;
         await _db.SaveChangesAsync(ct);
         log($"{app.Name} runs with its new settings.");
+        _logger.LogInformation("{App} is deployed again with its new settings", app.Slug);
     }
 
     // ------------------------------------------------------------------ uninstall
@@ -458,6 +465,7 @@ public sealed partial class AppService
         var failedBefore = app.Lifecycle == AppLifecycle.Failed;
         app.Lifecycle = AppLifecycle.Removing;
         await _db.SaveChangesAsync(ct);
+        _logger.LogInformation("Removing {App} (data deleted: {DeleteData}, backup first: {BackupFirst})", app.Slug, deleteData, backupFirst);
 
         try
         {
@@ -477,6 +485,7 @@ public sealed partial class AppService
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _logger.LogWarning(ex, "The route of {App} could not be removed from Matcad", app.Slug);
                 log($"Warning: the route of {app.Name} could not be removed from Matcad: {ex.Message}");
             }
 
@@ -487,6 +496,7 @@ public sealed partial class AppService
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _logger.LogWarning(ex, "The DNS records could not be updated while {App} was removed", app.Slug);
                 log($"Warning: the DNS records could not be updated: {ex.Message}");
             }
 
@@ -498,6 +508,7 @@ public sealed partial class AppService
             _db.InstalledApps.Remove(app);
             await _db.SaveChangesAsync(ct);
             log($"{app.Name} was removed.");
+            _logger.LogInformation("{App} was removed", app.Slug);
 
             // The apps that used what it provided: another provider, or their variables go.
             await ReconnectAsync(orphans, log, ct);
@@ -571,6 +582,7 @@ public sealed partial class AppService
         }
         catch (Exception ex) when (ex is not OperationCanceledException && failedBefore)
         {
+            _logger.LogWarning(ex, "The final backup of {App} failed: its install had failed, so it is removed without one", app.Slug);
             log($"Warning: the final backup failed ({ex.Message}). The install of {app.Name} had failed, so it is removed without one.");
         }
     }
@@ -595,6 +607,7 @@ public sealed partial class AppService
                 throw;
             }
 
+            _logger.LogWarning(ex, "The stack of {App} could not be removed by {Engine}; no container is left, so it is removed all the same", app.Slug, engine.Id);
             log($"Warning: {(engine.Id == "matdock" ? "MatDock" : "docker compose")} could not remove the stack ({ex.Message}). No container of {app.Name} is left, so MatOS removes it all the same.");
         }
 
@@ -625,6 +638,7 @@ public sealed partial class AppService
         var app = await RequireAsync(appId, ct);
         await _engines.For(app).ControlAsync(app, action, log, ct);
         log(action switch { StackAction.Start => "Started.", StackAction.Stop => "Stopped.", _ => "Restarted." });
+        _logger.LogInformation("{App}: {Action} done", app.Slug, action);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -697,6 +711,7 @@ public sealed partial class AppService
             }
             catch (InvalidOperationException ex)
             {
+                _logger.LogWarning(ex, "MatDock does not say what the volume {Volume} of {App} is: it is mounted as a volume of this machine", name, app.Slug);
                 log($"MatDock does not say what {name} is ({ex.Message}): it is mounted as a volume of this machine.");
             }
         }
@@ -759,6 +774,7 @@ public sealed partial class AppService
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogWarning(ex, "MatOS could not register itself in MatIdentity");
             log($"Warning: MatOS could not register itself in MatIdentity: {ex.Message}");
         }
     }
@@ -812,6 +828,7 @@ public sealed partial class AppService
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    _logger.LogWarning(ex, "Binding {App} failed", app.Slug);
                     log($"Warning: the connections of {app.Name} could not be made: {ex.Message}");
                 }
             }
@@ -854,6 +871,7 @@ public sealed partial class AppService
             }
             catch (InvalidOperationException ex)
             {
+                _logger.LogWarning(ex, "{App} does not run again after it was deployed for its bindings", provider.Slug);
                 log($"Warning: {provider.Name} does not run again: {ex.Message}");
             }
         }
@@ -880,6 +898,7 @@ public sealed partial class AppService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _logger.LogWarning(ex, "The bindings of {App} could not be removed", app.Slug);
             log($"Warning: the connections of the app could not be removed: {ex.Message}");
             return new HashSet<long>();
         }
@@ -899,6 +918,7 @@ public sealed partial class AppService
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    _logger.LogWarning(ex, "{App} could not be bound again after its provider went", consumer.Slug);
                     log($"Warning: {consumer.Name} could not be connected again: {ex.Message}");
                 }
             }
@@ -949,6 +969,7 @@ public sealed partial class AppService
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _logger.LogWarning(ex, "{App} could not be deployed again with its bindings", app.Slug);
                 log($"Warning: {app.Name} could not be deployed again: {ex.Message}");
             }
         }

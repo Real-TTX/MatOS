@@ -211,6 +211,7 @@ public sealed partial class NodeService
 
         var answer = await _matDock.PutSshEnvironmentAsync(name.Trim(), host.Trim(), port, user.Trim(), newKey: false, ct);
         Forget();
+        _logger.LogInformation("Added the node {Node} ({Host}:{Port}) to MatDock", name.Trim(), host.Trim(), port);
         return WriteOf(answer);
     }
 
@@ -220,6 +221,7 @@ public sealed partial class NodeService
         var node = await RequireOtherAsync(id, ct);
         var answer = await _matDock.PutSshEnvironmentAsync(node.Name, node.Host!, node.Port ?? 22, node.User ?? "root", newKey: true, ct);
         Forget();
+        _logger.LogInformation("Made a new key for the node {Node}", node.Name);
         return WriteOf(answer);
     }
 
@@ -231,6 +233,7 @@ public sealed partial class NodeService
         Forget();
         var connected = answer["connected"] is JsonValue value && value.TryGetValue<bool>(out var ok) && ok;
         var message = Text(answer, "message");
+        _logger.LogInformation("The test of the node {NodeId}: connected {Connected}", id, connected);
         return (connected, connected
             ? $"Connected: Docker {Text(answer, "dockerVersion") ?? "?"} answers."
             : message ?? "MatDock could not connect to the node.");
@@ -255,6 +258,7 @@ public sealed partial class NodeService
 
         await _matDock.DeleteEnvironmentAsync(id, ct);
         Forget();
+        _logger.LogInformation("Removed the node {Node}", node.Name);
     }
 
     /// <summary>Forgets the cached list, so the next page asks MatDock again.</summary>

@@ -606,11 +606,12 @@ public sealed class MatOSTools
 
     private static string Write(object value) => JsonSerializer.Serialize(value, Json);
 
-    /// <summary>A problem of <see cref="McpRules"/> becomes an error of the tool (its message reaches the client); null goes on.</summary>
-    private static void Refuse(string? problem)
+    /// <summary>A problem of <see cref="McpRules"/> becomes an error of the tool (its message reaches the client); null goes on. The audit log keeps a refusal with the tool and the reason.</summary>
+    private void Refuse(string? problem, [System.Runtime.CompilerServices.CallerMemberName] string tool = "")
     {
         if (problem is not null)
         {
+            Service<MatOS.Core.Logging.AuditLog>().Record("mcp.tool", tool, problem, MatOS.Core.Logging.AuditOutcome.Denied);
             throw new McpException(problem);
         }
     }

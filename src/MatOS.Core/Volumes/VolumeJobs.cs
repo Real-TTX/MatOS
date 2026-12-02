@@ -4,6 +4,8 @@ using MatOS.Core.Engines;
 using MatOS.Core.Jobs;
 using MatOS.Core.Security;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Volumes;
 
@@ -16,6 +18,10 @@ public sealed record VolumeTarget(long AppId, string? Folder, AppMount? Mount);
 /// </summary>
 public static class VolumeJobs
 {
+    /// <summary>The log of these jobs (the job's scope names the job).</summary>
+    private static ILogger LoggerOf(JobContext ctx)
+        => ctx.Services.GetService<ILoggerFactory>()?.CreateLogger(typeof(VolumeJobs)) ?? NullLogger.Instance;
+
     /// <summary>Copies <paramref name="from"/> into the new volume <paramref name="name"/> and, with <paramref name="target"/>, gives the copy to that app.</summary>
     public static Func<JobContext, Task> Copy(string from, string name, string? description, VolumeTarget? target)
         => async ctx =>
@@ -30,6 +36,7 @@ public static class VolumeJobs
             ctx.Log($"Copying what {from} holds into {name} (this takes as long as the files are large) ...");
             await ctx.Services.GetRequiredService<MatDockClient>().TransferAsync(from, string.Empty, name, string.Empty, move: false, ctx.Cancellation);
             ctx.Log("The copy is complete.");
+            LoggerOf(ctx).LogInformation("Copied the volume {From} into the new volume {Volume}", from, name);
             if (target is not null)
             {
                 await AssignAsync(ctx, name, target);
@@ -54,6 +61,8 @@ public static class VolumeJobs
         }
 
         await apps.RunRedeployAsync(app.Id, ctx.Log, ctx.Cancellation);
+        LoggerOf(ctx).LogInformation("Gave the volume {Volume} to {App} ({Place})", volume, app.Slug,
+            target.Mount is { } at ? $"{at.Service}:{at.Path}" : "data folder " + target.Folder);
     }
 
     /// <summary>

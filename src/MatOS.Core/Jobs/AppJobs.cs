@@ -6,12 +6,18 @@ using MatOS.Core.Entities;
 using MatOS.Core.Integrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Jobs;
 
 /// <summary>The work of each job kind, so the pages only say <em>what</em> to run and the worker runs it.</summary>
 public static class AppJobs
 {
+    /// <summary>The log of these jobs (the job's scope already names the job and its app).</summary>
+    private static ILogger LoggerOf(JobContext ctx)
+        => ctx.Services.GetService<ILoggerFactory>()?.CreateLogger(typeof(AppJobs)) ?? NullLogger.Instance;
+
     public static Func<JobContext, Task> Install(long appId)
         => ctx => ctx.Services.GetRequiredService<AppService>().RunInstallAsync(appId, ctx.Log, ctx.Cancellation);
 
@@ -68,6 +74,7 @@ public static class AppJobs
             }
             catch (InvalidOperationException ex)
             {
+                LoggerOf(ctx).LogWarning(ex, "Matddns could not be set up for the free address");
                 ctx.Log($"Warning: Matddns could not be set up for the free address: {ex.Message}");
             }
 
@@ -77,6 +84,7 @@ public static class AppJobs
             }
             catch (InvalidOperationException ex)
             {
+                LoggerOf(ctx).LogWarning(ex, "MatSMTP could not be set up");
                 ctx.Log($"Warning: MatSMTP could not be set up: {ex.Message}");
             }
 
@@ -130,6 +138,7 @@ public static class AppJobs
                 }
                 catch (InvalidOperationException ex)
                 {
+                    LoggerOf(ctx).LogDebug(ex, "MatOS's sign-in with MatIdentity failed on attempt {Attempt}", attempt);
                     reason = ex.Message;
                     continue;
                 }
@@ -338,16 +347,19 @@ public static class AppJobs
         }
         catch (HttpRequestException ex) when (ex.InnerException is System.Security.Authentication.AuthenticationException)
         {
+            LoggerOf(ctx).LogDebug(ex, "The certificate of MatOS's own address is not accepted yet");
             ctx.Log($"The certificate of {url} is not accepted yet: {ex.InnerException.Message}");
             return SelfAnswer.Certificate;
         }
         catch (HttpRequestException ex)
         {
+            LoggerOf(ctx).LogDebug(ex, "MatOS's own address cannot be reached");
             ctx.Log($"{url} cannot be reached: {ex.Message}");
             return SelfAnswer.Unreachable;
         }
-        catch (TaskCanceledException) when (!ctx.Cancellation.IsCancellationRequested)
+        catch (TaskCanceledException ex) when (!ctx.Cancellation.IsCancellationRequested)
         {
+            LoggerOf(ctx).LogDebug(ex, "MatOS's own address did not answer in time");
             ctx.Log($"{url} did not answer in time.");
             return SelfAnswer.Unreachable;
         }

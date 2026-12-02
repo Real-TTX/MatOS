@@ -2,6 +2,7 @@ using System.Formats.Tar;
 using MatOS.Core.Data;
 using MatOS.Core.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Backups;
 
@@ -10,9 +11,11 @@ public sealed class LocalBackupProvider : IBackupProvider
 {
     private readonly MatOSDbContext _db;
     private readonly BackupService _backups;
+    private readonly ILogger<LocalBackupProvider> _logger;
 
-    public LocalBackupProvider(MatOSDbContext db, BackupService backups)
+    public LocalBackupProvider(MatOSDbContext db, BackupService backups, ILogger<LocalBackupProvider> logger)
     {
+        _logger = logger;
         _db = db;
         _backups = backups;
     }
@@ -160,6 +163,7 @@ public sealed class LocalBackupProvider : IBackupProvider
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _logger.LogWarning(ex, "The backup plan {Plan} could not back up {App}", schedule.Name, app.Slug);
                 log($"{app.Name}: {ex.Message}");
                 failed.Add($"{app.Name} failed: {ex.Message}");
             }
