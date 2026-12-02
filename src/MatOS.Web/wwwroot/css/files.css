@@ -1,49 +1,106 @@
-/* MatOS: the file manager (Pages/Files/Index.cshtml, js/files.js). The toolkit draws the tree, the table, the tiles, the menus and the dialogs; this file only
-   lays them out as a file manager: the volumes at the left, the folder at the right, the tools above it. The toolkit's tokens only, no literal colour
-   (WebUiTests); its own classes start with mv-fm. */
+/* MatOS: Files, the file explorer (Pages/Files/Index.cshtml, js/files.js). The toolkit draws the tree, the table, the tiles, the menus and the dialogs; this file
+   lays them out as an explorer of a desktop: the toolbar on top, the places at the left, the start or a folder at the right, the status bar at the bottom. It
+   fills the area of the page (the whole window of the home screen) and scrolls only inside. The toolkit's tokens only, no literal colour (WebUiTests); its own
+   classes start with mv-fm. */
 
-.mv-fm { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: var(--mat-gap); align-items: start; min-height: 60vh; }
-.mv-fm__side { position: sticky; top: var(--mat-space-3); display: flex; flex-direction: column; gap: var(--mat-space-2); max-height: calc(100dvh - 2 * var(--mat-space-5));
-  overflow: auto; padding: var(--mat-space-2); background: var(--mat-surface); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); }
-.mv-fm__side { grid-column: 1; grid-row: 1; }
-.mv-fm__main { grid-column: 2; grid-row: 1; }
-.mv-fm__sidetoggle { display: none; }
-.mv-fm__main { display: flex; flex-direction: column; gap: var(--mat-space-3); min-width: 0; }
+.mv-fm { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "bar bar" "side main" "side status"; margin: var(--mat-space-4) var(--mat-content-pad) var(--mat-space-5); overflow: hidden;
+  background: var(--mat-surface); border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); }
 
-/* ---- The tools: where you are on its own line, the tools under it (they wrap on a narrow window). */
-.mv-fm__bar { display: flex; flex-direction: column; gap: var(--mat-space-2); min-width: 0; }
-.mv-fm__crumbs ol { flex-wrap: wrap; }
-.mv-fm__crumbs .mat-icon { margin-right: var(--mat-space-1); }
-.mv-fm__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2); }
-.mv-fm__search { flex: 1 1 200px; min-width: 0; }
-.mv-fm__sort { width: auto; }
+/* ---- The toolbar: one row; the path takes what is left. */
+.mv-fm__bar { grid-area: bar; display: flex; align-items: center; gap: var(--mat-space-2); min-width: 0; padding: var(--mat-space-2) var(--mat-space-3);
+  border-bottom: 1px solid var(--mat-border); background: var(--mat-surface); }
+.mv-fm__nav { display: flex; align-items: center; gap: 2px; flex: none; }
+.mv-fm__sidetoggle { display: none; flex: none; }
+.mv-fm__path { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; min-height: var(--mat-control-h-sm); padding: 0 var(--mat-space-3);
+  border: 1px solid var(--mat-border); border-radius: var(--mat-radius); background: var(--mat-bg-2); overflow: hidden; }
+.mv-fm__path ol { flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+.mv-fm__path li { min-width: 0; }
+.mv-fm__path li:not(:last-child) { flex: 0 1 auto; }
+.mv-fm__path li:last-child { flex: 0 0 auto; max-width: 60%; color: var(--mat-text); font-weight: 600; }
+.mv-fm__path a, .mv-fm__path li > span { display: inline-flex; align-items: center; gap: var(--mat-space-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-fm__path a { padding: 2px var(--mat-space-1); border-radius: var(--mat-radius-sm); }
+.mv-fm__path a:hover { background: var(--mat-surface-3); color: var(--mat-text); }
+.mv-fm__path .mat-icon { flex: none; }
+.mv-fm__search { flex: 0 1 220px; min-width: 120px; }
+.mv-fm__views, .mv-fm__bar > .mat-btn { flex: none; }
+
+/* ---- The places at the left. */
+.mv-fm__side { grid-area: side; display: flex; flex-direction: column; gap: var(--mat-space-3); min-height: 0; overflow: auto; padding: var(--mat-space-3) var(--mat-space-2);
+  background: var(--mat-bg-2); border-right: 1px solid var(--mat-border); scrollbar-width: thin; }
+.mv-fm__home, .mv-fm__fav { display: flex; align-items: center; gap: var(--mat-space-2); width: 100%; min-height: var(--mat-control-h-sm); padding: 0 var(--mat-space-2);
+  border: 0; border-radius: var(--mat-radius); background: none; color: var(--mat-text); font: inherit; font-size: var(--mat-fs-sm); text-align: left; cursor: pointer; }
+.mv-fm__home:hover, .mv-fm__fav:hover { background: var(--mat-surface-3); }
+.mv-fm__home[aria-current="page"], .mv-fm__fav[aria-current="page"] { background: var(--mat-accent-soft); color: var(--mat-accent-text); font-weight: 600; }
+.mv-fm__home:focus-visible, .mv-fm__fav:focus-visible { outline: 2px solid var(--mat-accent); outline-offset: -2px; }
+.mv-fm__fav > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-fm__fav .mat-icon { flex: none; color: var(--mat-text-muted); }
+.mv-fm__by { display: flex; }
+.mv-fm__by .mat-seg__btn { flex: 1 1 0; justify-content: center; }
+.mv-fm__sect { display: flex; flex-direction: column; gap: var(--mat-space-1); }
+.mv-fm__secthead { margin: 0; padding: 0 var(--mat-space-2); color: var(--mat-text-faint); font-size: var(--mat-fs-xs); font-weight: 600; letter-spacing: .02em; }
+.mv-fm__favs { margin: 0; padding: 0; list-style: none; }
+.mv-fm__tree .mat-tree__row { min-width: 0; }
+.mv-fm__tree .mat-tree__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-fm__sidefoot { margin-top: auto; padding-top: var(--mat-space-2); }
+
+/* The icon of an app beside its name, as small as the toolkit's icons. */
+.mv-fm__appicon { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; }
+.mv-fm__appicon > span { width: 20px; height: 20px; border-radius: var(--mat-radius-sm); font-size: 9px; box-shadow: none; }
+.mv-fm__appicon img { width: 100%; height: 100%; }
+
+/* ---- The start, a group of the view "Apps", or a folder. */
+.mv-fm__main { grid-area: main; display: flex; flex-direction: column; gap: var(--mat-space-3); min-width: 0; min-height: 0; overflow: auto; padding: var(--mat-space-4);
+  scrollbar-width: thin; }
+.mv-fm__warning { flex: none; padding-block: var(--mat-space-2); font-size: var(--mat-fs-sm); }
+.mv-fm__start { display: flex; flex-direction: column; gap: var(--mat-space-5); }
+.mv-fm__group { display: flex; flex-direction: column; gap: var(--mat-space-3); }
+.mv-fm__grouphead { display: flex; align-items: center; gap: var(--mat-space-2); margin: 0; font-size: var(--mat-fs-md); font-weight: 650; }
+.mv-fm__grouphead .mat-badge { font-weight: 500; }
+.mv-fm__places { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--mat-space-2); }
+
+/* A place: a volume (or a recent folder) as a tile with its icon, its name and a line about it. */
+.mv-fm__place { display: flex; align-items: center; gap: var(--mat-space-3); min-width: 0; padding: var(--mat-space-3); border: 1px solid var(--mat-border);
+  border-radius: var(--mat-radius-lg); background: var(--mat-surface); color: var(--mat-text); font: inherit; text-align: left; cursor: pointer;
+  transition: background-color var(--mat-dur-fast) var(--mat-ease), border-color var(--mat-dur-fast) var(--mat-ease); }
+.mv-fm__place:hover { background: var(--mat-surface-2); border-color: var(--mat-border-strong); }
+.mv-fm__place:focus-visible { outline: 2px solid var(--mat-accent); outline-offset: 2px; }
+.mv-fm__placeicon { display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--mat-radius); background: var(--mat-accent-soft);
+  color: var(--mat-accent-text); font-size: 1.25rem; }
+.mv-fm__placetext { display: flex; flex-direction: column; min-width: 0; }
+.mv-fm__placename { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-fm__placemeta { color: var(--mat-text-muted); font-size: var(--mat-fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- The folder: the place things are dropped onto. */
-.mv-fm__drop { position: relative; min-height: 240px; border-radius: var(--mat-radius-lg); outline: none; }
+.mv-fm__drop { position: relative; flex: 1 0 auto; min-height: 240px; border-radius: var(--mat-radius-lg); outline: none; }
 .mv-fm__dropnote { display: none; position: absolute; inset: 0; place-items: center; gap: var(--mat-space-2); align-content: center; justify-items: center;
   border: 2px dashed var(--mat-accent); border-radius: var(--mat-radius-lg); background: var(--mat-accent-soft); color: var(--mat-accent-text); font-weight: 600; pointer-events: none; }
 .mv-fm.is-dropping .mv-fm__dropnote { display: grid; }
 .mv-fm__list[aria-busy="true"] { opacity: .6; transition: opacity var(--mat-dur) var(--mat-ease); }
 .mv-fm__empty { padding-block: var(--mat-space-7, 48px); }
-.mv-fm__status { margin: 0; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); min-height: 1.4em; }
 .mv-fm__binbar { margin-bottom: var(--mat-space-3); }
-/* The bar of what is chosen keeps its place when nothing is (only hidden): the rows never move under the pointer. */
-.mv-fm__bulk.is-idle { visibility: hidden; }
 
-/* A row of the list: the whole row is the target, the chosen one is a tint (COLOR-08), the one a drop goes into is outlined. */
+/* A row of the list: the whole row is the target, the chosen one is a tint (COLOR-08), the one a drop goes into is outlined. The list is flat, as in an explorer. */
+.mv-fm__list .mat-table-wrap { border: 0; border-radius: 0; background: none; box-shadow: none; }
 .mv-fm__table { user-select: none; }
+.mv-fm__table thead th { position: sticky; top: calc(-1 * var(--mat-space-4)); z-index: 1; background: var(--mat-surface); }
+.mv-fm__sortbtn { display: inline-flex; align-items: center; gap: var(--mat-space-1); padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: inherit; cursor: pointer; }
+.mv-fm__sortbtn:hover { color: var(--mat-text); }
+.mv-fm__sortbtn:focus-visible { outline: 2px solid var(--mat-accent); outline-offset: 2px; border-radius: var(--mat-radius-sm); }
+.mv-fm__sortbtn .mat-icon { width: 14px; height: 14px; }
+th.mat-num .mv-fm__sortbtn { flex-direction: row-reverse; }
 .mv-fm__row { cursor: default; }
 .mv-fm__row:focus-visible { outline: 2px solid var(--mat-accent); outline-offset: -2px; }
 .mv-fm__row.is-selected > td { background: var(--mat-accent-soft); }
-.mv-fm__row.is-drop > td, .mv-fm__tile.is-drop, .mat-tree__item.is-drop > .mat-tree__row, .mv-fm__crumbs a.is-drop { background: var(--mat-accent-soft); box-shadow: inset 0 0 0 2px var(--mat-accent); }
+.mv-fm__row.is-drop > td, .mv-fm__tile.is-drop, .mat-tree__item.is-drop > .mat-tree__row, .mv-fm__path a.is-drop, .mv-fm__place.is-drop { background: var(--mat-accent-soft); box-shadow: inset 0 0 0 2px var(--mat-accent); }
 .mv-fm__name { display: flex; align-items: center; gap: var(--mat-space-3); min-width: 0; }
 .mv-fm__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mv-fm__icon { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: var(--mat-radius-sm); background: var(--mat-surface-3); color: var(--mat-text-muted); }
 .mv-fm__icon--folder { color: var(--mat-accent-text); }
 .mv-fm__icon.mv-fm__icon--folder { background: var(--mat-accent-soft); }
 
-/* ---- Tiles: a picture shows itself, the rest its icon. */
-.mv-fm__grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr)); user-select: none; }
+/* ---- Icons: a picture shows itself, the rest its icon. */
+.mv-fm__grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 136px), 1fr)); user-select: none; }
 .mv-fm__tile { cursor: default; }
 .mv-fm__tile:focus-visible { outline: 2px solid var(--mat-accent); outline-offset: 2px; }
 .mv-fm__tile.is-selected { background: var(--mat-accent-soft); }
@@ -53,8 +110,17 @@
 .mv-fm__tilebody .mat-tile__meta { grid-column: 2; }
 .mv-fm__tilecheck { grid-row: span 2; }
 
+/* ---- The status bar: what is here at the left, what can be done with what is chosen at the right. */
+.mv-fm__status { grid-area: status; display: flex; align-items: center; justify-content: space-between; gap: var(--mat-space-3); min-width: 0; min-height: 40px;
+  padding: var(--mat-space-1) var(--mat-space-3); border-top: 1px solid var(--mat-border); background: var(--mat-surface); }
+.mv-fm__statustext { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mv-fm__bulk { display: flex; align-items: center; flex-wrap: wrap; gap: var(--mat-space-1); }
+.mv-fm__bulk[hidden] { display: none; }
+.mv-fm__count { margin-right: var(--mat-space-2); font-size: var(--mat-fs-sm); }
+.mv-fm__danger { color: var(--mat-danger-text); }
+
 /* ---- The uploads: a card at the bottom of the window while files go up. */
-.mv-fm__uploads { position: fixed; z-index: var(--mat-z-toast, 60); right: var(--mat-space-4); bottom: var(--mat-space-4); width: min(380px, calc(100vw - 2 * var(--mat-space-4)));
+.mv-fm__uploads { position: fixed; z-index: var(--mat-z-toast, 60); right: var(--mat-space-4); bottom: calc(var(--mat-space-4) + 40px); width: min(380px, calc(100vw - 2 * var(--mat-space-4)));
   max-height: 50dvh; overflow: auto; box-shadow: var(--mat-shadow-2); }
 .mv-fm__uploadlist { margin: 0; }
 .mv-fm__upload { display: flex; flex-direction: column; align-items: stretch; gap: var(--mat-space-1); }
@@ -64,7 +130,7 @@
 .mv-fm__upload.is-done small { color: var(--mat-success-text); }
 
 /* ---- The menu of a right click (the toolkit's menu, placed at the pointer by the script); the keys of an item at the end. */
-.mv-fm__menu kbd { margin-left: auto; color: var(--mat-text-faint); font-size: var(--mat-fs-xs); }
+.mv-fm__menu kbd, #fm-more kbd { margin-left: auto; color: var(--mat-text-faint); font-size: var(--mat-fs-xs); }
 
 /* ---- The preview: as large as the window allows. */
 .mv-fm__previewbody { display: grid; place-items: center; min-height: 40vh; }
@@ -74,22 +140,32 @@
 .mv-fm__previewtext { width: 100%; max-height: 72dvh; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mv-fm__targettree { max-height: 50dvh; overflow: auto; }
 
-/* ---- A phone or a narrow window: the volumes fold away behind a button. */
+/* ---- A narrow window: the search gets smaller, the label of Upload goes. */
+@media (max-width: 960px) {
+  .mv-fm__upload-btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mv-fm__search { flex-basis: 160px; }
+}
+
+/* ---- A phone or a narrow window: one column, the path on top, the places slide in from the left behind their button. */
 @media (max-width: 760px) {
-  .mv-fm { grid-template-columns: minmax(0, 1fr); }
-  .mv-fm__side, .mv-fm__main { grid-column: 1; grid-row: auto; }
-  .mv-fm__side { position: static; max-height: none; padding: var(--mat-space-1); }
-  .mv-fm__sidetoggle { display: inline-flex; align-self: flex-start; }
-  .mv-fm__side .mat-tree { display: none; }
-  .mv-fm.is-side-open .mv-fm__side .mat-tree { display: block; }
-  .mv-fm__tools .mat-btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .mv-fm__search { flex-basis: 100%; }
-  /* A phone does not double-click: a tap opens, so the bar of the chosen need not keep its place. */
-  .mv-fm__bulk.is-idle { display: none; }
+  .mv-fm { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "main" "status"; margin: 0; border: 0; border-radius: 0; position: relative; }
+  .mv-fm__bar { flex-wrap: wrap; row-gap: var(--mat-space-2); }
+  .mv-fm__sidetoggle { display: inline-flex; }
+  .mv-fm__path { order: 10; flex: 1 1 100%; }
+  .mv-fm__search { order: 11; flex: 1 1 100%; }
+  .mv-fm__nav { margin-right: auto; }
+  .mv-fm__side { position: absolute; z-index: 5; top: 0; bottom: 0; left: 0; width: min(300px, 86vw); visibility: hidden; transform: translateX(-100%);
+    box-shadow: var(--mat-shadow-3); transition: transform var(--mat-dur) var(--mat-ease), visibility 0s linear var(--mat-dur); }
+  .mv-fm.is-side-open .mv-fm__side { visibility: visible; transform: none; transition: transform var(--mat-dur) var(--mat-ease); }
+  .mv-fm__main { padding: var(--mat-space-3); }
+  .mv-fm__places { grid-template-columns: minmax(0, 1fr); }
+  .mv-fm__bulk .mat-btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mv-fm__status:has(.mv-fm__bulk:not([hidden])) .mv-fm__statustext { display: none; }
 }
 
 /* Under 720 px the toolkit makes a row of a table a card of label and value; a file is one line instead: its check, its icon and name, its size. */
 @media (max-width: 720px) {
+  .mv-fm__table thead { display: none; }
   .mv-fm__table tr.mv-fm__row { display: flex; align-items: center; gap: var(--mat-space-3); }
   .mv-fm__table tr.mv-fm__row > td { width: auto; padding: 0; }
   .mv-fm__table tr.mv-fm__row > td::before { content: none; }
@@ -99,5 +175,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mv-fm__list[aria-busy="true"] { transition: none; }
+  .mv-fm__list[aria-busy="true"], .mv-fm__place, .mv-fm__side, .mv-fm.is-side-open .mv-fm__side { transition: none; }
 }

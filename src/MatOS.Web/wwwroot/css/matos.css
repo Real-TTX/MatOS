@@ -87,6 +87,8 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 .mv-in-window .mat-card { box-shadow: none; }
 .mv-in-window .mat-alert { border-radius: var(--mat-radius-lg); }
 .mv-in-window .mv-apphead .mv-appicon { box-shadow: var(--mat-shadow-2); }
+/* Files (css/files.css) fills the window edge to edge, as the explorer of a desktop. */
+.mv-in-window .mv-fm { margin: 0; border: 0; border-radius: 0; }
 /* The settings and the account: their tabs are the sidebar of the window when it is wide enough (as the settings of a desktop), with what or who it is on top. */
 .mv-winnav__head { display: none; }
 @media (min-width: 720px) {

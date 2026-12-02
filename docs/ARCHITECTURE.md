@@ -757,14 +757,35 @@ list of its own, it asks `/api/v1/volumes` (MatDock apiVersion 9, branch `featur
 
 ## The file manager
 
-The owner (2026-11-30): *"A file manager is missing! A proper one!"* It is an app of the home screen (**Files**, `Pages/Files/Index`, css/files.css, js/files.js),
+The owner (2026-11-30): *"A file manager is missing! A proper one!"* It is an app of the home screen (**Files**, `Pages/Files/Index`, css/files.css, js/files.js, `Core/Volumes/FileGroups`),
 administrators only, and it opens in a window like every part of MatOS. Everything goes through `/api/files` (`Infrastructure/FileEndpoints`, `Core/Volumes/FileManagerService`)
 and from there through MatDock (apiVersion 11, docs/ENGINES.md "The file manager"): MatOS never touches a file itself.
 
-- **The look**: the volumes and shares at the left as the toolkit's tree (`mat-tree`; the folders of a folder load when it opens, `mat:tree-load`), the folder at the
-  right with the path above it (`mat-crumbs`), a search below the folder (MatDock's `find`, at most 500), **a list** (the toolkit's table) **or tiles** (`mat-gallery`,
-  a picture shows itself), sorted by name, time, size or kind (folders first). Several are chosen by a click with Ctrl or Shift or by their checks; a bar says how
-  many (`mat-bulk`). On a phone the volumes fold away behind a button and the tools keep their icons.
+- **A file explorer** (the owner, 2026-12-02: *"it should be more like a file explorer on Windows or a Mac"*). It fills the window (the page is `Flush` and draws its
+  own head; in `mv-in-window` it is edge to edge): the **toolbar** on top (back, forward, up; the path; the search; list or icons; a new folder, upload and a menu with
+  the bin, the properties of the volume, a new volume and *Manage volumes*), the **places** at the left, the **status bar** at the bottom (what is there; with something
+  chosen, how many and what can be done with them: download, copy to, move to, delete).
+- **It opens on its start, never straight into a volume**: the recent folders (kept in this browser, `matos.files.recent`), then the volumes as places, in one of
+  **two views** the person switches between (kept, `matos.files.by`):
+  - **Apps**: a group per compose project (the label `com.docker.compose.project`, which MatDock answers as `stack`; never guessed from the name), named after its
+    installed app (else after the project); MatOS's own volumes without a project (its local volumes and the shares) first as *MatOS*, the rest last. A volume's
+    name loses its project only when it starts with it: `myapp_data` of the project `myapp` is `data` (`Core/Volumes/FileGroups`, pure, `FileGroupTests`). A group
+    opens as a page of its own (`/Files?app=<key>`, the volumes of that app).
+  - **Volumes**: every volume by its whole name, MatOS's own first.
+  The search on the start keeps the places whose name (or app) has the text.
+- **Where you are is an address** (`/Files`, `/Files?app=`, `/Files?volume=&path=`): js/files.js keeps it in the history of the browser (`pushState`), so back and
+  forward (also Alt+←/→ and the back button of a window) go where an explorer would; up goes from a folder to its parent, from a volume to its group (Apps) or the start.
+  The path is the view, the app, the volume (its short name) and the folders; each step is a link and a place to drop onto.
+- **The places at the left**: Start, the switch of the views, the person's **favourites** (folders or volumes, kept in this browser, `matos.files.favs`: added by the
+  menu of a folder or a volume, removed by their own menu), and the volumes of the view as the toolkit's tree (`mat-tree`: the groups of Apps open and close, the
+  volume of where you are is marked). A volume's menu: open, add to favourites, properties (`Volumes/Details`), give to an app (`Volumes/Assign`).
+- **The folder**: **a list** (the toolkit's table; a click on a heading sorts by name, modified, type or size, a second turns it round; folders first) **or icons**
+  (`mat-gallery`, a picture shows itself), a search below the folder (MatDock's `find`, at most 500). Several are chosen by a click with Ctrl or Shift or by their checks.
+- **On a phone** (and a narrow window) it is one column: the path and the search on lines of their own, the places slide in from the left behind their button and go
+  again when one is chosen; the start shows the places one under the other.
+- **Volumes are a part of Files** (the owner, 2026-12-02): the app *Volumes* left the home screen and the menu; its pages (`/Volumes`: the list, a new volume or
+  share, one volume, give to an app) stay, reached from Files (the menu of the toolbar, *New volume* at the foot of the places, the menu of a volume) and from the
+  settings' submenu of the home screen; their path starts at Files.
 - **Upload**: files or whole folders dropped onto the folder (or onto a folder in it), or chosen. Each file goes up **in parts** of 16 MB (`PUT /api/files/upload`
   with the offset and the length of the file), each with its progress in the card *Uploads*: the first part starts the file under a name of its own
   (`.<name>.matos-upload`), MatDock adds the next ones to its end (`append`), the last one puts it in its place. A part out of step is refused and the file starts
@@ -781,9 +802,9 @@ and from there through MatDock (apiVersion 11, docs/ENGINES.md "The file manager
 - **Preview** (a dialog, with the one before and the next one): pictures up to 25 MB, texts (the first 512 KB), PDFs (the browser's viewer), videos and sounds (they
   seek: MatOS passes a `Range` on to MatDock). A file is served inline only when the browser shows it by itself (`VolumePaths.InlineType`), with `nosniff` and a
   `Content-Security-Policy` that allows nothing else (`sandbox` but for a PDF, whose viewer a sandbox stops); every other file is an attachment.
-- **The menu of a right click** (also Shift+F10 and the menu key): open, download, rename, copy to, move to, duplicate, copy the path, delete; on the empty folder: new
-  folder, upload, paste, choose all, reload. **Keys**: the arrows, Home, End, Enter opens, Backspace or Alt+Up goes up, Space chooses, Ctrl+A, Delete, F2, F5, Escape,
-  `/` searches.
+- **The menu of a right click** (also Shift+F10 and the menu key): open, download, rename, copy to, move to, duplicate, add to favourites (a folder), copy the path, delete; on the empty folder: new
+  folder, upload, paste, choose all, add to favourites, reload. **Keys**: the arrows, Home, End, Enter opens, Backspace or Alt+Up goes up, Space chooses, Ctrl+A, Delete, F2, F5, Escape,
+  `/` searches, Alt+← and Alt+→ go back and forward.
 - **The rules**: every path is taken apart by `VolumePaths` (no `..`, no control character, no `:`) and never reaches into the bin except through its own calls;
   MatDock checks it again where the files are. Every change carries the anti-forgery token of the page.
 

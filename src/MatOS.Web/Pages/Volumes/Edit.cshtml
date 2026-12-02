@@ -4,7 +4,8 @@
 @{
     ViewData["Title"] = Model.IsEdit ? "Edit volume" : "New volume";
     ViewData["PageSub"] = Model.IsEdit ? "A volume of your own." : "A place for files: on this machine, or a share of a NAS or a server.";
-    ViewData["Crumbs"] = Crumbs.Of(("Volumes", "/Volumes"), (Model.IsEdit ? Model.Name! : "New volume", null));
+    ViewData["Crumbs"] = Crumbs.Of(("Files", "/Files"), ("Volumes", "/Volumes"), (Model.IsEdit ? Model.Name! : "New volume", null));
+    ViewData["ActiveHref"] = "/Files";
     ViewData["Width"] = "narrow";
     var kind = Model.Input.Kind;
     var stored = Model.Stored;

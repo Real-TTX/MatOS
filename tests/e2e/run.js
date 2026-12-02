@@ -1517,13 +1517,76 @@ async function volumes(page) {
     return !s.includes('in the background') && !/^\(\d+\/\d+\)/.test(s) && !s.startsWith('Deleting');
   }, null, { timeout: 120000 });
 
-  await check('files: the file manager opens a volume, its tree and its path', async () => {
+  const openBin = async () => {
+    await page.click('[data-menu-toggle="fm-more"]');
+    await page.click('#fm-more [data-fm-act="bin"]');
+  };
+  const crumbs = async () => (await page.locator('[data-fm-crumbs] li').allInnerTexts()).map(t => t.trim());
+
+  await check('files: Files opens on its start, the views Apps (by compose project, the names without it) and Volumes', async () => {
+    await page.goto(BASE + '/Files');
+    await page.evaluate(() => { localStorage.removeItem('matos.files.by'); localStorage.removeItem('matos.files.recent'); localStorage.removeItem('matos.files.favs'); });
+    await page.goto(BASE + '/Files', { waitUntil: 'networkidle' });
+    expectTrue(await page.locator('[data-fm-start]').isVisible(), 'the start, not a volume');
+    expectTrue(await page.locator('[data-fm-drop]').isHidden(), 'no folder is open');
+    expectEqual(await crumbs(), ['Apps'], 'the path is the view');
+    expectTrue(await page.locator('[data-fm-back]').isDisabled() && await page.locator('[data-fm-up]').isDisabled(), 'nothing to go back or up to');
+    // Every volume in the view Apps: in the group of its compose project, its name without the project (as the API says it).
+    const roots = await api('/api/files/roots');
+    const list = Object.values(roots).filter(r => r && r.name);
+    expectTrue(list.length > 0, 'the volumes are read');
+    for (const r of list) {
+      const tile = page.locator(`[data-fm-by="apps"] [data-fm-place][data-fm-open-volume="${r.name}"]`);
+      expectEqual(await tile.getAttribute('data-group'), r.group, r.name + ' is in its group');
+      expectEqual(await tile.getAttribute('data-short'), r.shortName, r.name + ' has its short name');
+      if (r.stack && r.name.startsWith(r.stack + '_')) { expectEqual(r.shortName, r.name.slice(r.stack.length + 1), r.name + ' loses its project'); }
+    }
+    expectEqual(await page.locator(`[data-fm-group-section="matos"] [data-fm-open-volume="${local}"] .mv-fm__placename`).innerText(), local, 'a volume of MatOS is in the group MatOS');
+    const ofApp = list.find(r => r.stack && r.name.startsWith(r.stack + '_'));
+    if (ofApp) {
+      expectEqual(await page.locator(`#fm-tree-apps .mat-tree__item[data-fm-volume="${ofApp.name}"] .mat-tree__label`).textContent(), ofApp.shortName, 'the sidebar shows the short name too');
+    }
+    // The view Volumes: every volume by its whole name; kept in this browser.
+    await page.click('[data-fm-by-btn="volumes"]');
+    expectTrue(await page.locator('#fm-tree-volumes').isVisible() && await page.locator('#fm-tree-apps').isHidden(), 'the sidebar lists the volumes');
+    expectEqual(await page.locator('[data-fm-by="volumes"] [data-fm-place]').count(), list.length, 'every volume on the start');
+    if (ofApp) { expectEqual(await page.locator(`[data-fm-by="volumes"] [data-fm-open-volume="${ofApp.name}"] .mv-fm__placename`).innerText(), ofApp.name, 'by its whole name'); }
+    expectEqual(await crumbs(), ['Volumes'], 'the path says the view');
+    await page.reload({ waitUntil: 'networkidle' });
+    expectEqual(await page.locator('[data-fm-by-btn="volumes"]').getAttribute('aria-pressed'), 'true', 'the view is kept');
+    await page.click('[data-fm-by-btn="apps"]');
+    // The search of the start keeps the places that match.
+    await page.fill('[data-fm-search]', local);
+    expectTrue(await page.locator(`[data-fm-by="apps"] [data-fm-open-volume="${local}"]`).isVisible(), 'the volume matches');
+    expectEqual(await page.locator('[data-fm-by="apps"] [data-fm-place]:visible').count(), list.filter(r => r.name.includes(local) || r.shortName.includes(local)).length, 'only what matches');
+    await page.fill('[data-fm-search]', '');
+  });
+
+  await check('files: a volume opened from the start; its path; up, back and forward; a group of the view Apps', async () => {
+    await page.click(`[data-fm-by="apps"] [data-fm-open-volume="${local}"]`);
+    await shown();
+    expectTrue(page.url().includes('volume=' + local), 'the address says where');
+    expectTrue((await page.locator('[data-fm-empty-title]').innerText()).includes('empty'), 'a new volume is empty');
+    expectEqual(await crumbs(), ['Apps', 'MatOS', local], 'the path: the view, the group, the volume');
+    expectEqual(await page.locator(`#fm-tree-apps .mat-tree__item[data-fm-volume="${local}"]`).getAttribute('aria-selected'), 'true', 'the sidebar marks the volume');
+    await page.click('[data-menu-toggle="fm-more"]');
+    expectTrue(await page.locator('#fm-more [data-fm-act="bin"]').isVisible(), 'a volume of MatOS has a bin');
+    await page.keyboard.press('Escape');
+    await page.click('[data-fm-up]');
+    await page.waitForURL(/app=matos/);
+    expectTrue(await page.locator('[data-fm-group-section="matos"]').isVisible(), 'up from a volume: its group');
+    expectEqual(await page.locator('[data-fm-group-section]:visible').count(), 1, 'only that group');
+    await page.click('[data-fm-back]');
+    await page.waitForURL(u => u.search.includes('volume=' + local));
+    await shown();
+    expectEqual(await crumbs(), ['Apps', 'MatOS', local], 'back: the volume again');
+    await page.click('[data-fm-forward]');
+    await page.waitForURL(/app=matos/);
+    await page.click('[data-fm-home]');
+    await page.waitForURL(u => u.pathname === '/Files' && !u.search);
+    expectTrue(await page.locator('[data-fm-start]').isVisible(), 'Start');
     await page.goto(filesOf(local));
     await shown();
-    expectTrue((await page.locator('[data-fm-empty-title]').innerText()).includes('empty'), 'a new volume is empty');
-    expectEqual(await page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${local}"]`).count(), 1, 'the volume is in the tree');
-    expectTrue((await page.locator('[data-fm-crumbs]').innerText()).includes(local), 'the path starts at the volume');
-    expectTrue(await page.locator('[data-fm-bin]').isVisible(), 'a volume of MatOS has a bin');
   });
 
   await check('files: a new folder, an upload in parts with its progress, the list and the tiles', async () => {
@@ -1550,6 +1613,33 @@ async function volumes(page) {
     await page.click('[data-fm-view="grid"]');
     await page.waitForFunction(() => { const i = document.querySelector('.mv-fm__tile img'); return i && i.complete && i.naturalWidth === 1; });
     await page.click('[data-fm-view="list"]');
+  });
+
+  await check('files: the columns sort, a folder made a favourite, the recent folders on the start', async () => {
+    const names = async () => (await page.locator('[data-fm-item] .mv-fm__label').allInnerTexts());
+    await page.click('[data-fm-sortby="size"]');
+    expectEqual(await names(), ['hello.txt', 'dot.png', 'big.bin'], 'by size, the smallest first');
+    expectEqual(await page.locator('th[aria-sort="ascending"] [data-fm-sortby="size"]').count(), 1, 'the column says how it sorts');
+    await page.click('[data-fm-sortby="size"]');
+    expectEqual(await names(), ['big.bin', 'dot.png', 'hello.txt'], 'a second click turns it round');
+    await page.click('[data-fm-sortby="name"]');
+    expectEqual(await names(), ['big.bin', 'dot.png', 'hello.txt'], 'by name');
+    // docs as a favourite, through the menu of the folder above it
+    await page.click('[data-fm-up]');
+    await shown();
+    await row('docs').click({ button: 'right' });
+    await page.locator('[data-fm-menu] [data-fm-act="fav"]').click();
+    const fav = page.locator('[data-fm-favs] [data-fm-fav]', { hasText: 'docs' });
+    expectEqual(await fav.count(), 1, 'docs is in the favourites');
+    await page.goto(BASE + '/Files', { waitUntil: 'networkidle' });
+    expectTrue(await page.locator('[data-fm-recent] [data-fm-open-path="docs"]').isVisible(), 'docs is a recent folder on the start');
+    await fav.click();
+    await page.waitForURL(/path=docs/);
+    await shown();
+    expectEqual(await fav.getAttribute('aria-current'), 'page', 'the favourite marks where you are');
+    await fav.click({ button: 'right' });
+    await page.locator('[data-fm-menu-place] [data-fm-act="unfav"]').click();
+    expectEqual(await page.locator('[data-fm-favs] [data-fm-fav]').count(), 0, 'removed from the favourites');
   });
 
   await check('files: the preview of a text and a picture, served safely, and a part of a file', async () => {
@@ -1599,7 +1689,7 @@ async function volumes(page) {
     await row('greeting (2).txt').click();
     await page.keyboard.press('Delete');
     await page.waitForFunction(() => ![...document.querySelectorAll('.mv-fm__label')].some(l => l.textContent === 'greeting (2).txt'), null, { timeout: 30000 });
-    await page.click('[data-fm-bin]');
+    await openBin();
     await page.waitForFunction(() => document.querySelector('[data-fm-status]').textContent.startsWith('In the bin'), null, { timeout: 30000 });
     expectEqual(await page.locator('[data-fm-item]').count(), 1, 'it is in the bin');
     await page.locator('[data-fm-item]').first().click();
@@ -1613,7 +1703,7 @@ async function volumes(page) {
     await row('greeting (2).txt').click();
     await page.keyboard.press('Delete');
     await page.waitForFunction(() => ![...document.querySelectorAll('.mv-fm__label')].some(l => l.textContent === 'greeting (2).txt'), null, { timeout: 30000 });
-    await page.click('[data-fm-bin]');
+    await openBin();
     await page.waitForFunction(() => document.querySelector('[data-fm-status]').textContent.startsWith('In the bin'), null, { timeout: 30000 });
     await page.click('[data-fm-act="emptybin"]');
     expectEqual(await page.locator('dialog.mat-dialog[open]').count(), 1, 'emptying asks first');
@@ -1631,14 +1721,14 @@ async function volumes(page) {
     await Promise.all([page.waitForURL(u => u.pathname === '/Volumes'), page.click('form.mat-form button[type=submit]:not([formnovalidate]):not([formaction*="Test"])')]);
     await page.goto(filesOf(local, 'docs'));
     await shown();
-    await row('dot.png').dragTo(page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${other}"][data-fm-path=""] > .mat-tree__row`));
+    await row('dot.png').dragTo(page.locator(`#fm-tree-apps .mat-tree__item[data-fm-volume="${other}"][data-fm-path=""] > .mat-tree__row`));
     let copied = await api(`/api/files/list?volume=${other}&path=`);
     for (let i = 0; i < 60 && !copied.entries.some(e => e.name === 'dot.png'); i++) { await page.waitForTimeout(1000); copied = await api(`/api/files/list?volume=${other}&path=`); }
     expectTrue(copied.entries.some(e => e.name === 'dot.png'), 'the copy is in the other volume');
     expectEqual((await api(`/api/files/list?volume=${local}&path=docs`)).entries.filter(e => e.name === 'dot.png').length, 1, 'and the picture is still here');
     await row('greeting.txt').click();
     await page.keyboard.press('Control+x');
-    await page.locator(`#fm-tree .mat-tree__item[data-fm-volume="${local}"][data-fm-path=""] > .mat-tree__row`).click();
+    await page.locator(`#fm-tree-apps .mat-tree__item[data-fm-volume="${local}"][data-fm-path=""] > .mat-tree__row`).click();
     await shown();
     await page.locator('[data-fm-drop]').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('Control+v');
@@ -1683,7 +1773,7 @@ async function volumes(page) {
   await check('volumes: the pages of the volumes and the file manager at 390 px and in dark mode', async () => {
     for (const [width, theme] of [[390, 'light'], [1360, 'dark']]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const url of [BASE + '/Volumes', filesOf(local, 'docs'), `${BASE}/Volumes/Details?name=${local}`, `${BASE}/Volumes/Assign?name=${local}`, `${BASE}/Volumes/Edit?name=${local}`]) {
+      for (const url of [BASE + '/Volumes', BASE + '/Files', filesOf(local, 'docs'), `${BASE}/Volumes/Details?name=${local}`, `${BASE}/Volumes/Assign?name=${local}`, `${BASE}/Volumes/Edit?name=${local}`]) {
         await page.goto(url, { waitUntil: 'networkidle' });
         await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
         expectEqual(await page.locator('h1').count(), 1, url + ' h1');
@@ -1693,10 +1783,20 @@ async function volumes(page) {
       }
     }
 
+    // On a phone Files is one column: the places slide in behind their button and go again when one is chosen.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(BASE + '/Files', { waitUntil: 'networkidle' });
+    expectTrue(!(await page.locator('#fm-side').isVisible()), 'the places are folded away');
+    await page.click('[data-fm-side]');
+    await page.locator('#fm-side').waitFor({ state: 'visible' });
+    await page.locator(`#fm-tree-apps .mat-tree__item[data-fm-group="matos"] > .mat-tree__row`).click();
+    await page.waitForURL(/app=matos/);
+    await page.waitForFunction(() => !document.querySelector('.mv-fm').classList.contains('is-side-open'));
+    expectTrue(await page.locator(`[data-fm-group-section="matos"] [data-fm-open-volume="${local}"]`).isVisible(), 'the group, one column');
     await page.setViewportSize({ width: 1360, height: 900 });
   });
 
-  const smb = (process.env.MATOS_E2E_SMB || '').split(':');
+  const smb =(process.env.MATOS_E2E_SMB || '').split(':');
   if (smb.length === 4) {
     const share = 'e2e-smb';
     await check('volumes: an SMB share is tested before it is saved, its password never comes back', async () => {
@@ -2942,27 +3042,27 @@ async function homeMenuDockFolders(page, signedIn) {
     expectEqual(await dockKeys(), asItComes.concat(['s:people']), 'the account keeps the dock');
     expectEqual(await page.locator('[data-os-pages][data-os-default]').count(), 1, 'the pages are still as they come');
 
-    // Volumes dragged from the screen to the place before Apps: kept there, and still on the screen
+    // Files dragged from the screen to the place before Apps: kept there, and still on the screen
     put = saved();
-    await dragTo(() => center('.os-page [data-home-key="s:volumes"] .os-app__icon'), () => center('[data-os-dock] > [data-dock-key="s:apps"]', 'left'));
+    await dragTo(() => center('.os-page [data-home-key="s:files"] .os-app__icon'), () => center('[data-os-dock] > [data-dock-key="s:apps"]', 'left'));
     expectEqual(await page.locator('.os-dock__slot').count(), 1, 'a gap opens in the dock');
     await page.mouse.up();
     await put;
-    expectEqual(await dockKeys(), ['s:store', 's:volumes', 's:apps', 's:backups', 's:settings', 's:people'], 'Volumes kept before Apps');
-    expectEqual(await page.locator('.os-page [data-home-key="s:volumes"]').count(), 1, 'and still on the screen');
+    expectEqual(await dockKeys(), ['s:store', 's:files', 's:apps', 's:backups', 's:settings', 's:people'], 'Files kept before Apps');
+    expectEqual(await page.locator('.os-page [data-home-key="s:files"]').count(), 1, 'and still on the screen');
     expectEqual(await page.locator('.os-window').count(), 0, 'the drag opened nothing');
 
-    // People moved to the front of the dock, Volumes dragged up and away
+    // People moved to the front of the dock, Files dragged up and away
     put = saved();
     await dragTo(() => center('[data-os-dock] > [data-dock-key="s:people"]'), () => center('[data-os-dock] > [data-dock-key="s:store"]', 'left'));
     await page.mouse.up();
     await put;
     expectEqual((await dockKeys())[0], 's:people', 'People first');
     put = saved();
-    await dragTo(() => center('[data-os-dock] > [data-dock-key="s:volumes"]'), async () => { const b = await page.locator('.os-dock').boundingBox(); return { x: b.x + b.width / 2, y: b.y - 180 }; });
+    await dragTo(() => center('[data-os-dock] > [data-dock-key="s:files"]'), async () => { const b = await page.locator('.os-dock').boundingBox(); return { x: b.x + b.width / 2, y: b.y - 180 }; });
     await page.mouse.up();
     await put;
-    expectEqual(await dockKeys(), ['s:people', 's:store', 's:apps', 's:backups', 's:settings'], 'Volumes left the dock');
+    expectEqual(await dockKeys(), ['s:people', 's:store', 's:apps', 's:backups', 's:settings'], 'Files left the dock');
 
     // the taskbar: a window of an app kept in the dock has its dot there; taken out of the dock, the window gets an icon of its own
     await page.click('[data-os-dock] > [data-dock-key="s:people"]');
@@ -2999,7 +3099,7 @@ async function homeMenuDockFolders(page, signedIn) {
   await check('folders: an app dropped on another makes one, named at once; apps dragged in and out; renamed; an empty one deleted; the account keeps them', async () => {
     await page.goto(BASE + '/', { waitUntil: 'networkidle' });
     await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
-    expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: await token() }, data: { pages: [['s:jobs', 's:tasks', 's:volumes', 's:people']] } })).status(), 204, 'four apps first');
+    expectEqual((await page.request.put(BASE + '/api/home', { headers: { RequestVerificationToken: await token() }, data: { pages: [['s:jobs', 's:tasks', 's:files', 's:people']] } })).status(), 204, 'four apps first');
     await page.reload({ waitUntil: 'networkidle' });
     const panel = () => page.locator('.os-folder[data-folder-key]:not([hidden])');
     const inFolder = () => panel().locator('[data-folder-grid] > [data-home-key]').evaluateAll(els => els.map(e => e.getAttribute('data-home-key')));
@@ -3023,19 +3123,19 @@ async function homeMenuDockFolders(page, signedIn) {
     expectEqual(await tile.locator('.os-folderbtn__icon > *').count(), 2, 'and the small icons of the two');
     expectEqual(await page.locator('.os-page [data-home-key="s:jobs"], .os-page [data-home-key="s:tasks"]').count(), 0, 'they left the page');
 
-    // Volumes dropped on the folder goes in; dragged out of the open folder it is on the page again
+    // Files dropped on the folder goes in; dragged out of the open folder it is on the page again
     put = saved();
-    await dragTo(() => center('.os-page [data-home-key="s:volumes"] .os-app__icon'), () => center('.os-page .os-folderbtn[data-home-key^="f:"]:not([data-home-key="f:system"]) .os-app__icon'));
+    await dragTo(() => center('.os-page [data-home-key="s:files"] .os-app__icon'), () => center('.os-page .os-folderbtn[data-home-key^="f:"]:not([data-home-key="f:system"]) .os-app__icon'));
     await page.mouse.up();
     await put;
     await tile.click();
-    expectEqual(await inFolder(), ['s:jobs', 's:tasks', 's:volumes'], 'Volumes went in');
+    expectEqual(await inFolder(), ['s:jobs', 's:tasks', 's:files'], 'Files went in');
     put = saved();
-    await dragTo(() => center('.os-folder:not([hidden]) [data-home-key="s:volumes"] .os-app__icon'), async () => ({ x: 120, y: 820 }));
+    await dragTo(() => center('.os-folder:not([hidden]) [data-home-key="s:files"] .os-app__icon'), async () => ({ x: 120, y: 820 }));
     expectEqual(await panel().count(), 0, 'out of the panel the folder closes');
     await page.mouse.up();
     await put;
-    expectEqual(await page.locator('.os-page [data-home-key="s:volumes"]').count(), 1, 'Volumes is on the page again');
+    expectEqual(await page.locator('.os-page [data-home-key="s:files"]').count(), 1, 'Files is on the page again');
 
     // renamed by a click on its name; kept after a reload
     await tile.click();

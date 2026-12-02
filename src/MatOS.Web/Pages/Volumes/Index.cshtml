@@ -4,7 +4,8 @@
 @{
     ViewData["Title"] = "Volumes";
     ViewData["PageSub"] = "Where the apps keep their files: on this machine or on a network share. Who uses what, the shares of your NAS, and what is left over.";
-    ViewData["Crumbs"] = Crumbs.Of(("Volumes", null));
+    ViewData["Crumbs"] = Crumbs.Of(("Files", "/Files"), ("Volumes", null));
+    ViewData["ActiveHref"] = "/Files";
 }
 
 @if (Model.Unavailable)
