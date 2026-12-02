@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using MatOS.Core.Configuration;
 using MatOS.Core.Entities;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Notifications;
 
@@ -170,8 +171,11 @@ public sealed class WebPushSender
     private readonly SystemConfigService _config;
     private readonly IHttpClientFactory _http;
 
-    public WebPushSender(SystemConfigService config, IHttpClientFactory http)
+    private readonly ILogger<WebPushSender> _logger;
+
+    public WebPushSender(SystemConfigService config, IHttpClientFactory http, ILogger<WebPushSender> logger)
     {
+        _logger = logger;
         _config = config;
         _http = http;
     }
@@ -217,6 +221,7 @@ public sealed class WebPushSender
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
+            _logger.LogWarning(ex, "A push message could not be delivered to the push service");
             return PushOutcome.Failed;
         }
     }

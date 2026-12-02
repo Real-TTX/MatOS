@@ -816,6 +816,50 @@ memory while it runs (the page polls `/api/jobs/<id>/log`) and writes it to the 
 A job that was running when the container stopped is marked failed on the next start, and so are the apps that were
 being installed.
 
+## Logging
+
+Owner's request (2026-12-02): "Wir müssen das ganze Logging deutlich ausbauen." What MatOS does is kept, can be searched, and is never a place where a secret ends up.
+
+- **The kept log.** Besides the console, every `ILogger` line goes through `MatOSLoggerProvider` (`Core/Logging`) into `LogSink`, a bounded channel. Lines are dropped and counted
+  when the writer falls behind; nothing in a request waits for the log. `LogWriter` (a hosted service, the first of the workers) writes the lines in batches into a SQLite file of their own,
+  `/data/logs/matos-log.db` (`LogStore`, plain SQL in WAL mode, tables `LogEntry` and `AuditEntry`, the time as milliseconds since 1970). The log lives apart from `matos.db`, so a busy log neither grows
+  nor locks the database of MatOS. Its rows are written once and never changed, so they don't follow the database conventions (no `CreateDate`/`UpdateState`, no EF entity).
+- **Scopes.** A line keeps where it happened: `RequestId` (ASP.NET Core's scope of a request; the error page shows it), `User` (`RequestLogMiddleware`), `App` and `JobId` (the job runner opens
+  a scope for its work), and `Target` (the engine or host a call went to). `LogScope` reads them from the scopes and from the line's own values, so a template property `{App}` puts a line on that app's log.
+- **Areas.** `LogAreas.Of(category)` gives each logger category one area (apps, engines, calls, jobs, backups, updates, people, the network, the cloud, the Builder ...). The Logs page filters by area,
+  and each area can have a level of its own.
+- **Levels.** `SystemConfig.Logging` (`LogSettings`) holds the general level (Information), a level per area, and how long things are kept: the log 14 days, the audit log 365 days, finished jobs 90 days,
+  and at most 200 MB of log. `LogLevels` (a singleton without dependencies, so the logger can have it) applies them when MatOS starts and whenever they are saved. No restart is needed. The categories of the
+  framework (`Microsoft.*`, `System.*`, the MCP SDK) keep only warnings unless their area asks for more. The console keeps the levels of `appsettings.json`.
+- **No secrets.** `LogRedactor` masks the values of names that sound secret (`password`, `token`, `api_key`, `secret`, `authorization`, `cookie` ...: `name=value`, `name: value`, `"name": "value"`,
+  `name='value'`), Bearer and Basic credentials, the password in an address, JSON web tokens, private keys and the token of a shared link (`/s/<token>`; the line of a request
+  names the route `/s/{token}` anyway). It also masks every value MatOS ever protected or unprotected (`LogSecrets`, fed by
+  `DataProtectionSecretProtector`: the variables of the apps, the keys of the engines). The redaction applies to the kept log, to the console (`RedactingConsoleFormatter`, one line per entry) and to the log of every job
+  (`JobLogStore.Append`). Code still never writes a secret into a message on purpose. The patterns run on text anyone can send, so none may take long: every run is
+  bounded, a name is one bounded word that counts only when `=` or `:` follows (whether it sounds secret is decided after the match, so a harmless pair never hides a
+  secret in its value), a message is cut before it is checked, and each pattern has a timeout: a text that still takes too long is left out, not written unchecked.
+- **Every call.** `OutboundLogHandler` sits on every client of the HTTP client factory: the target (an engine names itself through `OutboundLogHandler.TargetOption`, else the host), the method, the path
+  without its query, the status and the time. It never logs a header or a body. A change is Information, a read Debug (pages ask MatDock all the time), a read that finds nothing or is slow Information,
+  a failure Warning. Each request to MatOS gets a line too: a change Information, a read Debug, an error of the server Error.
+- **The audit log: who did what.** `AuditLog` writes an entry at once (not in a batch) with the person, their address, how they came (a page, the API, MCP, or MatOS itself), the action (`app.install`;
+  `AuditActions` has the words), the target, a detail and the outcome. Three sources:
+  - every job queued (`JobService.EnqueueAsync`: installs, updates, removals, backups, restores, moves, builds, fetches);
+  - the pages for what is not a job: sign-in and sign-out (also a failed sign-in, with the name tried), access tokens, people, groups and access, accounts of MatOS, the general settings, sources,
+    nodes, volumes, the App Builder, the settings of the log and its download;
+  - a refused MCP tool call (`MatOSTools.Refuse`).
+
+  Failed sign-ins come from anyone: `FailedSignInThrottle` lets at most 3 a minute per name and address and 20 in all reach the audit log (the next entry says how
+  many were left out), and the cleaning keeps at most 10,000 of them.
+
+  Any other change a person makes through a page or the API gets a general entry from `RequestLogMiddleware` (`AuditRules`: the page and its handler, a few harmless values of the query, the status).
+  A person's own look and arrangement, push, the bell and what apps report are left out. A request that wrote its own entry gets no general one.
+- **The Logs page** (`/Settings/Logs`, a tab of the settings, in a window too): the log (search, filters for level, area and time, a line opened in full with its scope and the ways to the request, the
+  job and the app, the download of what is shown as text or JSON lines), the audit log (search, filters for kind, outcome and time, downloaded as text), and the settings. The page of an app shows,
+  under the log of its containers (those come from MatDock), what MatOS logged of it and who did what to it (`Apps/_AppActivity`, administrators only).
+- **Cleaning.** Once a day (and when the settings are saved) `LogWriter` removes what the settings no longer keep: lines, audit entries, and finished jobs that no app source or version of the App Builder
+  points at. The size is the database file after a checkpoint of its write-ahead log; while it is larger than allowed, the oldest tenth of the lines goes and the file is
+  compacted (VACUUM, then `wal_checkpoint(TRUNCATE)`; `journal_size_limit` keeps the WAL small). Saving the settings cleans in the background, so the save never waits for it.
+
 ## Authentication and roles
 
 - Local accounts, passwords with PBKDF2 (210,000 iterations) and a constant-time comparison; the sign-in does not reveal
@@ -1185,9 +1229,16 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   *About MatOS* (a small dialog: the planet, the version, the name, where the updates stand, a way to them), *Settings* with its parts in a submenu beside it (General,
   Address, Engines, Nodes, Updates, System; People, Volumes, the setup wizard; opened by the pointer resting on it, a click or the right arrow, the left arrow or Escape
   goes back), *Updates* (a red badge, and a dot on the logo, while an update waits: `UpdateSettings.Notice`), the store, Activity (the number running), the Task
-  Manager and the backups, then *Show the desktop* and *Close all windows* while there are windows, *All apps*, *Edit the home screen*, and *Sign out*. A user has the account
-  and the apps instead of the settings. Every page opens in a window (`data-window`); the arrow keys, Home and End move in it, Escape closes it. On a phone (the owner's wish of 2026-11-29) the
+  Manager and the backups, then *Show the desktop* and *Close all windows* while there are windows, *All apps*, *Edit the home screen*, *Classic view* and *Sign out*. A user has the
+  account and the apps instead of the settings. Every page opens in a window (`data-window`); the arrow keys, Home and End move in it, Escape closes it. On a phone (the owner's wish of 2026-11-29) the
   planet alone stands left of the clock and opens the same menu, as wide as the screen; the settings open just below their entry there (no room beside it).
+- **The classic view** (the owner's question of 2026-12-02: how to see the menu on the left, and can the view be switched): MatOS has two views of the same pages,
+  the home screen and the classic view, `_Layout` with the menu of the toolkit on the left (the view of every page opened directly at its address). The switch is
+  visible in both and remembers nothing (the owner's choice: signing in and `/` stay the home screen). *Classic view* in the menu of MatOS (`data-os-classic`, also in
+  the panel MatOS of a phone) opens the page of the window in front in this tab when it is a page of MatOS (`classicPath()` in `js/os.js`, set each time the menu
+  opens), else Apps (no window, or an installed app's window of another origin). The classic view goes back by the house in its header bar (`data-view-home`, a
+  `mat-topbar__actions` icon of SHELL-17) or *Home screen*, the first entry of its menu (`Support/Navigation.cs`); both are `/`, where this tab's windows come back as
+  they were (`sessionStorage`). In a window the header bar and the menu are hidden (`mv-in-window`), so neither opens the home screen inside a window.
 - **The menus of the window in front** (the owner's wish of 2026-11-30: "apps send a JSON in their HTML so that their commands go into the header bar, like on macOS";
   MatDesign docs/PLATFORM.md "The menus of the window in front", a proposal there): a page declares its menus in `<template data-app-menu>` with JSON (the tag helper
   `<app-menu model="...">`, `Controls/AppMenuTagHelper.cs`; a template is never run, so it is no inline script). An item is a link (a path of the app, opened in its window), a

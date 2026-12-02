@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using MatOS.Core.Security;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Configuration;
 
@@ -12,9 +14,11 @@ public sealed class SystemConfigService
 
     private readonly JsonConfigStore _store;
     private readonly ISecretProtector _protector;
+    private readonly ILogger<SystemConfigService> _logger;
 
-    public SystemConfigService(JsonConfigStore store, ISecretProtector protector)
+    public SystemConfigService(JsonConfigStore store, ISecretProtector protector, ILogger<SystemConfigService>? logger = null)
     {
+        _logger = logger ?? NullLogger<SystemConfigService>.Instance;
         _store = store;
         _protector = protector;
     }
@@ -40,6 +44,7 @@ public sealed class SystemConfigService
         }
         catch (Exception ex) when (ex is CryptographicException or FormatException)
         {
+            _logger.LogWarning(ex, "The protected value {Key} of the settings cannot be read any more (the key ring was lost?)", key);
             return null;
         }
     }
@@ -82,6 +87,7 @@ public sealed class SystemConfigService
                 }
                 catch (Exception ex) when (ex is CryptographicException or FormatException)
                 {
+                    _logger.LogWarning(ex, "The protected value {Key} of the settings cannot be read any more: it is made again", key);
                     readable = false;
                 }
             }
@@ -107,9 +113,10 @@ public sealed class SystemConfigService
         {
             return JsonSerializer.Deserialize<Dictionary<string, string>>(_protector.Unprotect(protectedJson)) ?? new Dictionary<string, string>();
         }
-        catch (CryptographicException)
+        catch (CryptographicException ex)
         {
             // The key ring was lost: the credentials cannot be read any more and have to be entered again.
+            _logger.LogWarning(ex, "The credentials of the DNS account cannot be read any more (the key ring was lost?): they have to be entered again");
             return new Dictionary<string, string>();
         }
     }
@@ -149,8 +156,9 @@ public sealed class SystemConfigService
         {
             return _protector.Unprotect(value);
         }
-        catch (CryptographicException)
+        catch (CryptographicException ex)
         {
+            _logger.LogWarning(ex, "The kept password of the owner cannot be read any more (the key ring was lost?)");
             return null;
         }
     }
@@ -183,8 +191,9 @@ public sealed class SystemConfigService
         {
             return _protector.Unprotect(hosted.Key);
         }
-        catch (CryptographicException)
+        catch (CryptographicException ex)
         {
+            _logger.LogWarning(ex, "The key of the free address cannot be read any more (the key ring was lost?)");
             return null;
         }
     }
@@ -220,8 +229,9 @@ public sealed class SystemConfigService
         {
             return _protector.Unprotect(cloud.Key);
         }
-        catch (CryptographicException)
+        catch (CryptographicException ex)
         {
+            _logger.LogWarning(ex, "The key of the link to the Mattiverse account cannot be read any more (the key ring was lost?)");
             return null;
         }
     }

@@ -1,3 +1,4 @@
+using MatOS.Core.Logging;
 using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Auth;
 using MatOS.Core.Configuration;
@@ -149,6 +150,15 @@ public class LoginModel : PageModel
         if (!result.Succeeded || result.User is null)
         {
             ErrorMessage = result.Error ?? "Sign-in failed.";
+            // The name tried, never the password; the person is not signed in, so the entry names who it claimed to be. Anyone can send these: the throttle keeps a
+            // flood to a few entries a minute, and the next entry says how many were left out.
+            var ip = HttpAuditContext.IpOf(HttpContext.Connection.RemoteIpAddress);
+            var (record, leftOut) = HttpContext.RequestServices.GetRequiredService<FailedSignInThrottle>().Next(Input.Username, ip, DateTime.UtcNow);
+            if (record)
+            {
+                HttpContext.Audit("signin.failed", Input.Username, leftOut > 0 ? $"{ErrorMessage} ({leftOut} more of this name and address left out before)" : ErrorMessage,
+                    AuditOutcome.Failed, actor: new AuditActor(Input.Username ?? "anonymous", null, ip, AuditVia.Web, HttpContext.TraceIdentifier));
+            }
             return Page();
         }
 
@@ -163,6 +173,8 @@ public class LoginModel : PageModel
             AuthConstants.CookieScheme,
             principal,
             new AuthenticationProperties { IsPersistent = Input.RememberMe });
+
+        HttpContext.Audit("signin", result.User.Username, "With the password of MatOS", AuditOutcome.Succeeded, actor: new AuditActor(result.User.Username, result.User.Id, HttpAuditContext.IpOf(HttpContext.Connection.RemoteIpAddress), AuditVia.Web, HttpContext.TraceIdentifier));
 
         // Forced password change lands on the profile page via the guard middleware.
         return LocalRedirect(SafeReturnUrl());

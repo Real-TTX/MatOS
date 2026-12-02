@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using MatOS.Core.Engines;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Integrations;
 
@@ -24,8 +25,8 @@ public class MatSmtpClient : EngineClient
     /// <summary>The SMTP port inside the container when the status does not name one.</summary>
     public const int DefaultSmtpPort = 2025;
 
-    public MatSmtpClient(EngineLocator locator, IHttpClientFactory http)
-        : base(locator, http)
+    public MatSmtpClient(EngineLocator locator, IHttpClientFactory http, ILogger<MatSmtpClient>? logger = null)
+        : base(locator, http, logger)
     {
     }
 
@@ -45,6 +46,7 @@ public class MatSmtpClient : EngineClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or FormatException)
         {
+            Logger.LogDebug(ex, "MatSMTP did not answer its status");
             return null;
         }
     }
@@ -108,6 +110,7 @@ public class MatSmtpClient : EngineClient
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
         {
             // Gone already.
+            Logger.LogDebug(ex, "MatSMTP had no relay user {RelayUser} any more", id);
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 409", StringComparison.Ordinal))
         {

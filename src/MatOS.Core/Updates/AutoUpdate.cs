@@ -18,6 +18,10 @@ namespace MatOS.Core.Updates;
 /// </summary>
 public static class AutoUpdate
 {
+    /// <summary>The log of the night's job (the job's scope names the job).</summary>
+    private static ILogger LoggerOf(IServiceProvider services)
+        => services.GetService<ILoggerFactory>()?.CreateLogger(typeof(AutoUpdate)) ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+
     public const string JobTitle = "Automatic updates";
 
     /// <summary>The line of the night's log that begins the part of this computer (the update screen reads from there on).</summary>
@@ -88,6 +92,7 @@ public static class AutoUpdate
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    LoggerOf(services).LogWarning(ex, "This computer could not be updated by the automatic updates");
                     ctx.Log($"This computer could not be updated: {ex.Message}");
                     failed.Add("this computer");
                 }
@@ -103,6 +108,7 @@ public static class AutoUpdate
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    LoggerOf(services).LogWarning(ex, "MatOS could not be updated by the automatic updates");
                     ctx.Log($"MatOS could not be updated: {ex.Message}");
                     failed.Add("MatOS");
                 }
@@ -144,6 +150,7 @@ public static class AutoUpdate
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    LoggerOf(services).LogWarning(ex, "This computer could not be restarted by the automatic updates");
                     ctx.Log($"This computer could not be restarted: {ex.Message}");
                     failed.Add("the restart of this computer");
                 }

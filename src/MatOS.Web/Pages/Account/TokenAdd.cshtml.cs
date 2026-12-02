@@ -1,3 +1,4 @@
+using MatOS.Core.Logging;
 using MatOS.Core.Auth;
 using MatOS.Web.Controls;
 using MatOS.Web.Infrastructure;
@@ -56,6 +57,7 @@ public class TokenAddModel : PageModel
             var (token, secret) = await _tokens.CreateAsync(userId, Name!, Days, HttpContext.RequestAborted);
             Secret = secret;
             ExpiresAt = token.ExpiresAt;
+            this.Audit("token.create", Name, $"Valid for {Days} days");
         }
         catch (InvalidOperationException ex)
         {

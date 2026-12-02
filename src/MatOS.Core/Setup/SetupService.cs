@@ -9,6 +9,7 @@ using MatOS.Core.Integrations;
 using MatOS.Core.Jobs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Setup;
 
@@ -45,6 +46,7 @@ public sealed class SetupService
     private readonly ServicesClient _services;
     private readonly DnsCheck _dns;
     private readonly IMemoryCache _cache;
+    private readonly ILogger<SetupService> _logger;
 
     /// <summary>The one check of the ports from outside (<see cref="ProbeAsync"/>) in the cache, shared by the test and <c>/api/setup/ip</c>.</summary>
     private const string ProbeKey = "matos:setup:probe";
@@ -53,8 +55,9 @@ public sealed class SetupService
     private static readonly SemaphoreSlim ProbeGate = new(1, 1);
 
     public SetupService(SystemConfigService config, CatalogService catalog, AppService apps, JobService jobs, HostedAddressService hosted, OwnerHandover owner, MatOSDbContext db,
-        DockerService docker, ServicesClient services, DnsCheck dns, IMemoryCache cache)
+        DockerService docker, ServicesClient services, DnsCheck dns, IMemoryCache cache, ILogger<SetupService> logger)
     {
+        _logger = logger;
         _config = config;
         _catalog = catalog;
         _apps = apps;
@@ -100,6 +103,7 @@ public sealed class SetupService
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
         {
+            _logger.LogDebug(ex, "The published ports of Docker could not be listed");
             return [];
         }
     }
@@ -361,6 +365,7 @@ public sealed class SetupService
             var run = new SetupRun { StartedAt = DateTime.UtcNow, Phase = 1 };
             var ids = new Dictionary<string, long>(StringComparer.Ordinal);
             var queuedAll = false;
+            _logger.LogInformation("The first start begins: the first phase");
             try
             {
                 foreach (var step in SetupPlan.FirstSteps(installed, chosen))
@@ -372,6 +377,7 @@ public sealed class SetupService
                 }
 
                 queuedAll = true;
+                _logger.LogInformation("The first phase of the first start queued {Count} line(s): {Lines}", run.Steps.Count, string.Join(", ", run.Steps.Select(s => s.Key)));
             }
             finally
             {
@@ -422,8 +428,11 @@ public sealed class SetupService
         var problems = SetupPlan.Problems(choices, config);
         if (problems.Count > 0)
         {
+            _logger.LogInformation("The second phase of the first start waits: {Count} problem(s) with the choices", problems.Count);
             return new SetupStart(null, problems);
         }
+
+        _logger.LogInformation("The second phase of the first start: the apps are reached by {Reach}", choices.Reach);
 
         // Records by hand or a fixed IP: only through the router (nothing points the records at the tunnel).
         choices = SetupPlan.Normalize(choices);
@@ -436,8 +445,9 @@ public sealed class SetupService
             {
                 await _hosted.ReleaseAsync(_ => { }, ct);
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
+                _logger.LogWarning(ex, "The reserved free address {Name} could not be given back: MatOS forgets it", reservedOnly.Name);
                 await _config.UpdateAsync(c => c.Hosted = c.Hosted?.Name == reservedOnly.Name ? null : c.Hosted, ct);
             }
 
@@ -542,6 +552,7 @@ public sealed class SetupService
             }
 
             completed = true;
+            _logger.LogInformation("The second phase of the first start queued {Count} line(s): {Lines}", added.Count, string.Join(", ", added.Select(s => s.Key)));
         }
         finally
         {
@@ -716,6 +727,8 @@ public sealed class SetupService
         {
             return 0;
         }
+
+        _logger.LogInformation("The line {Line} of the first start is tried again", key);
 
         // The lines that follow from it and still wait would run before its new job (the worker takes them in order): off the queue with them first.
         var dependents = SetupPlan.Dependents(run.Steps, key);

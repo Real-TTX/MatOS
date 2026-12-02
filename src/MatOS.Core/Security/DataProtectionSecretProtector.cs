@@ -22,13 +22,17 @@ public sealed class DataProtectionSecretProtector : ISecretProtector
     public string Protect(string plaintext)
     {
         ArgumentNullException.ThrowIfNull(plaintext);
+        // Every secret passes here or through Unprotect: the log masks it wherever it shows up (docs/ARCHITECTURE.md "Logging").
+        Logging.LogSecrets.Remember(plaintext);
         return _protector.Protect(plaintext);
     }
 
     public string Unprotect(string protectedValue)
     {
         ArgumentNullException.ThrowIfNull(protectedValue);
-        return _protector.Unprotect(protectedValue);
+        var plaintext = _protector.Unprotect(protectedValue);
+        Logging.LogSecrets.Remember(plaintext);
+        return plaintext;
     }
 
     public string? ProtectNullable(string? plaintext)

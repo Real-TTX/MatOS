@@ -10,6 +10,9 @@ using MatOS.Core.Jobs;
 using MatOS.Core.Security;
 using MatOS.Core.Users;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core;
 
@@ -34,6 +37,16 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<JobQueue>();
         services.AddSingleton<JobLogStore>();
         services.AddHttpClient();
+        // The log (docs/ARCHITECTURE.md "Logging"): the lines on their way (LogSink), the levels of the settings, the file in /data/logs, the audit log;
+        // every client of the HTTP client factory writes a line per call (OutboundLogHandler).
+        services.AddSingleton<Logging.LogSink>();
+        services.AddSingleton<Logging.LogLevels>();
+        services.AddSingleton<Logging.LogStore>();
+        services.AddSingleton<Logging.FailedSignInThrottle>();
+        services.AddScoped<Logging.AuditLog>();
+        services.TryAddScoped<Logging.IAuditContext, Logging.SystemAuditContext>();
+        services.ConfigureAll<HttpClientFactoryOptions>(options => options.HttpMessageHandlerBuilderActions.Add(builder =>
+            builder.AdditionalHandlers.Insert(0, new Logging.OutboundLogHandler(builder.Services.GetRequiredService<ILoggerFactory>().CreateLogger(Logging.LogAreas.HttpCategory)))));
 
         // Per-request services (depend on the scoped DbContext).
         services.AddScoped<AuthService>();
@@ -172,6 +185,8 @@ public static class ServiceCollectionExtensions
     /// <summary>The background workers: the job runner, the backup scheduler and the tunnel of the free address.</summary>
     public static IServiceCollection AddMatOSWorkers(this IServiceCollection services)
     {
+        // First: the settings of the log apply before the others start, and its lines are written from then on.
+        services.AddHostedService<Logging.LogWriter>();
         services.AddHostedService<JobRunnerService>();
         services.AddHostedService<BackupSchedulerService>();
         // The tunnel of the free address: up while it is used in tunnel mode.

@@ -1,6 +1,8 @@
 using MatOS.Core.Apps;
 using MatOS.Core.Entities;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MatOS.Core.Engines;
 
@@ -12,9 +14,11 @@ public sealed class MatDockEngine : IStackEngine
 {
     private readonly MatDockClient _client;
     private readonly IMemoryCache _cache;
+    private readonly ILogger<MatDockEngine> _logger;
 
-    public MatDockEngine(MatDockClient client, IMemoryCache cache)
+    public MatDockEngine(MatDockClient client, IMemoryCache cache, ILogger<MatDockEngine>? logger = null)
     {
+        _logger = logger ?? NullLogger<MatDockEngine>.Instance;
         _client = client;
         _cache = cache;
     }
@@ -80,6 +84,7 @@ public sealed class MatDockEngine : IStackEngine
             // Never half updated: MatDock would keep the new definition beside the old containers, and MatOS would take that for a stack the person changed and
             // never apply a newer entry again. The old definition goes back and runs.
             log($"The update did not work ({ex.Message.TrimEnd('.')}). Putting the app back as it was ...");
+            _logger.LogWarning("The update of {App} did not work: its definition before is put back", app.Slug);
             try
             {
                 var back = await _client.UpsertStackAsync(previous, deploy: true, pull: false, ct);
@@ -92,6 +97,7 @@ public sealed class MatDockEngine : IStackEngine
             }
             catch (InvalidOperationException restore)
             {
+                _logger.LogError(restore, "{App} could not be put back after a failed update", app.Slug);
                 log($"The app could not be put back by itself: {restore.Message}");
             }
 
@@ -115,6 +121,7 @@ public sealed class MatDockEngine : IStackEngine
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
         {
             // Never deployed (an install that failed before MatDock had the stack) or removed already: there is nothing to remove.
+            _logger.LogDebug(ex, "MatDock has no stack of {App}: nothing to remove there", app.Slug);
             log("MatDock has no stack of this app: nothing to remove there.");
             return;
         }

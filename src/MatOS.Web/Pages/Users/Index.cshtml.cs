@@ -1,3 +1,4 @@
+using MatOS.Core.Logging;
 using MatOS.Core.Entities;
 using MatOS.Core.Users;
 using MatOS.Web.Controls;
@@ -89,6 +90,11 @@ public class IndexModel : PageModel
         }
 
         var deleted = await _userService.DeleteAsync(id, HttpContext.RequestAborted);
+        if (deleted)
+        {
+            this.Audit("user.delete", "Account " + id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
         StatusMessage = deleted ? "User deleted." : "User not found.";
         IsError = !deleted;
         return RedirectToPage();

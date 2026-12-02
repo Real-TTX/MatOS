@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using MatOS.Core.Catalog;
 using MatOS.Core.Entities;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Integrations;
 
@@ -59,8 +60,11 @@ public sealed class AppManifests
     private readonly ManifestCache _cache;
     private readonly CatalogService _catalog;
 
-    public AppManifests(PlatformClient platform, ManifestCache cache, CatalogService catalog)
+    private readonly ILogger<AppManifests> _logger;
+
+    public AppManifests(PlatformClient platform, ManifestCache cache, CatalogService catalog, ILogger<AppManifests> logger)
     {
+        _logger = logger;
         _platform = platform;
         _cache = cache;
         _catalog = catalog;
@@ -93,8 +97,9 @@ public sealed class AppManifests
         {
             definition = await _platform.GetDefinitionAsync(app, timeout.Token);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
+            _logger.LogDebug(ex, "The platform definition of {App} did not come in time", app.Slug);
             definition = null;
         }
 
@@ -135,6 +140,7 @@ public sealed class AppManifests
         }
         catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException && !ct.IsCancellationRequested)
         {
+            _logger.LogDebug(ex, "The state of {App} did not come in time", app.Slug);
             values = NoValues;
         }
 
@@ -160,6 +166,7 @@ public sealed class AppManifests
         }
         catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException && !ct.IsCancellationRequested)
         {
+            _logger.LogDebug(ex, "The widget {Widget} of {App} did not come in time", id, app.Slug);
             items = NoRows;
         }
 

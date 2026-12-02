@@ -1,0 +1,110 @@
+@page
+@model MatOS.Web.Pages.Settings.LogEntryModel
+@using MatOS.Core.Logging
+@{
+    var line = Model.Line;
+    var entry = Model.Entry;
+    ViewData["Title"] = line is not null ? "A line of the log" : "An entry of the audit log";
+    ViewData["PageSub"] = line is not null ? LogsModel.Time(line.Time) + " · " + LogAreas.NameOf(line.Area) : LogsModel.Time(entry!.Time) + " · " + entry.Actor;
+    ViewData["Crumbs"] = Crumbs.Of(("Settings", "/Settings"), ("Logs", line is not null ? "/Settings/Logs" : "/Settings/Logs?view=audit"), (line is not null ? "Line" : "Entry", null));
+    ViewData["Width"] = "narrow";
+}
+
+<partial name="_SettingsTabs" model="@("logs")" />
+
+<div class="mat-stack">
+@if (line is not null)
+{
+    <div class="mat-card" data-log-entry>
+        <div class="mat-card__head"><span class="@LogsModel.LevelPill(line.Level)">@LogsModel.LevelLabel(line.Level)</span><span class="mat-card__title">@LogAreas.NameOf(line.Area)</span></div>
+        <div class="mat-card__body"><pre class="mat-code mv-logentry" tabindex="0">@line.Message</pre></div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(line.Exception))
+    {
+        <div class="mat-card">
+            <div class="mat-card__head"><icon name="alert" /><span class="mat-card__title">The error</span></div>
+            <div class="mat-card__body"><pre class="mat-code mv-log mv-logentry" tabindex="0">@line.Exception</pre></div>
+        </div>
+    }
+
+    <ul class="mat-itemlist mat-itemlist--inset mat-itemlist--lines-inset mv-facts" aria-label="Where it happened">
+        <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Time</span></span><span class="mat-item__end mv-mono-sm">@LogsModel.Time(line.Time)</span></div></li>
+        <li class="mat-item mat-item--wrap"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Source</span></span><span class="mat-item__end"><code>@line.Category</code></span></div></li>
+        @if (!string.IsNullOrEmpty(line.App))
+        {
+            <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">App</span></span><span class="mat-item__end">@if (Model.AppId is { } appId) { <a href="/Apps/Details?id=@appId&tab=logs">@line.App</a> } else { <code>@line.App</code> }</span></div></li>
+        }
+        @if (line.JobId is { } job)
+        {
+            <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Job</span></span><span class="mat-item__end"><a href="/Jobs/Details?id=@job">Job @job</a></span></div></li>
+        }
+        @if (!string.IsNullOrEmpty(line.Target))
+        {
+            <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Called</span></span><span class="mat-item__end">@line.Target</span></div></li>
+        }
+        @if (!string.IsNullOrEmpty(line.User))
+        {
+            <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Person</span></span><span class="mat-item__end">@line.User</span></div></li>
+        }
+        @if (!string.IsNullOrEmpty(line.RequestId))
+        {
+            <li class="mat-item mat-item--wrap"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Request</span></span><span class="mat-item__end"><code>@line.RequestId</code></span></div></li>
+        }
+    </ul>
+
+    <div class="mat-btn-row">
+        <a href="/Settings/Logs" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back to the log</span></a>
+        @if (!string.IsNullOrEmpty(line.RequestId))
+        {
+            <a href="/Settings/Logs?request=@Uri.EscapeDataString(line.RequestId)" class="mat-btn mat-btn--ghost"><icon name="filter" /><span>All lines of this request</span></a>
+        }
+        else if (line.JobId is { } jobId)
+        {
+            <a href="/Settings/Logs?job=@jobId" class="mat-btn mat-btn--ghost"><icon name="filter" /><span>All lines of this job</span></a>
+        }
+    </div>
+}
+else if (entry is not null)
+{
+    <div class="mat-card" data-audit-detail>
+        <div class="mat-card__head"><span class="@LogsModel.OutcomePill(entry.Outcome)">@LogsModel.OutcomeLabel(entry.Outcome)</span><span class="mat-card__title">@AuditActions.Describe(entry.Action)</span></div>
+        @if (!string.IsNullOrEmpty(entry.Target) || !string.IsNullOrEmpty(entry.Detail))
+        {
+            <div class="mat-card__body mat-stack mat-stack--sm">
+                @if (!string.IsNullOrEmpty(entry.Target))
+                {
+                    <p><strong>@entry.Target</strong></p>
+                }
+                @if (!string.IsNullOrEmpty(entry.Detail))
+                {
+                    <p class="mv-logentry">@entry.Detail</p>
+                }
+            </div>
+        }
+    </div>
+
+    <ul class="mat-itemlist mat-itemlist--inset mat-itemlist--lines-inset mv-facts" aria-label="Who and from where">
+        <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Who</span></span><span class="mat-item__end">@entry.Actor</span></div></li>
+        <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Time</span></span><span class="mat-item__end mv-mono-sm">@LogsModel.Time(entry.Time)</span></div></li>
+        <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">How</span></span><span class="mat-item__end">@(entry.Via switch { AuditVia.Mcp => "An AI client (MCP)", AuditVia.Api => "The API", AuditVia.System => "MatOS by itself", _ => "A page of MatOS" })</span></div></li>
+        @if (!string.IsNullOrEmpty(entry.Ip))
+        {
+            <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">From</span></span><span class="mat-item__end mv-mono-sm">@entry.Ip</span></div></li>
+        }
+        <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Action</span></span><span class="mat-item__end"><code>@entry.Action</code></span></div></li>
+        @if (!string.IsNullOrEmpty(entry.App))
+        {
+            <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">App</span></span><span class="mat-item__end">@if (Model.AppId is { } appId) { <a href="/Apps/Details?id=@appId&tab=logs">@entry.App</a> } else { <code>@entry.App</code> }</span></div></li>
+        }
+    </ul>
+
+    <div class="mat-btn-row">
+        <a href="/Settings/Logs?view=audit" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back to the audit log</span></a>
+        @if (!string.IsNullOrEmpty(entry.RequestId))
+        {
+            <a href="/Settings/Logs?request=@Uri.EscapeDataString(entry.RequestId)" class="mat-btn mat-btn--ghost"><icon name="filter" /><span>What MatOS logged meanwhile</span></a>
+        }
+    </div>
+}
+</div>

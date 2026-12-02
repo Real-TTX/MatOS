@@ -1,3 +1,5 @@
+using MatOS.Web.Infrastructure;
+using MatOS.Core.Logging;
 using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Entities;
 using MatOS.Core.Volumes;
@@ -138,6 +140,7 @@ public class EditModel : PageModel
                 return Page();
             }
 
+            this.Audit("volume.change", Name);
             StatusMessage = $"The share {Name} was changed. {why}";
             return RedirectToPage("/Volumes/Index");
         }
@@ -166,6 +169,7 @@ public class EditModel : PageModel
             return Page();
         }
 
+        this.Audit("volume.create", Input.Name!.Trim(), Input.Kind.ToString());
         return RedirectToPage("/Volumes/Index");
     }
 
@@ -226,6 +230,7 @@ public class EditModel : PageModel
         }
 
         var error = await _volumes.DeleteAsync(Name!, HttpContext.RequestAborted);
+        HttpContext.Audit("volume.delete", Name, error, error is null ? AuditOutcome.Succeeded : AuditOutcome.Failed);
         StatusMessage = error is null ? $"The volume {Name} was removed." : $"The volume {Name} was not removed: {error}";
         IsError = error is not null;
         return error is null ? RedirectToPage("/Volumes/Index") : RedirectToPage(new { name = Name });

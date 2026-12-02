@@ -1,3 +1,5 @@
+using MatOS.Web.Infrastructure;
+using MatOS.Core.Logging;
 using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Builder;
 using Microsoft.AspNetCore.Mvc;
@@ -67,6 +69,7 @@ public class NewModel : PageModel
             return Page();
         }
 
+        this.Audit("builder.new", app.Name, Input.Stack + (Input.PlanFirst ? ", planned first" : string.Empty));
         return RedirectToPage("/Builder/App", null, new { id = app.Id }, "live");
     }
 
