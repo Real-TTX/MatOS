@@ -951,7 +951,7 @@ where the tabs are a segmented control.
   measured them, the last backup and the updates, both links to their tab), the catalog's notes, then cards in two columns (one in a narrow window or on a phone):
   *Addresses* (the address, whether it opens in the window, the address for other apps), *Signing in the first time*, *Connections* (its bindings as a consumer in
   plain words with the app that provides each, and what its entry consumes that nothing provides yet: `CapabilityNames`, no app is named in code), *About this app*
-  (installed, last update, the source, the project, the stack and where the engines keep it) and *Containers* across both columns.
+  (installed, last update, the source, the website, the compose project and where the engines keep it) and *Containers* across both columns.
 - The tab *Logs* is a card of its own (`data-app-logs`), so a richer log viewer can take its place.
 
 ### The home screen: MatOS

@@ -172,7 +172,7 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 
 /* What is going on at a glance: cards that show a number, two in a row on a phone. */
 .mv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--mat-gap); }
-.mv-stat { display: flex; flex-direction: row; align-items: center; gap: var(--mat-space-3); }
+.mv-stat { display: flex; flex-direction: row; align-items: center; gap: var(--mat-space-3); padding: var(--mat-space-3) var(--mat-space-4); }
 .mv-stat__body { min-width: 0; }
 .mv-stat .mat-stat__value small { font-size: var(--mat-fs-md); font-weight: 500; color: var(--mat-text-muted); }
 .mv-stat__icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--mat-radius); background: var(--mat-accent-soft); color: var(--mat-accent-text); font-size: 1.25rem; }
@@ -220,6 +220,9 @@ html.mv-in-window { --mat-radius-sm: 6px; --mat-radius: 8px; --mat-radius-lg: 12
 .mv-appgrid > .mv-appgrid__wide { grid-column: 1 / -1; }
 @media (max-width: 760px) { .mv-appgrid { grid-template-columns: minmax(0, 1fr); } }
 a.mv-stat { display: flex; }
+/* Five figures share a row: one size smaller than a dashboard's, each on one line. */
+.mv-apppage .mv-stat .mat-stat__value { font-size: var(--mat-fs-xl); white-space: nowrap; }
+.mv-apppage .mv-stat .mat-stat__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mv-kvnote { display: block; margin-top: 2px; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
 .mv-appnote { margin: 0; }
 .mv-applist { margin: 0; padding-left: var(--mat-space-5); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); overflow-wrap: anywhere; }

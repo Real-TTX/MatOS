@@ -166,7 +166,7 @@
             @* The updates of this app (docs/ARCHITECTURE.md "The updates of the apps"): its version, what the last look found, Check now, Update, and what the
                automatic updates do with it. The same state as Settings, Updates. *@
             var off = Model.UpdateEffective == MatOS.Core.Updates.AppUpdatePolicy.Off;
-            <div class="mv-appgrid">
+            <div class="mv-appgrid" id="app-updates" data-app-updates-of="@app.Slug">
                 <section class="mat-card" aria-labelledby="app-version-title">
                     <div class="mat-card__head"><icon name="tag" /><h2 class="mat-card__title" id="app-version-title">Version</h2></div>
                     <div class="mat-card__body">
@@ -195,7 +195,7 @@
                     </div>
                 </section>
 
-                <section class="mat-card" aria-labelledby="app-updates-title" id="app-updates" data-app-updates-of="@app.Slug">
+                <section class="mat-card" aria-labelledby="app-updates-title">
                     <div class="mat-card__head">
                         <icon name="arrow-up" />
                         <h2 class="mat-card__title" id="app-updates-title">Updates</h2>
@@ -407,7 +407,7 @@
                     <span class="mv-stat__icon"><icon name="box" /></span>
                     <div class="mv-stat__body">
                         <div class="mat-stat__value">@Model.Runtime.Running <small>of @Model.Runtime.Total</small></div>
-                        <div class="mat-stat__label">@(Model.Runtime.Total == 1 ? "Container running" : "Containers running")</div>
+                        <div class="mat-stat__label">Running</div>
                     </div>
                 </div>
                 @if (Model.CpuPercent is { } cpu)
@@ -576,10 +576,10 @@
                             }
                             @if (Model.Catalog?.Homepage is { Length: > 0 } homepage)
                             {
-                                <dt>Project</dt>
+                                <dt>Website</dt>
                                 <dd><a href="@homepage" target="_blank" rel="noopener">@Bare(homepage)</a></dd>
                             }
-                            <dt>Stack</dt>
+                            <dt>Compose project</dt>
                             <dd><code>@app.ProjectName</code></dd>
                             @foreach (var link in Model.EngineLinks)
                             {
