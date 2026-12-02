@@ -4598,7 +4598,9 @@ async function homeAppMenus(page, signedIn) {
     await page.click('#os-brand-menu [data-os-do="desktop"]');
     await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length === 0);
     expectTrue(await page.locator('[data-os-appmenu]').isHidden(), 'the desktop in front has no menus');
-    await page.locator('.os-dock [data-win-id], .os-dock [data-dock-key="s:settings"]').first().click();
+    // the window's own thing in the dock: Settings kept there when it opens /Settings, else the icon of the window (with an update waiting, Settings in the
+    // dock leads to /Settings/Updates, another window)
+    await page.locator('.os-dock [data-win-id][data-title="Settings"], .os-dock [data-window="/Settings"]').first().click();
     await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length === 4);
     await page.click('.os-status__brand');
     await page.click('#os-brand-menu [data-os-do="close-all"]');
