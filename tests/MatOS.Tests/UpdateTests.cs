@@ -42,6 +42,33 @@ public class UpdateTests
     }
 
     [Theory]
+    [InlineData("ghcr.io/real-ttx/matdrive:1.4.2", "1.4.2")]
+    [InlineData("localhost:5000/app:v2", "v2")]
+    [InlineData("vaultwarden/server:latest", null)]
+    [InlineData("vaultwarden/server", null)]
+    [InlineData("localhost:5000/app", null)]
+    [InlineData("ghcr.io/real-ttx/matos@sha256:abc", null)]
+    public void The_page_of_an_app_names_a_tag_as_its_version_unless_it_is_latest(string text, string? version)
+        => Assert.Equal(version, ImageReference.Parse(text)!.VersionTag);
+
+    [Fact]
+    public void The_version_of_an_app_is_its_own_word_else_its_tag_and_a_definition_without_app_says_nothing()
+    {
+        var said = new MatOS.Core.Integrations.PlatformDefinition(2, new MatOS.Core.Integrations.PlatformAppInfo("matdrive", "MatDrive", null, "2.1.0"), [], [], [], []);
+        var silent = new MatOS.Core.Integrations.PlatformDefinition(2, new MatOS.Core.Integrations.PlatformAppInfo("matdrive", "MatDrive", null, null), [], [], [], []);
+        // the JSON of an /api without its "app" object: System.Text.Json leaves App null
+        var noApp = System.Text.Json.JsonSerializer.Deserialize<MatOS.Core.Integrations.PlatformDefinition>("""{"contract":2,"pages":[],"state":[],"configure":[],"actions":[]}""",
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+
+        Assert.Null(noApp.App);
+        Assert.Equal("2.1.0", MatOS.Core.Apps.AppVersionOf.Of(said, "ghcr.io/real-ttx/matdrive:1.0.0"));
+        Assert.Equal("1.0.0", MatOS.Core.Apps.AppVersionOf.Of(silent, "ghcr.io/real-ttx/matdrive:1.0.0"));
+        Assert.Equal("1.0.0", MatOS.Core.Apps.AppVersionOf.Of(noApp, "ghcr.io/real-ttx/matdrive:1.0.0"));
+        Assert.Null(MatOS.Core.Apps.AppVersionOf.Of(noApp, "ghcr.io/real-ttx/matdrive:latest"));
+        Assert.Null(MatOS.Core.Apps.AppVersionOf.Of(null, null));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("a b")]

@@ -147,8 +147,11 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs'].includes(process.env.MATOS_E2E_ONLY)) {
-    if (process.env.MATOS_E2E_ONLY === 'logs') {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'apppage') {
+      console.log('The page of an app');
+      await appPage(signedIn, modes);
+    } else if (process.env.MATOS_E2E_ONLY === 'logs') {
       console.log('The log and the audit log');
       await logs(browser, page, signedIn, modes);
     } else if (process.env.MATOS_E2E_ONLY === 'sources') {
@@ -981,8 +984,11 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
 
   console.log('The update screen');
   await updateScreen(signedIn, modes);
-      console.log('The updates of the apps');
-      await appUpdates(signedIn, modes);
+  console.log('The updates of the apps');
+  await appUpdates(signedIn, modes);
+
+  console.log('The page of an app');
+  await appPage(signedIn, modes);
 
   await check('no script errors on any page', async () => { expectEqual(errors, [], 'errors'); });
 
@@ -1174,7 +1180,7 @@ async function vaultwarden(browser, page) {
     await page.goto(BASE + '/Apps/Details?id=' + appId);
     const http = publicUrl.startsWith('http://');
     expectEqual(await page.locator('[data-https-missing]').count(), http ? 1 : 0, 'the warning of an app that needs https');
-    const window = (await page.locator('li', { hasText: 'Window' }).last().innerText()).replace(/\s+/g, ' ');
+    const window = (await page.locator('[data-window-fact]').innerText()).replace(/\s+/g, ' ');
     const secure = new URL(BASE).protocol === 'https:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(BASE).hostname);
     expectTrue(secure ? /Opens in the window/.test(window) : /Opens in a new tab/.test(window), 'the window: ' + window);
   });
@@ -2648,6 +2654,87 @@ async function notifications(signedIn, modes) {
 // touched) show their progress, light, dark and on a phone; the Update of one app posts and its job appears (an app with nothing new: MATOS_E2E_UPDATE_APP
 // names it, else the first app that is up to date and no engine; the engine pulls, finds nothing newer and changes nothing); the page of an app shows its
 // updates and keeps its own choice (put back as it was).
+// The page of an app (docs/ARCHITECTURE.md "The page of an app"): its head (icon, name, state, the everyday buttons, the menu with Uninstall last), the
+// figures and cards of the Overview, every tab of an administrator, light, dark, on a phone and in a window of the home screen. It changes nothing.
+// MATOS_E2E_ONLY=apppage runs only this section; MATOS_E2E_SHOTS=<folder> keeps pictures.
+async function appPage(signedIn, modes) {
+  const shots = process.env.MATOS_E2E_SHOTS || '';
+  const shot = async (page, name) => { if (shots) { await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); } };
+  for (const [mode, options] of modes) {
+    const { ctx, page } = await signedIn(options);
+    let href = null;
+    await check(`the page of an app (${mode}): its head, the figures, the cards and the menu`, async () => {
+      await page.goto(BASE + '/Apps', { waitUntil: 'networkidle' });
+      const links = [...new Set(await page.locator('a[href^="/Apps/Details?id="]').evaluateAll(a => a.map(x => x.getAttribute('href'))))];
+      expectTrue(links.length > 0, 'an installed app');
+      // an app of the person's own (it can be uninstalled) shows the most; an engine will do
+      for (const link of links) {
+        await page.goto(BASE + link, { waitUntil: 'networkidle' });
+        href = href || link;
+        if (await page.locator('[data-app-uninstall]').count()) { href = link; break; }
+      }
+      await page.goto(BASE + href, { waitUntil: 'networkidle' });
+      expectEqual(await page.locator('h1').count(), 1, 'one h1');
+      expectTrue(await page.locator('.mv-apphero h1').isVisible(), 'the name in the head');
+      expectEqual(await page.locator('.mv-apphero .mat-pill').count(), 1, 'its state in the head');
+      const tabs = (await page.locator('.mat-tabs .mat-tab').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim());
+      for (const tab of ['Overview', 'Backups', 'Logs', 'Sharing', 'Compose']) { expectTrue(tabs.some(t => t.startsWith(tab)), `the tab ${tab}: ${tabs.join(', ')}`); }
+      expectTrue(await page.locator('[data-app-glance] .mv-stat').count() >= 2, 'the figures at a glance');
+      expectTrue(await page.locator('#app-about').isVisible(), 'the card About this app');
+      expectTrue(await page.locator('#app-containers').isVisible(), 'the card Containers');
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expectTrue(wide <= 1, `it scrolls sideways by ${wide}px`);
+      expectEqual(await page.locator('[style]').count(), 0, 'elements with an inline style');
+      await shot(page, `app-page-${mode}`);
+      // the menu: what is not everyday, Uninstall last and apart
+      await page.click('[data-menu-toggle="app-more"]');
+      const menu = page.locator('#app-more');
+      expectTrue(await menu.isVisible(), 'the menu opens');
+      expectTrue(await menu.locator('a[href^="/Apps/Share?id="]').isVisible(), 'Share a link');
+      if (await menu.locator('[data-app-uninstall]').count()) {
+        expectEqual(await menu.locator('.mat-menu__item').last().getAttribute('data-app-uninstall'), '', 'Uninstall is the last entry');
+        expectEqual(await menu.locator('.mat-menu__sep + [data-app-uninstall]').count(), 1, 'apart from the rest');
+      }
+      if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/app-page-menu-${mode}.png` }); }
+      await page.keyboard.press('Escape');
+      expectTrue(!(await menu.isVisible()), 'Escape closes it');
+    });
+    if (!href) { await ctx.close(); continue; }
+    await check(`the page of an app (${mode}): every tab opens as itself`, async () => {
+      const wanted = { updates: '#app-updates', backups: 'main .mat-table, main .mat-empty', logs: '[data-app-logs] pre.mv-log', sharing: 'main .mat-table, main .mat-empty', files: 'main .mat-card' };
+      for (const [tab, selector] of Object.entries(wanted)) {
+        const response = await page.goto(BASE + href + '&tab=' + tab, { waitUntil: 'networkidle' });
+        expectEqual(response.status(), 200, tab + ' status');
+        const active = await page.locator('.mat-tabs .mat-tab.is-active, .mat-tabs .mat-tab[aria-current="page"]').first().getAttribute('href');
+        expectEqual(new URL(BASE + active).searchParams.get('tab'), tab, tab + ' is the active tab');
+        expectTrue(await page.locator(selector).first().isVisible(), tab + ': ' + selector);
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expectTrue(wide <= 1, `${tab} scrolls sideways by ${wide}px`);
+        await shot(page, `app-page-${tab}-${mode}`);
+      }
+      // the figure of the updates leads to its tab
+      await page.goto(BASE + href, { waitUntil: 'networkidle' });
+      await Promise.all([page.waitForURL(/tab=updates/), page.click('[data-app-glance-updates]')]);
+    });
+    if (mode !== 'phone') {
+      await check(`the page of an app (${mode}) in a window of the home screen: its head, the tabs a segmented control`, async () => {
+        await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+        await page.evaluate(h => { location.hash = '#' + h; }, href);
+        const frame = page.frameLocator('.os-window.is-active .os-window__frame');
+        await frame.locator('.mv-apphero h1').waitFor({ timeout: 15000 });
+        expectTrue(/mv-in-window/.test(await frame.locator('html').getAttribute('class') || ''), 'the page knows it is in the window');
+        // a segmented control: the tabs in a tray of their own with rounded corners (a flex item, so its display reads flex)
+        const tray = await frame.locator('.mat-tabs').evaluate(t => ({ pad: getComputedStyle(t).paddingTop, radius: parseFloat(getComputedStyle(t).borderTopLeftRadius) }));
+        expectTrue(tray.pad === '3px' && tray.radius > 0, 'the tabs are a segmented control: ' + JSON.stringify(tray));
+        const wide = await frame.locator('html').evaluate(h => h.scrollWidth - h.clientWidth);
+        expectTrue(wide <= 1, `the window scrolls sideways by ${wide}px`);
+        if (shots) { await page.waitForTimeout(600); await page.screenshot({ path: `${shots}/app-page-window-${mode}.png` }); }
+      });
+    }
+    await ctx.close();
+  }
+}
+
 async function appUpdates(signedIn, modes) {
   const shots = process.env.MATOS_E2E_SHOTS || '';
   const shot = async (page, name) => { if (shots) { await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); } };
