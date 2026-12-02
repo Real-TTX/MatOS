@@ -88,10 +88,15 @@ public sealed class RequestLogMiddleware
         finally
         {
             watch.Stop();
-            var status = failed ? StatusCodes.Status500InternalServerError : context.Response.StatusCode;
-            WriteLine(context, status, watch.Elapsed);
-            if (!context.RequestAborted.IsCancellationRequested || failed)
+            if (context.RequestAborted.IsCancellationRequested)
             {
+                // The browser went away (a page left while it loaded): not an error of MatOS, and nothing the person finished.
+                _logger.LogDebug("{Method} {Path} was cancelled by the client after {Elapsed} ms", context.Request.Method, context.Request.Path.Value, watch.ElapsedMilliseconds);
+            }
+            else
+            {
+                var status = failed ? StatusCodes.Status500InternalServerError : context.Response.StatusCode;
+                WriteLine(context, status, watch.Elapsed);
                 Audit(context, status, signedIn || context.User.Identity?.IsAuthenticated == true);
             }
         }
