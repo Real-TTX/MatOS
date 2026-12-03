@@ -14,7 +14,7 @@ x-matos:
   category: Tools
   role: app
   state: beta
-  stateNote: Speaks the platform contract (its launchers, the one sign-in, the window); not yet tested end to end through MatOS.
+  stateNote: Tested end to end through MatOS on 2026-12-03 (installed from the store, the launchers Terminal, Remote Desktop and VNC in windows of their own, the one sign-in in the window, the quick actions, a phone, removed with its data).
   # The icon: Matgate's own (its /favicon.svg); the pictures: from docs/images of the repository (session.png, home.png, phone views).
   icon: matgate.svg
   homepage: https://github.com/Real-TTX/Matgate
