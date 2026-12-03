@@ -41,4 +41,7 @@ public static class Format
     }
 
     public static string DateTimeLocal(DateTime utc) => utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
+    /// <summary>A moment in UTC for the <c>datetime</c> of a <c>&lt;time&gt;</c> element (the values of the database are UTC).</summary>
+    public static string Iso(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
 }

@@ -119,6 +119,37 @@ public partial class WebUiTests
         Assert.Contains("id=\"os-center\"", Read("Pages", "Shared", "_Launcher.cshtml"), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A launcher's window has the launcher's name, not the app's (docs/ARCHITECTURE.md "A launcher's window is the launcher's"): its icon on the screen and in the dock
+    /// names it (data-window-name, only a launcher's: a plain app's window takes the title of its page), and js/os.js keeps that name over the page's title and across a reload.
+    /// </summary>
+    [Fact]
+    public void A_launcher_names_its_window_and_the_window_keeps_that_name()
+    {
+        var index = Read("Pages", "Index.cshtml");
+        Assert.Contains("data-window-name=\"@l.Label\"", index, StringComparison.Ordinal);
+        Assert.Contains("data-window-name=\"@l?.Label\"", index, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Matches(index, "data-window-name=").Count);
+        var os = Read("wwwroot", "js", "os.js");
+        // the window takes the launcher's name (or the one it had before a reload) and shows it before its first page has loaded
+        Assert.Contains("name: windowName(app) || opts.name || null", os, StringComparison.Ordinal);
+        Assert.Contains("setTitle(w, w.name || opts.title || '')", os, StringComparison.Ordinal);
+        Assert.Contains("setTitle(w, w.name || (doc.title", os, StringComparison.Ordinal);
+        // a reload: the name is kept in sessionStorage and given back
+        Assert.Contains("name: w.name,", os, StringComparison.Ordinal);
+        Assert.Contains("name: typeof k.name === 'string' && k.name ? k.name : null", os, StringComparison.Ordinal);
+        // the address (decoded, path=/...) finds the launcher's window (path=%2F...), and a new window takes the key of the launcher, not the decoded path
+        var fromAddress = os[os.IndexOf("function fromAddress()", StringComparison.Ordinal)..];
+        fromAddress = fromAddress[..fromAddress.IndexOf("window.addEventListener('popstate'", StringComparison.Ordinal)];
+        Assert.Contains("ownPath(decodeURIComponent(p)) === path", fromAddress, StringComparison.Ordinal);
+        Assert.Contains("same(pathOf(o)) || same(o.url) || same(o.start)", fromAddress, StringComparison.Ordinal);
+        Assert.Contains("$$('[data-window]').filter(function (a) { return same(a.getAttribute('data-window')); })", fromAddress, StringComparison.Ordinal);
+        Assert.Contains("open(named ? named.getAttribute('data-window') : path,", fromAddress, StringComparison.Ordinal);
+        // a new tab with that address (a bookmark) has no windows to restore: the address is kept until fromAddress has read it
+        Assert.Contains("if (!want) { if (addressRead) {", os, StringComparison.Ordinal);
+        Assert.Contains("restoreWindows();\n  fromAddress();\n  addressRead = true;", os.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Every_icon_the_pages_name_is_in_the_sprite()
     {
@@ -196,6 +227,36 @@ public partial class WebUiTests
         Assert.DoesNotMatch(@"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", css);
     }
 
+    /// <summary>
+    /// The notification center of the home screen (css/os-notify.css, js/os-notify.js): the colours of the home screen only (--os-*), its own classes start with
+    /// os-notify, it honours reduced motion, the home screen loads both, and the bell opens the panel instead of a window.
+    /// </summary>
+    [Fact]
+    public void The_notification_center_of_the_home_screen_is_a_panel_in_the_look_of_the_home_screen()
+    {
+        var css = Regex.Replace(Read("wwwroot", "css", "os-notify.css"), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+        Assert.DoesNotMatch(@"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", css);
+        Assert.DoesNotMatch(@":\s*(white|black|red|green|blue|gray|grey)\b", css);
+        Assert.DoesNotMatch(@"var\(--mat-", css);
+        Assert.All(Regex.Matches(css, @"(?<![\w-])\.([a-z][\w-]*)").Select(m => m.Groups[1].Value).Distinct(),
+            c => Assert.True(c.StartsWith("os-notify") || c is "is-leaving" or "is-stacked" or "is-unread" or "is-swiping" or "is-gone" or "is-open" or "is-left" or "is-right" or "is-armed" or "mat-icon",
+                $".{c} is not of the notification center"));
+        Assert.Contains("prefers-reduced-motion", css, StringComparison.Ordinal);
+        Assert.Matches(@"ViewData\[""Os""\] is true\)\s*\{[^}]*css/os\.css[^}]*css/os-notify\.css", Read("Pages", "Shared", "_Head.cshtml"));
+        var launcher = Read("Pages", "Shared", "_Launcher.cshtml");
+        Assert.Matches(@"js/os\.js[^\n]*\n\s*<script src=""~/js/os-notify\.js""", launcher);
+        Assert.Contains("id=\"os-notify\"", launcher, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"data-os-bell[^>]*data-window|data-window[^>]*data-os-bell", launcher);
+        Assert.Matches(@"<button[^>]*data-os-notify data-os-bell", launcher);
+        // os.js asks the center first on Back, and the bell of os.js is the center's
+        var os = Read("wwwroot", "js", "os.js");
+        Assert.Contains("window.MatOSNotify.back()", os, StringComparison.Ordinal);
+        Assert.Contains("window.MatOSNotify.bell()", os, StringComparison.Ordinal);
+        var script = Read("wwwroot", "js", "os-notify.js");
+        Assert.Contains("prefers-reduced-motion", script, StringComparison.Ordinal);
+        Assert.Contains("/restore", script, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_classes_of_the_app_start_with_mv()
     {
@@ -221,6 +282,36 @@ public partial class WebUiTests
         Assert.Contains("ViewData[\"Tasks\"] = true", page, StringComparison.Ordinal);
         Assert.Contains("~/js/tasks.js", page, StringComparison.Ordinal);
         Assert.Matches(@"ViewData\[""Tasks""\] is true\)\s*\{[^}]*css/tasks\.css", Read("Pages", "Shared", "_Head.cshtml"));
+    }
+
+    /// <summary>
+    /// The backups (css/backups.css): the toolkit's tokens only, its own classes start with mv-bk, the pages say they want it, and the pages with a chart or the
+    /// wizard of a task load js/backups.js. The task list is cards, the wizard and the restore are the toolkit's wizard (docs/ARCHITECTURE.md "Backup tasks").
+    /// </summary>
+    [Fact]
+    public void The_backups_have_their_own_stylesheet_of_tokens_and_the_toolkit_s_wizard()
+    {
+        var css = Regex.Replace(Read("wwwroot", "css", "backups.css"), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+        Assert.DoesNotMatch(@"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", css);
+        Assert.DoesNotMatch(@":\s*(white|black|red|green|blue|gray|grey)\b", css);
+        Assert.Contains("prefers-reduced-motion", css, StringComparison.Ordinal);
+        var selectors = Regex.Matches(css, @"(?<![\w-])\.([a-z][a-z0-9_-]*)").Select(m => m.Groups[1].Value).Distinct().ToList();
+        Assert.Contains("mv-bk-task", selectors);
+        Assert.All(selectors, c => Assert.True(c.StartsWith("mv-bk") || c.StartsWith("mat-"), $".{c} is neither of the backups nor of the toolkit"));
+        Assert.Matches(@"ViewData\[""Backups""\] is true\)\s*\{[^}]*css/backups\.css", Read("Pages", "Shared", "_Head.cshtml"));
+
+        foreach (var page in new[] { "Index", "Task", "Plan", "Restore", "History" })
+        {
+            Assert.Contains("ViewData[\"Backups\"] = true", Read("Pages", "Backups", page + ".cshtml"), StringComparison.Ordinal);
+        }
+
+        Assert.Contains("~/js/backups.js", Read("Pages", "Backups", "Task.cshtml"), StringComparison.Ordinal);
+        var plan = Read("Pages", "Backups", "Plan.cshtml");
+        Assert.Contains("~/js/backups.js", plan, StringComparison.Ordinal);
+        Assert.Contains("data-wizard", plan, StringComparison.Ordinal);
+        Assert.Equal(5, Regex.Matches(plan, @"class=""mat-wizard__step""").Count);
+        Assert.Contains("class=\"mat-steps\"", Read("Pages", "Backups", "Restore.cshtml"), StringComparison.Ordinal);
+        Assert.Contains("class=\"mat-stats", Read("Pages", "Backups", "Index.cshtml"), StringComparison.Ordinal);
     }
 
     /// <summary>The file manager (css/files.css): the toolkit's tokens only, its own classes start with mv-fm, and its page loads it and its script.</summary>
@@ -433,5 +524,35 @@ public partial class WebUiTests
 
         Assert.Contains("~/js/builder.js", Read("Pages", "Builder", "App.cshtml"), StringComparison.Ordinal);
         Assert.Contains("data-builder-live=", Read("Pages", "Builder", "_BuilderLive.cshtml"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The conversation of the App Builder is a chat (docs/ARCHITECTURE.md "The conversation"): a scroll area of its own, the composer always there with Build and Ask
+    /// as real radios (it works without the script), Send or Stop; the head keeps the rest in its menu More, Remove apart; Enter sends, but never in the middle of a
+    /// word an input method is still composing.
+    /// </summary>
+    [Fact]
+    public void The_conversation_of_the_App_Builder_is_a_chat_with_its_composer_always_at_the_bottom()
+    {
+        var page = Read("Pages", "Builder", "App.cshtml");
+        foreach (var part in new[] { "data-builder-scroll", "data-builder-send", "data-builder-stop", "data-builder-input", "data-builder-jump", "name=\"Mode\" value=\"ask\"", "name=\"Mode\" value=\"build\"", "form=\"builder-stop\"" })
+        {
+            Assert.Contains(part, page, StringComparison.Ordinal);
+        }
+
+        // The composer is drawn whatever the AI does: only its last button changes (Send or Stop).
+        var composer = page.IndexOf("id=\"composer\"", StringComparison.Ordinal);
+        Assert.True(composer > 0, "the composer");
+        Assert.DoesNotMatch(@"@if \(!Model\.Busy\)\s*\{\s*<form[^>]*id=""composer""", page);
+
+        var head = Read("Pages", "Builder", "_BuilderHead.cshtml");
+        Assert.Contains("data-menu-toggle=\"builder-more\"", head, StringComparison.Ordinal);
+        Assert.Contains("mat-menu__item--danger", head, StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(head, "/Apps/Open"));
+
+        var script = Read("wwwroot", "js", "builder.js");
+        Assert.Contains("isComposing", script, StringComparison.Ordinal);
+        Assert.Contains("requestSubmit", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("innerHTML", script, StringComparison.Ordinal);
     }
 }

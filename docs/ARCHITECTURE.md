@@ -563,8 +563,67 @@ nothing of it but what MatDock lists.
   of that (`PlanSchedules.FromSchedule`); MatOS's own `BackupSchedule` rows are plans of its own runner (`LocalBackupProvider.ToPlan`); targets are the same.
   Saving such a plan in the form writes it in the new fields.
 - **One click**: *Getting started* (and an empty list of plans) offers *Back up all apps every night* to the default target (else the first) once a target exists:
-  all apps, 03:00 of the browser's zone, daily for 7 days and weekly for 4 weeks (`GettingStarted.NightlyPlan`; the last 7 with an older MatDock).
+  all apps, 03:00 of the browser's zone, daily for 7 days and weekly for 4 weeks (`GettingStarted.NightlyPlan`; the last 7 with an older MatDock). The apps MatOS
+  runs itself (MatDock among them) are not in a plan of MatDock: each that no task holds gets a task of MatOS's own runner, every night on this machine, the
+  last 7 (`BackupPlans.MakeNightlyAsync`), so *all apps* is true.
 - MCP: `list_backup_plans` and `run_backup_plan` (a job).
+
+### Backup tasks
+
+The owner's words: *the Backup app more like Synology (Hyper Backup) and prettier, more modern*. The pages show the plans as **tasks**; the model stays the plan
+above, nothing new is stored. `Core/Backups/BackupTasks.cs` (pure, `BackupTaskTests`) reads the lists the engines give:
+
+- **A task** is a plan with the backups it made (`Belongs`: a backup names its plan and comes from the plan's engine; MatDock names it, `scheduleName`, and
+  MatOS's own runner writes it into the note, `Plan '<name>'` or `Schedule '<name>'` of an older MatOS, read by `LocalBackupProvider.PlanOfNote`). The backups
+  no plan made (by hand, before an update, of a deleted plan) are one more task, *Backups by hand* (`BackupTasks.OtherId` = `other`); a new plan takes on none.
+  **A task keeps its name**: the name is what ties its backups to it (MatDock knows a schedule only by its name and has no rename, and replaces a schedule
+  of the same name), so the wizard asks for it once, refuses a name a task or the backups of one already have (a name made from what and when gets a number),
+  and shows it read-only when the task is edited.
+- **A run** (`Runs`): MatDock keeps one backup per app and per volume, not the run, so backups that follow each other are one run until an app or a volume comes
+  a second time (*Back up now* soon after the night is a run of its own), the plan's mark of the last run lies between two backups (MatDock marks a run when it
+  ends, MatOS's own runner when it queues it: either way a border; not while the plan runs), or three hours pass without one (`GapFor`, the same for every
+  rhythm: a backup starts when the one before ends). Its key is the id of its first backup (the lowest number of the same moment).
+- **The state** in one word (`StateOf`): *Running* (MatDock says so, or a backup of it is being made); else how the newest run ended when it started after
+  the plan's mark of the last run (always so for MatOS's own runner, which marks a run when it queues it); else the mark (`lastRunOk`), but a run where one
+  app failed is *Failed* even when the last word was good; else *Never run*. *Paused* is a pill of its own. The last run, its size and what failed
+  (`FailureOf`: the errors of that run, else the engine's word) come from the same run.
+- **Progress** (`ProgressOf`): MatDock reports no percent, so a running task counts the finished backups of its newest run out of what it backs up (the
+  installed apps of its engine) and names the one being made. The newest run is this one while a backup of it is being made, when it started after the plan's
+  mark, or, with no mark, when its last backup started less than 45 minutes ago (`BetweenBackups`). While a part of a plan runs, the plan's own mark counts,
+  not a copy on a node that ended early (`PlanSchedules.MergeLastRun`).
+- **What a plan protects** (`AppsOf`): a plan only backs up the apps of its own engine (MatDock its stacks; MatOS's own runner the apps MatOS runs itself,
+  MatDock among them), so a plan of all apps holds the installed apps of its engine.
+- **The strip on top** (`Overview`): the installed apps a task backs up by itself (on, not by hand only) of all apps, the last backup that worked, what needs
+  attention (tasks whose last run failed; an app or volume whose newest backup of all failed outside a task: a newer one by a task clears it, an app that is
+  gone does not count), and the space the backups that worked take.
+
+The pages (`Support/BackupBoard` loads it once per request, the engines one at a time; `css/backups.css` with classes `mv-bk*`, loaded through
+`ViewData["Backups"]`; `js/backups.js`):
+
+- **`/Backups`**: the strip (`mat-stats`), *Create a task*, *Restore*, *Back up an app now*, then **a card per task** with its state (a tile of a shape and a
+  tone, a pill), the last run, the next run, the schedule in words, the target and the size, *Back up now*, *Restore*, *Details*; while one runs the strip and
+  the cards are fetched again (`data-live`: a menu, a question and the focus stay; with `data-live-end` the page stops asking once the run is over). Cards rather than the list of the CRUD rule: a task is a thing with a state, two times, a rhythm, a place and a size, and buttons of its own, and a
+  person has a handful of them (Hyper Backup's task list). The list of the CRUD rule is **`/Backups/History`**: every backup with the toolbar (search, app or
+  volume, task, status, sort), *Restore*, *Download*, *Delete* and the pager. Tabs: Tasks, All backups, Targets.
+- **`/Backups/Task?id=`** (a plan's id, or `other`): the head (state, what, when, where, how long; *Back up now*, *Restore*, *Edit*, a menu with *Pause* /
+  *Resume*, *About the integrity check* and *Delete the task*; while it runs its head, actions, progress, tabs and tab are fetched again, until it is over), then the tabs **Overview** (the last and the next run, the versions, the space; a chart of the newest 24
+  runs, the height the size each wrote, the tone how it went; the recent runs), **Versions** (the version browser: an app or a volume on the left, its versions
+  on the right with *Restore*, *Download*, *Delete*), **Settings** (what, where, when, how long, and the integrity check) and **Log** (every run as a timeline,
+  and the jobs of *Back up now* with their live logs, found by their title: a job keeps no plan id, so an earlier task of the same name shows its jobs too).
+- **`/Backups/Plan`**: the wizard of the toolkit (MatDesign FORM-26, `data-wizard`, one form): **What → Where → When → How long → Summary**; the summary follows
+  the fields (`js/backups.js`) and carries the name and *on/paused*. *How long* offers **Smart recycle** (daily for 7 days, weekly for 4 weeks, monthly for 6
+  months: `PlanKeep.Tiers`, the tiers of MatDock), tiers of one's own, or the last N; where the tiers cannot run (an older MatDock, MatOS's own runner) it starts
+  on the last N (and on this machine for MatOS's own runner). An edited task opens on its summary. `?app=<slug>` starts a task for that app (the tab Backups
+  of an app offers it). *Add a target* in step 2 posts the form, keeps it for one request and comes back to it with the new target chosen. The server's errors
+  open their step. MatOS changes, pauses and deletes only the tasks it made (`Ours`, checked by every handler).
+- **`/Backups/Restore`**: four steps, one page each (FORM-26 server-driven): **the task → the version (a run) → what (an app or a volume of it) → how** (to its
+  place, or as a copy into new volumes), then a job with its live log. A link with `id` (a backup) starts on the last step; Back goes through the steps.
+- **The tab Backups of an app**: the tasks that hold it, a warning and *Create a task for it* unless one of them backs it up by itself (the rule of the strip),
+  then its versions with *Restore*. A network share is not offered in the wizard (it is named as left out) and the server drops one that is posted.
+- **Not offered by MatDock** (docs/ENGINES.md "Not offered yet"), so the pages say so rather than pretend: an integrity check of a stored version on demand
+  (a damaged archive is only found while it is restored, and a restore to its place empties the volume first: the Settings tab says so and offers the
+  restore as a copy, which touches nothing running), and
+  looking at single files inside a version (restore it as a copy and open the copy under Files).
 
 ### Backup targets
 
@@ -931,14 +990,40 @@ MatOS Services.
   the kinds it takes and from which severity on; what the list does not take does not reach the person at all. Quiet hours (by the clock of this machine) hold mail and
   push, the list still gets everything, and errors may come through. The defaults: everything in the list, warnings and errors by mail and push. A test notification
   and a test mail are buttons there; the test mail is handed to MatSMTP at once and the page says what MatSMTP answered.
-- **The channels.** The *list* is the notification center: the bell in the status bar of the home screen counts the unread ones (`_Launcher`, `os.css`, `os.js`
-  keeps the number current every 30 seconds and after each page in a window) and opens `/Notifications` in a window: read and unread, open (read, and to its link),
-  mark all read, clear one or all. *Mail* through MatSMTP ("MatSMTP, the mail relay"). *Push*: Web Push without a library (`WebPush.cs`): a VAPID key pair (P-256)
+- **The channels.** The *list* is the notification center (below). *Mail* through MatSMTP ("MatSMTP, the mail relay"). *Push*: Web Push without a library (`WebPush.cs`): a VAPID key pair (P-256)
   made once and kept protected (`ProtectedSecrets["vapid"]`), the message encrypted for each browser (RFC 8291 `aes128gcm`; the RFC's example is a unit test)
   and signed (RFC 8292, ES256). A browser subscribes on *Account, Notifications* (`js/notifications.js`, the service worker `/sw.js` that only shows the message
   and opens its link); table `PushSubscription`, one row per browser; a push service that answers 404/410 has forgotten it and the row goes, so does one that
   failed five times. **Push is offered only when MatOS is opened on https** (its own domain or the free address): browsers subscribe nowhere else. Mail and push
   are sent by `NotificationDelivery` (a hosted service reading `NotificationQueue`), never in the request of the raise; MatSMTP queues and retries itself.
+- **The notification center** (reworked 2026-12-02: like the one of a phone or a Mac). **The bell** in the status bar of the home screen (`data-os-notify`) opens a
+  panel (`#os-notify` in `_Launcher`, `js/os-notify.js`, `css/os-notify.css` with the `--os-*` colours only) that slides in from the right below the status bar,
+  beside the windows (not modal: a click beside it or Tab out of it closes it); on a phone (no status bar) it is a modal sheet that fills the screen (`aria-modal`,
+  the focus kept in it), opened by the tile of the panel MatOS or by pulling down from the top edge (below the inset of a notch), closed by its X, a swipe up on its
+  grip, Escape and Back. It takes a step in the history like the panel MatOS; what it opens over (the drawer, the panel MatOS) hands its step over instead of going
+  back (`MatOSOs.closeOverlays`), `os.js` asks `MatOSNotify.back()` on `popstate` after the drawer's own step, and a reload with it open gives the step back.
+  `os-notify.js` keeps the number on the bell and on the app MatOS (every 30 seconds while the tab is seen, after each page in a window, after every change in the
+  panel: the home screen never reloads for it). **The list** is grouped by the source (MatOS or an app, its icon of the catalog, else its initials), newest first,
+  with the time in words; a group of more than one is a **stack** that a tap opens (*Show less* closes it). **A card**: a tap opens its link (a path of MatOS in a
+  window, `data-window`; an address in a new tab) and marks it read; **a swipe to the right** marks it read or unread; **a swipe to the left** shows *Delete*, **a
+  long one** (past half the card, or fast) deletes at once; on a stack the swipes act on the group. The same without gestures: the buttons of a card (on hover and
+  keyboard focus, hidden by a clip so Tab and a screen reader reach them; the time keeps their room) and the keys (Delete, R, the arrows, Escape; every key pressed
+  in the panel stays there, no shortcut of the home screen behind it). When the card or button with the focus goes, the focus goes to the next card (with nothing
+  left, to *Undo*). On top *Mark all as read* and *Clear all*, each group has its *Clear*, and the filter *All*/*Unread*. **Nothing asks first**: every delete
+  shows a toast with *Undo*, said through the live region with its key (U or Ctrl+Z). Empty: "No notifications, you are all caught up".
+  `prefers-reduced-motion` drops the slides. The changes go to the server one after the other (and are tried again while SQLite is busy, `Data/DbBusy`); a list
+  asked for before the last change is dropped, a list that changes nothing redraws only the times, and a new one waits while a card is swiped or open.
+  **The page** `/Notifications` stays for a window and the classic view (MatUi): grouped by app, each row a sliding row of the toolkit (`mat-item--sliding`: to
+  the right Read/Unread, to the left Delete, its More button and the arrow keys; the options submit small forms by their `form` attribute, so it needs no script
+  of its own), a group read or cleared as it is shown (its rows' ids: the search, the filter and the page leave the others alone), *Clear all*, and after a clear
+  an alert with *Undo*. **The API** of the person's own (the anti-forgery token; each answers `CenterAnswer` `{ changed, unread, undo }`): `GET
+  /api/notifications` (`limit` up to 100, `show=unread`; each item with `app`, its source, and `icon`), `POST /api/notifications/{id}/read` and `/{id}/unread`,
+  `POST /api/notifications/read` (all, or `?source=` a group), `DELETE /api/notifications/{id}`, `POST /api/notifications/clear` (all or `?source=`) and `POST
+  /api/notifications/restore` `{ undo }`. A clear is the soft delete of the conventions (`ClearedAt` and `UpdateState` 0; read stays as it was), and every row of
+  one clear has the same `ClearedAt`: that time is the **undo token** (`NotificationRules.UndoToken`), so an undo names no rows and brings back a Clear all of any
+  size (`NotificationHub.RestoreAsync`, within `NotificationRules.UndoWithin`, ten minutes, only the person's own); the page keeps only the token in TempData. A
+  clear of a group or of all is an entry of the audit log (`notifications.clear`); reading is not (a person's own housekeeping, like the bell: `AuditRules`
+  ignores `/api/notifications`), the log has a line for each.
 - **MatOS's own notifications** (`SystemSignals`, run by `NotificationWatcher` every five minutes; the keys are stable so a look merges): a backup that failed in the
   last day (`backup:<id>`, MatDock's and MatOS's own through `BackupHub`), a newer MatOS (`update.matos:<digest>`, resolved once it is installed), updates of this
   computer (`update.host`), MatOS updated itself (the helper's report), the night's automatic updates (raised by `AutoUpdate` at the end, success or error), an app or
@@ -953,7 +1038,8 @@ MatOS Services.
   `Authorization: Bearer <token>` (`202` with the people it reached; `400` with the problem; `401` for any bad token; `429` above 30 a minute per app) and
   `{key}` to `/api/notify/resolve` when it is over. The kind of an app's notification is `app`; its source is the app.
 - **MCP**: `list_notifications` (read-only, every person, their own).
-- Not built: notifications of the people's own apps beyond `notify` (an app has to consume it), a digest mail, per-app rules, push without https.
+- Not built: notifications of the people's own apps beyond `notify` (an app has to consume it), a digest mail, per-app rules, push without https, a *Do not
+  disturb* switch in the panel (the quiet hours of *Account, Notifications* hold mail and push).
   **MatAi** sends the reports of its automations through MatSMTP itself (Real-TTX/MatOS#4); later it can hand them to `notify` instead and the person's rules
   decide (a follow-up in MatAi, not built here).
 
@@ -1162,13 +1248,22 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
 - **The wallpaper** is a picture of the account (`User.Wallpaper`, the claim `matos:wallpaper`, `Core/Users/Wallpapers.cs`, the tab *Home screen* of the account).
   The default is *Orbit*, the planet of the logo, light or dark with the theme; Earth, Jungle, Lagoon and Mountains are views from above; Dawn, Coast, Dunes, City, Forest and Aurora are scenes at eye level,
   Nebula and Marble the sky and an abstract one (the motifs of the first MatOS, drawn again: `scripts/wallpapers/scenes.js`); *None* is the plain background.
-  The pictures are drawn, not downloaded: `scripts/wallpapers` (SVG with noise filters, rendered to JPEG with Edge; `node scripts/wallpapers/render.js`).
+  More scenes in `scripts/wallpapers/more.js`: Neon, Alley and Synthwave (city and cyberpunk; the signs carry made-up glyphs, never words), Roadster, Trails and Retro
+  (cars of our own shape, no make), Glass, Mesh, Chrome, Low poly and Blocks (abstract), Lake, Blossom and Ocean (nature), Planet (space).
+  The picker groups them (`Wallpaper.Group`, in the order of `Wallpapers.Groups`: MatOS, Nature, City and cyberpunk, Cars, Abstract, Space), four in a row, two on a phone.
+  The pictures are drawn, not downloaded: `scripts/wallpapers` (SVG with noise filters, rendered to JPEG with Edge; `node scripts/wallpapers/render.js [names]`).
 - **What the apps add** (contract 2, `contributes` of their `/api`; `Support/HomeContributions.cs`, `Core/Integrations/ShellRules.cs`): an app with launchers gets
   one icon per launcher instead of its own (its picture at the app, `/Apps/Open?id=&path=` in the window, its address in a tab; a badge from a key of its state), its quick
   actions are entries of the menu of the icon (`data-quick`), and its widgets stand after the ones of the system (`stat`, `meter`, `tiles` from `/api/state`, `list` from
   `/api/widgets/{id}`; `_AppWidgetBody`). Who sees what follows `audience` (`admin` for administrators); widgets with the values of the `person` who is looking are left out
   until MatOS can ask an app on a person's behalf. The definitions and values are asked with a short timeout and kept a little while (`AppManifests`, `ManifestCache`),
   so a slow or stopped app does not hold the home screen up; a widget with `refresh` makes the home screen reload itself that often (at least every 30 s).
+  - **A launcher's window is the launcher's**: it has the launcher's name and picture, not the app's (Matgate's *Terminal* opens a window called *Terminal* with the
+    Terminal picture). The icon on the screen and in the dock names it (`data-window-name`); `js/os.js` keeps that name in the title bar, the dock, the loading screen and the
+    status bar whatever page of the app the window shows (the page `/Apps/Open` is titled with the app's name), and after a reload of the home screen (`name` among the
+    windows kept in `sessionStorage`); the picture is the launcher's icon (its `data-window` is the window's key). The address of such a window (`#/Apps/Open?id=&path=%2F…`)
+    is compared decoded, so a reload finds the window it restored instead of opening a second one under the app's name. A plain app icon and every other window take the
+    title of their page, as before.
   - **A stopped app keeps its widgets and launchers in their places** (the owner's wish of 2026-11-29). An app Docker says does not run is not asked at all, and one that does
     not answer in time is treated alike: its launchers and widgets come from the last definition it gave while this MatOS runs (`AppManifests.LastKnown`, kept 30 days),
     asleep (`AppWidgetView.Asleep`, `data-asleep`): the same place and size, its head, and one calm line ("Stopped", "Not answering"; "Back when MatDo runs"); it opens the
@@ -1339,16 +1434,27 @@ diff and its checklist, and any earlier version can be taken back. The pieces an
   Redis 7, pinned images, a volume each, PostgreSQL's password a hidden generated variable `MADE_POSTGRES_PASSWORD`, the app waits for a healthy database) give the app
   `POSTGRES_*`/`DATABASE_URL` or `REDIS_URL`; `healthPath` is asked by the smoke test. What does not fit is left out with a note in the log.
 - **The conversation** (`BuilderConversation`, entity `BuiltMessage`). The page of an app is a conversation: what the person asked and what came of it, in the order
-  of their time — a version (the prompt, the AI's summary, its checklist) or a message (a question and the AI's reply). The message box **builds** (a new version),
+  of their time — a version (the prompt, the AI's summary, its checklist) or a message (a question and the AI's reply). The composer **builds** (a new version),
   **asks** (a reply in words, nothing changes; `reply.md`: a `REPLY`, up to five `QUESTION`s with suggested answers the page shows as choices, and `SUGGEST`ions the
-  page shows as buttons that build them) or, for an installed app, **fixes from its log** (the last lines of its container's log go to the AI with the request,
-  `BuilderTask.Log`). A new app is **planned first** by default (New: *Plan it with the AI first*): the AI answers a short plan and its questions; the person's answers
+  page shows as chips that build them) or, for an installed app, **fixes from its log** (the last lines of its container's log go to the AI with the request,
+  `BuilderTask.Log`; the text in the box goes with it, `?handler=Fix`).
+  **It is a chat** (owner, 2026-12-03: "I must scroll first"): the page fills the height of the window, the turns scroll in an area of their own above the composer,
+  which is **always at the bottom**; the area opens at the newest turn and follows what grows at its end (the AI's words, the files it writes, the keyboard of a
+  phone) while the person is there; reading further up they get *Jump to latest* (*New words below* while the AI writes). Newest-at-the-bottom was chosen over
+  newest-on-top: a turn reads question, answer, version; the AI's words grow downwards; every chat works so; and the thumb and the keyboard are at the bottom.
+  The composer: Build or Ask are two real radios (it works without the script), **Enter sends** (Shift+Enter a new line; on a touch screen Enter is a new line and
+  the button sends; Ctrl or Cmd+Enter everywhere; never in the middle of a word an input method composes), the box grows with the text, the chip of the model opens
+  a menu of the models MatAi lists (`GET /api/builder/{id}/models`, asked after the page has loaded; `?handler=Model`, `BuilderService.SetModelAsync`: only the
+  model, the entry does not name it), and *Fix from its log* sits beside it. The draft and its mode are kept for the tab (`sessionStorage`) until they are sent,
+  and the place in the conversation over the reloads of the live view. A person's turn is a bubble on the right, the AI's plain text on the left under its mark
+  (*Copy the answer*); its questions, a version and the AI at work are cards of their own, and a version folds its checklist into one line while all is well.
+  In a window under 520 px high the page scrolls as any other and the composer stays at the bottom of the screen. The list of built apps is a gallery of cards. A new app is **planned first** by default (New: *Plan it with the AI first*): the AI answers a short plan and its questions; the person's answers
   and the plan go with the description into the first version (`BuilderPrompts.PlanContext`). Every request carries the conversation so far, newest last, at most
   6000 characters (`BuilderConversation.History`), so "like before" means something. Answered questions keep their answers (`BuiltMessage.Answers`) and close.
   A version taken back counts as work on the app too (`BuilderService.Engaged`): nothing else is asked meanwhile. A restart fails what was waiting or being written. `builder.json` in the volume keeps the conversation too.
 - **Live** (`BuilderLive`, a singleton; `GET /api/builder/{id}/live`, `js/builder.js`): while a job of the builder's lane works on an app, the page shows the step
   (Writing, Fixing, Building, Trying, Planning, Answering), the AI's words as they stream in, the summary and the files it writes (`BuilderStream.View` reads the
-  answer while it is written), and the log of the job below. **Stop** cancels the job's work (or takes a waiting one off the queue): the version or the answer ends as
+  answer while it is written; a caret blinks while the words come in), and the log of the job below. **Stop** (the send button of the composer meanwhile) cancels the job's work (or takes a waiting one off the queue): the version or the answer ends as
   *Stopped by you*, the app stays as it was. The page reads itself again when the work starts and when it ends.
 - **Tried before it counts** (`BuilderSmoke`): after `docker build`, the image runs once in a throwaway container `matos-try-<slug>-<n>` on MatOS's shared network,
   with its companions, volumes of its own and the defaults of its options (no bindings: a built app starts without them), and MatOS asks its health path (2xx within 75
@@ -1376,8 +1482,8 @@ diff and its checklist, and any earlier version can be taken back. The pieces an
   `BuiltApp.AppliedVersion` (its entry names that image; an app whose install failed takes every new version at once, so Retry installs the fixed one); with *Apply new versions at once* off (page Settings) a new version waits, the head of every page offers
   *Apply version N*, and the page Entry shows how the entry changes. *Use this version* takes an earlier one back and applies it (its image, or a build from its zip).
   On a machine whose address pools are used up `MatOS__BuilderSubnets` gives each built app a /24 of its own.
-- **The workspace** (`Pages/Builder`, `BuilderPageModel`, `_BuilderHead`): every page of an app has the same head (the icon, the state, Open, Review and install,
-  Back up, Remove, Apply) and five tabs: **Conversation** (`App`), **Files** (the tree of any built version, a file shown, *Ask about this file*, the zip:
+- **The workspace** (`Pages/Builder`, `BuilderPageModel`, `_BuilderHead`): every page of an app has the same compact head (the icon, the name, the state; the one
+  everyday action, Open or Review and install; the menu More with the app's page, Back up, All built apps and, last and apart, Remove; Apply when a version waits) and five tabs: **Conversation** (`App`), **Files** (the tree of any built version, a file shown, *Ask about this file*, the zip:
   `GET /builder/source/{id}/{n}`), **Versions** (each with its prompt, summary and checklist; any two compared on `Version?n=&from=`), **Settings** (name, tagline,
   description, category and colour the person sets — `BuiltApp.LocksJson`, laid over the AI's manifest where it is shown and in the entry, never written into it, so
   an empty field gives the AI's value back —; the model; whether
@@ -1388,7 +1494,7 @@ diff and its checklist, and any earlier version can be taken back. The pieces an
   page, a dashboard of an API, a website): plain data that fills the description, the stack and the switches; the AI writes every app from its words.
 - **Two lanes.** The jobs run one after the other because Docker work on one host must not overlap; the AI may write for minutes, so a build job (and an answer of
   the AI) runs in a lane of its own (`JobLane.Builder`), and what it deploys is queued in the main lane. One thing at a time per app: while the AI works on it, the
-  page offers Stop instead of the message box.
+  composer offers Stop instead of Send and stays, so the person can write the next message meanwhile (Enter sends nothing until the AI is done).
 - **Mattiverse on request**, per app: the look of MatUi (the toolkit's files beside the source, its rulebook in the instructions), the sign-in through MatIdentity
   (`identity.oidc`), MatAi (`ai.openai`), mail through MatSMTP (`mail.smtp`), notifications (`notify`) and the platform contract (`platform: true`: `/api`, launchers and
   widgets on the home screen). Without a switch the app is a plain app that does all of it itself.
@@ -1453,10 +1559,34 @@ MatIdentity; MatOS administers them in its area **People** (below) and MatIdenti
 - **People** (MatDesign docs/ACCESS.md, PLATFORM.md "People, permissions and quotas"). `/People` (administrators) is a front end of MatIdentity, MatOS keeps no people
   of its own there: `Core/Integrations/MatIdentityPeople.cs` speaks SCIM 2.0 with MatIdentity (`/scim/v2`: users, groups, the extension `urn:mat:scim:schemas:extension:access:1.0`
   with the grants and what a person ends up with per app) and `/api/v1` (the apps with their roles, permissions and quotas; the actions on a person), with MatIdentity's key,
-  naming the person who acts (`X-Mat-Actor`). The pages: People (list, a person: details, groups, the section Apps, the actions), Groups, and Access (what a person or group
-  is given in one app: whether at all, the role, the permissions, the quotas, the usage the app reports at `/api/quotas/{subject}`, `PlatformClient.GetQuotasAsync`). Every
-  form is drawn from what MatIdentity keeps of the app, which it read from the app's `/api`: **no page knows an app**. MatOS's own accounts (the local administrator,
-  the way in when MatIdentity is down) are the tab *MatOS accounts* (`/Users`). Without MatIdentity the area says what is missing.
+  naming the person who acts (`X-Mat-Actor`). The pages (the owner, 2026-12-02: "the whole People area is thrown together ... why do I not see which groups he is in?
+  a full rework"; built like the page of an app, LIST-01: a list, a page to look at, a separate form):
+  - *People* (`/People`): the list with its toolbar (search, also by group; the filters Group with "No group", App, Status, Role; sort by name, user name, status,
+    groups, added) and pager. A row: avatar, name and e-mail, the **groups as tags** (also on a phone), how many apps the person uses (an app open to everyone does
+    not count), the role, the state (Active or Disabled, *Not confirmed* beside it); the name opens the person, the pencil the form.
+  - *Person* (`/People/Person?id=`, `PersonModel`): the head of an app (`mv-apphero`) with the avatar, the state and the role, the e-mail, a line with the user name,
+    the **groups as links**, the apps and the day added; *Edit*, *Groups* and a menu with the actions on the account (the invitation, a link for a new password,
+    count the e-mail as confirmed while it is not, unlock, reset the second step, sign out everywhere), *Deactivate*/*Activate* (one PATCH of `active`) and *Delete*.
+    The tabs: *Overview* (the details with the person's MatOS account, `UserService.GetByExternalSubjectAsync`; the groups; the apps), *Apps* (every app: whether,
+    through what, the groups as links, the role, the rights and quotas; each opens Access), *Groups* (the groups with Remove beside each row, and *Add to groups*: a
+    picker of the toolkit). **Joining or leaving a group is one PATCH per group** (`AddMembersAsync`, `RemoveMemberAsync`), the person's form is not sent again.
+  - *Edit* (`/People/Edit[?id=]`): the form only: the person, the account (switches Active and Administrator), the password (a new person: an invitation, the
+    default, or a starting password; a person who is there: only when *Set a new password* is ticked), the groups of a new person (a picker); Save, Back, Delete. A new
+    person lands on their tab Apps.
+  - *Groups* (`/People/Groups`): the list with its toolbar (search, also by member; sort by name, members, apps) and pager: the members as avatars, the apps as tags.
+  - *Group* (`/People/Group?id=`, `GroupModel`): the head (a group tile, what it gives, members, apps), *Add people*, *Rename* and a menu with Delete; the tabs
+    *Members* (each member as a person with avatar and state, Remove beside the row, a search from ten members on, *Add people* with a picker; one PATCH) and *Apps*.
+  - *GroupEdit* (`/People/GroupEdit[?id=]`): the name (a rename is one PATCH of `displayName`, `RenameGroupAsync`) and the first members of a new group; Delete.
+  - *Access* (`/People/Access?person=|group=&app=`): what a person or group is given in one app, *given directly* (whether at all, the role, the permissions, the
+    quotas with their unit and No limit on one line, the usage the app reports at `/api/quotas/{subject}` as a meter, `PlatformClient.GetQuotasAsync`), beside it
+    **what the person ends up with** (through what, the role, the rights, the quotas) or, for a group, the members who get it.
+  - *MatOS accounts* (`/Users`, `/Users/Edit`): MatOS's own accounts (the local administrator, the way in when MatIdentity is down), each saying whether it signs in
+    locally or through MatIdentity (then linked to its person); Delete is on the form.
+  The groups are shown everywhere a person is (the row of the list, the head and the tab of the person, the members of a group). `Pages/People/PeopleView.cs` has
+  what the pages share (the state as a pill, the avatar in one of the twelve hues of the app icons, why a person may use an app with links to the groups, the line
+  of a group, the icons of the apps, the person who acts). Every form is drawn from what MatIdentity keeps of the app, which it read from the app's `/api`: **no page
+  knows an app**. Without MatIdentity the area says what is missing. Later, with MatIdentity's go (its own repository): a read-only `signIn` object in the access
+  extension of a person (last sign-in, locked, invited, the second step), so the menu offers Unlock, the invitation and the second step only where they mean something.
 - **What each person sees.** `PersonAccess` asks MatIdentity (SCIM) which apps a person may use and their role in each, and keeps it a minute (the People pages forget
   it after a change). The home screen and the list of apps show a person only those apps (an app that does not sign in through MatIdentity stays, it has users of its own),
   `/Apps/Open` refuses the others, and the launchers and widgets follow the person's role in the app: `roles` of a contribution decide when the role is known, `admin` is

@@ -1,36 +1,49 @@
 @page
 @model MatOS.Web.Pages.People.GroupsModel
+@using MatOS.Web.Pages.People
 @{
     ViewData["Title"] = "Groups";
     ViewData["PageSub"] = "A group gives its apps, with a role, rights and quotas, to all its members.";
     ViewData["Crumbs"] = Crumbs.Of(("People", "/People"), ("Groups", null));
+    var list = Model.List;
 }
 
 <tab-bar model="Model.Tabs" label="People" />
 
 @if (!Model.Available)
 {
-    <div class="mat-empty">
+    <div class="mat-empty mat-empty--framed">
         <span class="mat-empty__icon"><icon name="layers" /></span>
         <div class="mat-empty__title">Groups need MatIdentity</div>
         <p>MatIdentity keeps the people and groups of all apps.</p>
         <a class="mat-btn mat-btn--primary" href="/Store"><icon name="store" /><span>Open the Store</span></a>
     </div>
 }
-else if (Model.Problem is not null)
-{
-    <div class="mat-alert mat-alert--error" role="alert"><icon name="alert" /><div class="mat-alert__body">MatIdentity could not be read: @Model.Problem</div></div>
-}
 else
 {
     <div class="mat-list">
-        @if (Model.Groups.Count == 0)
+        <partial name="_Toolbar" model="list.Toolbar" />
+
+        @if (Model.Problem is not null)
         {
-            <div class="mat-empty">
+            <div class="mat-alert mat-alert--danger" role="alert"><icon name="alert" /><div class="mat-alert__body">MatIdentity could not be read: @Model.Problem</div></div>
+        }
+        else if (list.Toolbar.Total == 0)
+        {
+            <div class="mat-empty mat-empty--first">
                 <span class="mat-empty__icon"><icon name="layers" /></span>
                 <div class="mat-empty__title">No groups yet</div>
                 <p>A group (family, guests, a team) gives apps to all its members at once.</p>
-                <a class="mat-btn mat-btn--primary" href="/People/Group"><icon name="plus" /><span>New group</span></a>
+                <a class="mat-btn mat-btn--primary" href="/People/GroupEdit"><icon name="plus" /><span>New group</span></a>
+            </div>
+        }
+        else if (list.Items.Count == 0)
+        {
+            <div class="mat-empty">
+                <span class="mat-empty__icon"><icon name="layers" /></span>
+                <div class="mat-empty__title">Nothing matches</div>
+                <p>No group matches. Change the search.</p>
+                <a class="mat-btn mat-btn--secondary" href="/People/Groups"><icon name="x" /><span>Reset the tools</span></a>
             </div>
         }
         else
@@ -40,15 +53,62 @@ else
                     <caption class="mat-sr-only">Groups</caption>
                     <thead><tr><th scope="col">Group</th><th scope="col">Members</th><th scope="col">Apps</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
                     <tbody>
-                        @foreach (var g in Model.Groups)
+                        @foreach (var g in list.Items)
                         {
+                            var names = g.Members.Select(g.NameOf).ToList();
+                            var apps = PeopleView.AppsOf(g, Model.AppNames);
                             <tr>
-                                <td data-label="Group"><div class="mat-table__name"><a href="/People/Group?id=@Uri.EscapeDataString(g.Id)">@g.Name</a></div></td>
-                                <td data-label="Members">@g.Members.Count</td>
-                                <td data-label="Apps">@(g.Grants.Count == 0 ? "–" : string.Join(", ", g.Grants.Select(x => Model.AppNames.GetValueOrDefault(x.App, x.App))))</td>
+                                <td data-label="Group">
+                                    <div class="mat-table__name">
+                                        <span class="mv-grouptile mv-grouptile--sm" aria-hidden="true"><icon name="layers" /></span>
+                                        <span><a href="@PeopleView.GroupHref(g.Id)">@g.Name</a>@if (g.Created is { } created) {<small>Added @PeopleView.Day(created)</small>}</span>
+                                    </div>
+                                </td>
+                                <td data-label="Members">
+                                    @if (names.Count == 0)
+                                    {
+                                        <span class="mat-muted">No members</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="mv-people-members">
+                                            <span class="mat-avatars" role="group" aria-label="Members: @(PeopleView.NameList(names.Count > 4 ? [.. names.Take(3), $"{names.Count - 3} more"] : names))">
+                                                @foreach (var n in names.Take(names.Count > 4 ? 3 : 4))
+                                                {
+                                                    <span class="@PeopleView.AvatarClass(n, "sm")" aria-hidden="true">@PeopleView.Initials(n)</span>
+                                                }
+                                                @if (names.Count > 4)
+                                                {
+                                                    <span class="mat-avatar mat-avatar--sm mv-avatar-more" aria-hidden="true">+@(names.Count - 3)</span>
+                                                }
+                                            </span>
+                                            <span class="mat-muted mat-hide-sm">@PeopleView.Count(names.Count, "member")</span>
+                                        </span>
+                                    }
+                                </td>
+                                <td data-label="Apps">
+                                    @if (apps.Count == 0)
+                                    {
+                                        <span class="mat-muted">No app yet</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="mat-chips mv-people-chips">
+                                            @foreach (var a in apps.Take(apps.Count > 3 ? 2 : 3))
+                                            {
+                                                <span class="mat-tag">@a</span>
+                                            }
+                                            @if (apps.Count > 3)
+                                            {
+                                                var more = apps.Skip(2).ToList();
+                                                <a class="mat-tag mv-taglink" href="@PeopleView.GroupHref(g.Id, "apps")" data-tip="@string.Join(", ", more)" data-people-more>+@more.Count<span class="mat-sr-only"> more apps: @PeopleView.NameList(more)</span></a>
+                                            }
+                                        </span>
+                                    }
+                                </td>
                                 <td class="mat-table__cell-actions">
                                     <div class="mat-table__actions">
-                                        <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/People/Group?id=@Uri.EscapeDataString(g.Id)" aria-label="Edit @g.Name" data-tip="Edit"><icon name="edit" /></a>
+                                        <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/People/GroupEdit?id=@Uri.EscapeDataString(g.Id)" aria-label="Rename @g.Name" data-tip="Rename"><icon name="edit" /></a>
                                     </div>
                                 </td>
                             </tr>
@@ -58,8 +118,10 @@ else
             </div>
         }
 
+        <partial name="_Pager" model="list.Pager" />
+
         <div class="mat-actions">
-            <a href="/People/Group" class="mat-btn mat-btn--primary"><icon name="plus" /><span>New group</span></a>
+            <a href="/People/GroupEdit" class="mat-btn mat-btn--primary"><icon name="plus" /><span>New group</span></a>
         </div>
     </div>
 }

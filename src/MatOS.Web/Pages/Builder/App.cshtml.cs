@@ -6,8 +6,9 @@ namespace MatOS.Web.Pages.Builder;
 
 /// <summary>
 /// One app of the builder, its conversation with the AI (docs/ARCHITECTURE.md "The App Builder", "The conversation"): what the person asked and what came of it (a
-/// version with its summary and checks, an answer with its questions and suggestions) in the order of their time, the AI at work live, and a message box that asks
-/// (Ask), builds (Build) or fixes from the log of the installed app. The head's actions (Apply, Back up, Remove, Stop) post here.
+/// version with its summary and checks, an answer with its questions and suggestions) in the order of their time, the AI at work live, and the composer at the
+/// bottom that asks (Ask), builds (Build), fixes from the log of the installed app (Fix), chooses the model (Model) or stops the AI (Stop). The head's actions
+/// (Apply, Back up, Remove) post here too.
 /// </summary>
 public class AppModel : BuilderPageModel
 {
@@ -20,7 +21,7 @@ public class AppModel : BuilderPageModel
     [BindProperty]
     public string? Prompt { get; set; }
 
-    /// <summary>What the message box does: <c>build</c>, <c>ask</c> or <c>log</c> (a change from the log of the installed app).</summary>
+    /// <summary>What the composer does: <c>build</c> or <c>ask</c> (its two radios); <c>log</c>, a change from the log of the installed app, is the button Fix now.</summary>
     [BindProperty]
     public string? Mode { get; set; }
 
@@ -58,13 +59,18 @@ public class AppModel : BuilderPageModel
             "log" => await Builder.FixFromLogAsync(id, Prompt, ct),
             _ => await Builder.PromptAsync(id, Prompt, ct),
         };
-        if (outcome.Error is not null)
-        {
-            ModelState.AddModelError(nameof(Prompt), outcome.Error);
-            return await LoadAsync(id) ? Page() : NotFound();
-        }
+        return await SentAsync(id, outcome);
+    }
 
-        return RedirectToPage("/Builder/App", null, new { id }, "live");
+    /// <summary>Fix from its log (the composer's button): the text in the box goes with it as the request; an empty box asks to find and fix what goes wrong.</summary>
+    public async Task<IActionResult> OnPostFixAsync(long id)
+        => await SentAsync(id, await Builder.FixFromLogAsync(id, Prompt, HttpContext.RequestAborted));
+
+    /// <summary>The model of the app, chosen with the chip of the composer (empty: the model of the binding).</summary>
+    public async Task<IActionResult> OnPostModelAsync(long id, string? model)
+    {
+        var outcome = await Builder.SetModelAsync(id, model, HttpContext.RequestAborted);
+        return Done(id, outcome.Error, "The model is set: the next answer and version use it.");
     }
 
     public async Task<IActionResult> OnPostAnswerAsync(long id, long messageId, bool build)
@@ -115,6 +121,18 @@ public class AppModel : BuilderPageModel
     {
         var outcome = await Builder.RemoveAsync(id, HttpContext.RequestAborted);
         return outcome.Error is null ? RedirectToPage("/Jobs/Details", new { id = outcome.JobId }) : Done(id, outcome.Error, null);
+    }
+
+    /// <summary>What a message of the composer came to: the conversation with the AI at work, or the page again with the reason under the box (the text stays).</summary>
+    private async Task<IActionResult> SentAsync(long id, BuilderOutcome outcome)
+    {
+        if (outcome.Error is not null)
+        {
+            ModelState.AddModelError(nameof(Prompt), outcome.Error);
+            return await LoadAsync(id) ? Page() : NotFound();
+        }
+
+        return RedirectToPage("/Builder/App", null, new { id }, "live");
     }
 
     private new async Task<bool> LoadAsync(long id)

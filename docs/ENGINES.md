@@ -208,6 +208,16 @@ MatOS asks `apiVersion` (`MatDockClient.HasPlansAsync`) before it sends the new 
 weekly, keeping the last N, and the volume backups and FTP are not offered. An **S3-compatible** target is a `restic` target of MatOS's mark with
 `resticRepository: "s3:<endpoint>/<bucket>/<folder>"`, `resticEnv` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) and `resticPassword` (apiVersion 5 already has it).
 
+The backup tasks (docs/ARCHITECTURE.md "Backup tasks") use only the endpoints above: a task is a schedule with the backups that name it (`scheduleName`), its runs
+are grouped by MatOS from `createdAt`, and *Back up now* is `/run`. **Not offered yet**, so MatOS says so instead of pretending (a later apiVersion could add them;
+nothing in MatOS calls them today):
+
+- an **integrity check** of a stored backup on demand (MatDock opens the archive and then empties the volume before it extracts: a damaged archive is only found
+  midway, with the old data gone, so MatOS offers the restore as a copy to try a version; restic's `check` runs only as a scheduled
+  action of its own, not per backup through the API);
+- the **files inside a backup** (a listing and a single file of a bundle's archive): MatOS offers the restore as a copy into a new volume and Files instead;
+- the **progress of a run** in percent: MatOS counts the backups of the run that are done out of what the plan holds.
+
 Volumes and their files (apiVersion 9, MatDock branch `feature/volumes-api`; MatOS's side: docs/ARCHITECTURE.md "Volumes and the file explorer", `MatDockClient`,
 `Core/Volumes/VolumeService.cs`). An older MatDock lists the volumes without these fields and has none of the other endpoints: MatOS then says volumes need a newer MatDock.
 
@@ -304,9 +314,20 @@ the person in; `brand` (MatOS's own client id, the brand it set) shows them in M
 
 **A confirmed address** (MatIdentity branch `claude/confirm-email`, Real-TTX/MatIdentity#1, 2026-12-01, not merged yet). SCIM shows whether a person proved their address (the claim
 `email_verified`) as `emails[].verified`; MatOS reads it (`IdentityPerson.EmailVerified`, null when MatIdentity does not say). The action `POST /api/v1/people/{subject}/actions/confirmEmail`
-lets an administrator vouch for it (409 without an address; 404 "There is no action" from an older MatIdentity). People (Edit) offers it while the address is not confirmed,
+lets an administrator vouch for it (409 without an address; 404 "There is no action" from an older MatIdentity). People (the page of a person: its menu and the note under
+its head) offers it while the address is not confirmed,
 and the hand-over of the owner (`OwnerHandover`) runs it once for the person it created: the owner gave the address at the first start and never gets a link to confirm it,
 and a strict app (Vaultwarden) lets in only a confirmed address. A person invited from People confirms it with the link of the invitation (it sets the password).
+
+**What the People area reads and writes through SCIM** (`MatIdentityPeople`; docs/ARCHITECTURE.md "People"). A person (`/scim/v2/Users`): `userName`, `displayName`, `active`,
+`emails[]` (with `verified`), `groups[]` (`{ value: id, display: name, type: "direct" }`: the groups of a person need no further call), `meta.created` and `meta.lastModified`
+(`IdentityPerson.Created`, `Changed`; null when missing), and the extension `urn:mat:scim:schemas:extension:access:1.0:User` (`administrator`, `grants`, `access[]` with `via`:
+`person`, `group:<name>`, `everyone`, `administrator`). A group (`/scim/v2/Groups`): `displayName`, `members[]` (`{ value: subject, display: name }`: `IdentityGroup.MemberNames`),
+`meta.created` and the extension `...:Group` with its `grants`. The writes are PATCHes of one thing each, with `X-Mat-Actor`: `replace active` (Deactivate, Activate:
+`SetActiveAsync`), `replace displayName` of a group (`RenameGroupAsync`), `add members` with the people to add (`AddMembersAsync`) and `remove members[value eq "<subject>"]`
+(`RemoveMemberAsync`); a PATCH that answers without a body is followed by a GET of the group. Not yet there (it needs a change of MatIdentity, on the owner's go): a read-only
+`signIn` object in the access extension of a person (`lastSignIn`, `locked`, `invited`, `secondStep`), so the menu of a person can offer Unlock, the invitation and the reset
+of the second step only where they mean something; until then it offers them always.
 
 ## MatSMTP (`ghcr.io/real-ttx/matsmtp`)
 

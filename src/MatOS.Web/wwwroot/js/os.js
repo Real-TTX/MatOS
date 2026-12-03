@@ -121,6 +121,12 @@
   function sourceOf(app) {
     return pinned(app) || $$('.os-app[data-window]').filter(function (a) { return a.getAttribute('data-window') === app; })[0] || null;
   }
+  // The name a window keeps whatever page it shows: the one of a launcher an app put on the home screen (data-window-name; contract 2, contributes.launchers).
+  // The window is the launcher's (its own data-window), so "Terminal" stays "Terminal" and does not take the name of the page that shows the app (Apps/Open).
+  function windowName(app) {
+    var el = $$('[data-window-name][data-window]').filter(function (a) { return a.getAttribute('data-window') === app; })[0];
+    return el ? el.getAttribute('data-window-name') : null;
+  }
   // A page with no icon of its own on the home screen: the details of an app take the app's icon, a page further in its section's (/Settings/System the one of /Settings).
   function kinOf(url) {
     if (!url) { return null; }
@@ -316,11 +322,13 @@
   }
 
   // The address names the page of the window in front; without one it is the home screen. The first window adds a step for the browser's Back
-  // (which shows the desktop again); after that the address only follows.
+  // (which shows the desktop again); after that the address only follows. Until the address the page was loaded with has been read (fromAddress at the
+  // start), no window is no reason to drop it: a new tab with a bookmarked #/... has no windows to restore, and the window it names opens next.
+  var addressRead = false;
   function address(top, push) {
     var want = top ? '#' + (pathOf(top) || top.start) : '';
     if (location.hash === want) { return; }
-    if (!want) { history.replaceState(null, '', location.pathname + location.search); return; }
+    if (!want) { if (addressRead) { history.replaceState(null, '', location.pathname + location.search); } return; }
     if (push && !location.hash) { history.pushState({ os: 1 }, '', want); } else { history.replaceState({ os: 1 }, '', want); }
   }
 
@@ -329,7 +337,7 @@
     if (restoring) { return; }
     try {
       sessionStorage.setItem(OPEN, JSON.stringify(wins.filter(function (w) { return !w.leaving; }).map(function (w) {
-        return { app: w.app, start: w.start, url: pathOf(w) || w.url, title: w.title, rect: w.rect, mode: w.mode, min: w.min, z: w.z };
+        return { app: w.app, start: w.start, url: pathOf(w) || w.url, title: w.title, name: w.name, rect: w.rect, mode: w.mode, min: w.min, z: w.z };
       })));
     } catch (e) { /* private mode */ }
   }
@@ -428,7 +436,7 @@
     var w = {
       id: ++seq, app: app, start: opts.start || url, url: url, el: el,
       frame: $('.os-window__frame', el), titleEl: $('[data-win-title]', el), iconEl: $('[data-win-icon]', el), backBtn: $('[data-win-back]', el),
-      stack: [], tab: null, source: opts.source || null, title: '', min: false, leaving: false, z: 0, entry: null, anim: null,
+      stack: [], tab: null, source: opts.source || null, title: '', name: windowName(app) || opts.name || null, min: false, leaving: false, z: 0, entry: null, anim: null,
       mode: 'normal', rect: null,
     };
     var kept = opts.rect ? { rect: opts.rect, mode: opts.mode } : remembered(app);
@@ -451,7 +459,7 @@
     wins.push(w);
     layer.appendChild(el);
     if (!(first && pinned(app))) { addEntry(w); }
-    setTitle(w, opts.title || '');
+    setTitle(w, w.name || opts.title || '');
     setIcon(w, opts.source || sourceOf(app));
     place(w);
 
@@ -469,7 +477,8 @@
       w.backBtn.disabled = s.length < 2;
       var doc = w.frame.contentDocument;
       if (doc) {
-        setTitle(w, (doc.title || '').split(' · ')[0].replace(instance, '').trim() || w.title);
+        // (a launcher's window keeps the launcher's name, whatever page of the app it shows)
+        setTitle(w, w.name || (doc.title || '').split(' · ')[0].replace(instance, '').trim() || w.title);
         var ext = doc.querySelector('[data-window-tab]');
         w.tab = ext ? ext.getAttribute('data-window-tab') : null;
         syncTheme(w);
@@ -846,6 +855,8 @@
   function fromAddress() {
     // Back with the drawer open closes it (as on a phone); the step the drawer took itself away is no step of the windows
     if (drawerPop) { drawerPop = false; return; }
+    // the notification center (js/os-notify.js): Back closes its panel, and the step it took away itself is no step of the windows
+    if (window.MatOSNotify && window.MatOSNotify.back()) { return; }
     if (drawerOpen()) { closeDrawer('back'); return; }
     // the same for the panel MatOS
     if (centerPop) { centerPop = false; return; }
@@ -857,8 +868,18 @@
       // a path of this MatOS only, never another address
       path = ownPath(path);
       if (!path) { return; }
-      var w = wins.filter(function (o) { return !o.leaving && (pathOf(o) === path || o.url === path || o.start === path); })[0];
-      if (!w) { open(path, { fromAddress: true, title: '' }); } else if (w !== active()) { show(w, { fromAddress: true }); }
+      // the windows' paths in the same form as the address (decoded): a launcher's window is /Apps/Open?id=&path=%2F..., the address of it reads path=/...
+      var same = function (p) {
+        if (!p) { return false; }
+        try { return ownPath(decodeURIComponent(p)) === path; } catch (e) { return p === path; }
+      };
+      var w = wins.filter(function (o) { return !o.leaving && (same(pathOf(o)) || same(o.url) || same(o.start)); })[0];
+      if (!w) {
+        // a new window takes the key of the icon that names this page (its data-window as written, path=%2F...), so a launcher's window gets the launcher's name
+        // and picture, and a click on the launcher later finds it instead of opening a second one (a bookmarked address, Forward after the window was closed)
+        var named = $$('[data-window]').filter(function (a) { return same(a.getAttribute('data-window')); })[0];
+        open(named ? named.getAttribute('data-window') : path, { fromAddress: true, title: '' });
+      } else if (w !== active()) { show(w, { fromAddress: true }); }
     } else if (active()) {
       showDesktop();
     }
@@ -875,7 +896,7 @@
       .sort(function (a, b) { return (a.z || 0) - (b.z || 0); })
       .slice(0, 12)
       .forEach(function (k) {
-        create(k.app, k.url, { start: typeof k.start === 'string' ? k.start : k.url, title: typeof k.title === 'string' ? k.title : '', rect: validRect(k.rect) || defaultRect(), mode: validMode(k.mode), min: !!k.min });
+        create(k.app, k.url, { start: typeof k.start === 'string' ? k.start : k.url, title: typeof k.title === 'string' ? k.title : '', name: typeof k.name === 'string' && k.name ? k.name : null, rect: validRect(k.rect) || defaultRect(), mode: validMode(k.mode), min: !!k.min });
       });
     restoring = false;
     sync(false);
@@ -958,7 +979,18 @@
         later(true);
       }).catch(function () { later(true); });
   }
-  window.MatOSOs = { refresh: refresh };
+  // for js/os-notify.js: the notification center closes what is open (a menu, the drawer, a folder, the gallery, the panel MatOS) before its panel opens; the
+  // drawer and the panel MatOS hand their step in the history over (no history.back(), whose popstate would close the new panel); true when one did, for the
+  // notification center to take that step over
+  window.MatOSOs = {
+    refresh: refresh,
+    closeOverlays: function () {
+      var handed = false;
+      try { handed = !!history.state && ((drawerOpen() && !!history.state.osDrawer) || (centerOpen() && !!history.state.osCenter)); } catch (e) { handed = false; }
+      closeMenus(); closeDrawer('open'); closeFolders(); closeGallery(); closeCenter('open');
+      return handed;
+    },
+  };
 
   // ------------------------------------------------------------------ the pages of the home screen
 
@@ -3691,43 +3723,18 @@
 
   // ------------------------------------------------------------------ the bell: the number of unread notifications
 
-  // GET /api/notifications says how many are unread; the bell shows it (99+ above), its label says it in words. Every 30 seconds while the tab is seen,
-  // after a page loaded in a window (the center reads and clears), and when the tab is seen again. On a phone, without the status bar, the app MatOS and its
-  // panel carry the same number.
-  var bellTimer = null;
-  function bell() {
-    var link = $('[data-os-bell]');
-    if (!$('[data-os-bell-count]') || document.hidden) { return; }
-    clearTimeout(bellTimer);
-    bellTimer = setTimeout(function () {
-      fetch('/api/notifications?limit=1', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
-        .then(function (r) { return r.ok && !r.redirected ? r.json() : null; })
-        .then(function (answer) {
-          if (!answer || typeof answer.unread !== 'number') { return; }
-          var n = answer.unread;
-          $$('[data-os-bell-count]').forEach(function (count) {
-            count.textContent = n > 99 ? '99+' : String(n);
-            count.hidden = n === 0;
-          });
-          var label = n === 0 ? 'Notifications' : 'Notifications, ' + n + ' unread';
-          if (link) {
-            link.setAttribute('aria-label', label);
-            link.setAttribute('title', label);
-          }
-          $$('[data-os-center]').forEach(function (b) { b.setAttribute('aria-label', n === 0 ? 'MatOS' : 'MatOS, ' + n + ' unread notifications'); });
-        }).catch(function () { /* the next look */ });
-    }, 300);
-  }
-  setInterval(bell, 30000);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { bell(); } });
-  // the icon of MatOS has no number of its own when the page is drawn: it asks at once
-  bell();
+  // The notification center is js/os-notify.js (the panel of the bell, the number on the bell and on the app MatOS, every 30 seconds): a page that loaded in a
+  // window may have read or cleared notifications, so the bell looks again.
+  function bell() { if (window.MatOSNotify) { window.MatOSNotify.bell(); } }
 
   // The small icons of the folders, an empty dock; the windows of before a reload, then an address with a window in it (last: everything above is ready).
   paintFolders();
   markDock();
   restoreWindows();
   fromAddress();
+  addressRead = true;
+  // an address that opened nothing (not a page of this MatOS) is dropped now
+  if (!active()) { address(null, false); }
   // The end of the first start (/?start=1): the list "Getting started" in a window, only on an administrator's home screen (the page is theirs). The query
   // goes for everyone, so a reload or a refresh does not open it again.
   if (/(?:^\?|&)start=1(?:&|$)/.test(location.search)) {

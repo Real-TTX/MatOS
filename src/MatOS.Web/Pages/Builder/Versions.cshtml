@@ -42,10 +42,8 @@
         <ol class="mv-builder-history" aria-label="The versions, newest first">
             @foreach (var version in app.Versions.OrderByDescending(v => v.Number))
             {
-                <li class="mat-card">
-                    <div class="mat-card__body">
-                        <partial name="_VersionCard" model="new MatOS.Web.Pages.Builder.BuilderVersionCard(app, version, Model.Busy, Model.IsInstalled, Prompt: true)" />
-                    </div>
+                <li>
+                    <partial name="_VersionCard" model="new MatOS.Web.Pages.Builder.BuilderVersionCard(app, version, Model.Busy, Model.IsInstalled, Prompt: true)" />
                 </li>
             }
         </ol>

@@ -108,7 +108,7 @@ you can edit it there, and MatOS keeps your change when it updates the app.
 - **A second step for the sign-in**: your account has a tab *Security* that opens the page for the authenticator app, the recovery codes and the
   passkeys, in the look of MatOS and in a new tab (passkeys do not work inside a window). The tab *Password* says which password it changes:
   the one of the single sign-on, or MatOS's own, which is only the way in when the single sign-on does not answer
-- **Notifications**: a bell in the status bar and a list in a window, for what MatOS has to tell you (a backup that failed, an app or engine that is down, a
+- **Notifications**: a bell in the status bar with a notification center like a phone's (grouped by app, swipe to read or delete, Clear all with Undo), for what MatOS has to tell you (a backup that failed, an app or engine that is down, a
   newer MatOS, the night's updates, a certificate or node in trouble) and what your apps tell you (`notify`); by mail through MatSMTP and as push messages
   to your browsers (on https), each person choosing what goes where, with quiet hours (*Account, Notifications*)
 - **An AI assistant at the controls** (MCP at `/mcp`): Claude Desktop, Claude Code and others install, update, back up and run your apps with an
@@ -499,6 +499,7 @@ before you install it, and a preview cannot be installed yet. Your own apps in `
 | [MatDrive](https://github.com/Real-TTX/MatDrive) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatFile](https://github.com/Real-TTX/MatFile) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatGame](https://github.com/Real-TTX/MatGame) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
+| [Matgate](https://github.com/Real-TTX/Matgate) | Beta | Tested end to end through MatOS on 2026-12-03 (installed from the store, the launchers Terminal, Remote Desktop and VNC in windows of their own, the one sign-in in the window, the quick actions, a phone, removed with its data). |
 | [MatGit](https://github.com/Real-TTX/MatGit) | Beta | Works with one sign-in; not yet tested end to end through MatOS (git over HTTP through Matcad and over SSH). |
 | [MatMail](https://github.com/Real-TTX/MatMail) | Beta | Not shown in the MatOS window yet. |
 | [MatOffice](https://github.com/Real-TTX/MatOffice) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |

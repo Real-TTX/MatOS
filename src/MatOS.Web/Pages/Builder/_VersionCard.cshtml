@@ -8,10 +8,22 @@
     var isCurrent = version.Number == app.CurrentVersion && version.State == BuildState.Built;
     var isApplied = Model.Installed && version.Number == app.AppliedVersion && version.State == BuildState.Built;
     var checks = BuildCheck.FromJson(version.ChecksJson);
+    var failed = checks.Count(c => c.State == BuildCheck.Failed);
+    var warnings = checks.Count(c => c.State == BuildCheck.Warning);
+    var passed = checks.Count(c => c.State == BuildCheck.Ok);
+    var skipped = checks.Count - failed - warnings - passed;
+    var checksLine = failed > 0 ? $"{failed} of {checks.Count} {(checks.Count == 1 ? "check" : "checks")} failed"
+        : warnings > 0 ? $"{passed} of {checks.Count} checks passed, with {warnings} {(warnings == 1 ? "warning" : "warnings")}"
+        : skipped > 0 ? $"{passed} of {checks.Count} checks passed, {skipped} skipped"
+        : checks.Count == 1 ? "The check passed" : $"All {checks.Count} checks passed";
+    var checksIcon = failed > 0 ? "x-circle" : warnings > 0 ? "alert" : "check-circle";
+    var checksTone = failed > 0 ? "failed" : warnings > 0 ? "warning" : "ok";
 }
-@* One version: what came of it (the AI's summary or why it failed), its checklist, and what can be done with it. *@
+@* One version: a card of the AI's side. Its head (the number, the state, in use, installed, when), what came of it (the AI's summary or why it failed), its
+   checklist folded into one line while all is well, a line of facts and what can be done with it. *@
 <div class="mv-version @(isCurrent ? "is-current" : "")" data-version="@version.Number">
-    <div class="mv-cellgroup">
+    <div class="mv-version__head">
+        <icon name="layers" />
         <strong>Version @version.Number.ToString(inv)</strong>
         <span class="mat-pill @pill">@state</span>
         @if (isCurrent)
@@ -22,7 +34,7 @@
         {
             <span class="mat-pill mat-pill--ok">Installed</span>
         }
-        <span class="mat-muted">@Format.Ago(version.UpdateDate)</span>
+        <time class="mv-version__when" datetime="@Format.Iso(version.UpdateDate)" title="@Format.DateTimeLocal(version.UpdateDate)">@Format.Ago(version.UpdateDate)</time>
     </div>
     @if (Model.Prompt)
     {
@@ -38,15 +50,18 @@
     }
     @if (checks.Count > 0)
     {
-        <ul class="mv-checks" aria-label="What was checked of version @version.Number.ToString(inv)">
-            @foreach (var check in checks)
-            {
-                <li class="mv-checks__item mv-checks__item--@check.State">
-                    <icon name="@(check.State switch { BuildCheck.Ok => "check-circle", BuildCheck.Failed => "x-circle", BuildCheck.Warning => "alert", _ => "circle" })" />
-                    <span><strong>@check.Name</strong><span class="mat-sr-only">: @BuildCheck.Word(check.State)</span>@(check.Detail is { Length: > 0 } d ? " · " + d : "")</span>
-                </li>
-            }
-        </ul>
+        <details class="mat-collapse mv-checks-fold mv-checks-fold--@checksTone" open="@(failed > 0 || warnings > 0)">
+            <summary><icon name="@checksIcon" /><span>@checksLine</span><span class="mat-accordion__chev" aria-hidden="true"><icon name="chevron-down" /></span></summary>
+            <ul class="mv-checks" aria-label="What was checked of version @version.Number.ToString(inv)">
+                @foreach (var check in checks)
+                {
+                    <li class="mv-checks__item mv-checks__item--@check.State">
+                        <icon name="@(check.State switch { BuildCheck.Ok => "check-circle", BuildCheck.Failed => "x-circle", BuildCheck.Warning => "alert", _ => "circle" })" />
+                        <span><strong>@check.Name</strong><span class="mat-sr-only">: @BuildCheck.Word(check.State)</span>@(check.Detail is { Length: > 0 } d ? " · " + d : "")</span>
+                    </li>
+                }
+            </ul>
+        </details>
     }
     @{
         var facts = new List<string>();
@@ -58,7 +73,7 @@
     {
         <p class="mat-muted mat-small mv-version__facts">@string.Join(" · ", facts)</p>
     }
-    <div class="mat-btn-row mat-btn-row--plain">
+    <div class="mat-btn-row mat-btn-row--plain mv-version__actions">
         @if (version.State == BuildState.Built)
         {
             <a class="mat-btn mat-btn--secondary mat-btn--sm" href="/Builder/Version?id=@app.Id&amp;n=@version.Number"><icon name="code" /><span>Changes</span></a>

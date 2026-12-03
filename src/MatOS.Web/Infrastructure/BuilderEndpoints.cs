@@ -11,6 +11,9 @@ namespace MatOS.Web.Infrastructure;
 /// nothing but its own inline styles, sandboxed, never sniffed. Every person signed in may see it (an installed app's icon is on their home screen).</item>
 /// <item><c>GET /api/builder/{id}/live</c>: what the AI does for an app now (the step, its words, the summary and the files it writes), for the live view of the
 /// conversation (js/builder.js). Administrators only.</item>
+/// <item><c>GET /api/builder/{id}/models</c>: the model the app is written with (<c>current</c>, null for the model of the binding) and the models MatAi lists
+/// (<c>models</c>), for the chip of the composer (js/builder.js). It asks MatAi, so the page asks for it after it has loaded, never while it is drawn.
+/// Administrators only.</item>
 /// <item><c>GET /builder/source/{id}/{number}</c>: the source of a version as the zip kept in the app's volume. Administrators only.</item>
 /// </list>
 /// </summary>
@@ -61,6 +64,13 @@ public static class BuilderEndpoints
 
             var app = await builder.GetAsync(id, ct);
             return app is null ? Results.NotFound() : Results.Json(new { active = false, waiting = BuilderService.Busy(app) });
+        }).RequireAuthorization("AdminOnly");
+
+        app.MapGet("/api/builder/{id:long}/models", async (long id, BuilderService builder, BuilderAi ai, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var app = await builder.GetAsync(id, ct);
+            return app is null ? Results.NotFound() : Results.Json(new { current = app.Model, models = await ai.ModelsAsync(ct) });
         }).RequireAuthorization("AdminOnly");
 
         app.MapGet("/builder/source/{id:long}/{number:int}", async (long id, int number, BuilderService builder, CancellationToken ct) =>

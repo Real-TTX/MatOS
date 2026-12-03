@@ -1,5 +1,6 @@
 @page
 @model MatOS.Web.Pages.People.IndexModel
+@using MatOS.Web.Pages.People
 @{
     ViewData["Title"] = "People";
     ViewData["PageSub"] = "Who may use which app, with which role, rights and quotas.";
@@ -11,7 +12,7 @@
 
 @if (!Model.Available)
 {
-    <div class="mat-empty">
+    <div class="mat-empty mat-empty--framed">
         <span class="mat-empty__icon"><icon name="users" /></span>
         <div class="mat-empty__title">People need MatIdentity</div>
         <p>MatIdentity keeps the people of all apps: one sign-in, and here who may use which app with which rights. Without it every app keeps its own users.</p>
@@ -26,15 +27,24 @@ else
 
         @if (Model.Problem is not null)
         {
-            <div class="mat-alert mat-alert--error" role="alert"><icon name="alert" /><div class="mat-alert__body">MatIdentity could not be read: @Model.Problem</div></div>
+            <div class="mat-alert mat-alert--danger" role="alert"><icon name="alert" /><div class="mat-alert__body">MatIdentity could not be read: @Model.Problem</div></div>
+        }
+        else if (list.Toolbar.Total == 0)
+        {
+            <div class="mat-empty mat-empty--first">
+                <span class="mat-empty__icon"><icon name="users" /></span>
+                <div class="mat-empty__title">No people yet</div>
+                <p>Add the people who use the apps; MatIdentity sends each an invitation.</p>
+                <a class="mat-btn mat-btn--primary" href="/People/Edit"><icon name="plus" /><span>New person</span></a>
+            </div>
         }
         else if (list.Items.Count == 0)
         {
             <div class="mat-empty">
                 <span class="mat-empty__icon"><icon name="users" /></span>
-                <div class="mat-empty__title">@(list.Toolbar.Total == 0 ? "No people yet" : "Nothing matches")</div>
-                <p>@(list.Toolbar.Total == 0 ? "Add the people who use the apps; MatIdentity sends each an invitation." : "No person matches. Change the search or the filter.")</p>
-                <a class="mat-btn @(list.Toolbar.Total == 0 ? "mat-btn--primary" : "mat-btn--secondary")" href="@(list.Toolbar.Total == 0 ? "/People/Edit" : "/People")"><icon name="@(list.Toolbar.Total == 0 ? "plus" : "x")" /><span>@(list.Toolbar.Total == 0 ? "New person" : "Reset the tools")</span></a>
+                <div class="mat-empty__title">Nothing matches</div>
+                <p>No person matches. Change the search or the filter.</p>
+                <a class="mat-btn mat-btn--secondary" href="/People"><icon name="x" /><span>Reset the tools</span></a>
             </div>
         }
         else
@@ -43,29 +53,77 @@ else
                 <table class="mat-table">
                     <caption class="mat-sr-only">People</caption>
                     <thead>
-                        <tr><th scope="col">Name</th><th scope="col" class="mat-hide-sm">User name</th><th scope="col" class="mat-hide-sm">Groups</th><th scope="col">Apps</th><th scope="col">Status</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr>
+                        <tr><th scope="col">Name</th><th scope="col">Groups</th><th scope="col">Apps</th><th scope="col" class="mat-hide-sm">Role</th><th scope="col">Status</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr>
                     </thead>
                     <tbody>
                         @foreach (var p in list.Items)
                         {
-                            <tr>
-                                <td data-label="Name"><div class="mat-table__name"><a href="/People/Edit?id=@Uri.EscapeDataString(p.Subject)">@p.DisplayName</a></div>@if (p.Email is not null) { <div class="mat-muted">@p.Email</div> }</td>
-                                <td data-label="User name" class="mat-hide-sm mat-muted">@p.UserName</td>
-                                <td data-label="Groups" class="mat-hide-sm">@(p.Groups.Count == 0 ? "–" : string.Join(", ", p.Groups.Select(g => g.Name)))</td>
-                                <td data-label="Apps">@(p.Administrator ? "All" : p.Access.Count.ToString())</td>
-                                <td data-label="Status" class="mv-statuscell">
-                                    @if (!p.Active)
+                            var state = PeopleView.StateOf(p);
+                            var own = PeopleView.OwnApps(p, Model.SignInApps).Select(a => Model.AppNames.GetValueOrDefault(a.App, a.App)).Order(StringComparer.OrdinalIgnoreCase).ToList();
+                            <tr data-person="@p.Subject">
+                                <td data-label="Name">
+                                    <div class="mat-table__name">
+                                        <span class="@PeopleView.AvatarClass(p.DisplayName, "sm")" aria-hidden="true">@PeopleView.Initials(p.DisplayName)</span>
+                                        <span><a href="@PeopleView.PersonHref(p.Subject)">@p.DisplayName</a><small>@(p.Email is { Length: > 0 } ? p.Email : "@" + p.UserName)</small></span>
+                                    </div>
+                                </td>
+                                <td data-label="Groups" data-person-groups>
+                                    @if (p.Groups.Count == 0)
                                     {
-                                        <span class="mat-pill">Disabled</span>
-                                    }
-                                    else if (p.Administrator)
-                                    {
-                                        <span class="mat-pill mat-pill--info">Administrator</span>
+                                        <span class="mat-muted">No group</span>
                                     }
                                     else
                                     {
-                                        <span class="mat-pill mat-pill--ok">Active</span>
+                                        @* Each group links to its page; past three the rest is a link to the person's tab Groups that names them (a tooltip alone never reaches a phone). *@
+                                        var groups = p.Groups.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+                                        var rest = groups.Skip(2).Select(x => x.Name).ToList();
+                                        <span class="mat-chips mv-people-chips">
+                                            @foreach (var (gid, gname) in groups.Take(groups.Count > 3 ? 2 : 3))
+                                            {
+                                                <a class="mat-tag mv-taglink" href="@PeopleView.GroupHref(gid)">@gname</a>
+                                            }
+                                            @if (groups.Count > 3)
+                                            {
+                                                <a class="mat-tag mv-taglink" href="@PeopleView.PersonHref(p.Subject, "groups")" data-tip="@string.Join(", ", rest)" data-people-more>+@rest.Count<span class="mat-sr-only"> more groups: @PeopleView.NameList(rest)</span></a>
+                                            }
+                                        </span>
                                     }
+                                </td>
+                                <td data-label="Apps">
+                                    @if (p.Administrator)
+                                    {
+                                        <span class="mat-tag">Every app</span>
+                                    }
+                                    else if (own.Count == 0)
+                                    {
+                                        <span class="mat-muted">–</span>
+                                    }
+                                    else
+                                    {
+                                        var appsTab = PeopleView.PersonHref(p.Subject, "apps");
+                                        var more = own.Skip(2).ToList();
+                                        <span class="mat-chips mv-people-chips">
+                                            @foreach (var n in own.Take(own.Count > 3 ? 2 : 3))
+                                            {
+                                                <span class="mat-tag">@n</span>
+                                            }
+                                            @if (own.Count > 3)
+                                            {
+                                                <a class="mat-tag mv-taglink" href="@appsTab" data-tip="@string.Join(", ", more)" data-people-more>+@more.Count<span class="mat-sr-only"> more apps: @PeopleView.NameList(more)</span></a>
+                                            }
+                                        </span>
+                                    }
+                                </td>
+                                <td data-label="Role" class="mat-hide-sm">@if (p.Administrator) {<span class="@PeopleView.Administrator.Css">@PeopleView.Administrator.Label</span>} else {<span class="mat-muted">Person</span>}</td>
+                                <td data-label="Status" class="mv-statuscell">
+                                    <span class="mv-people-states">
+                                        @* Active is fine: on a phone only its dot, so the name keeps the width (the word stays for a screen reader). *@
+                                        <span class="@state.Css @(p.Active ? "mv-pill-dot" : "")"><span>@state.Label</span></span>
+                                        @if (p.EmailVerified == false && !string.IsNullOrEmpty(p.Email))
+                                        {
+                                            <span class="mat-pill mat-pill--warn">Not confirmed</span>
+                                        }
+                                    </span>
                                 </td>
                                 <td class="mat-table__cell-actions">
                                     <div class="mat-table__actions">
