@@ -1,6 +1,9 @@
 using System.Text.Json;
+
+using MatOS.Core.Catalog;
 using MatOS.Core.Data;
 using MatOS.Core.Entities;
+using MatOS.Core.Logging;
 using MatOS.Core.Notifications;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +17,9 @@ namespace MatOS.Web.Infrastructure;
 /// <c>Authorization: Bearer mon_…</c> (never a cookie);</item>
 /// <item><c>GET /api/notifications</c>: the unread count and the newest of the person (the bell of the home screen); <c>POST /api/notifications/test</c>: a
 /// test the person sends themself (with <c>mail=1</c> a mail through MatSMTP, answered at once);</item>
+/// <item>the person's own changes (the notification center, js/os-notify.js): <c>POST /api/notifications/{id}/read</c> and <c>/{id}/unread</c>, <c>POST /api/notifications/read</c>
+/// (all, or <c>?source=</c> one group), <c>DELETE /api/notifications/{id}</c>, <c>POST /api/notifications/clear</c> (all or <c>?source=</c>; a soft delete that answers
+/// the token <c>undo</c>) and <c>POST /api/notifications/restore</c> <c>{ undo }</c> (within <see cref="NotificationRules.UndoWithin"/>); each answers <see cref="CenterAnswer"/>;</item>
 /// <item><c>GET /api/push/key</c>, <c>POST /api/push/subscribe</c>, <c>POST /api/push/unsubscribe</c>: the browsers of the person for Web Push.</item>
 /// </list>
 /// The person's calls carry the anti-forgery token of the page (header <c>RequestVerificationToken</c>).
@@ -34,6 +40,12 @@ public static class NotificationEndpoints
 
     /// <summary>What an app posts to <c>/api/notify/resolve</c>.</summary>
     public sealed record ResolveBody(string? Key);
+
+    /// <summary>What the Undo of a clear posts to <c>/api/notifications/restore</c>: the token the clear answered.</summary>
+    public sealed record RestoreBody(string? Undo);
+
+    /// <summary>The most notifications one look of the notification center gets.</summary>
+    public const int MaxPanel = 100;
 
     /// <summary>What a browser posts to <c>/api/push/subscribe</c> (the JSON of its <c>PushSubscription</c>).</summary>
     public sealed record SubscribeBody(string? Endpoint, SubscribeKeys? Keys);
@@ -91,7 +103,7 @@ public static class NotificationEndpoints
             return Results.Json(new { resolved = await hub.ResolveAsync(caller.Slug, body.Key.Trim(), ct) });
         }).AllowAnonymous().DisableAntiforgery();
 
-        app.MapGet(ListPath, async (HttpContext http, NotificationHub hub, int? limit, CancellationToken ct) =>
+        app.MapGet(ListPath, async (HttpContext http, NotificationHub hub, MatOSDbContext db, CatalogService catalog, int? limit, string? show, CancellationToken ct) =>
         {
             if (http.User.GetUserId() is not { } userId)
             {
@@ -99,7 +111,10 @@ public static class NotificationEndpoints
             }
 
             var unread = await hub.UnreadCountAsync(userId, ct);
-            var items = (await hub.ListAsync(userId, limit: Math.Clamp(limit ?? 10, 1, 50), ct: ct)).Select(n => new
+            var rows = await hub.ListAsync(userId, unreadOnly: show == "unread", limit: Math.Clamp(limit ?? 10, 1, MaxPanel), ct: ct);
+            // The icon of each source (the notification center groups by it): MatOS's planet, an app's icon of the catalog, else its initials (the page draws them).
+            var icons = await hub.IconsAsync(catalog, rows, ct);
+            var items = rows.Select(n => new
             {
                 id = n.Id,
                 kind = n.Kind,
@@ -108,13 +123,66 @@ public static class NotificationEndpoints
                 text = n.Text,
                 link = n.Link,
                 source = n.SourceName,
+                app = n.Source,
+                icon = icons.GetValueOrDefault(n.Source),
                 count = n.Count,
-                at = n.LastRaisedAt,
+                at = DateTime.SpecifyKind(n.LastRaisedAt, DateTimeKind.Utc),
                 read = n.ReadAt is not null,
                 resolved = n.ResolvedAt is not null,
             });
             return Results.Json(new { unread, items });
         }).RequireAuthorization();
+
+        // The notification center of the home screen (js/os-notify.js): read, unread, clear and the undo of a clear. Each answers the unread count, so the bell
+        // follows at once. A clear is a soft delete and answers the token that undoes it (the toast's Undo posts it to /restore).
+        app.MapPost(ListPath + "/{id:long}/read", (HttpContext http, IAntiforgery antiforgery, NotificationHub hub, ILogger<NotificationHub> log, long id, CancellationToken ct)
+            => ActAsync(http, antiforgery, hub, ct, async userId =>
+            {
+                var changed = await hub.MarkReadAsync(userId, id, ct);
+                log.LogDebug("Notification {Id} marked as read ({Changed})", id, changed);
+                return (changed, null);
+            })).RequireAuthorization();
+
+        app.MapPost(ListPath + "/{id:long}/unread", (HttpContext http, IAntiforgery antiforgery, NotificationHub hub, ILogger<NotificationHub> log, long id, CancellationToken ct)
+            => ActAsync(http, antiforgery, hub, ct, async userId =>
+            {
+                var changed = await hub.MarkUnreadAsync(userId, id, ct) ? 1 : 0;
+                log.LogDebug("Notification {Id} marked as unread ({Changed})", id, changed);
+                return (changed, null);
+            })).RequireAuthorization();
+
+        app.MapPost(ListPath + "/read", (HttpContext http, IAntiforgery antiforgery, NotificationHub hub, ILogger<NotificationHub> log, string? source, CancellationToken ct)
+            => ActAsync(http, antiforgery, hub, ct, async userId =>
+            {
+                var group = NotificationRules.GroupOf(source);
+                var changed = await hub.MarkReadAsync(userId, null, ct, group);
+                log.LogInformation("{Changed} notifications marked as read ({Source})", changed, group ?? "all");
+                return (changed, null);
+            })).RequireAuthorization();
+
+        app.MapDelete(ListPath + "/{id:long}", (HttpContext http, IAntiforgery antiforgery, NotificationHub hub, ILogger<NotificationHub> log, long id, CancellationToken ct)
+            => ActAsync(http, antiforgery, hub, ct, async userId =>
+            {
+                var cleared = await hub.ClearAsync(userId, id, ct);
+                log.LogDebug("Notification {Id} cleared ({Changed})", id, cleared.Count);
+                return (cleared.Count, cleared.Undo);
+            })).RequireAuthorization();
+
+        app.MapPost(ListPath + "/clear", (HttpContext http, IAntiforgery antiforgery, NotificationHub hub, ILogger<NotificationHub> log, string? source, CancellationToken ct)
+            => ActAsync(http, antiforgery, hub, ct, async userId =>
+            {
+                var group = NotificationRules.GroupOf(source);
+                var cleared = await hub.ClearAsync(userId, null, ct, group);
+                log.LogInformation("{Changed} notifications cleared ({Source})", cleared.Count, group ?? "all");
+                if (cleared.Count > 0)
+                {
+                    http.Audit("notifications.clear", group ?? "all", $"{cleared.Count} cleared", AuditOutcome.Succeeded);
+                }
+
+                return (cleared.Count, cleared.Undo);
+            })).RequireAuthorization();
+
+        app.MapPost(ListPath + "/restore", RestoreAsync).RequireAuthorization();
 
         app.MapPost(ListPath + "/test", async (HttpContext http, IAntiforgery antiforgery, NotificationHub hub, MatOSDbContext db, MatOSMail mail,
             MatOS.Core.Configuration.SystemConfigService config, CancellationToken ct) =>
@@ -211,6 +279,37 @@ public static class NotificationEndpoints
             await db.SaveChangesAsync(ct);
             return Results.Json(new { removed = rows.Count });
         }).RequireAuthorization();
+    }
+
+    /// <summary>
+    /// <c>POST /api/notifications/restore</c> <c>{ undo }</c>: the undo of a clear. The body is read once, before the change: the change is tried again while
+    /// SQLite is busy (<see cref="ActAsync"/>), and the body of a request can be read only once.
+    /// </summary>
+    public static async Task<IResult> RestoreAsync(HttpContext http, IAntiforgery antiforgery, NotificationHub hub, ILogger<NotificationHub> log, CancellationToken ct)
+    {
+        var body = await ReadAsync<RestoreBody>(http, ct);
+        return await ActAsync(http, antiforgery, hub, ct, async userId =>
+        {
+            var changed = await hub.RestoreAsync(userId, body?.Undo, ct);
+            log.LogInformation("{Changed} cleared notifications brought back", changed);
+            return (changed, null);
+        });
+    }
+    /// <summary>
+    /// A change of the person's own notifications: the anti-forgery token checked, the change made (again from the start while SQLite is busy with another
+    /// write, <see cref="DbBusy"/>), and the answer <see cref="CenterAnswer"/> with the unread count after it.
+    /// </summary>
+    private static async Task<IResult> ActAsync(HttpContext http, IAntiforgery antiforgery, NotificationHub hub, CancellationToken ct, Func<long, Task<(int Changed, string? Undo)>> change)
+    {
+        if (!await ValidAsync(http, antiforgery) || http.User.GetUserId() is not { } userId)
+        {
+            return Results.BadRequest();
+        }
+
+        var db = http.RequestServices.GetRequiredService<MatOSDbContext>();
+        var log = http.RequestServices.GetRequiredService<ILogger<NotificationHub>>();
+        var (changed, undo) = await DbBusy.RetryAsync(db, () => change(userId), log, ct);
+        return Results.Json(new CenterAnswer(changed, await hub.UnreadCountAsync(userId, ct), undo), Json);
     }
 
     /// <summary>Push is offered only to a MatOS on https (its own domain or the free address): a browser subscribes nowhere else, and MatOS needs no service for it.</summary>

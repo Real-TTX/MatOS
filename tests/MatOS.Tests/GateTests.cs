@@ -1,6 +1,7 @@
 using MatOS.Core.Data;
 using MatOS.Core.Entities;
 using MatOS.Core.Jobs;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,16 +13,17 @@ internal sealed class TestDatabase : IAsyncDisposable
 {
     private readonly string _file = Path.Combine(Path.GetTempPath(), "matos-jobs-" + Guid.NewGuid().ToString("N") + ".db");
 
-    private TestDatabase()
+    private TestDatabase(IInterceptor[] interceptors)
     {
-        Db = new MatOSDbContext(new DbContextOptionsBuilder<MatOSDbContext>().UseSqlite("Data Source=" + _file).Options, new SystemCurrentUserAccessor());
+        Db = new MatOSDbContext(new DbContextOptionsBuilder<MatOSDbContext>().UseSqlite("Data Source=" + _file).AddInterceptors(interceptors).Options, new SystemCurrentUserAccessor());
     }
 
     public MatOSDbContext Db { get; }
 
-    public static async Task<TestDatabase> CreateAsync()
+    /// <summary>A migrated database of its own; <paramref name="interceptors"/> see every save (a test makes one fail as SQLite would).</summary>
+    public static async Task<TestDatabase> CreateAsync(params IInterceptor[] interceptors)
     {
-        var database = new TestDatabase();
+        var database = new TestDatabase(interceptors);
         await database.Db.Database.MigrateAsync();
         return database;
     }

@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MatOS.Core\MatOS.Core.csproj" />
+    <!-- the endpoints themselves, called with a DefaultHttpContext (NotificationEndpointTests) -->
+    <ProjectReference Include="..\..\src\MatOS.Web\MatOS.Web.csproj" />
   </ItemGroup>
 
 </Project>
