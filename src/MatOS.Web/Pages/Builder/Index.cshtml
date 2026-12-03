@@ -45,37 +45,37 @@ else if (Model.AiProvider is null)
     }
     else
     {
-        <div class="mat-table-wrap">
-            <table class="mat-table">
-                <caption class="mat-sr-only">Built apps</caption>
-                <thead>
-                    <tr><th scope="col">App</th><th scope="col">State</th><th scope="col" class="mat-hide-sm">Version</th><th scope="col" class="mat-hide-sm">Changed</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr>
-                </thead>
-                <tbody>
-                    @foreach (var app in list.Items)
-                    {
-                        var installed = app.InstalledAppId is { } iid && Model.Installed.Contains(iid);
-                        var (state, pill) = MatOS.Web.Pages.Builder.IndexModel.StateOf(app, installed);
-                        <tr>
-                            <td data-label="App">
-                                <div class="mv-cellgroup">
-                                    <app-icon name="@app.Name" icon="@(app.IconSvg is null ? null : MatOS.Core.Builder.BuiltEntry.IconUrl(app.Slug, app.CurrentVersion))" size="sm" />
-                                    <div class="mv-builder-row"><div class="mat-table__name"><a href="/Builder/App?id=@app.Id">@app.Name</a></div><div class="mat-small mat-muted mv-builder-last">@MatOS.Web.Pages.Builder.IndexModel.LastLine(app)</div></div>
-                                </div>
-                            </td>
-                            <td data-label="State" class="mv-statuscell"><span class="mat-pill @pill">@state</span></td>
-                            <td data-label="Version" class="mat-hide-sm mat-mono">@(app.CurrentVersion > 0 ? app.CurrentVersion.ToString(System.Globalization.CultureInfo.InvariantCulture) : "–")</td>
-                            <td data-label="Changed" class="mat-hide-sm mat-muted mat-nowrap">@Format.Ago(app.UpdateDate)</td>
-                            <td class="mat-table__cell-actions">
-                                <div class="mat-table__actions">
-                                    <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Builder/App?id=@app.Id" aria-label="Open @app.Name in the builder" data-tip="Open in the builder"><icon name="chevron-right" /></a>
-                                </div>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+        <ul class="mat-gallery mv-bapps" aria-label="Built apps">
+            @foreach (var app in list.Items)
+            {
+                var installed = app.InstalledAppId is { } iid && Model.Installed.Contains(iid);
+                var (state, pill) = MatOS.Web.Pages.Builder.IndexModel.StateOf(app, installed);
+                var busy = MatOS.Core.Builder.BuilderService.Busy(app);
+                <li>
+                    <a class="mv-bapp" href="/Builder/App?id=@app.Id" data-builder-app="@app.Id">
+                        <span class="mv-bapp__top">
+                            <app-icon name="@app.Name" icon="@(app.IconSvg is null ? null : MatOS.Core.Builder.BuiltEntry.IconUrl(app.Slug, app.CurrentVersion))" size="lg" />
+                            <span class="mv-bapp__title">
+                                <span class="mv-bapp__name">@app.Name</span>
+                                <span class="mv-bapp__state">
+                                    <span class="mat-pill @pill">@state</span>
+                                    @if (busy)
+                                    {
+                                        <span class="mat-spinner mat-spinner--sm" aria-hidden="true"></span>
+                                    }
+                                </span>
+                            </span>
+                        </span>
+                        <span class="mv-bapp__last">@MatOS.Web.Pages.Builder.IndexModel.LastLine(app)</span>
+                        <span class="mv-bapp__foot">
+                            <span>@(app.CurrentVersion > 0 ? $"Version {app.CurrentVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : "Not built yet")</span>
+                            <span aria-hidden="true">·</span>
+                            <time datetime="@Format.Iso(app.UpdateDate)" title="@Format.DateTimeLocal(app.UpdateDate)">@Format.Ago(app.UpdateDate)</time>
+                        </span>
+                    </a>
+                </li>
+            }
+        </ul>
     }
 
     <partial name="_Pager" model="list.Pager" />

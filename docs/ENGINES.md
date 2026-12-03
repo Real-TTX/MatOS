@@ -314,9 +314,20 @@ the person in; `brand` (MatOS's own client id, the brand it set) shows them in M
 
 **A confirmed address** (MatIdentity branch `claude/confirm-email`, Real-TTX/MatIdentity#1, 2026-12-01, not merged yet). SCIM shows whether a person proved their address (the claim
 `email_verified`) as `emails[].verified`; MatOS reads it (`IdentityPerson.EmailVerified`, null when MatIdentity does not say). The action `POST /api/v1/people/{subject}/actions/confirmEmail`
-lets an administrator vouch for it (409 without an address; 404 "There is no action" from an older MatIdentity). People (Edit) offers it while the address is not confirmed,
+lets an administrator vouch for it (409 without an address; 404 "There is no action" from an older MatIdentity). People (the page of a person: its menu and the note under
+its head) offers it while the address is not confirmed,
 and the hand-over of the owner (`OwnerHandover`) runs it once for the person it created: the owner gave the address at the first start and never gets a link to confirm it,
 and a strict app (Vaultwarden) lets in only a confirmed address. A person invited from People confirms it with the link of the invitation (it sets the password).
+
+**What the People area reads and writes through SCIM** (`MatIdentityPeople`; docs/ARCHITECTURE.md "People"). A person (`/scim/v2/Users`): `userName`, `displayName`, `active`,
+`emails[]` (with `verified`), `groups[]` (`{ value: id, display: name, type: "direct" }`: the groups of a person need no further call), `meta.created` and `meta.lastModified`
+(`IdentityPerson.Created`, `Changed`; null when missing), and the extension `urn:mat:scim:schemas:extension:access:1.0:User` (`administrator`, `grants`, `access[]` with `via`:
+`person`, `group:<name>`, `everyone`, `administrator`). A group (`/scim/v2/Groups`): `displayName`, `members[]` (`{ value: subject, display: name }`: `IdentityGroup.MemberNames`),
+`meta.created` and the extension `...:Group` with its `grants`. The writes are PATCHes of one thing each, with `X-Mat-Actor`: `replace active` (Deactivate, Activate:
+`SetActiveAsync`), `replace displayName` of a group (`RenameGroupAsync`), `add members` with the people to add (`AddMembersAsync`) and `remove members[value eq "<subject>"]`
+(`RemoveMemberAsync`); a PATCH that answers without a body is followed by a GET of the group. Not yet there (it needs a change of MatIdentity, on the owner's go): a read-only
+`signIn` object in the access extension of a person (`lastSignIn`, `locked`, `invited`, `secondStep`), so the menu of a person can offer Unlock, the invitation and the reset
+of the second step only where they mean something; until then it offers them always.
 
 ## MatSMTP (`ghcr.io/real-ttx/matsmtp`)
 

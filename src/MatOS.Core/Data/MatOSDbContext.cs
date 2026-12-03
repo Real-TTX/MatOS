@@ -35,6 +35,13 @@ public class MatOSDbContext : DbContext
     public DbSet<BuiltMessage> BuiltMessages => Set<BuiltMessage>();
     public DbSet<AppSource> AppSources => Set<AppSource>();
 
+    /// <summary>Every connection waits a while for another one that holds the database, instead of failing at once (<see cref="SqliteBusyTimeout"/>).</summary>
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        base.OnConfiguring(optionsBuilder);
+        optionsBuilder.AddInterceptors(SqliteBusyTimeout.Instance);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

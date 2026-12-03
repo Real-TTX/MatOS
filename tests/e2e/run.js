@@ -88,6 +88,8 @@ const pages = [
   '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Store', '/Settings/Source', '/Settings/Updates', '/Settings/System', '/Settings/Logs', '/Settings/Logs?view=audit', '/Settings/Logs?view=settings', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
   '/Notifications', '/Builder', '/Builder/New',
   '/Start',
+  // People (docs/ARCHITECTURE.md "People"): the lists and the two forms; a person and a group need an id and are looked at in people()
+  '/People', '/People/Groups', '/People/Edit', '/People/GroupEdit',
 ];
 
 (async () => {
@@ -148,8 +150,11 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage'].includes(process.env.MATOS_E2E_ONLY)) {
-    if (process.env.MATOS_E2E_ONLY === 'apppage') {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage', 'people'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'people') {
+      console.log('People');
+      await people(page, signedIn, modes);
+    } else if (process.env.MATOS_E2E_ONLY === 'apppage') {
       console.log('The page of an app');
       await appPage(signedIn, modes);
     } else if (process.env.MATOS_E2E_ONLY === 'logs') {
@@ -960,6 +965,11 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   });
   await phone.ctx.close();
 
+  // People (docs/ARCHITECTURE.md "People"): a person's page with its tabs, joining and leaving a group through the picker, the groups in the list (also on a phone)
+  // and in the head, a group's members; MatOS's accounts delete on their form. A throwaway person and group are removed again.
+  console.log('People');
+  await people(page, signedIn, modes);
+
   // A person who signs in through the single sign-on (docs/ARCHITECTURE.md "The second step"): the tab Security links MatIdentity's page of the second step (in MatOS's
   // look, ?brand=), the tab Password its sign-in password and no form for a password MatOS does not have. A throwaway person of MatIdentity (People) is given MatOS,
   // signs in through it, and is removed again with their account of MatOS. Without MatIdentity connected there is nobody to sign in that way.
@@ -1039,13 +1049,16 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
       await p.fill('#Input_DisplayName', 'E2E single sign-on');
       await p.fill('#Input_UserName', name);
       await p.fill('#Input_Email', name + '@example.com');
+      // the password fields wait behind the choice of a starting password
+      await p.check('#password-start');
       await p.fill('#Input_Password', password);
       await p.fill('#Input_ConfirmPassword', password);
-      await Promise.all([p.waitForURL(/\/People\/Edit\?id=/), p.click('form.mat-form button[type=submit]:not([formnovalidate])')]);
+      // a new person lands on their page, on the tab Apps
+      await Promise.all([p.waitForURL(/\/People\/Person\?id=.*tab=apps/), p.click('form.mat-form button[type=submit]:not([formnovalidate])')]);
       subject = new URL(p.url()).searchParams.get('id');
       const give = p.locator('table.mat-table tbody tr', { hasText: 'MatOS' }).locator('a[href*="/People/Access"]').first();
       await Promise.all([p.waitForURL(/\/People\/Access/), give.click()]);
-      await p.check('input[name="Given"]');
+      await giveOn(p);
       await Promise.all([p.waitForURL(u => u.pathname !== '/People/Access'), p.click('form.mat-form button[type=submit]')]);
     });
 
@@ -1126,9 +1139,15 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
       });
       const row = p.locator('table.mat-table tbody tr', { hasText: name });
       if (await row.count() > 0) {
-        await row.first().locator('button[aria-label^="Delete"]').click();
-        // the page is already /Users: wait for the delete itself, else the next goto aborts its POST and the account stays
-        await Promise.all([p.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/Users'), p.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+        // the account signs in through MatIdentity and names its person; Delete is on its form, not in the row (LIST-08)
+        expectEqual(await row.first().locator('[data-signs-in] a[href*="/People/Person?id="]').count(), subject ? 1 : 0, 'the row links the person');
+        expectEqual(await row.first().locator('button[aria-label^="Delete"]').count(), 0, 'no Delete in the row');
+        await Promise.all([p.waitForURL(/\/Users\/Edit\?id=/), row.first().locator('a[href*="/Users/Edit"]').first().click()]);
+        expectEqual(await p.locator('[data-account-signin] a[href*="/People/Person?id="]').count(), subject ? 1 : 0, 'the form names the person');
+        await p.click('button[formaction*="handler=Delete"]');
+        // wait for the delete itself, else the next goto aborts its POST and the account stays
+        await Promise.all([p.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/Users/Edit'), p.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+        await p.waitForURL(u => u.pathname === '/Users');
         await p.waitForLoadState('networkidle');
         await p.goto(BASE + '/Users?q=' + encodeURIComponent(name));
       }
@@ -1241,7 +1260,9 @@ async function vaultwarden(browser, page) {
     await page.fill('#Input_DisplayName', 'E2E Vaultwarden');
     await page.fill('#Input_UserName', name);
     await page.fill('#Input_Email', email);
-    await Promise.all([page.waitForURL(/\/People\/Edit\?id=/), page.click('form.mat-form button[type=submit]:not([formnovalidate])')]);
+    // the invitation is the default choice of a new person
+    expectTrue(await page.isChecked('#password-invite'), 'an invitation is the default');
+    await Promise.all([page.waitForURL(/\/People\/Person\?id=/), page.click('form.mat-form button[type=submit]:not([formnovalidate])')]);
     subject = new URL(page.url()).searchParams.get('id');
     const smtp = containerOf('matsmtp');
     let link = null;
@@ -1260,11 +1281,12 @@ async function vaultwarden(browser, page) {
     await invited.locator('input[type=password]').nth(1).fill(password);
     await Promise.all([invited.waitForURL(/passwordSet/), invited.locator('button[type=submit]').first().click()]);
     await ctx.close();
-    await page.goto(BASE + '/People/Edit?id=' + encodeURIComponent(subject));
+    await page.goto(BASE + '/People/Person?id=' + encodeURIComponent(subject));
     expectEqual(await page.locator('[data-email-unconfirmed]').count(), 0, 'the address counts as confirmed now');
+    await page.goto(BASE + '/People/Person?id=' + encodeURIComponent(subject) + '&tab=apps');
     const give = page.locator('table.mat-table tbody tr', { hasText: 'Vaultwarden' }).locator('a[href*="/People/Access"]').first();
     await Promise.all([page.waitForURL(/\/People\/Access/), give.click()]);
-    await page.check('input[name="Given"]');
+    await giveOn(page);
     await Promise.all([page.waitForURL(u => u.pathname !== '/People/Access'), page.click('form.mat-form button[type=submit]')]);
   });
 
@@ -5141,7 +5163,9 @@ async function builder(page, signedIn, modes) {
       expectTrue(text.includes('as planned, with your answers'), 'the plan and the answers went to the AI: ' + text);
       expectTrue(text.includes('fixed by the AI 2×'), 'it says the AI fixed it twice');
       expectTrue(await version.locator('.mv-checks__item--ok').count() >= 5, 'the checklist: the source, the image, the start, the health path, the start page, the icon');
-      expectTrue((await version.locator('.mv-checks').innerText()).includes('It answers /healthz'), 'the health path was asked');
+      expectTrue((await version.locator('.mv-checks').textContent()).includes('It answers /healthz'), 'the health path was asked');
+      expectTrue((await version.locator('.mv-checks-fold > summary').innerText()).includes('checks passed'), 'the checklist is one line while all is well');
+      expectEqual(await version.locator('details.mv-checks-fold[open]').count(), 0, 'and folded');
       const planText = await page.locator('.mv-chat__item--ai').first().innerText();
       expectTrue(planText.includes('Built as version 1'), 'the plan says what it became');
       expectTrue(planText.includes('How should the page greet? → With a big heading'), 'and shows the answer given: ' + planText);
@@ -5157,14 +5181,67 @@ async function builder(page, signedIn, modes) {
 
     await check('builder: a question is answered live with a suggestion; nothing is built', async () => {
       await page.goto(appUrl);
+      await page.click('[data-builder-ask]');
       await page.fill('#Prompt', 'Where is the text of the page?');
-      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.click('[data-builder-ask]')]);
+      // Enter sends (Shift+Enter is a new line), with the mode chosen in the composer.
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.press('#Prompt', 'Enter')]);
       await page.waitForSelector('[data-builder-suggestion]', { timeout: 120000 });
       const reply = page.locator('.mv-chat__item--ai').last();
       expectTrue((await reply.innerText()).includes('site/index.html'), 'the answer');
       expectEqual(await reply.locator('.mv-reply code').count(), 1, 'code in backticks is code');
       expectEqual(await page.locator('[data-version-item]').count(), 1, 'no version was built');
     });
+
+    for (const [mode, options] of [['desktop', { viewport: { width: 1280, height: 800 } }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
+      await check(`builder: the conversation (${mode}) opens at the newest turn, the composer is in view without scrolling, Jump to latest, Shift+Enter`, async () => {
+        const { ctx, page: p } = await signedIn(options);
+        try {
+          await p.goto(appUrl, { waitUntil: 'networkidle' });
+          const size = p.viewportSize();
+          const box = await p.locator('#composer').boundingBox();
+          expectTrue(!!box && box.y >= 0 && box.y + box.height <= size.height + 1, `the composer is in view: ${JSON.stringify(box)} in ${size.height}px`);
+          const at = await p.evaluate(() => {
+            const sc = document.querySelector('[data-builder-scroll]');
+            const main = document.querySelector('.mat-main');
+            // tall as builder.js counts it: Jump to latest shows only 48px or more above the newest turn
+            return { gap: sc.scrollHeight - sc.scrollTop - sc.clientHeight, tall: sc.scrollHeight - sc.clientHeight >= 56, main: main.scrollHeight - main.clientHeight };
+          });
+          expectTrue(at.gap < 2, 'the conversation opens at the newest turn: ' + at.gap + 'px below');
+          expectTrue(at.main <= 1, 'the page itself does not scroll: ' + at.main + 'px');
+          if (!at.tall) {
+            console.log(`  note  builder (${mode}): the conversation fits, Jump to latest is not tried here`);
+          } else {
+            await p.evaluate(() => { const sc = document.querySelector('[data-builder-scroll]'); sc.scrollTop = 0; sc.dispatchEvent(new Event('scroll')); });
+            await p.locator('[data-builder-jump]').waitFor({ state: 'visible', timeout: 5000 });
+            await p.click('[data-builder-jump]');
+            await p.waitForFunction(() => { const sc = document.querySelector('[data-builder-scroll]'); return sc.scrollHeight - sc.scrollTop - sc.clientHeight < 2; }, null, { timeout: 5000 });
+            await p.locator('[data-builder-jump]').waitFor({ state: 'hidden', timeout: 5000 });
+          }
+          const before = p.url();
+          await p.fill('#Prompt', 'one');
+          await p.press('#Prompt', 'Shift+Enter');
+          await p.keyboard.type('two');
+          expectEqual(await p.inputValue('#Prompt'), 'one\ntwo', 'Shift+Enter makes a new line');
+          expectEqual(p.url(), before, 'and sends nothing');
+          // On a touch screen Enter alone is a new line too (the button sends): only where the browser says the pointer is coarse.
+          if (mode === 'phone' && !(await p.evaluate(() => matchMedia('(pointer: fine)').matches))) {
+            await p.fill('#Prompt', 'three');
+            await p.press('#Prompt', 'Enter');
+            await p.keyboard.type('four');
+            expectEqual(await p.inputValue('#Prompt'), 'three\nfour', 'Enter makes a new line on a touch screen');
+            expectEqual(p.url(), before, 'and sends nothing there');
+          }
+          await p.fill('#Prompt', '');
+          expectEqual(await p.locator('[style]').count(), 0, 'no inline styles');
+          const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          expectTrue(wide <= 1, `the conversation scrolls sideways by ${wide}px`);
+          await p.goto(BASE + '/Builder');
+          expectTrue(await p.locator('a.mv-bapp').count() >= 1, 'the built apps are cards');
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
 
     await check('builder: the review shows the options, the volumes and the checks; it is installed and answers', async () => {
       await page.goto(appUrl);
@@ -5203,10 +5280,32 @@ async function builder(page, signedIn, modes) {
       expectTrue(!(await page.isChecked('#Input_AutoApply')), 'new versions wait');
     });
 
+    await check('builder: the chip of the model becomes a menu of the models of MatAi (Space opens it); a model is chosen and taken back', async () => {
+      await page.goto(appUrl);
+      const chip = page.locator('#composer [data-builder-model]');
+      const label = page.locator('#composer [data-builder-model] .mv-composer__label');
+      expectTrue((await chip.getAttribute('aria-label')).includes(await label.innerText()), 'its name holds the words it shows');
+      await page.waitForSelector('#composer [data-builder-model][data-menu-toggle]', { timeout: 15000 });
+      const menu = page.locator('#builder-models');
+      await chip.focus();
+      await page.keyboard.press('Space');
+      await menu.waitFor({ state: 'visible', timeout: 5000 });
+      expectTrue(await menu.locator('.mat-menu__item', { hasText: 'stub-large' }).count() >= 1, 'the models MatAi lists');
+      await menu.locator('.mat-menu__item', { hasText: 'stub-large' }).first().click();
+      await page.locator('#composer [data-builder-model] .mv-composer__label', { hasText: 'stub-large' }).waitFor({ timeout: 10000 });
+      await page.waitForSelector('#composer [data-builder-model][data-menu-toggle]', { timeout: 15000 });
+      await chip.click();
+      await menu.waitFor({ state: 'visible', timeout: 5000 });
+      expectTrue((await menu.locator('[aria-checked="true"]').innerText()).includes('stub-large'), 'the model chosen is ticked');
+      await menu.locator('.mat-menu__item', { hasText: 'The model of the binding' }).click();
+      await page.locator('#composer [data-builder-model] .mv-composer__label', { hasText: 'MatAi\'s model' }).waitFor({ timeout: 10000 });
+    });
+
     await check('builder: version 3 waits for the person; the entry shows what changes; Apply updates the installed app', async () => {
       await page.goto(appUrl);
+      await page.click('[data-builder-build]');
       await page.fill('#Prompt', 'Make the page say Version three.');
-      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.click('[data-builder-build]')]);
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.click('[data-builder-send]')]);
       const log = await liveJob();
       expectTrue(log.includes('stays on version 2 until you apply version 3'), 'the installed app waits: ' + tail(log));
       expectTrue(answer(slug).includes('Version two'), 'it still answers version 2');
@@ -5247,15 +5346,53 @@ async function builder(page, signedIn, modes) {
 
     await check('builder: a slow answer is stopped', async () => {
       await page.goto(appUrl);
+      await page.click('[data-builder-ask]');
       await page.fill('#Prompt', 'Answer SLOW please.');
-      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.click('[data-builder-ask]')]);
+      await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.click('[data-builder-send]')]);
       await page.waitForFunction(() => { const t = document.querySelector('[data-builder-live] [data-live-text]'); return !!t && !t.hidden && t.textContent.length > 0; }, null, { timeout: 60000 });
-      await page.locator('[data-builder-live] button', { hasText: 'Stop' }).click();
+      // While the AI works the composer stays: Stop instead of Send, and what is written there is kept as a draft.
+      expectEqual(await page.locator('#composer [data-builder-stop]').count(), 1, 'Stop is in the composer');
+      expectEqual(await page.locator('#composer [data-builder-send]').count(), 0, 'nothing is sent while the AI works');
+      expectEqual(await page.locator('[data-builder-live] button', { hasText: 'Stop' }).count(), 0, 'the live card has no Stop of its own');
+      expectTrue(await page.evaluate(() => { const sc = document.querySelector('[data-builder-scroll]'); return sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60; }), 'the conversation follows the words of the AI');
+      await page.fill('#Prompt', 'Kept while the AI works');
+      // Enter while the AI works: the hint lights up (the sign that nothing was sent) and no message goes to the server.
+      const posted = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/Builder/App'), { timeout: 1500 }).then(() => true, () => false);
+      await page.press('#Prompt', 'Enter');
+      await page.waitForSelector('#composer-hint.mv-composer__hint--flash', { timeout: 2000 });
+      expectTrue(!(await posted), 'Enter sends nothing while the AI works');
+      expectTrue(page.url().startsWith(appUrl) && await page.locator('#composer [data-builder-stop]').count() === 1, 'Stop stays in the composer');
+      const draftKey = 'matos.builder.draft.' + appId;
+      await page.waitForFunction(k => (JSON.parse(sessionStorage.getItem(k) || 'null') || {}).text === 'Kept while the AI works', draftKey, { timeout: 5000 });
+      await page.locator('[data-builder-stop]').click();
       await Promise.all([page.waitForURL(u => u.href.startsWith(appUrl)), page.locator('dialog.mat-dialog[open] button[value=ok]').click()]);
       await page.waitForFunction(() => !document.querySelector('[data-builder-live]'), null, { timeout: 30000 });
       await page.goto(appUrl);
       expectTrue((await page.locator('.mv-chat__item--ai').last().innerText()).includes('Stopped by you'), 'the answer says it was stopped');
-      expectEqual(await page.locator('#composer').count(), 1, 'the message box is back');
+      expectEqual(await page.locator('#composer [data-builder-send]').count(), 1, 'Send is back');
+      expectEqual(await page.inputValue('#Prompt'), 'Kept while the AI works', 'the draft was kept for the tab');
+      await page.fill('#Prompt', '');
+      await page.waitForFunction(k => sessionStorage.getItem(k) === null, draftKey, { timeout: 5000 });
+    });
+
+    await check('builder: Fix from its log builds a new version from the log of the installed app, which waits for it', async () => {
+      await page.goto(appUrl);
+      await page.fill('#Prompt', '');
+      await page.click('#composer [data-builder-log]');
+      const what = await Promise.race([
+        page.locator('[data-builder-live] [data-job-log]').waitFor({ state: 'attached', timeout: 60000 }).then(() => 'live'),
+        page.locator('.mat-alert, .mat-toast', { hasText: 'The log of the app is empty' }).first().waitFor({ timeout: 60000 }).then(() => 'empty'),
+      ]);
+      if (what === 'empty') {
+        console.log('  note  builder: the log of the installed app is empty, so Fix from its log refused (as it should)');
+        return;
+      }
+      const log = await liveJob();
+      expectTrue(log.includes('until you apply version 4'), 'version 4 is built and the installed app waits: ' + tail(log));
+      await page.goto(appUrl);
+      expectTrue((await page.locator('[data-chat-key="v4q"]').innerText()).includes('with the log of the installed app'), 'the request says it came from the log');
+      expectTrue((await page.locator('[data-version="4"]').innerText()).includes('Built'), 'version 4 is built');
+      expectTrue(answer(slug).includes('Version three'), 'the installed app still answers version 3');
     });
 
     for (const [mode, options] of modes) {
@@ -5310,7 +5447,8 @@ async function builder(page, signedIn, modes) {
 
     await check('builder: Back up runs a backup of the app with its source', async () => {
       await page.goto(appUrl);
-      await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('button', { hasText: 'Back up' }).click()]);
+      await page.click('[data-menu-toggle="builder-more"]');
+      await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('#builder-more [data-builder-backup]').click()]);
       await jobEnds(page, 6);
       const mounts = execFileSync('docker', ['inspect', container(slug), '--format', '{{range .Mounts}}{{.Name}}:{{.Destination}}:{{.RW}} {{end}}']).toString();
       expectTrue(mounts.includes('-source:/source:false'), 'the source volume is mounted read-only, so the bundle has it: ' + mounts);
@@ -5319,7 +5457,8 @@ async function builder(page, signedIn, modes) {
 
     await check('builder: Remove takes the app, its data, its source and its images', async () => {
       await page.goto(appUrl);
-      await page.locator('button.mat-btn--danger', { hasText: 'Remove' }).click();
+      await page.click('[data-menu-toggle="builder-more"]');
+      await page.locator('#builder-more [data-builder-remove]').click();
       await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
       await jobEnds(page, 6);
       expectTrue(!container(slug), 'the container is gone');
@@ -5499,5 +5638,203 @@ async function sources(page) {
       expectEqual(await page.evaluate(async u => (await fetch(u, { cache: 'no-store' })).status, `/store/source/${id}/catalog/e2e-hello/icon.svg`), 404, 'its files are gone');
     });
     server.close();
+  }
+}
+
+// ---- People (docs/ARCHITECTURE.md "People") ----------------------------------------------------------------------------------------------------------------------
+// The switch "Give <app> to <who>" of the page Access is the toolkit's switch: its box takes no pointer, the label does.
+async function giveOn(page) {
+  if (!(await page.isChecked('#access-given'))) {
+    await page.click('label.mat-switch:has(#access-given)');
+  }
+  expectTrue(await page.isChecked('#access-given'), 'the app is given');
+}
+
+// A person's page (head, tabs, the menu of the account, Deactivate and Activate), joining and leaving a group through the picker of the tab Groups, the group in the
+// head and in the row of the list (also on a phone, where the column Groups stays and each group links to its page), the person's and the group's pages light, dark
+// and on a phone (every tab), a group renamed in its form, a person added on the group's page and taken out there, and MatOS's accounts without Delete in their rows.
+// A throwaway person (with a starting password, no mail) and a throwaway group are removed again. Without MatIdentity there are no people.
+async function people(page, signedIn, modes) {
+  await page.goto(BASE + '/People');
+  if (await page.locator('.mat-list .mat-toolbar').count() === 0) {
+    console.log('  skip  People needs MatIdentity');
+    return;
+  }
+
+  const stamp = Date.now().toString(36);
+  const display = 'E2E People ' + stamp;
+  const userName = 'e2e-people-' + stamp;
+  let groupName = 'E2E group ' + stamp;
+  let subject = null;
+  let groupId = null;
+
+  // The checks of every page (one h1, no sideways scroll, no inline style) on pages that need an id, light, dark and on a phone.
+  async function looks(urls) {
+    for (const [mode, options] of modes) {
+      const { ctx, page: p } = await signedIn(options);
+      try {
+        for (const url of urls) {
+          const response = await p.goto(BASE + url, { waitUntil: 'networkidle' });
+          expectEqual(response.status(), 200, `${mode}: ${url} status`);
+          await p.evaluate(t => document.documentElement.setAttribute('data-theme', t), mode === 'dark' ? 'dark' : 'light');
+          expectEqual(await p.locator('h1').count(), 1, `${mode}: ${url} h1`);
+          const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          expectTrue(wide <= 1, `${mode}: ${url} scrolls sideways by ${wide}px`);
+          expectEqual(await p.locator('[style]').count(), 0, `${mode}: ${url} elements with an inline style`);
+        }
+      } finally {
+        await ctx.close();
+      }
+    }
+  }
+
+  try {
+    await check('People: a new person with a starting password lands on their page, tab Apps', async () => {
+      await page.goto(BASE + '/People/Edit');
+      expectTrue(await page.isChecked('#password-invite'), 'an invitation is the default');
+      expectTrue(!(await page.isVisible('#Input_Password')), 'the password waits behind its choice');
+      await page.fill('#Input_DisplayName', display);
+      await page.fill('#Input_UserName', userName);
+      await page.check('#password-start');
+      await page.fill('#Input_Password', 'Quiet-Harbor-4711');
+      await page.fill('#Input_ConfirmPassword', 'Quiet-Harbor-4711');
+      await Promise.all([page.waitForURL(/\/People\/Person\?id=.*tab=apps/), page.click('form.mat-form button[type=submit]:not([formnovalidate])')]);
+      subject = new URL(page.url()).searchParams.get('id');
+      expectEqual(await page.locator('h1#person-name').innerText(), display, 'the head names the person');
+      expectEqual(await page.locator('[data-person-state]').innerText(), 'Active', 'the state');
+      expectEqual(await page.locator('[data-person-apps]').count(), 1, 'the tab Apps');
+      expectEqual(await page.locator('.mat-tabs .mat-tab').count(), 3, 'Overview, Apps, Groups');
+    });
+
+    await check('People: the menu of a person has the actions on the account, Deactivate and Delete', async () => {
+      await page.goto(BASE + '/People/Person?id=' + encodeURIComponent(subject));
+      await page.click('[data-menu-toggle="person-more"]');
+      const menu = page.locator('#person-more');
+      expectTrue(await menu.isVisible(), 'the menu opens');
+      for (const label of ['Send a link for a new password', 'Sign out everywhere', 'Deactivate']) {
+        expectEqual(await menu.locator('.mat-menu__item', { hasText: label }).count(), 1, label);
+      }
+      expectEqual(await menu.locator('.mat-menu__item--danger[data-person-delete]').count(), 1, 'Delete, apart and red');
+      await page.keyboard.press('Escape');
+      // the overview has the facts, the groups and the apps
+      expectEqual(await page.locator('[data-person-groups-card], [data-person-apps-card]').count(), 2, 'the cards Groups and Apps');
+      expectTrue(/In no group/.test(await page.locator('.mv-apphero__meta [data-person-groups]').innerText()), 'the head says: in no group');
+    });
+
+    await check('Person: Deactivate (asked first) disables the person, Activate brings them back', async () => {
+      await page.goto(BASE + '/People/Person?id=' + encodeURIComponent(subject));
+      await page.click('[data-menu-toggle="person-more"]');
+      await page.locator('#person-more .mat-menu__item', { hasText: 'Deactivate' }).click();
+      await page.locator('dialog.mat-dialog[open] button[value=ok]').click();
+      await page.locator('[data-person-state]', { hasText: 'Disabled' }).waitFor();
+      expectEqual(await page.locator('#person-more .mat-menu__item', { hasText: 'Activate' }).count(), 1, 'the menu offers Activate');
+      await page.click('[data-menu-toggle="person-more"]');
+      await page.locator('#person-more .mat-menu__item', { hasText: /^Activate$/ }).click();
+      await page.locator('[data-person-state]', { hasText: 'Active' }).waitFor();
+      expectEqual(await page.locator('#person-more .mat-menu__item', { hasText: 'Deactivate' }).count(), 1, 'the menu offers Deactivate again');
+    });
+
+    await check('People: a new group is made in its form and lands on its tab Apps', async () => {
+      await page.goto(BASE + '/People/GroupEdit');
+      await page.fill('#Name', groupName);
+      await Promise.all([page.waitForURL(/\/People\/Group\?id=.*tab=apps/), page.click('form.mat-form button[type=submit]:not([formnovalidate])')]);
+      groupId = new URL(page.url()).searchParams.get('id');
+      expectEqual(await page.locator('h1#group-name').innerText(), groupName, 'the head names the group');
+      expectEqual(await page.locator('[data-group-apps]').count(), 1, 'the tab Apps');
+    });
+
+    await check('Groups: a group is renamed in its form and lands on its page', async () => {
+      const renamed = groupName + ' renamed';
+      await page.goto(BASE + '/People/GroupEdit?id=' + encodeURIComponent(groupId));
+      await page.fill('#Name', renamed);
+      await Promise.all([page.waitForURL(/\/People\/Group\?id=/), page.click('form.mat-form button[type=submit]:not([formnovalidate])')]);
+      expectEqual(await page.locator('h1#group-name').innerText(), renamed, 'the head has the new name');
+      groupName = renamed;
+    });
+
+    await check('Person, Groups: the picker adds the person to the group; the head, the list (also on a phone) and the group show it', async () => {
+      await page.goto(BASE + '/People/Person?id=' + encodeURIComponent(subject) + '&tab=groups');
+      await page.click('#join-groups-trigger');
+      await page.locator('.mat-picker__option', { hasText: groupName }).click();
+      await page.keyboard.press('Escape');
+      expectEqual(await page.inputValue('#join-groups'), groupId, 'the picker holds the group');
+      await page.click('[data-person-join] button[type=submit]');
+      const row = page.locator('[data-person-groups-tab] .mat-item', { hasText: groupName });
+      await row.waitFor();
+      expectEqual(await page.locator('.mv-apphero__meta [data-person-groups] a', { hasText: groupName }).count(), 1, 'the head links the group');
+      expectEqual(await row.locator('form.mat-item__aside button[aria-label^="Take"]').count(), 1, 'Remove beside the row, not inside its link');
+
+      const phone = await signedIn({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      try {
+        await phone.page.goto(BASE + '/People?q=' + encodeURIComponent(userName));
+        const chip = phone.page.locator(`tr[data-person="${subject}"] [data-person-groups] a.mat-tag`, { hasText: groupName });
+        expectTrue(await chip.isVisible(), 'the group is a tag in the row on a phone');
+        expectTrue((await chip.getAttribute('href')).includes('/People/Group?id='), 'the tag opens the group');
+        const wide = await phone.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expectTrue(wide <= 1, `the list scrolls sideways by ${wide}px`);
+      } finally {
+        await phone.ctx.close();
+      }
+
+      await page.goto(BASE + '/People?group=' + encodeURIComponent(groupId));
+      expectEqual(await page.locator(`tr[data-person="${subject}"]`).count(), 1, 'the filter Group finds the person');
+      await page.goto(BASE + '/People/Group?id=' + encodeURIComponent(groupId));
+      const member = page.locator(`[data-group-members] .mat-item[data-member="${subject}"]`);
+      expectEqual(await member.count(), 1, 'the person is a member');
+      expectEqual(await member.locator('.mat-item__lead .mat-avatar').count(), 1, 'with an avatar');
+      expectEqual(await member.locator('a[href*="/People/Person?id="]').count(), 1, 'that opens the person');
+    });
+
+    await check('Person and group: every tab light, dark and on a phone (one h1, no sideways scroll, no inline style)', async () => {
+      const person = '/People/Person?id=' + encodeURIComponent(subject);
+      const group = '/People/Group?id=' + encodeURIComponent(groupId);
+      await looks([person, person + '&tab=apps', person + '&tab=groups', group, group + '&tab=apps']);
+    });
+
+    await check('Person, Groups: the person leaves the group again', async () => {
+      await page.goto(BASE + '/People/Person?id=' + encodeURIComponent(subject) + '&tab=groups');
+      const row = page.locator('[data-person-groups-tab] .mat-item', { hasText: groupName });
+      await row.locator('form.mat-item__aside button').click();
+      await page.locator('dialog.mat-dialog[open] button[value=ok]').click();
+      await row.waitFor({ state: 'detached' });
+      expectTrue(/In no group/.test(await page.locator('.mv-apphero__meta [data-person-groups]').innerText()), 'the head says: in no group');
+    });
+
+    await check('Group: the picker of its page adds the person, the x beside them takes them out again', async () => {
+      await page.goto(BASE + '/People/Group?id=' + encodeURIComponent(groupId));
+      await page.click('#add-people-trigger');
+      await page.locator('.mat-picker__option', { hasText: display }).click();
+      await page.keyboard.press('Escape');
+      expectEqual(await page.inputValue('#add-people'), subject, 'the picker holds the person');
+      await page.click('[data-group-add] button[type=submit]');
+      const member = page.locator(`[data-group-members] .mat-item[data-member="${subject}"]`);
+      await member.waitFor();
+      await member.locator('form.mat-item__aside button').click();
+      await page.locator('dialog.mat-dialog[open] button[value=ok]').click();
+      await member.waitFor({ state: 'detached' });
+      expectTrue(new URL(page.url()).pathname === '/People/Group', 'it stays on the group');
+    });
+
+    await check('MatOS accounts: Delete is on the form of an account, not in its row', async () => {
+      await page.goto(BASE + '/Users');
+      expectEqual(await page.locator('table.mat-table tbody button[aria-label^="Delete"]').count(), 0, 'no Delete in a row');
+      const rows = await page.locator('table.mat-table tbody tr').count();
+      expectTrue(rows >= 1, 'the accounts are listed');
+      expectEqual(await page.locator('table.mat-table tbody tr [data-signs-in]').count(), rows, 'every row says how it signs in');
+    });
+  } finally {
+    await check('People: the throwaway group and person are removed again', async () => {
+      if (groupId) {
+        await page.goto(BASE + '/People/GroupEdit?id=' + encodeURIComponent(groupId));
+        await page.click('button[formaction*="handler=Delete"]');
+        await Promise.all([page.waitForURL(u => u.pathname === '/People/Groups'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      }
+      if (subject) {
+        await page.goto(BASE + '/People/Edit?id=' + encodeURIComponent(subject));
+        await page.click('button[formaction*="handler=Delete"]');
+        await Promise.all([page.waitForURL(u => u.pathname === '/People'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+        expectEqual(await page.locator(`tr[data-person="${subject}"]`).count(), 0, 'the person is gone');
+      }
+    });
   }
 }

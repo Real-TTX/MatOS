@@ -26,6 +26,10 @@ public sealed class UserService
     public Task<User?> GetByUsernameAsync(string username, CancellationToken ct = default)
         => _db.Users.FirstOrDefaultAsync(u => u.Username == username, ct);
 
+    /// <summary>The account of MatOS that signs in as this person of MatIdentity (<see cref="User.ExternalSubject"/>); null when they have none.</summary>
+    public Task<User?> GetByExternalSubjectAsync(string subject, CancellationToken ct = default)
+        => _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.ExternalSubject == subject, ct);
+
     public Task<bool> UsernameExistsAsync(string username, long? excludeId = null, CancellationToken ct = default)
         => _db.Users.AnyAsync(u => u.Username == username && (excludeId == null || u.Id != excludeId), ct);
 

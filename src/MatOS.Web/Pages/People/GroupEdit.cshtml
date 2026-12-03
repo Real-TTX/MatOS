@@ -1,0 +1,63 @@
+@page
+@model MatOS.Web.Pages.People.GroupEditModel
+@using MatOS.Web.Pages.People
+@{
+    var name = Model.Group?.Name;
+    ViewData["Title"] = Model.IsEdit ? "Rename " + name : "New group";
+    ViewData["PageSub"] = Model.IsEdit ? "The members and the apps of the group are on its page." : "A name and the first members; the apps come next.";
+    ViewData["Crumbs"] = Model.IsEdit
+        ? Crumbs.Of(("People", "/People"), ("Groups", "/People/Groups"), (name!, PeopleView.GroupHref(Model.Id!)), ("Rename", null))
+        : Crumbs.Of(("People", "/People"), ("Groups", "/People/Groups"), ("New group", null));
+    ViewData["Width"] = "narrow";
+    var back = Model.IsEdit ? PeopleView.GroupHref(Model.Id!) : "/People/Groups";
+}
+
+@* The form of a group (LIST-01): its page is People/Group. *@
+<form method="post" asp-route-id="@Model.Id" class="mat-form" novalidate>
+    <partial name="_ValidationSummary" />
+
+    <section class="mat-card" aria-labelledby="group-form-title">
+        <div class="mat-card__head"><icon name="layers" /><h2 class="mat-card__title" id="group-form-title">Group</h2></div>
+        <div class="mat-card__body mat-stack">
+            <mat-field label="Name" asp-for="Name" required="true" hint="@(Model.IsEdit ? null : "Family, Guests, a team: who it is for.")">
+                <input asp-for="Name" class="mat-input" required data-msg-required="Please enter a name." />
+            </mat-field>
+
+            @if (!Model.IsEdit)
+            {
+                <div class="mat-field">
+                    @if (Model.People.Count == 0)
+                    {
+                        <span class="mat-label">Members</span>
+                        <p class="mat-hint">There are no people yet: add them later on the page of the group.</p>
+                    }
+                    else
+                    {
+                        <label class="mat-label" for="Members">Members</label>
+                        <div class="mat-picker" data-picker="select" data-multiple data-search data-placeholder="Choose people">
+                            <input class="mat-picker__input" id="Members" name="Members" value="@Model.Members" />
+                            <div class="mat-picker__options" hidden>
+                                @foreach (var p in Model.People)
+                                {
+                                    <button type="button" class="mat-picker__option" data-value="@p.Subject"><span class="mat-picker__text"><span class="mat-picker__name">@p.DisplayName</span><span class="mat-picker__desc">@("@" + p.UserName)@(p.Email is { Length: > 0 } ? " · " + p.Email : string.Empty)</span></span></button>
+                                }
+                            </div>
+                        </div>
+                        <span class="mat-hint">They get what the group gives as soon as it gives something.</span>
+                    }
+                </div>
+            }
+        </div>
+    </section>
+
+    <div class="mat-btn-row">
+        <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
+        <a href="@back" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        @if (Model.IsEdit)
+        {
+            <span class="mat-btn-row__spacer"></span>
+            <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" asp-route-id="@Model.Id" formnovalidate
+                    data-confirm="Delete the group @name? Its members lose what the group gave them." data-confirm-ok="Delete" data-confirm-danger><icon name="trash" /><span>Delete</span></button>
+        }
+    </div>
+</form>
