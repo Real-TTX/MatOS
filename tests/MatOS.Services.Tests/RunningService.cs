@@ -293,14 +293,25 @@ internal sealed class LocalServer : IAsyncDisposable
         client.Client.Shutdown(SocketShutdown.Send);
     });
 
-    /// <summary>Keeps every connection open, says nothing, and hands over the first bytes of the first connection.</summary>
-    public static LocalServer Silent(TaskCompletionSource<byte[]> first) => new(async client =>
+    /// <summary>Keeps every connection open, says nothing, and hands over the first bytes of the first connection: the first read, or, with
+    /// <paramref name="until"/>, what has come in once it is true (TCP may split what the edge writes, e.g. the PROXY header and the request).</summary>
+    public static LocalServer Silent(TaskCompletionSource<byte[]> first, Func<byte[], bool>? until = null) => new(async client =>
     {
         var buffer = new byte[4096];
-        var read = await client.GetStream().ReadAsync(buffer);
-        first.TrySetResult(buffer[..read]);
-        while (await client.GetStream().ReadAsync(buffer) > 0)
+        var received = new List<byte>();
+        int read;
+        while ((read = await client.GetStream().ReadAsync(buffer)) > 0)
         {
+            if (first.Task.IsCompleted)
+            {
+                continue;
+            }
+            received.AddRange(buffer.AsSpan(0, read));
+            var bytes = received.ToArray();
+            if (until is null || until(bytes))
+            {
+                first.TrySetResult(bytes);
+            }
         }
     });
 
