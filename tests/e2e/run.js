@@ -150,8 +150,11 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage', 'people'].includes(process.env.MATOS_E2E_ONLY)) {
-    if (process.env.MATOS_E2E_ONLY === 'people') {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage', 'people', 'nodes'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'nodes') {
+      console.log('Nodes');
+      await nodes(page);
+    } else if (process.env.MATOS_E2E_ONLY === 'people') {
       console.log('People');
       await people(page, signedIn, modes);
     } else if (process.env.MATOS_E2E_ONLY === 'apppage') {
@@ -969,8 +972,10 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
 
   // People (docs/ARCHITECTURE.md "People"): a person's page with its tabs, joining and leaving a group through the picker, the groups in the list (also on a phone)
   // and in the head, a group's members; MatOS's accounts delete on their form. A throwaway person and group are removed again.
+  // A window of their own: the one of the sections above was closed before the phone.
+  const later = await signedIn({ viewport: { width: 1360, height: 900 } });
   console.log('People');
-  await people(page, signedIn, modes);
+  await people(later.page, signedIn, modes);
 
   // A person who signs in through the single sign-on (docs/ARCHITECTURE.md "The second step"): the tab Security links MatIdentity's page of the second step (in MatOS's
   // look, ?brand=), the tab Password its sign-in password and no form for a password MatOS does not have. A throwaway person of MatIdentity (People) is given MatOS,
@@ -980,8 +985,10 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
 
   if (process.env.MATOS_E2E_VAULTWARDEN === '1') {
     console.log('Vaultwarden');
-    await vaultwarden(browser, page);
+    await vaultwarden(browser, later.page);
   }
+
+  await later.ctx.close();
 
   // MatOS's sign-in looks like MatOS (docs/ARCHITECTURE.md): no word of MatIdentity on the way in or out; the sign-out ends on MatOS's own page.
   console.log('The sign-in and the sign-out');
@@ -1181,6 +1188,41 @@ async function jobEnds(page, minutes = 6) {
 
     await page.waitForTimeout(2000);
   }
+}
+
+// Sends a form that leads to another page (url, a RegExp). When the server keeps the form instead (it answers the POST with the page again), the check fails at
+// once and says what the form says, instead of waiting for a page that does not come.
+async function submitTo(page, url, submit, timeout = 30000) {
+  const went = page.waitForURL(url, { timeout }).then(() => 'went', e => e);
+  const stayed = page.waitForResponse(r => r.request().method() === 'POST' && r.request().isNavigationRequest() && r.status() === 200, { timeout }).then(() => 'stayed', () => 'no answer');
+  await submit();
+  const first = await Promise.race([went, stayed]);
+  if (first === 'went') {
+    return;
+  }
+
+  if (first === 'stayed') {
+    await page.waitForLoadState('load');
+    const summary = await page.locator('[data-validation-summary]').innerText().catch(() => '');
+    throw new Error('the server kept the form: ' + (summary.replace(/\s+/g, ' ').trim() || '(no message)'));
+  }
+
+  throw await went;
+}
+
+// Removes what an earlier run left behind when it stopped in the middle (the rows of a list whose key starts with a prefix), each through its page, its Remove
+// and the confirmation, so that a check does not stumble over its own leftovers ("exists already"). It answers the names it removed.
+async function removeLeftovers(page, list, key, prefix, remove, back) {
+  await page.goto(BASE + list);
+  const rows = await page.locator(`[${key}^="${prefix}"]`).evaluateAll((els, k) => els.map(e => [e.getAttribute(k), e.querySelector('a.mat-item__main').getAttribute('href')]), key);
+  for (const [name, href] of rows) {
+    await page.goto(BASE + href);
+    await page.locator(remove).click();
+    await Promise.all([page.waitForURL(back), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+    console.log('        removed "' + name + '", left behind by an earlier run');
+  }
+
+  return rows.map(r => r[0]);
 }
 
 // Vaultwarden, an app of another maker (docs/INTEGRATION.md "Vaultwarden"): installed from the store, its page, its API, the admin page, a test mail, a person who
@@ -1384,13 +1426,19 @@ async function vaultwarden(browser, page) {
 }
 
 // The nodes: the list, adding one with its key, the test, (with a real node) an app installed there, seen in the Task Manager, moved here and removed, then the node removed.
+// MATOS_E2E_ONLY=nodes runs only this section.
 async function nodes(page) {
   const real = (process.env.MATOS_E2E_NODE || '').split(':');
   const host = real[0] || '192.0.2.10';
-  const name = 'e2e-node';
+  // a name of its own per run: MatDock is shared, and a node of an earlier run that stopped in the middle would make "exists already" (swept below anyway)
+  const name = 'e2e-node-' + Date.now().toString(36);
   let nodeUrl = null;
 
   await check('nodes: this machine first, adding one checks the form and shows the key with the line for the VM', async () => {
+    if (await page.goto(BASE + '/Settings/Nodes').then(() => page.locator('a[href="/Settings/NodeAdd"]').count()) > 0) {
+      await removeLeftovers(page, '/Settings/Nodes', 'data-node', 'e2e-node', 'form[action*="handler=Remove"] button', /\/Settings\/Nodes$/);
+    }
+
     await page.goto(BASE + '/Settings/Nodes');
     expectEqual(await page.locator('[data-nodes] .mat-item').first().innerText().then(t => t.includes('This machine')), true, 'this machine is the first node');
     if (await page.locator('a[href="/Settings/NodeAdd"]').count() === 0) {
@@ -1414,7 +1462,7 @@ async function nodes(page) {
 
     await page.fill('#Input_Name', name);
     await page.fill('#Input_Host', host);
-    await Promise.all([page.waitForURL(/\/Settings\/Node\?id=\d+/, { timeout: 90000 }), page.click('form.mat-form button[type=submit]')]);
+    await submitTo(page, /\/Settings\/Node\?id=\d+/, () => page.click('form.mat-form button[type=submit]'), 90000);
     nodeUrl = page.url();
     const line = await page.locator('[data-node-line]').innerText();
     expectTrue(line.includes('authorized_keys') && line.includes('ssh-rsa '), 'the line puts the key into the authorized keys: ' + line);
@@ -1422,6 +1470,8 @@ async function nodes(page) {
     expectTrue(!(await page.content()).includes('PRIVATE KEY'), 'no private key on the page');
   });
   if (!nodeUrl) {
+    // added, but its page was not reached: it goes all the same, so that the next run does not find it
+    try { await removeLeftovers(page, '/Settings/Nodes', 'data-node', name, 'form[action*="handler=Remove"] button', /\/Settings\/Nodes$/); } catch (e) { console.log('        cleanup: ' + e.message.split('\n')[0]); }
     return;
   }
 
@@ -1452,7 +1502,7 @@ async function nodes(page) {
       await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('button.mv-storepage__install:not([disabled])').first().click()]);
       const log = await jobEnds(page);
       app = await page.locator('a[href^="/Apps/Details?id="]').first().getAttribute('href');
-      expectTrue(/It runs on the node e2e-node/.test(log), 'the log names the node');
+      expectTrue(log.includes('It runs on the node ' + name), 'the log names the node');
       const running = execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'docker', 'ps', '--format', '{{.Names}}']).toString();
       expectTrue(running.includes('-' + appId + '-'), 'its container runs on the node: ' + running);
 
@@ -5937,11 +5987,13 @@ async function sources(page) {
     });
 
     await check('sources: an added source is fetched as a job and its app is in the store, the problems of its files listed', async () => {
+      // a source of an earlier run that stopped in the middle has this repository already ("a source already"), and its app the same id
+      await removeLeftovers(page, '/Settings/Store', 'data-source-row', 'E2E source ', 'button.mat-btn--danger[data-confirm]', /\/Settings\/Store$/);
       await page.goto(BASE + '/Settings/Source');
       await page.fill('#Input_Name', name);
       await page.fill('#Input_Url', `http://${host}:${port}/e2e/apps`);
       await page.fill('#Input_Path', 'catalog');
-      await Promise.all([page.waitForURL(/\/Settings\/Source\?id=\d+/), page.click('form.mat-form button.mat-btn--primary')]);
+      await submitTo(page, /\/Settings\/Source\?id=\d+/, () => page.click('form.mat-form button.mat-btn--primary'));
       sourceUrl = page.url();
       const state = await settle();
       const why = (await page.locator('[data-source-error]').count()) ? await page.locator('[data-source-error]').innerText() : 'asked: ' + asked.join(' ');
@@ -5956,6 +6008,7 @@ async function sources(page) {
 
     const id = sourceUrl ? new URL(sourceUrl).searchParams.get('id') : null;
     await check('sources: the app shows in the store with the pill of the source, the filter Source and its page; its icon is served as a picture', async () => {
+      expectTrue(id, 'the source was added');
       await page.goto(BASE + `/Store?source=source-${id}`);
       const card = page.locator('.mv-store-app', { has: page.locator('a[href="/Store/Install?id=e2e-hello"]') });
       expectEqual(await page.locator('.mv-store-app').count(), 1, 'the filter shows only the apps of the source');
@@ -5972,6 +6025,7 @@ async function sources(page) {
     });
 
     await check('sources: Fetch now finds nothing new; a branch that does not exist is the error of the source and its app stays', async () => {
+      expectTrue(sourceUrl, 'the source was added');
       await page.goto(sourceUrl);
       await Promise.all([page.waitForURL(/\/Settings\/Source\?id=/), page.click('button[data-app-command="fetch-source"]')]);
       const job = new URL(BASE + await page.locator('a[href^="/Jobs/Details?id="]').getAttribute('href')).searchParams.get('id');
@@ -5986,7 +6040,12 @@ async function sources(page) {
     });
   } finally {
     await check('sources: removing the source takes its apps out of the store and its files away', async () => {
-      if (!sourceUrl) { return; }
+      if (!sourceUrl) {
+        // added, but its page was not reached: it goes all the same, so that the next run does not find it
+        await removeLeftovers(page, '/Settings/Store', 'data-source-row', name, 'button.mat-btn--danger[data-confirm]', /\/Settings\/Store$/);
+        return;
+      }
+
       const id = new URL(sourceUrl).searchParams.get('id');
       await page.goto(sourceUrl);
       await page.locator('button.mat-btn--danger[data-confirm]').click();
