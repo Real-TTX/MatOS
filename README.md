@@ -168,7 +168,7 @@ app that has a window, a click brings it to the front. The windows come back aft
 
 | The settings, with their sidebar | The menu of a window |
 |---|---|
-| ![The settings in a window: General, Address, Engines, Nodes, Updates, System and the setup wizard in a sidebar](docs/images/settings.png) | ![A right click on the bar of a window: reload, a new tab, fill the screen, a half, put away, close](docs/images/window-menu.png) |
+| ![The settings in a window: General, Address, Engines, Nodes, Store, Updates, System, Logs and the setup wizard in a sidebar](docs/images/settings.png) | ![A right click on the bar of a window: reload, a new tab, fill the screen, a half, put away, close](docs/images/window-menu.png) |
 
 ### The store
 
