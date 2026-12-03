@@ -179,7 +179,7 @@ upgrade to the host's systemd, MatDock's docs/UPDATE-MANAGEMENT.md sections 13 a
 
 - **Settings, Updates, *This computer*** (`Core/Updates/HostUpdates.cs`: `HostUpdateService`, `HostUpdateState`): the system, the updates waiting (how
   many, how many for security, Docker's new version), the last check, a restart that is needed. *Check now* and *Install updates* are jobs (the log live);
-  *Restart the computer* asks first in plain words and then waits for the computer on the page (`data-await-restart`). MatDock checks every six hours by
+  *Restart this computer…* is always there when MatOS can restart it ("Restart this computer" below) and waits for the computer on the page (`data-await-restart`). MatDock checks every six hours by
   itself; MatOS reads its answer every hour (`AutoUpdateService`) and on every visit of the page, and keeps it in `SystemConfig.Updates.Host`.
 - **The mark**: an administrator sees the mark on Settings in the dock and a dot on Updates in the menu when security updates wait or the computer waits
   for a restart (`UpdateSettings.Notice`; a newer MatOS comes first). Only for a host MatOS can update: apt, MatDock answered, the check worked.
@@ -192,6 +192,26 @@ upgrade to the host's systemd, MatDock's docs/UPDATE-MANAGEMENT.md sections 13 a
   Both are **off** until the owner chooses them: whether they become defaults (or a question of the first start) is the owner's decision, not made yet.
 - **What MatOS cannot update**: a host without apt (Docker Desktop, Alpine, ...) is named with a sentence, no buttons; a host without systemd lets the start
   of an upgrade fail with the host's message. An older MatDock (an API before 7) shows a hint to update the engines.
+
+### Restart this computer
+
+An administrator restarts the computer from MatOS whenever MatOS can (the owner, 2026-12-03: "Kann man auch ein 'Reboot' des Hosts einbauen?"), not only
+when an update asks for it: **Settings, Updates** in the block of this computer, and **the menu of MatOS** in the status bar of the home screen (*Restart this
+computer…*, like *Restart…* in the menu of a Mac; a window of the home screen's own look, `#os-restart` in `_Launcher`, `js/os.js`, `POST /api/host/restart`).
+- **When** (`Core/Updates/HostRestart.cs`, `HostRestartRules`, pure, `HostRestartTests`): offered while MatDock answers about this host (`Reach` ok and
+  `Supported`; MatDock's `POST /host/reboot`, `apiVersion` 7). Refused while the updates of this computer are installed (an upgrade that runs, or a job
+  *Update this computer* that waits or runs; MatDock answers 409 then too) and while it restarts already. While tasks wait or run it **asks first and names
+  them** (they stop and count as interrupted; the first start resumes its own); *Restart anyway* sends back the tasks it showed (`seen`, their ids) and
+  restarts regardless of them, but a task that started since is asked about again. Once MatDock took the order, it is seen through: the page closed in the
+  middle does not cancel it, the audit log has it either way.
+- **The question** is the one sentence of both places (`HostRestartRules.Confirm`): everything stops for a few minutes and starts again by itself, and
+  somebody using an app loses what they have not saved.
+- **Then** the update screen locks every page through the restart (`HostUpdateState.RestartRequestedAt`/`Restarting`, *Restarting this computer*: Restart,
+  Back) and unlocks when the computer is back; the home screen asks at once (`mv-update-check`). `HostRestartService` writes `host.restart` to the audit log
+  (and why it was refused or failed).
+- **Never in Development** (`MatOS__SimulateHostRestart`, always on there: the dev stack's MatDock is the real one of the PC): MatDock is not asked;
+  `HostRestartSimulation` lets what MatOS reads about the host say "restarts in a few seconds", then "away", then MatDock's real answer again, so the screen
+  runs through a restart. Both places carry `data-simulated` and say so; the browser checks refuse to press Restart without it (`MATOS_E2E_ONLY=restart`).
 
 ## The update screen
 
@@ -874,6 +894,32 @@ background worker runs jobs one after the other (Docker operations on one host m
 memory while it runs (the page polls `/api/jobs/<id>/log`) and writes it to the database every few seconds and at the end.
 A job that was running when the container stopped is marked failed on the next start, and so are the apps that were
 being installed.
+
+**The queue never gets stuck** (the owner, 2026-12-03: four tasks were queued and none of them ran any more). It did when a lane of `JobRunnerService` ended
+by an error *around* a job (the database busy when the job was marked running, the final write, the log's flush): the lane's loop ended for good, the other
+lane kept the worker alive, and everything queued after it waited forever. Now (`Core/Jobs/JobRunnerService.cs`, `JobRunnerTests`):
+- **An error around a job fails that job, never the lane**: it is caught per job, logged and the job ended as failed (*MatOS could not run this task: ...*) as
+  far as the database lets it; the writes are tried again while SQLite is busy (`Data/DbBusy`). A lane that ends anyway starts again after a moment, and the
+  clean-up after a restart (`RecoverInterruptedAsync`) failing does not keep the lanes from running. That clean-up finds what an earlier MatOS left by who
+  holds it, never by the clock (a computer may come up with its clock behind): every job that waits or runs and whose work is not here was the earlier one's;
+  so are the apps and the builder's rows no job of this process holds (an app only by a job that owns its state). Job writes under way are waited for
+  first (`JobQueue.BeginSave`/`SavedAsync`), so a row saved a moment before its work is handed over is kept.
+- **A time limit per job** (`JobLimits`): an hour by default; 30 minutes to start, stop or restart an app; 2 hours to install, remove or redeploy one (images,
+  a backup first); 3 hours for a build of the App Builder; 6 hours for updates (*Update all* and the night: every app, this computer, MatOS); 12 hours to copy
+  data (backup, restore, move, volume, files). A job over its limit is cancelled and fails with *Took longer than 2 h: stopped.*
+- **Cancel** (an administrator, on Activity: the list and a job's page, behind a question; `JobService.CancelAsync`, the audit log `job.cancel`): a job that
+  waits never runs and its work is dropped (*Cancelled by <person> before it started.*); a job that runs has its `JobContext.Cancellation` cancelled and ends
+  as *Cancelled by <person>.* (the work honours the token: every engine call, `docker` and `Task.Delay` take it). A row that says waiting or running while this
+  MatOS runs nothing of it is ended at once. What a cancelled or stopped job leaves is not left in progress (`JobService.SettleAsync`): its app is failed
+  (Retry or Remove) only when the job owns the app's state (an install; once it ran, an uninstall or a restore: a cancelled backup of an app another job
+  restores leaves the app alone); the App Builder's version or answer of the job is failed, also when the job had not written its id yet (the builder
+  writes it when the job starts; `BuilderLive` knows the app of every job of its lane), and the app is no longer held by the job (`BuilderLive.Release`). Work that does not stop within half a minute is
+  left behind (it ends on its own; its scope goes when it does) and the lane goes on. Activity shows a cancelled job as *Cancelled*, not as an error.
+- **Activity makes a stuck queue visible**: on top what runs now, whatever page of the list it is on, with how long it has run, when it last wrote to its log
+  and how many wait behind it (`JobProgress`, the lanes and the last write are known in memory: `JobQueue`, `JobLogStore.LastWrite`); a waiting row says
+  where it is in the line. The list reads those parts again every few seconds while something waits or runs (`data-live`, not while a question is open), a
+  job's page through its log's poll (`facts` of `/api/jobs/<id>/log`).
+- **Checked** with a task that only waits: in Development `POST /api/jobs/simulate?seconds=<n>&title=<words>` (`tests/e2e/run.js`, `MATOS_E2E_ONLY=jobs`).
 
 ## Logging
 

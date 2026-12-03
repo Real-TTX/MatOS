@@ -87,6 +87,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Updates.RegistryClient>();
         services.AddScoped<Updates.SelfUpdateService>();
         services.AddScoped<Updates.HostUpdateService>();
+        services.AddScoped<Updates.HostRestartService>();
+        services.AddSingleton<Updates.HostRestartSimulation>();
         services.AddScoped<Updates.AppUpdateService>();
 
         // The update screen: what locks every screen while MatOS or this computer updates (docs/ARCHITECTURE.md "The update screen").

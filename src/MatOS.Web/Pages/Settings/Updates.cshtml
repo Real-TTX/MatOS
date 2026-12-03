@@ -41,6 +41,22 @@ else if (Model.HostRestarting)
         </div>
     </div>
 }
+else if (Model.RestartAsk is { } ask)
+{
+    @* Restart this computer met tasks that wait or run (Core/Updates/HostRestart.cs): they are named, and the person restarts anyway or not now. *@
+    <div class="mat-alert mat-alert--warning" role="alert" data-restart-ask>
+        <icon name="alert" />
+        <div class="mat-alert__body">
+            <strong>Restart this computer anyway?</strong>
+            <p class="mat-small">@ask</p>
+            <form method="post" class="mat-alert__actions" asp-page-handler="HostRestart">
+                <input type="hidden" name="seen" value="@Model.RestartSeen" />
+                <button type="submit" class="mat-btn mat-btn--danger mat-btn--sm" data-restart-anyway data-confirm-title="Restart this computer?" data-confirm="@HostRestartRules.Confirm" data-confirm-ok="Restart anyway" data-confirm-danger><icon name="power" /><span>Restart anyway</span></button>
+                <a class="mat-btn mat-btn--ghost mat-btn--sm" href="/Jobs"><icon name="activity" /><span>See the tasks</span></a>
+            </form>
+        </div>
+    </div>
+}
 
 @* The summary: how many wait, Update all (the apps, this computer, MatOS last: Core/Updates/UpdateAll.cs) and Check now (all three). While anything runs it reads itself again. *@
 <section class="mat-card mv-upd-hero" id="upd-summary" aria-labelledby="upd-title" data-live="@live" data-upd-summary>
@@ -326,22 +342,27 @@ else if (Model.HostRestarting)
                 }
             }
 
-            @if (host.Manageable && (host.Pending > 0 || host.RebootRequired))
+            @* Install the updates when there are some; Restart this computer whenever MatOS can (Core/Updates/HostRestart.cs), a danger when an update waits for it. *@
+            @if ((host.Manageable && host.Pending > 0) || Model.RestartOffered)
             {
                 <div class="mat-actions">
-                    @if (host.Pending > 0)
+                    @if (host.Manageable && host.Pending > 0)
                     {
                         <form method="post" asp-page-handler="HostInstall">
                             <button type="submit" class="mat-btn mat-btn--secondary" disabled="@Model.HostBusy" data-confirm="Install @(host.Pending == 1 ? "1 update" : $"{host.Pending} updates") on this computer now? If Docker is among them, every app restarts for a moment, MatOS too." data-confirm-ok="Install"><icon name="download" /><span>Install updates</span></button>
                         </form>
                     }
-                    @if (host.RebootRequired)
+                    @if (Model.RestartOffered)
                     {
                         <form method="post" asp-page-handler="HostRestart">
-                            <button type="submit" class="mat-btn mat-btn--danger" disabled="@Model.HostBusy" data-confirm-title="Restart this computer?" data-confirm="The computer restarts in a few seconds. MatOS and every app stop and are away for a few minutes; they start again by themselves. Somebody using an app now loses what they have not saved." data-confirm-ok="Restart" data-confirm-danger><icon name="refresh" /><span>Restart the computer</span></button>
+                            <button type="submit" class="mat-btn @(host.RebootRequired ? "mat-btn--danger" : "mat-btn--secondary")" disabled="@(Model.HostInstalling || Model.HostRestarting)" data-host-restart data-simulated="@(Model.RestartSimulated ? "true" : null)" data-confirm-title="Restart this computer?" data-confirm="@HostRestartRules.Confirm" data-confirm-ok="Restart" data-confirm-danger><icon name="power" /><span>Restart this computer…</span></button>
                         </form>
                     }
                 </div>
+                @if (Model.RestartOffered && Model.RestartSimulated)
+                {
+                    <p class="mat-small mat-muted">Development: a restart is simulated, nothing restarts.</p>
+                }
             }
         </div>
     </details>

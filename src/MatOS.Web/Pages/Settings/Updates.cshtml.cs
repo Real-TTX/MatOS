@@ -26,10 +26,12 @@ public class UpdatesModel : PageModel
     private readonly AppUpdateService _appUpdates;
     private readonly MatOS.Core.Catalog.CatalogService _catalog;
     private readonly UpdateBatches _batches;
+    private readonly HostRestartService _restart;
 
     public UpdatesModel(SystemConfigService config, SelfUpdateService self, JobService jobs, MatOSDbContext db, HostUpdateService host, UpdateScreenCache screen, AppUpdateService appUpdates,
-        MatOS.Core.Catalog.CatalogService catalog, UpdateBatches batches)
+        MatOS.Core.Catalog.CatalogService catalog, UpdateBatches batches, HostRestartService restart)
     {
+        _restart = restart;
         _batches = batches;
         _config = config;
         _self = self;
@@ -61,6 +63,18 @@ public class UpdatesModel : PageModel
     public InputModel Input { get; set; } = new();
 
     [TempData] public string? StatusMessage { get; set; }
+
+    /// <summary>*Restart this computer…* met tasks that wait or run: the question whether to restart anyway, naming them (<see cref="HostRestartRules.AskMessage"/>).</summary>
+    [TempData] public string? RestartAsk { get; set; }
+
+    /// <summary>The tasks the question named (their ids, <see cref="HostRestartRules.SeenValue"/>): Restart anyway sends them back, and a task started since is asked about.</summary>
+    [TempData] public string? RestartSeen { get; set; }
+
+    /// <summary>MatOS can restart this computer (MatDock answers about it): *Restart this computer…* is offered in its block, always.</summary>
+    public bool RestartOffered => HostRestartRules.Offered(Host);
+
+    /// <summary>The restart only pretends here (Development: MatDock is never asked).</summary>
+    public bool RestartSimulated => _host.Simulated;
 
     public UpdateSettings Settings { get; private set; } = new();
 
@@ -280,17 +294,26 @@ public class UpdatesModel : PageModel
         return RedirectToPage(null, null, "upd-host");
     }
 
-    public async Task<IActionResult> OnPostHostRestartAsync()
+    /// <summary>
+    /// *Restart this computer…* (docs/ARCHITECTURE.md "Restart this computer"): refused while its updates are installed; while tasks wait or run the page asks
+    /// first, naming them, and <paramref name="seen"/> (the tasks it named) restarts regardless, unless a task started since. The update screen then locks
+    /// every page until the computer is back.
+    /// </summary>
+    public async Task<IActionResult> OnPostHostRestartAsync(string? seen)
     {
-        try
+        var answer = await _restart.RestartAsync(HostRestartRules.ParseSeen(seen), HttpContext.RequestAborted);
+        switch (answer.Outcome)
         {
-            await _host.RestartAsync(HttpContext.RequestAborted);
-            _screen.Invalidate();
-            Say("This computer restarts. MatOS and your apps are away for a few minutes and come back by themselves.", false);
-        }
-        catch (InvalidOperationException ex)
-        {
-            Say($"This computer was not restarted: {ex.Message}", true);
+            case HostRestartOutcome.Started:
+                Say(answer.Message, false);
+                break;
+            case HostRestartOutcome.AskFirst:
+                RestartAsk = answer.Message;
+                RestartSeen = HostRestartRules.SeenValue(answer.Jobs);
+                return RedirectToPage();
+            default:
+                Say(answer.Outcome == HostRestartOutcome.Refused ? $"This computer was not restarted: {answer.Message}" : answer.Message, true);
+                break;
         }
 
         return RedirectToPage(null, null, "upd-host");
