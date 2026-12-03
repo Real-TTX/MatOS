@@ -4856,7 +4856,9 @@ async function homeTouch(signedIn) {
       await p.waitForTimeout(700);
       await touch('touchEnd');
       expectEqual(await p.evaluate(() => String(getSelection())), '', 'a long press on a widget selects nothing');
-      expectEqual(await p.evaluate(() => getComputedStyle(document.querySelector('.os-page > .os-widget')).userSelect), 'none', 'a widget is not text to select');
+      // the whole home screen, not only its things (the dock, the empty screen, the headings of the drawer), but a field stays text
+      expectEqual(await p.evaluate(() => [document.body, document.querySelector('.os-bottom'), document.querySelector('.os-drawer__title')].map(e => getComputedStyle(e).userSelect)), ['none', 'none', 'none'], 'nothing of the home screen is text to select');
+      expectEqual(await p.evaluate(() => getComputedStyle(document.querySelector('.os input[type=search]')).userSelect), 'text', 'a field stays text');
       await p.keyboard.press('Escape');
       await p.waitForFunction(() => !document.querySelector('.os-menu[role=menu]:not([hidden])'));
       // an app held, then moved onto another: the menu closes, editing begins, the app follows the finger and they make a folder

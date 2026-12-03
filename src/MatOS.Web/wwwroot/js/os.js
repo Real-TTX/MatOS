@@ -2836,13 +2836,17 @@
   var press = null;
   document.addEventListener('pointerdown', function (e) {
     if (e.pointerType === 'mouse') { return; }
+    // a second finger is no long press (a pinch, a tap with two): nothing waits, nothing is held
+    cancelPress();
+    if (!e.isPrimary) { return; }
     var t = e.target;
     if (!t.closest || t.closest('input, textarea, select, .os-menu, .os-window__frame, .os-editbar, .os-gallery, .os-drawer, dialog')) { return; }
     if (editing && t.closest(thing + ', ' + folderThing + ', ' + dockThing)) { return; }
     if (!t.closest('.os-desktop, .os-bottom, .os-window__bar, .os-folder, .os-status')) { return; }
     var x = e.clientX, y = e.clientY;
-    press = {
-      x: x, y: y, timer: setTimeout(function () {
+    var mine = press = {
+      x: x, y: y, lx: x, ly: y, timer: setTimeout(function () {
+        if (press !== mine) { return; }
         press = null;
         suppressClick = true;
         var el = t.closest(thing) || t.closest(appSelector);
@@ -2850,7 +2854,8 @@
         openMenuFor(t, r ? r.left : x, r ? r.bottom + 8 : y);
         // Still held, it can be moved like on a phone: the finger moves on, the menu closes, editing begins and the thing follows (pointermove below).
         var movable = pagesEl ? t.closest(thing) || t.closest(folderThing) || t.closest(dockThing) : null;
-        if (movable) { held = { el: movable, id: e.pointerId, x: x, y: y, where: movable.matches(dockThing) ? 'dock' : movable.matches(folderThing) ? 'folder' : 'page' }; }
+        // (measured from where the finger is now, not where it first touched: a finger that drifted a little must not drag at once)
+        if (movable) { held = { el: movable, id: e.pointerId, x: mine.lx, y: mine.ly, where: movable.matches(dockThing) ? 'dock' : movable.matches(folderThing) ? 'folder' : 'page' }; }
       }, 480)
     };
   });
@@ -2860,8 +2865,9 @@
   document.addEventListener('pointerup', cancelPress);
   document.addEventListener('pointercancel', cancelPress);
   document.addEventListener('pointermove', function (e) {
+    if (press) { press.lx = e.clientX; press.ly = e.clientY; }
     if (press && Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y) > 12) { cancelPress(); }
-    if (held && e.pointerId === held.id && !drag && Math.abs(e.clientX - held.x) + Math.abs(e.clientY - held.y) > 10) {
+    if (held && e.pointerId === held.id && !drag && Math.abs(e.clientX - held.x) + Math.abs(e.clientY - held.y) > 14) {
       var h = held;
       held = null;
       setEditing(true);
@@ -2888,7 +2894,7 @@
       return;
     }
     if (inMenu && /^(ArrowDown|ArrowUp|Home|End)$/.test(e.key)) {
-      var entries = $$('.os-menu__item', inMenu).filter(function (b) { return b.offsetParent !== null; });
+      var entries = $$('.os-menu__item, .os-menu__theme [data-theme-set]', inMenu).filter(function (b) { return b.offsetParent !== null; });
       var i = entries.indexOf(t);
       var next = e.key === 'Home' ? 0 : e.key === 'End' ? entries.length - 1 : e.key === 'ArrowDown' ? (i + 1) % entries.length : (i - 1 + entries.length) % entries.length;
       if (entries[next]) { e.preventDefault(); entries[next].focus(); }

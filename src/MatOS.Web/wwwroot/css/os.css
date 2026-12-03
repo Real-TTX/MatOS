@@ -92,8 +92,8 @@
 .os button { font: inherit; }
 /* An app, not a page: nothing of the home screen is selected by a long press or a double tap, no callout of the browser, no grey flash under a finger;
    only what is typed into stays a text (the search, the name of a folder, a field of a panel). The pages in the windows are their own documents. */
-.os { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-.os :is(input, textarea, select, [contenteditable="true"], [contenteditable=""]) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+.os:not(.ob-body) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.os:not(.ob-body) :is(input, textarea, select, [contenteditable="true"], [contenteditable=""]) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 /* a button takes the colour around it, but an app that is a button (a folder, MatOS) keeps the colour of the labels (:where keeps .os-app and its places in charge) */
 .os button:where(:not(.os-app)) { color: inherit; }
 
@@ -149,8 +149,8 @@
 }
 /* The strip under the device's own bar (an installed app is drawn edge to edge: iOS puts its clock over the page): always solid in the colour of the
    title bar (--os-chrome, also the window's on a phone), above everything of the home screen, never the wallpaper, the glass of the status bar or the
-   blur of a folder, the drawer, a panel or the gallery. Without an inset (a browser, a desktop) it has no height. */
-.os::after {
+   blur of a folder, the drawer, a panel or the gallery. Without an inset (a browser, a desktop) it has no height. The first start draws its own. */
+.os:not(.ob-body)::after {
   content: ""; position: fixed; top: 0; left: 0; right: 0; z-index: 95; height: var(--os-safe-top);
   background: var(--os-chrome); pointer-events: none;
 }
@@ -184,7 +184,11 @@
 .os-status__clock { font-variant-numeric: tabular-nums; padding: 0 8px; white-space: nowrap; }
 .os-status__clock span + span { margin-left: 8px; }
 .os-avatar { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--os-accent); color: #fff; font-size: 11px; font-weight: 700; }
-/* the theme button: the icon of the state it is in (the toolkit's script sets data-theme-state) */
+/* the theme button of the first start (_Onboarding): the icon of the state it is in (the toolkit's script sets data-theme-state); the home screen has the theme in the menu of the person */
+.os-theme [data-theme-icon] { display: none; }
+.os-theme[data-theme-state="system"] [data-theme-icon="system"],
+.os-theme[data-theme-state="light"] [data-theme-icon="light"],
+.os-theme[data-theme-state="dark"] [data-theme-icon="dark"] { display: inline-block; }
 
 /* ---- The home screen ----
    The grid has an even number of columns (8 on a large screen, 6 in between, 4 on a phone), so the widgets (two columns, two by two, four by two) line
@@ -512,7 +516,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 /* the theme in the menu of the person: System, Light, Dark as one control under the head (the same as the panel MatOS) */
 .os-menu--user { width: 280px; }
 .os-menu__theme { margin: 2px 4px 6px; }
-.os-menu__theme button { height: 32px; font-size: 12.5px; color: var(--os-fg); }
+.os-menu--user .os-menu__theme button { height: 32px; font-size: 12.5px; color: var(--os-fg); }
 .os-menu__item {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 10px;
   border: 0; border-radius: 9px; background: none; color: inherit; font: 500 14px var(--os-font); text-align: left; text-decoration: none; cursor: pointer;
