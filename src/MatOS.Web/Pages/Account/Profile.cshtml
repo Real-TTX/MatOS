@@ -25,26 +25,35 @@
         <fieldset class="mat-fieldset">
             <legend class="mat-label">Wallpaper</legend>
             <p class="mat-hint">The picture behind your home screen. Orbit follows the theme; the others stay as they are and get a lighter veil in the light theme.</p>
-            <div class="mat-choices mv-wallchoices">
-                @foreach (var w in Wallpapers.All)
+            @* In groups (Wallpapers.Groups), so the many pictures stay easy to look through; on a phone two in a row. *@
+            <div class="mv-wallgroups">
+                @foreach (var group in Wallpapers.Groups)
                 {
-                    <label class="mat-choice">
-                        <span class="mv-wallthumb @(w.Id == Wallpapers.None ? "mv-wallthumb--none" : "")">
-                            @if (w.Id == Wallpapers.None)
+                    <fieldset class="mat-fieldset">
+                        <legend class="mat-legend mv-wallgroup">@group</legend>
+                        <div class="mat-choices mv-wallchoices">
+                            @foreach (var w in Wallpapers.All.Where(w => w.Group == group))
                             {
-                                <icon name="x" />
+                                <label class="mat-choice">
+                                    <span class="mv-wallthumb @(w.Id == Wallpapers.None ? "mv-wallthumb--none" : "")">
+                                        @if (w.Id == Wallpapers.None)
+                                        {
+                                            <icon name="x" />
+                                        }
+                                        else
+                                        {
+                                            <img src="/img/wallpapers/@(w.Id == Wallpapers.Default ? "orbit-dark" : w.Id)-thumb.jpg" alt="" width="480" height="300" loading="lazy" />
+                                        }
+                                    </span>
+                                    <span class="mat-choice__text">
+                                        <input type="radio" name="wallpaper" value="@w.Id" checked="@(w.Id == Model.Wallpaper)" />
+                                        <strong>@w.Name</strong>
+                                        <span class="mat-hint">@w.Description</span>
+                                    </span>
+                                </label>
                             }
-                            else
-                            {
-                                <img src="/img/wallpapers/@(w.Id == Wallpapers.Default ? "orbit-dark" : w.Id)-thumb.jpg" alt="" width="480" height="300" loading="lazy" />
-                            }
-                        </span>
-                        <span class="mat-choice__text">
-                            <input type="radio" name="wallpaper" value="@w.Id" checked="@(w.Id == Model.Wallpaper)" />
-                            <strong>@w.Name</strong>
-                            <span class="mat-hint">@w.Description</span>
-                        </span>
-                    </label>
+                        </div>
+                    </fieldset>
                 }
             </div>
         </fieldset>

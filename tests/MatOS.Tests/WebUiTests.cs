@@ -253,6 +253,36 @@ public partial class WebUiTests
         Assert.Matches(@"ViewData\[""Tasks""\] is true\)\s*\{[^}]*css/tasks\.css", Read("Pages", "Shared", "_Head.cshtml"));
     }
 
+    /// <summary>
+    /// The backups (css/backups.css): the toolkit's tokens only, its own classes start with mv-bk, the pages say they want it, and the pages with a chart or the
+    /// wizard of a task load js/backups.js. The task list is cards, the wizard and the restore are the toolkit's wizard (docs/ARCHITECTURE.md "Backup tasks").
+    /// </summary>
+    [Fact]
+    public void The_backups_have_their_own_stylesheet_of_tokens_and_the_toolkit_s_wizard()
+    {
+        var css = Regex.Replace(Read("wwwroot", "css", "backups.css"), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+        Assert.DoesNotMatch(@"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", css);
+        Assert.DoesNotMatch(@":\s*(white|black|red|green|blue|gray|grey)\b", css);
+        Assert.Contains("prefers-reduced-motion", css, StringComparison.Ordinal);
+        var selectors = Regex.Matches(css, @"(?<![\w-])\.([a-z][a-z0-9_-]*)").Select(m => m.Groups[1].Value).Distinct().ToList();
+        Assert.Contains("mv-bk-task", selectors);
+        Assert.All(selectors, c => Assert.True(c.StartsWith("mv-bk") || c.StartsWith("mat-"), $".{c} is neither of the backups nor of the toolkit"));
+        Assert.Matches(@"ViewData\[""Backups""\] is true\)\s*\{[^}]*css/backups\.css", Read("Pages", "Shared", "_Head.cshtml"));
+
+        foreach (var page in new[] { "Index", "Task", "Plan", "Restore", "History" })
+        {
+            Assert.Contains("ViewData[\"Backups\"] = true", Read("Pages", "Backups", page + ".cshtml"), StringComparison.Ordinal);
+        }
+
+        Assert.Contains("~/js/backups.js", Read("Pages", "Backups", "Task.cshtml"), StringComparison.Ordinal);
+        var plan = Read("Pages", "Backups", "Plan.cshtml");
+        Assert.Contains("~/js/backups.js", plan, StringComparison.Ordinal);
+        Assert.Contains("data-wizard", plan, StringComparison.Ordinal);
+        Assert.Equal(5, Regex.Matches(plan, @"class=""mat-wizard__step""").Count);
+        Assert.Contains("class=\"mat-steps\"", Read("Pages", "Backups", "Restore.cshtml"), StringComparison.Ordinal);
+        Assert.Contains("class=\"mat-stats", Read("Pages", "Backups", "Index.cshtml"), StringComparison.Ordinal);
+    }
+
     /// <summary>The file manager (css/files.css): the toolkit's tokens only, its own classes start with mv-fm, and its page loads it and its script.</summary>
     [Fact]
     public void The_stylesheet_of_the_file_manager_uses_tokens_and_its_own_classes()

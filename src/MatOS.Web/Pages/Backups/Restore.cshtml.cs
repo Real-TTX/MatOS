@@ -3,6 +3,7 @@ using MatOS.Core.Data;
 using MatOS.Core.Entities;
 using MatOS.Core.Jobs;
 using MatOS.Core.Volumes;
+using MatOS.Web.Support;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
@@ -10,24 +11,39 @@ using Microsoft.EntityFrameworkCore;
 namespace MatOS.Web.Pages.Backups;
 
 /// <summary>
-/// Restores a backup (docs/ARCHITECTURE.md "Backup plans"): back to its place (an app with its stack, a volume into itself), or as a copy: its volumes into new
-/// volumes beside the old ones, which the file explorer opens; the app is not touched.
+/// Restores in four steps, one page each (docs/ARCHITECTURE.md "Backup tasks"; MatDesign FORM-26 server-driven): 1 the task, 2 the version (a run of it), 3 what
+/// (an app or a volume of that run), 4 how: back to its place (an app with its stack, a volume into itself) or as a copy (its volumes into new ones beside the old
+/// ones, which Files opens; the app is not touched), then a job with its live log. A link with <c>id</c> (a backup) starts at the last step.
 /// </summary>
 public class RestoreModel : PageModel
 {
     private readonly MatOSDbContext _db;
-    private readonly BackupHub _backups;
     private readonly JobService _jobs;
     private readonly VolumeService _volumes;
 
-    public RestoreModel(MatOSDbContext db, BackupHub backups, JobService jobs, VolumeService volumes)
+    public RestoreModel(MatOSDbContext db, JobService jobs, VolumeService volumes)
     {
         _db = db;
-        _backups = backups;
         _jobs = jobs;
         _volumes = volumes;
     }
 
+    public const int Steps = 4;
+
+    public static readonly string[] StepNames = ["Task", "Version", "What", "How"];
+
+    /// <summary>The step shown, 1 to 4.</summary>
+    public int Step { get; private set; } = 1;
+
+    public BackupBoard Board { get; private set; } = null!;
+
+    /// <summary>The task chosen (steps 2 to 4; at step 4 the one the backup belongs to).</summary>
+    public BackupTaskView? Current { get; private set; }
+
+    /// <summary>The version chosen (steps 3 and 4).</summary>
+    public BackupRunGroup? Run { get; private set; }
+
+    /// <summary>The backup to restore (step 4).</summary>
     public BackupItem Backup { get; private set; } = null!;
 
     /// <summary>The app as it exists now; <c>null</c> when it was uninstalled (the restore re-creates it) or the backup is of a volume.</summary>
@@ -51,21 +67,47 @@ public class RestoreModel : PageModel
     [BindProperty]
     public Dictionary<string, string> Names { get; set; } = new();
 
-    public async Task<IActionResult> OnGetAsync(string id)
+    /// <summary>The tasks that have something to restore (step 1).</summary>
+    public IEnumerable<BackupTaskView> Restorable => Board.Tasks.Where(t => t.Versions > 0);
+
+    /// <summary>The address of a step: the task, the run and the backup chosen so far.</summary>
+    public string Link(string? task = null, string? run = null, string? id = null)
     {
-        if (!await LoadAsync(id))
+        var query = new List<string>();
+        if (task is not null) { query.Add("task=" + Uri.EscapeDataString(task)); }
+        if (run is not null) { query.Add("run=" + Uri.EscapeDataString(run)); }
+        if (id is not null) { query.Add("id=" + Uri.EscapeDataString(id)); }
+        return "/Backups/Restore" + (query.Count == 0 ? "" : "?" + string.Join("&", query));
+    }
+
+    /// <summary>Where Back leads from the step shown.</summary>
+    public string BackLink => Step switch
+    {
+        4 when Current is not null && Run is not null => Link(Current.Id, Run.Key),
+        3 => Link(Current?.Id),
+        2 => Link(),
+        _ => "/Backups",
+    };
+
+    public async Task<IActionResult> OnGetAsync(string? id, string? task, string? run)
+    {
+        if (!await LoadAsync(id, task, run))
         {
             return NotFound();
         }
 
-        Copy = Parts.Select(p => p.Id).ToList();
-        Names = Parts.ToDictionary(p => p.Id, p => BackupCopies.CopyName(p.Name, Backup.CreatedUtc));
+        if (Step == 4)
+        {
+            Copy = Parts.Select(p => p.Id).ToList();
+            Names = Parts.ToDictionary(p => p.Id, p => BackupCopies.CopyName(p.Name, Backup.CreatedUtc));
+        }
+
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync(string id)
+    public async Task<IActionResult> OnPostAsync(string id, string? task, string? run)
     {
-        if (!await LoadAsync(id))
+        if (!await LoadAsync(id, task, run) || Step != 4)
         {
             return NotFound();
         }
@@ -100,19 +142,48 @@ public class RestoreModel : PageModel
         return RedirectToPage("/Jobs/Details", new { id = jobId });
     }
 
-    private async Task<bool> LoadAsync(string id)
+    /// <summary>Reads the backups and works out the step: a backup (4), a task and a run (3), a task (2), nothing (1). False when something named is not there.</summary>
+    private async Task<bool> LoadAsync(string? id, string? task, string? run)
     {
-        var backup = await _backups.GetAsync(id, HttpContext.RequestAborted);
-        if (backup is null || backup.Status != BackupStatus.Succeeded)
+        Board = await BackupBoard.LoadAsync(HttpContext.RequestServices, HttpContext.RequestAborted);
+        Current = task is null ? null : Board.Find(task);
+        if (task is not null && Current is null)
         {
             return false;
         }
 
-        Backup = backup;
-        App = backup.IsVolume ? null : await _db.InstalledApps.AsNoTracking().FirstOrDefaultAsync(a => a.Slug == backup.AppSlug, HttpContext.RequestAborted);
-        Parts = backup.IsVolume
-            ? [new BackupVolume(MatDockBackupProvider.VolumeId(BackupHub.SplitId(backup.Id).Raw) ?? "", backup.Volume!, backup.SizeBytes)]
-            : backup.Volumes?.ToList() ?? [];
+        if (!string.IsNullOrEmpty(id))
+        {
+            var backup = Board.Items.FirstOrDefault(i => i.Id == id);
+            if (backup is null || backup.Status != BackupStatus.Succeeded)
+            {
+                return false;
+            }
+
+            Backup = backup;
+            Current ??= Board.Tasks.FirstOrDefault(t => t.Items.Any(i => i.Id == id));
+            Run = Current?.Runs.FirstOrDefault(r => r.Key == run && r.Items.Any(i => i.Id == id)) ?? Current?.Runs.FirstOrDefault(r => r.Items.Any(i => i.Id == id));
+            App = backup.IsVolume ? null : await _db.InstalledApps.AsNoTracking().FirstOrDefaultAsync(a => a.Slug == backup.AppSlug, HttpContext.RequestAborted);
+            Parts = backup.IsVolume
+                ? [new BackupVolume(MatDockBackupProvider.VolumeId(BackupHub.SplitId(backup.Id).Raw) ?? "", backup.Volume!, backup.SizeBytes)]
+                : backup.Volumes?.ToList() ?? [];
+            Step = 4;
+            return true;
+        }
+
+        if (Current is not null && run is not null)
+        {
+            Run = Current.Runs.FirstOrDefault(r => r.Key == run);
+            if (Run is null)
+            {
+                return false;
+            }
+
+            Step = 3;
+            return true;
+        }
+
+        Step = Current is null ? 1 : 2;
         return true;
     }
 

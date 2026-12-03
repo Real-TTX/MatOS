@@ -79,6 +79,9 @@ public class TargetEditModel : PageModel
     /// <summary>The engine has FTP targets (a newer one).</summary>
     public bool HasFtp { get; private set; }
 
+    /// <summary>Where Back leads: the wizard of a task when it sent the person here (its form is kept for that one request), else the targets.</summary>
+    public string BackHref => SafeReturn ?? "/Backups/Targets";
+
     private string? SafeReturn => ReturnUrl is { } url && url.StartsWith("/Backups/Plan", StringComparison.Ordinal) && !url.Contains("//", StringComparison.Ordinal) ? url : null;
 
     public async Task<IActionResult> OnGetAsync(long? id)

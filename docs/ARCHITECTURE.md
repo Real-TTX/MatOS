@@ -563,8 +563,67 @@ nothing of it but what MatDock lists.
   of that (`PlanSchedules.FromSchedule`); MatOS's own `BackupSchedule` rows are plans of its own runner (`LocalBackupProvider.ToPlan`); targets are the same.
   Saving such a plan in the form writes it in the new fields.
 - **One click**: *Getting started* (and an empty list of plans) offers *Back up all apps every night* to the default target (else the first) once a target exists:
-  all apps, 03:00 of the browser's zone, daily for 7 days and weekly for 4 weeks (`GettingStarted.NightlyPlan`; the last 7 with an older MatDock).
+  all apps, 03:00 of the browser's zone, daily for 7 days and weekly for 4 weeks (`GettingStarted.NightlyPlan`; the last 7 with an older MatDock). The apps MatOS
+  runs itself (MatDock among them) are not in a plan of MatDock: each that no task holds gets a task of MatOS's own runner, every night on this machine, the
+  last 7 (`BackupPlans.MakeNightlyAsync`), so *all apps* is true.
 - MCP: `list_backup_plans` and `run_backup_plan` (a job).
+
+### Backup tasks
+
+The owner's words: *the Backup app more like Synology (Hyper Backup) and prettier, more modern*. The pages show the plans as **tasks**; the model stays the plan
+above, nothing new is stored. `Core/Backups/BackupTasks.cs` (pure, `BackupTaskTests`) reads the lists the engines give:
+
+- **A task** is a plan with the backups it made (`Belongs`: a backup names its plan and comes from the plan's engine; MatDock names it, `scheduleName`, and
+  MatOS's own runner writes it into the note, `Plan '<name>'` or `Schedule '<name>'` of an older MatOS, read by `LocalBackupProvider.PlanOfNote`). The backups
+  no plan made (by hand, before an update, of a deleted plan) are one more task, *Backups by hand* (`BackupTasks.OtherId` = `other`); a new plan takes on none.
+  **A task keeps its name**: the name is what ties its backups to it (MatDock knows a schedule only by its name and has no rename, and replaces a schedule
+  of the same name), so the wizard asks for it once, refuses a name a task or the backups of one already have (a name made from what and when gets a number),
+  and shows it read-only when the task is edited.
+- **A run** (`Runs`): MatDock keeps one backup per app and per volume, not the run, so backups that follow each other are one run until an app or a volume comes
+  a second time (*Back up now* soon after the night is a run of its own), the plan's mark of the last run lies between two backups (MatDock marks a run when it
+  ends, MatOS's own runner when it queues it: either way a border; not while the plan runs), or three hours pass without one (`GapFor`, the same for every
+  rhythm: a backup starts when the one before ends). Its key is the id of its first backup (the lowest number of the same moment).
+- **The state** in one word (`StateOf`): *Running* (MatDock says so, or a backup of it is being made); else how the newest run ended when it started after
+  the plan's mark of the last run (always so for MatOS's own runner, which marks a run when it queues it); else the mark (`lastRunOk`), but a run where one
+  app failed is *Failed* even when the last word was good; else *Never run*. *Paused* is a pill of its own. The last run, its size and what failed
+  (`FailureOf`: the errors of that run, else the engine's word) come from the same run.
+- **Progress** (`ProgressOf`): MatDock reports no percent, so a running task counts the finished backups of its newest run out of what it backs up (the
+  installed apps of its engine) and names the one being made. The newest run is this one while a backup of it is being made, when it started after the plan's
+  mark, or, with no mark, when its last backup started less than 45 minutes ago (`BetweenBackups`). While a part of a plan runs, the plan's own mark counts,
+  not a copy on a node that ended early (`PlanSchedules.MergeLastRun`).
+- **What a plan protects** (`AppsOf`): a plan only backs up the apps of its own engine (MatDock its stacks; MatOS's own runner the apps MatOS runs itself,
+  MatDock among them), so a plan of all apps holds the installed apps of its engine.
+- **The strip on top** (`Overview`): the installed apps a task backs up by itself (on, not by hand only) of all apps, the last backup that worked, what needs
+  attention (tasks whose last run failed; an app or volume whose newest backup of all failed outside a task: a newer one by a task clears it, an app that is
+  gone does not count), and the space the backups that worked take.
+
+The pages (`Support/BackupBoard` loads it once per request, the engines one at a time; `css/backups.css` with classes `mv-bk*`, loaded through
+`ViewData["Backups"]`; `js/backups.js`):
+
+- **`/Backups`**: the strip (`mat-stats`), *Create a task*, *Restore*, *Back up an app now*, then **a card per task** with its state (a tile of a shape and a
+  tone, a pill), the last run, the next run, the schedule in words, the target and the size, *Back up now*, *Restore*, *Details*; while one runs the strip and
+  the cards are fetched again (`data-live`: a menu, a question and the focus stay; with `data-live-end` the page stops asking once the run is over). Cards rather than the list of the CRUD rule: a task is a thing with a state, two times, a rhythm, a place and a size, and buttons of its own, and a
+  person has a handful of them (Hyper Backup's task list). The list of the CRUD rule is **`/Backups/History`**: every backup with the toolbar (search, app or
+  volume, task, status, sort), *Restore*, *Download*, *Delete* and the pager. Tabs: Tasks, All backups, Targets.
+- **`/Backups/Task?id=`** (a plan's id, or `other`): the head (state, what, when, where, how long; *Back up now*, *Restore*, *Edit*, a menu with *Pause* /
+  *Resume*, *About the integrity check* and *Delete the task*; while it runs its head, actions, progress, tabs and tab are fetched again, until it is over), then the tabs **Overview** (the last and the next run, the versions, the space; a chart of the newest 24
+  runs, the height the size each wrote, the tone how it went; the recent runs), **Versions** (the version browser: an app or a volume on the left, its versions
+  on the right with *Restore*, *Download*, *Delete*), **Settings** (what, where, when, how long, and the integrity check) and **Log** (every run as a timeline,
+  and the jobs of *Back up now* with their live logs, found by their title: a job keeps no plan id, so an earlier task of the same name shows its jobs too).
+- **`/Backups/Plan`**: the wizard of the toolkit (MatDesign FORM-26, `data-wizard`, one form): **What → Where → When → How long → Summary**; the summary follows
+  the fields (`js/backups.js`) and carries the name and *on/paused*. *How long* offers **Smart recycle** (daily for 7 days, weekly for 4 weeks, monthly for 6
+  months: `PlanKeep.Tiers`, the tiers of MatDock), tiers of one's own, or the last N; where the tiers cannot run (an older MatDock, MatOS's own runner) it starts
+  on the last N (and on this machine for MatOS's own runner). An edited task opens on its summary. `?app=<slug>` starts a task for that app (the tab Backups
+  of an app offers it). *Add a target* in step 2 posts the form, keeps it for one request and comes back to it with the new target chosen. The server's errors
+  open their step. MatOS changes, pauses and deletes only the tasks it made (`Ours`, checked by every handler).
+- **`/Backups/Restore`**: four steps, one page each (FORM-26 server-driven): **the task → the version (a run) → what (an app or a volume of it) → how** (to its
+  place, or as a copy into new volumes), then a job with its live log. A link with `id` (a backup) starts on the last step; Back goes through the steps.
+- **The tab Backups of an app**: the tasks that hold it, a warning and *Create a task for it* unless one of them backs it up by itself (the rule of the strip),
+  then its versions with *Restore*. A network share is not offered in the wizard (it is named as left out) and the server drops one that is posted.
+- **Not offered by MatDock** (docs/ENGINES.md "Not offered yet"), so the pages say so rather than pretend: an integrity check of a stored version on demand
+  (a damaged archive is only found while it is restored, and a restore to its place empties the volume first: the Settings tab says so and offers the
+  restore as a copy, which touches nothing running), and
+  looking at single files inside a version (restore it as a copy and open the copy under Files).
 
 ### Backup targets
 
@@ -1189,7 +1248,10 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
 - **The wallpaper** is a picture of the account (`User.Wallpaper`, the claim `matos:wallpaper`, `Core/Users/Wallpapers.cs`, the tab *Home screen* of the account).
   The default is *Orbit*, the planet of the logo, light or dark with the theme; Earth, Jungle, Lagoon and Mountains are views from above; Dawn, Coast, Dunes, City, Forest and Aurora are scenes at eye level,
   Nebula and Marble the sky and an abstract one (the motifs of the first MatOS, drawn again: `scripts/wallpapers/scenes.js`); *None* is the plain background.
-  The pictures are drawn, not downloaded: `scripts/wallpapers` (SVG with noise filters, rendered to JPEG with Edge; `node scripts/wallpapers/render.js`).
+  More scenes in `scripts/wallpapers/more.js`: Neon, Alley and Synthwave (city and cyberpunk; the signs carry made-up glyphs, never words), Roadster, Trails and Retro
+  (cars of our own shape, no make), Glass, Mesh, Chrome, Low poly and Blocks (abstract), Lake, Blossom and Ocean (nature), Planet (space).
+  The picker groups them (`Wallpaper.Group`, in the order of `Wallpapers.Groups`: MatOS, Nature, City and cyberpunk, Cars, Abstract, Space), four in a row, two on a phone.
+  The pictures are drawn, not downloaded: `scripts/wallpapers` (SVG with noise filters, rendered to JPEG with Edge; `node scripts/wallpapers/render.js [names]`).
 - **What the apps add** (contract 2, `contributes` of their `/api`; `Support/HomeContributions.cs`, `Core/Integrations/ShellRules.cs`): an app with launchers gets
   one icon per launcher instead of its own (its picture at the app, `/Apps/Open?id=&path=` in the window, its address in a tab; a badge from a key of its state), its quick
   actions are entries of the menu of the icon (`data-quick`), and its widgets stand after the ones of the system (`stat`, `meter`, `tiles` from `/api/state`, `list` from

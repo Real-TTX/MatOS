@@ -407,7 +407,8 @@ ${grain}`;
   return svg(defs, body);
 }
 
-module.exports = { names: ['dawn', 'coast', 'dunes', 'city', 'forest', 'aurora', 'nebula', 'marble'] };
+// The drawing kit is shared with more.js.
+module.exports = { names: ['dawn', 'coast', 'dunes', 'city', 'forest', 'aurora', 'nebula', 'marble'], kit: { W, H, rng, f, full, svg, line, ridge, stars, pine, treeline, mist, band, fade, grainDef, grain } };
 if (require.main === module) {
   for (const [name, make] of [['dawn', dawn], ['coast', coast], ['dunes', dunes], ['city', city], ['forest', forest], ['aurora', aurora], ['nebula', nebula], ['marble', marble]]) {
     if (process.argv[3] && !process.argv.slice(3).includes(name)) continue;

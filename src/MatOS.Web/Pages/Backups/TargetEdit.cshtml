@@ -244,7 +244,7 @@
     <div class="mat-btn-row">
         <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
         <button type="submit" asp-page-handler="Test" class="mat-btn mat-btn--secondary"><icon name="plug" /><span>Test connection</span></button>
-        <a href="/Backups/Targets" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        <a href="@Model.BackHref" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
         @if (Model.IsEdit)
         {
             <span class="mat-btn-row__spacer"></span>

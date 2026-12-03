@@ -107,6 +107,9 @@ public class DetailsModel : PageModel
 
     public List<CredentialLine> Credentials { get; private set; } = new();
     public List<BackupItem> Backups { get; private set; } = new();
+
+    /// <summary>The backup tasks that hold this app (the tab Backups): a plan of its engine of all apps, or one that names it, with the states of /Backups.</summary>
+    public List<MatOS.Web.Support.BackupTaskView> ProtectedBy { get; private set; } = new();
     public List<ShareLink> Shares { get; private set; } = new();
     public string LogText { get; private set; } = string.Empty;
     public (string Compose, string Env) Files { get; private set; }
@@ -274,7 +277,10 @@ public class DetailsModel : PageModel
                 LogText = container is null ? "The app has no containers." : await _runtime.GetLogsAsync(container.Name, 400, ct, App.NodeId);
                 break;
             case "backups" when User.IsAdmin():
-                Backups = (await _hub.ListAsync(ct)).Where(b => b.AppSlug == App.Slug).Take(50).ToList();
+                // The same tasks, rules and states as /Backups (docs/ARCHITECTURE.md "Backup tasks"): a plan of the app's engine that holds it.
+                var board = await MatOS.Web.Support.BackupBoard.LoadAsync(HttpContext.RequestServices, ct);
+                Backups = board.Items.Where(b => b.AppSlug == App.Slug && !b.IsVolume).Take(50).ToList();
+                ProtectedBy = board.TasksOf(App);
                 break;
             case "files" when User.IsAdmin():
                 var stack = await _apps.ReadStackAsync(App, ct);

@@ -114,6 +114,21 @@
 .os-desktop[data-wallpaper="aurora"] { --os-wall: url("../img/wallpapers/aurora.jpg"); }
 .os-desktop[data-wallpaper="nebula"] { --os-wall: url("../img/wallpapers/nebula.jpg"); }
 .os-desktop[data-wallpaper="marble"] { --os-wall: url("../img/wallpapers/marble.jpg"); }
+.os-desktop[data-wallpaper="lake"] { --os-wall: url("../img/wallpapers/lake.jpg"); }
+.os-desktop[data-wallpaper="blossom"] { --os-wall: url("../img/wallpapers/blossom.jpg"); }
+.os-desktop[data-wallpaper="ocean"] { --os-wall: url("../img/wallpapers/ocean.jpg"); }
+.os-desktop[data-wallpaper="neon"] { --os-wall: url("../img/wallpapers/neon.jpg"); }
+.os-desktop[data-wallpaper="alley"] { --os-wall: url("../img/wallpapers/alley.jpg"); }
+.os-desktop[data-wallpaper="synthwave"] { --os-wall: url("../img/wallpapers/synthwave.jpg"); }
+.os-desktop[data-wallpaper="roadster"] { --os-wall: url("../img/wallpapers/roadster.jpg"); }
+.os-desktop[data-wallpaper="trails"] { --os-wall: url("../img/wallpapers/trails.jpg"); }
+.os-desktop[data-wallpaper="retro"] { --os-wall: url("../img/wallpapers/retro.jpg"); }
+.os-desktop[data-wallpaper="glass"] { --os-wall: url("../img/wallpapers/glass.jpg"); }
+.os-desktop[data-wallpaper="mesh"] { --os-wall: url("../img/wallpapers/mesh.jpg"); }
+.os-desktop[data-wallpaper="chrome"] { --os-wall: url("../img/wallpapers/chrome.jpg"); }
+.os-desktop[data-wallpaper="lowpoly"] { --os-wall: url("../img/wallpapers/lowpoly.jpg"); }
+.os-desktop[data-wallpaper="blocks"] { --os-wall: url("../img/wallpapers/blocks.jpg"); }
+.os-desktop[data-wallpaper="planet"] { --os-wall: url("../img/wallpapers/planet.jpg"); }
 
 /* ---- The status bar: the system's line at the top, like the menu bar of a Mac ---- */
 .os-status {
