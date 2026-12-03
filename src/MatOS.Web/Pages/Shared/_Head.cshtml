@@ -1,7 +1,9 @@
 @model string
 @*
     The <head> of every page: the toolkit (the boot script applies the saved theme before the first paint, so the page does not flash in the wrong colours),
-    the few styles of this app (mv-*) and the details of an installable app (manifest, icons, colour of the browser bar: the accent, on the home screen the colour of its status bar).
+    the few styles of this app (mv-*) and the details of an installable app (manifest, icons, colour of the browser bar: on the home screen the colour of its status bar,
+    which js/os.js keeps (_Launcher has data-theme-color="own"); elsewhere the accent for the first paint, which matui.js then replaces with the colour of the header bar
+    under the look airy, MatDesign COLOR-12).
 *@
 <head>
     <meta charset="utf-8" />
@@ -23,6 +25,7 @@
     }
     else
     {
+        @* The first paint: under the look matui.js writes the colour of the header bar here. *@
         <meta name="theme-color" content="@Ui.App.Accent" />
     }
     <title>@Model</title>
