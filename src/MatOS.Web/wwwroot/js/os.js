@@ -846,6 +846,8 @@
   function fromAddress() {
     // Back with the drawer open closes it (as on a phone); the step the drawer took itself away is no step of the windows
     if (drawerPop) { drawerPop = false; return; }
+    // the notification center (js/os-notify.js): Back closes its panel, and the step it took away itself is no step of the windows
+    if (window.MatOSNotify && window.MatOSNotify.back()) { return; }
     if (drawerOpen()) { closeDrawer('back'); return; }
     // the same for the panel MatOS
     if (centerPop) { centerPop = false; return; }
@@ -958,7 +960,18 @@
         later(true);
       }).catch(function () { later(true); });
   }
-  window.MatOSOs = { refresh: refresh };
+  // for js/os-notify.js: the notification center closes what is open (a menu, the drawer, a folder, the gallery, the panel MatOS) before its panel opens; the
+  // drawer and the panel MatOS hand their step in the history over (no history.back(), whose popstate would close the new panel); true when one did, for the
+  // notification center to take that step over
+  window.MatOSOs = {
+    refresh: refresh,
+    closeOverlays: function () {
+      var handed = false;
+      try { handed = !!history.state && ((drawerOpen() && !!history.state.osDrawer) || (centerOpen() && !!history.state.osCenter)); } catch (e) { handed = false; }
+      closeMenus(); closeDrawer('open'); closeFolders(); closeGallery(); closeCenter('open');
+      return handed;
+    },
+  };
 
   // ------------------------------------------------------------------ the pages of the home screen
 
@@ -3691,37 +3704,9 @@
 
   // ------------------------------------------------------------------ the bell: the number of unread notifications
 
-  // GET /api/notifications says how many are unread; the bell shows it (99+ above), its label says it in words. Every 30 seconds while the tab is seen,
-  // after a page loaded in a window (the center reads and clears), and when the tab is seen again. On a phone, without the status bar, the app MatOS and its
-  // panel carry the same number.
-  var bellTimer = null;
-  function bell() {
-    var link = $('[data-os-bell]');
-    if (!$('[data-os-bell-count]') || document.hidden) { return; }
-    clearTimeout(bellTimer);
-    bellTimer = setTimeout(function () {
-      fetch('/api/notifications?limit=1', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
-        .then(function (r) { return r.ok && !r.redirected ? r.json() : null; })
-        .then(function (answer) {
-          if (!answer || typeof answer.unread !== 'number') { return; }
-          var n = answer.unread;
-          $$('[data-os-bell-count]').forEach(function (count) {
-            count.textContent = n > 99 ? '99+' : String(n);
-            count.hidden = n === 0;
-          });
-          var label = n === 0 ? 'Notifications' : 'Notifications, ' + n + ' unread';
-          if (link) {
-            link.setAttribute('aria-label', label);
-            link.setAttribute('title', label);
-          }
-          $$('[data-os-center]').forEach(function (b) { b.setAttribute('aria-label', n === 0 ? 'MatOS' : 'MatOS, ' + n + ' unread notifications'); });
-        }).catch(function () { /* the next look */ });
-    }, 300);
-  }
-  setInterval(bell, 30000);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { bell(); } });
-  // the icon of MatOS has no number of its own when the page is drawn: it asks at once
-  bell();
+  // The notification center is js/os-notify.js (the panel of the bell, the number on the bell and on the app MatOS, every 30 seconds): a page that loaded in a
+  // window may have read or cleared notifications, so the bell looks again.
+  function bell() { if (window.MatOSNotify) { window.MatOSNotify.bell(); } }
 
   // The small icons of the folders, an empty dock; the windows of before a reload, then an address with a window in it (last: everything above is ready).
   paintFolders();

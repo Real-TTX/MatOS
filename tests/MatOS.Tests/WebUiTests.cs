@@ -196,6 +196,36 @@ public partial class WebUiTests
         Assert.DoesNotMatch(@"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", css);
     }
 
+    /// <summary>
+    /// The notification center of the home screen (css/os-notify.css, js/os-notify.js): the colours of the home screen only (--os-*), its own classes start with
+    /// os-notify, it honours reduced motion, the home screen loads both, and the bell opens the panel instead of a window.
+    /// </summary>
+    [Fact]
+    public void The_notification_center_of_the_home_screen_is_a_panel_in_the_look_of_the_home_screen()
+    {
+        var css = Regex.Replace(Read("wwwroot", "css", "os-notify.css"), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+        Assert.DoesNotMatch(@"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", css);
+        Assert.DoesNotMatch(@":\s*(white|black|red|green|blue|gray|grey)\b", css);
+        Assert.DoesNotMatch(@"var\(--mat-", css);
+        Assert.All(Regex.Matches(css, @"(?<![\w-])\.([a-z][\w-]*)").Select(m => m.Groups[1].Value).Distinct(),
+            c => Assert.True(c.StartsWith("os-notify") || c is "is-leaving" or "is-stacked" or "is-unread" or "is-swiping" or "is-gone" or "is-open" or "is-left" or "is-right" or "is-armed" or "mat-icon",
+                $".{c} is not of the notification center"));
+        Assert.Contains("prefers-reduced-motion", css, StringComparison.Ordinal);
+        Assert.Matches(@"ViewData\[""Os""\] is true\)\s*\{[^}]*css/os\.css[^}]*css/os-notify\.css", Read("Pages", "Shared", "_Head.cshtml"));
+        var launcher = Read("Pages", "Shared", "_Launcher.cshtml");
+        Assert.Matches(@"js/os\.js[^\n]*\n\s*<script src=""~/js/os-notify\.js""", launcher);
+        Assert.Contains("id=\"os-notify\"", launcher, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"data-os-bell[^>]*data-window|data-window[^>]*data-os-bell", launcher);
+        Assert.Matches(@"<button[^>]*data-os-notify data-os-bell", launcher);
+        // os.js asks the center first on Back, and the bell of os.js is the center's
+        var os = Read("wwwroot", "js", "os.js");
+        Assert.Contains("window.MatOSNotify.back()", os, StringComparison.Ordinal);
+        Assert.Contains("window.MatOSNotify.bell()", os, StringComparison.Ordinal);
+        var script = Read("wwwroot", "js", "os-notify.js");
+        Assert.Contains("prefers-reduced-motion", script, StringComparison.Ordinal);
+        Assert.Contains("/restore", script, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_classes_of_the_app_start_with_mv()
     {

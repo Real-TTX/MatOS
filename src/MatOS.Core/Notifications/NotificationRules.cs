@@ -63,6 +63,18 @@ public static class NotificationRules
     /// <summary>A notification that was cleared and is not over stays quiet this long; a raise after it is a new one.</summary>
     public static readonly TimeSpan QuietAfterClear = TimeSpan.FromHours(24);
 
+    /// <summary>How long a clear can be undone (the toast of the notification center offers it a few seconds; the server allows a while longer).</summary>
+    public static readonly TimeSpan UndoWithin = TimeSpan.FromMinutes(10);
+
+    /// <summary>The token that undoes a clear: the time of the clear (every row of one clear has it), as its ticks. It names no row; the hub restores only the person's own.</summary>
+    public static string UndoToken(DateTime clearedAtUtc) => clearedAtUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The time of the clear a token names (UTC), null for something else.</summary>
+    public static DateTime? UndoTime(string? token)
+        => long.TryParse(token, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ticks) && ticks > 0 && ticks <= DateTime.MaxValue.Ticks
+            ? new DateTime(ticks, DateTimeKind.Utc)
+            : null;
+
     /// <summary>How many notifications one app may hand over in a minute.</summary>
     public const int PerAppPerMinute = 30;
 
@@ -214,6 +226,54 @@ public static class NotificationRules
         }
 
         return channels;
+    }
+
+    // ---- the notification center (the page and the panel of the bell): its groups, the time in words, the icons
+
+    /// <summary>The rows by their source (MatOS or an app), the group of the newest first; the order of the list is kept inside a group.</summary>
+    public static IReadOnlyList<IGrouping<string, Notification>> ByGroup(IEnumerable<Notification> rows)
+        => rows.GroupBy(n => n.Source, StringComparer.Ordinal).ToList();
+
+    /// <summary>A group as a request names it (<c>matos</c> or an app's slug); null for all of them.</summary>
+    public static string? GroupOf(string? source)
+        => string.IsNullOrWhiteSpace(source) || source.Trim().Length > 100 ? null : source.Trim();
+
+    /// <summary>The address of an icon of the catalog (a file below <c>/img/apps/</c>, a path or an absolute address, as the tag helper app-icon has it); null for none.</summary>
+    public static string? IconUrl(string? icon)
+        => string.IsNullOrWhiteSpace(icon) ? null
+            : icon.StartsWith("http", StringComparison.OrdinalIgnoreCase) || icon.StartsWith('/') ? icon : "/img/apps/" + icon;
+
+    /// <summary>
+    /// When it was raised, in words like a phone: "now", "5 min", "3 h" today, "Yesterday", the weekday within a week, else the date (by the clock of this machine).
+    /// </summary>
+    public static string Ago(DateTime utc, DateTime nowUtc)
+    {
+        var span = nowUtc - utc;
+        if (span < TimeSpan.FromMinutes(1))
+        {
+            return "now";
+        }
+
+        if (span < TimeSpan.FromHours(1))
+        {
+            return $"{(int)span.TotalMinutes} min";
+        }
+
+        var local = utc.ToLocalTime();
+        var today = nowUtc.ToLocalTime().Date;
+        if (local.Date == today)
+        {
+            return $"{(int)span.TotalHours} h";
+        }
+
+        if (local.Date == today.AddDays(-1))
+        {
+            return "Yesterday";
+        }
+
+        return local.Date > today.AddDays(-7)
+            ? local.ToString("dddd", System.Globalization.CultureInfo.InvariantCulture)
+            : local.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     }
 }
 

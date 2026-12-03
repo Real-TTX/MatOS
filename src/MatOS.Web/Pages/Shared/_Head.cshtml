@@ -42,6 +42,8 @@
     {
         @* The home screen is its own small operating system, not a page of the toolkit (docs/ARCHITECTURE.md, "The home screen"). *@
         <link rel="stylesheet" href="~/css/os.css" asp-append-version="true" />
+        @* The notification center of the home screen: the panel of the bell (js/os-notify.js). *@
+        <link rel="stylesheet" href="~/css/os-notify.css" asp-append-version="true" />
     }
     @if (ViewData["Store"] is true)
     {

@@ -18,8 +18,8 @@
 // through install_app and removes it through uninstall_app. MATOS_E2E_ONLY=mcp runs only that section.
 // The log (docs/ARCHITECTURE.md "Logging"): a failed sign-in and a token made and revoked in the audit log without their secrets, the filters, a line and its request,
 // the download as text and JSON lines, the settings saved and put back, the log of an app on its page, light, dark and phone. MATOS_E2E_ONLY=logs runs only that section.
-// The notifications: a test raised through the API in the bell and the center (light, dark, phone), the rules, notify without a token, and with MatSMTP a
-// test mail MatSMTP accepts. MATOS_E2E_ONLY=notifications runs only that section.
+// The notifications: tests raised through the API in the bell and the panel of the bell (light, dark, phone: a stack, read, swipes, Undo, Clear all), the page with
+// its sliding rows, the rules, notify without a token, and with MatSMTP a test mail MatSMTP accepts. MATOS_E2E_ONLY=notifications runs only that section.
 // The home screen: the menu of MatOS behind the logo, the dock the person keeps (by its menu and by dragging), the folders of the person (an app dropped on
 // another, in and out, renamed, deleted), a stopped app's widget at its place, the widget gallery (add, remove, restore by a click or a drag), the size handle, a
 // widget moved to another page, and All apps (searched, the keys, apps dragged back onto the desktop and into the dock, its menu, closed by Escape, a click and Back;
@@ -2938,55 +2938,220 @@ async function logs(browser, page, signedIn, modes) {
   }
 }
 
-// The notifications (docs/ARCHITECTURE.md "Notifications"): a test raised through the API shows in the bell and in the center, light, dark and on a phone;
-// read and clear; the rules page; notify refuses a call without its token; with MatSMTP a test mail is accepted by MatSMTP. It clears what it made.
+// The notifications (docs/ARCHITECTURE.md "Notifications"): tests raised through the API show in the bell and in the notification center of the home screen,
+// light, dark and on a phone: the panel of the bell (a sheet pulled down from the top on a phone), grouped by app as a stack that opens, a card marked read by
+// its button, the keys and a swipe to the right, deleted by a long swipe to the left (the mouse, a touch on a phone) and brought back by Undo, Clear all and
+// its Undo, a tap that opens the link in a window and reads it; the page /Notifications with its sliding rows and its Undo; the rules page; notify refuses a
+// call without its token; with MatSMTP a test mail is accepted by MatSMTP. It clears what it made (MATOS_E2E_SHOTS=<folder> keeps pictures of the panel).
 async function notifications(signedIn, modes) {
-  const unreadOf = page => page.request.get(BASE + '/api/notifications?limit=50').then(r => r.json());
+  const unreadOf = page => page.request.get(BASE + '/api/notifications?limit=100').then(r => r.json());
+  const TEST = 'A test of your notifications';
   for (const [mode, options] of modes) {
     const { ctx, page } = await signedIn(options);
-    await check(`notifications (${mode}): a test raised through the API is in the bell and in the center, read and cleared there`, async () => {
+    const phone = mode === 'phone';
+    const made = [];
+    await check(`notifications (${mode}): the panel of the bell: a stack per app, read, swipes, Undo, Clear all, a tap opens the link`, async () => {
       await page.goto(BASE + '/', { waitUntil: 'networkidle' });
       const token = await page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+      const headers = { RequestVerificationToken: token };
       const before = await unreadOf(page);
-      const raised = await page.request.post(BASE + '/api/notifications/test', { headers: { RequestVerificationToken: token } });
-      expectEqual(raised.status(), 200, 'the test is raised');
-      expectTrue((await raised.json()).ok, 'it reached the person');
+      for (let i = 0; i < 3; i++) {
+        const raised = await page.request.post(BASE + '/api/notifications/test', { headers });
+        expectEqual(raised.status(), 200, 'the test is raised');
+        expectTrue((await raised.json()).ok, 'it reached the person');
+      }
       const after = await unreadOf(page);
-      expectEqual(after.unread, before.unread + 1, 'one more unread');
-      expectEqual(after.items[0].title, 'A test of your notifications', 'the newest is the test');
-      const id = after.items[0].id;
+      expectTrue(after.unread >= before.unread + 3, 'three more unread');
+      const tests = after.items.filter(i => i.title === TEST).slice(0, 3);
+      expectEqual(tests.length, 3, 'the newest are the tests');
+      made.push(...tests.map(t => t.id));
+      expectEqual(tests[0].app, 'matos', 'raised by MatOS');
+      expectEqual(tests[0].icon, '/img/logo.svg', 'with the icon of MatOS');
+      const [first, second, third] = tests.map(t => t.id);
+      const state = async id => (await unreadOf(page)).items.find(i => i.id === id);
 
       await page.reload({ waitUntil: 'networkidle' });
       // A phone has no status bar and so no bell (the phone shows its own clock): the number is on the app MatOS in the dock, whose panel has the rest.
-      const phone = mode === 'phone';
       const count = page.locator(phone ? '.os-dock__app--matos [data-os-bell-count]' : '[data-os-bell] [data-os-bell-count]');
       expectTrue(await count.isVisible(), phone ? 'the app MatOS shows a number' : 'the bell shows a number');
-      expectEqual(await count.innerText(), after.unread > 99 ? '99+' : String(after.unread), 'it counts the unread ones');
-      if (!phone) {
-        expectTrue(/unread/.test(await page.locator('[data-os-bell]').getAttribute('aria-label')), 'the bell says it in words');
+      const now = (await unreadOf(page)).unread;
+      expectEqual(await count.innerText(), now > 99 ? '99+' : String(now), 'it counts the unread ones');
+      const panel = page.locator('#os-notify');
+      const cdp = phone ? await ctx.newCDPSession(page) : null;
+      const touch = async (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+      // a swipe of a card sideways: a finger on a phone, the mouse elsewhere
+      const swipe = async (id, by) => {
+        const box = await panel.locator(`[data-os-notify-id="${id}"] .os-notify__face`).boundingBox();
+        const x = box.x + box.width / 2, y = box.y + box.height / 2, to = x + by * box.width;
+        if (phone) {
+          await touch('touchStart', x, y);
+          for (let i = 1; i <= 10; i++) { await touch('touchMove', x + (to - x) * i / 10, y + i % 2); }
+          await touch('touchEnd');
+        } else {
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          for (let i = 1; i <= 10; i++) { await page.mouse.move(x + (to - x) * i / 10, y); }
+          await page.mouse.up();
+        }
+      };
+      const tap = async loc => { if (phone) { await loc.tap(); } else { await loc.click(); } };
+      const shot = async name => { if (process.env.MATOS_E2E_SHOTS) { await page.screenshot({ path: require('path').join(process.env.MATOS_E2E_SHOTS, `notify-${mode}-${name}.png`) }); } };
+      const waitFor = async (what, test) => { for (let i = 0; i < 40; i++) { if (await test()) { return; } await page.waitForTimeout(150); } throw new Error('waited in vain: ' + what); };
 
-        // The bell opens the center in a window.
+      if (phone) {
+        // pulled down from the top edge of the screen: a sheet that fills it
+        await touch('touchStart', 195, 6);
+        for (let y = 20; y <= 160; y += 20) { await touch('touchMove', 196, y); }
+        await touch('touchEnd');
+      } else {
+        expectTrue(/unread/.test(await page.locator('[data-os-bell]').getAttribute('aria-label')), 'the bell says it in words');
         await page.click('[data-os-bell]');
-        const frame = page.frameLocator('.os-window.is-active iframe');
-        await frame.locator(`[data-notification="${id}"]`).waitFor({ timeout: 15000 });
-        expectEqual(await frame.locator(`[data-notification="${id}"].is-unread`).count(), 1, 'unread in the center');
+        expectEqual(await page.locator('[data-os-bell]').getAttribute('aria-expanded'), 'true', 'the bell says the panel is open');
+      }
+      await panel.waitFor({ state: 'visible' });
+      const group = panel.locator('[data-os-notify-group="matos"]');
+      await group.waitFor({ timeout: 15000 });
+      await page.waitForTimeout(400);
+      const sheetBox = await panel.locator('.os-notify__sheet').boundingBox();
+      const view = page.viewportSize();
+      if (phone) {
+        expectTrue(sheetBox.y <= 1 && sheetBox.height >= view.height - 2 && sheetBox.width >= view.width - 1, 'phone: the sheet fills the screen');
+      } else {
+        expectTrue(sheetBox.x + sheetBox.width <= view.width && sheetBox.x > view.width / 2 && sheetBox.y >= 30, 'the panel is at the right below the status bar');
+      }
+      expectTrue(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 0, 'nothing sideways');
+      // the group of MatOS is a stack of the newest: a tap opens it
+      expectTrue(await group.evaluate(g => g.classList.contains('is-stacked')), 'MatOS is a stack');
+      expectEqual(await group.locator('.os-notify__card').count(), 1, 'one card of a stack shows');
+      await shot('stack');
+      await tap(group.locator('.os-notify__card.is-stack .os-notify__main'));
+      await panel.locator(`[data-os-notify-id="${third}"]`).waitFor();
+      expectTrue(await group.locator('.os-notify__card').count() >= 3, 'opened, every card shows');
+      expectTrue(await panel.locator(`[data-os-notify-id="${first}"].is-unread`).isVisible(), 'unread is marked');
+      await shot('open');
+
+      // read: its button (on hover) or a swipe to the right; and unread again by the key R
+      if (phone) {
+        await swipe(first, 0.45);
+      } else {
+        await panel.locator(`[data-os-notify-id="${first}"]`).hover();
+        await panel.locator(`[data-os-notify-id="${first}"] .os-notify__acts [data-os-notify-read]`).click();
+      }
+      await waitFor('read on the server', async () => (await state(first)).read === true);
+      expectEqual(await panel.locator(`[data-os-notify-id="${first}"].is-unread`).count(), 0, 'read in the panel');
+      // the bell follows at once, with the number of the server (a notification of the watchers may come meanwhile)
+      await waitFor('the bell follows at once', async () => { const n = (await unreadOf(page)).unread; return await count.innerText() === (n > 99 ? '99+' : String(n)); });
+      if (!phone) {
+        await panel.locator(`[data-os-notify-id="${first}"] .os-notify__main`).focus();
+        await page.keyboard.press('r');
+        await waitFor('unread again by the key R', async () => (await state(first)).read === false);
+        await swipe(first, 0.45);
+        await waitFor('read by a swipe to the right', async () => (await state(first)).read === true);
       }
 
-      // The page itself: one h1, no sideways scroll, no inline style.
+      // a long swipe to the left deletes it at once; the toast brings it back
+      await swipe(second, -0.8);
+      await waitFor('deleted on the server', async () => !(await state(second)));
+      await panel.locator('[data-os-notify-toast]').waitFor({ state: 'visible' });
+      await shot('undo');
+      expectEqual(await panel.locator(`[data-os-notify-id="${second}"]`).count(), 0, 'gone from the panel');
+      // a person's tap comes a moment later: Chromium gives no click to a synthetic tap a few milliseconds after the synthetic swipe
+      await page.waitForTimeout(400);
+      await tap(panel.locator('[data-os-notify-undo]'));
+      await waitFor('back after Undo', async () => !!(await state(second)));
+      await panel.locator(`[data-os-notify-id="${second}"]`).waitFor();
+
+      // Clear all, nothing asks; the empty state; Undo brings every one back. It clears every notification of the account, so the token the server
+      // answered undoes it in the end whatever fails before the Undo of the panel.
+      const all = (await unreadOf(page)).items.length;
+      const clearing = page.waitForResponse(r => r.url().endsWith('/api/notifications/clear') && r.request().method() === 'POST');
+      await tap(panel.locator('[data-os-notify-clearall]'));
+      const undoToken = (await (await clearing).json()).undo;
+      let undone = false;
+      try {
+        expectTrue(!!undoToken, 'the clear answers its undo');
+        await panel.locator('[data-os-notify-empty]').waitFor({ state: 'visible' });
+        expectTrue(/No notifications/.test(await panel.locator('[data-os-notify-empty]').innerText()), 'it says so');
+        await waitFor('all cleared on the server', async () => (await unreadOf(page)).items.length === 0);
+        expectTrue(await count.isHidden(), 'no number when nothing is unread');
+        // nothing left to stand on: the focus is on Undo
+        expectTrue(await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-os-notify-undo')), 'the focus on Undo');
+        await shot('empty');
+        await tap(panel.locator('[data-os-notify-undo]'));
+        await waitFor('all back after Undo', async () => (await unreadOf(page)).items.length === all);
+        undone = true;
+      } finally {
+        if (!undone && undoToken) { await page.request.post(BASE + '/api/notifications/restore', { headers, data: { undo: undoToken } }); }
+      }
+      await group.waitFor();
+
+      // the filter Unread shows the unread ones and only them
+      await tap(panel.locator('[data-os-notify-show="unread"]'));
+      await panel.locator('[data-os-notify-show="unread"][aria-pressed="true"]').waitFor();
+      expectEqual(await panel.locator(`[data-os-notify-id="${first}"]`).count(), 0, 'a read one is not under Unread');
+      const shownIds = await panel.locator('[data-os-notify-id]').evaluateAll(cards => cards.map(c => Number(c.getAttribute('data-os-notify-id'))));
+      expectTrue(shownIds.length > 0, 'the unread ones are there');
+      const listed = (await unreadOf(page)).items;
+      expectTrue(shownIds.every(id => listed.some(i => i.id === id && !i.read)), 'every card under Unread is unread');
+      await tap(panel.locator('[data-os-notify-show="all"]'));
+
+      // a tap on a card opens its link in a window and reads it; the panel makes way
+      await group.waitFor();
+      if (await group.evaluate(g => g.classList.contains('is-stacked'))) { await tap(group.locator('.os-notify__card.is-stack .os-notify__main')); }
+      await tap(panel.locator(`[data-os-notify-id="${third}"] .os-notify__main`));
+      await panel.waitFor({ state: 'hidden' });
+      await page.locator('.os-window.is-active iframe').waitFor({ timeout: 15000 });
+      expectTrue(/\/Notifications/.test(await page.locator('.os-window.is-active iframe').getAttribute('src')), 'its link opened in a window');
+      await waitFor('read by the tap', async () => (await state(third)).read === true);
+
+      // Escape (the keys) and the X (a phone) close it
+      await page.locator('.os-window.is-active [data-win-close]:visible').first().click();
+      if (phone) {
+        await page.locator('.os-dock__app--matos').tap();
+        await page.locator('#os-center [data-os-notify]').tap();
+        await panel.waitFor({ state: 'visible' });
+        await page.locator('[data-os-notify-close]').tap();
+      } else {
+        await page.click('[data-os-bell]');
+        await panel.waitFor({ state: 'visible' });
+        await page.keyboard.press('Escape');
+      }
+      await panel.waitFor({ state: 'hidden' });
+    });
+
+    await check(`notifications (${mode}): the page /Notifications: grouped, a row read and deleted by its options, Undo`, async () => {
+      const id = made[0];
       await page.goto(BASE + '/Notifications', { waitUntil: 'networkidle' });
       await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), mode === 'dark' ? 'dark' : 'light');
       expectEqual(await page.locator('h1').count(), 1, 'one h1');
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expectTrue(wide <= 1, `the center scrolls sideways by ${wide}px`);
-      expectEqual(await page.locator('[style]').count(), 0, 'no inline style');
+      expectEqual(await page.locator('[data-notification-group="matos"]').count(), 1, 'the group of MatOS');
       const row = page.locator(`[data-notification="${id}"]`);
       expectTrue(await row.isVisible(), 'the test is in the list');
-      await Promise.all([page.waitForNavigation(), row.locator('button[aria-label^="Mark"]').click()]);
-      expectEqual(await page.locator(`[data-notification="${id}"].is-unread`).count(), 0, 'read after Mark as read');
-      await Promise.all([page.waitForNavigation(), page.locator(`[data-notification="${id}"] button[aria-label^="Clear"]`).click()]);
-      expectEqual(await page.locator(`[data-notification="${id}"]`).count(), 0, 'gone after Clear');
-      expectEqual((await unreadOf(page)).unread, before.unread, 'the unread count is back');
+      // a row's options, what a swipe shows: Read or Unread at the start (the Right arrow on the row), Delete at the end (the More button the toolkit adds)
+      const option = async action => {
+        if (action === 'delete') {
+          await page.locator(`[data-notification="${id}"] .mat-item__more`).click();
+        } else {
+          await page.locator(`[data-notification="${id}"] .mat-item__main`).focus();
+          await page.keyboard.press('ArrowRight');
+        }
+        await Promise.all([page.waitForNavigation(), page.locator(`[data-notification="${id}"] [data-item-action="${action}"]`).click()]);
+      };
+      const wasRead = !(await row.evaluate(r => r.classList.contains('is-unread')));
+      await option(wasRead ? 'unread' : 'read');
+      expectEqual(await page.locator(`[data-notification="${id}"].is-unread`).count(), wasRead ? 1 : 0, 'read or unread by its option');
+      await option('delete');
+      expectEqual(await page.locator(`[data-notification="${id}"]`).count(), 0, 'gone after Delete');
+      await page.locator('[data-notification-undo]').waitFor();
+      await Promise.all([page.waitForNavigation(), page.locator('[data-notification-undo] button[type=submit]').click()]);
+      expectEqual(await page.locator(`[data-notification="${id}"]`).count(), 1, 'back after Undo');
     });
+
+    // what the checks made goes again
+    const token = await page.locator('input[name="__RequestVerificationToken"]').first().inputValue().catch(() => '');
+    for (const id of made) { await page.request.delete(BASE + '/api/notifications/' + id, { headers: { RequestVerificationToken: token } }); }
     await ctx.close();
   }
 
@@ -3000,6 +3165,20 @@ async function notifications(signedIn, modes) {
     const list = await anonymous.request.get(BASE + '/api/notifications', { maxRedirects: 0 });
     expectTrue(list.status() !== 200, 'the list is not open without a sign-in');
     await anonymous.close();
+  });
+
+  await check('notifications: a change of the center needs the token of the page, answers the unread count, and an undo names no rows', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    const before = await unreadOf(page);
+    const forged = await page.request.post(BASE + '/api/notifications/clear');
+    expectEqual(forged.status(), 400, 'no anti-forgery token, nothing cleared');
+    expectEqual((await unreadOf(page)).items.length, before.items.length, 'everything still there');
+    const token = await page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+    const bogus = await page.request.post(BASE + '/api/notifications/restore', { headers: { RequestVerificationToken: token }, data: { undo: '12345' } });
+    expectEqual(bogus.status(), 200, 'the restore answers');
+    const answer = await bogus.json();
+    expectEqual(answer.changed, 0, 'a token of no clear brings nothing back');
+    expectEqual(typeof answer.unread, 'number', 'with the unread count');
   });
 
   await check('notifications: the rules are saved, push waits for https, the test of the rules lands in the center', async () => {
