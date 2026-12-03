@@ -182,14 +182,7 @@ public static class NotificationEndpoints
                 return (cleared.Count, cleared.Undo);
             })).RequireAuthorization();
 
-        app.MapPost(ListPath + "/restore", (HttpContext http, IAntiforgery antiforgery, NotificationHub hub, ILogger<NotificationHub> log, CancellationToken ct)
-            => ActAsync(http, antiforgery, hub, ct, async userId =>
-            {
-                var body = await ReadAsync<RestoreBody>(http, ct);
-                var changed = await hub.RestoreAsync(userId, body?.Undo, ct);
-                log.LogInformation("{Changed} cleared notifications brought back", changed);
-                return (changed, null);
-            })).RequireAuthorization();
+        app.MapPost(ListPath + "/restore", RestoreAsync).RequireAuthorization();
 
         app.MapPost(ListPath + "/test", async (HttpContext http, IAntiforgery antiforgery, NotificationHub hub, MatOSDbContext db, MatOSMail mail,
             MatOS.Core.Configuration.SystemConfigService config, CancellationToken ct) =>
@@ -288,6 +281,20 @@ public static class NotificationEndpoints
         }).RequireAuthorization();
     }
 
+    /// <summary>
+    /// <c>POST /api/notifications/restore</c> <c>{ undo }</c>: the undo of a clear. The body is read once, before the change: the change is tried again while
+    /// SQLite is busy (<see cref="ActAsync"/>), and the body of a request can be read only once.
+    /// </summary>
+    public static async Task<IResult> RestoreAsync(HttpContext http, IAntiforgery antiforgery, NotificationHub hub, ILogger<NotificationHub> log, CancellationToken ct)
+    {
+        var body = await ReadAsync<RestoreBody>(http, ct);
+        return await ActAsync(http, antiforgery, hub, ct, async userId =>
+        {
+            var changed = await hub.RestoreAsync(userId, body?.Undo, ct);
+            log.LogInformation("{Changed} cleared notifications brought back", changed);
+            return (changed, null);
+        });
+    }
     /// <summary>
     /// A change of the person's own notifications: the anti-forgery token checked, the change made (again from the start while SQLite is busy with another
     /// write, <see cref="DbBusy"/>), and the answer <see cref="CenterAnswer"/> with the unread count after it.

@@ -428,8 +428,11 @@
   function isOpen() { return !panel.hidden && !panel.classList.contains('is-leaving'); }
   function open(opts) {
     if (isOpen()) { return; }
-    from = document.activeElement;
-    if (window.MatOSOs && window.MatOSOs.closeOverlays) { window.MatOSOs.closeOverlays(); }
+    // opened from the panel MatOS (its tile, on a phone): that panel goes, so the focus comes back to the planet in the dock that opened it
+    var before = document.activeElement;
+    var fromCenter = !!(before && before.closest && before.closest('#os-center'));
+    var handed = window.MatOSOs && window.MatOSOs.closeOverlays ? window.MatOSOs.closeOverlays() : false;
+    from = fromCenter ? $$('[data-os-center]').filter(function (b) { return b.offsetParent !== null; })[0] || null : before;
     panel.classList.remove('is-leaving');
     // a sheet over the whole screen on a phone (modal, the focus kept in it); beside the windows on a larger screen (Tab may leave it, and it closes)
     panel.setAttribute('aria-modal', phone.matches ? 'true' : 'false');
@@ -439,7 +442,10 @@
     if (listEl) { listEl.scrollTop = 0; }
     render();
     load();
-    try { if (!(history.state && history.state.osNotify)) { history.pushState({ os: 1, osNotify: 1 }, '', location.href); } } catch (e) { /* no history */ }
+    // its own step in the history; a step the drawer or the panel MatOS handed over is taken over, so no Back is spent on nothing
+    try {
+      if (handed) { history.replaceState({ os: 1, osNotify: 1 }, '', location.href); } else if (!(history.state && history.state.osNotify)) { history.pushState({ os: 1, osNotify: 1 }, '', location.href); }
+    } catch (e) { /* no history */ }
     var first = (opts && opts.focus) || $('[data-os-notify-close]', panel);
     if (first) { first.focus({ preventScroll: true }); }
   }

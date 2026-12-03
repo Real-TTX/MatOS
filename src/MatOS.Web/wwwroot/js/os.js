@@ -961,8 +961,17 @@
       }).catch(function () { later(true); });
   }
   // for js/os-notify.js: the notification center closes what is open (a menu, the drawer, a folder, the gallery, the panel MatOS) before its panel opens; the
-  // drawer and the panel MatOS hand their step in the history over (no history.back(), whose popstate would close the new panel)
-  window.MatOSOs = { refresh: refresh, closeOverlays: function () { closeMenus(); closeDrawer('open'); closeFolders(); closeGallery(); closeCenter('open'); } };
+  // drawer and the panel MatOS hand their step in the history over (no history.back(), whose popstate would close the new panel); true when one did, for the
+  // notification center to take that step over
+  window.MatOSOs = {
+    refresh: refresh,
+    closeOverlays: function () {
+      var handed = false;
+      try { handed = !!history.state && ((drawerOpen() && !!history.state.osDrawer) || (centerOpen() && !!history.state.osCenter)); } catch (e) { handed = false; }
+      closeMenus(); closeDrawer('open'); closeFolders(); closeGallery(); closeCenter('open');
+      return handed;
+    },
+  };
 
   // ------------------------------------------------------------------ the pages of the home screen
 
