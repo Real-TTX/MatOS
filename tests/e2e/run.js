@@ -3804,7 +3804,7 @@ async function jobsCancel(page) {
       expectTrue(/^(Waiting for \d+ tasks? before it|Next in line)$/.test(await row.locator('[data-job-facts]').innerText()), 'where the second is in the line');
       await row.locator(`[data-job-cancel="${second}"]`).click();
       expectEqual(await page.locator('dialog.mat-dialog[open]').count(), 1, 'a dialog asks');
-      expectTrue(/will not run/.test(await page.locator('dialog.mat-dialog[open]').innerText()), 'it says the task will not run');
+      expectEqual((await jobState(page, second)).status, 'Queued', 'the task in question still waits while the question is open');
       await Promise.all([page.waitForURL(u => u.pathname === '/Jobs'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
       const dropped = await jobUntil(page, second, j => j.finished, 'the second ends');
       expectEqual(dropped.status, 'Failed', 'it never ran');
@@ -3844,8 +3844,8 @@ async function hostRestart(signedIn) {
   let task = null;
   let auditBefore = 0;
   try {
-    auditBefore = await auditNewest(page);
     await check('Restart this computer…: Settings, Updates offers it in the block of this computer and names a task that runs before it restarts', async () => {
+      auditBefore = await auditNewest(page);
       await page.goto(BASE + '/Settings/Updates');
       const block = page.locator('[data-host-updates]');
       if (!(await block.evaluate(d => d.open))) { await block.locator('summary').click(); }
@@ -3890,9 +3890,22 @@ async function hostRestart(signedIn) {
       expectTrue((await box.locator('[data-os-restart-jobs]').innerText()).includes('e2e: a task before the restart'), 'the task that runs is named');
       expectEqual((await box.locator('[data-os-restart-go]').innerText()).trim(), 'Restart anyway', 'the button says so');
       expectEqual(await box.getAttribute('data-simulated'), 'true', 'still only pretending');
-      await box.locator('[data-os-restart-go]').click();
-
-      await screen.waitFor({ timeout: 15000 });
+      // Restart anyway; when the dev stack queued another task meanwhile it is named and asked about again (once or twice is fine).
+      for (let round = 1; ; round++) {
+        await box.locator('[data-os-restart-go]').click();
+        const outcome = await Promise.race([
+          screen.waitFor({ timeout: 20000 }).then(() => 'locked', () => 'nothing'),
+          page.waitForFunction(() => {
+            const b = document.querySelector('#os-restart');
+            return b && b.open && b.querySelector('[data-os-restart-go]').getAttribute('aria-disabled') !== 'true';
+          }, null, { timeout: 20000 }).then(() => 'asked', () => 'nothing'),
+        ]);
+        if (outcome === 'locked') { break; }
+        expectTrue(outcome === 'asked', 'Restart anyway neither locked the screen nor asked again');
+        expectTrue(round < 3, 'the restart is asked about again and again');
+        expectEqual(await box.locator('[data-os-restart-title]').innerText(), 'Restart anyway?', 'asked again, naming what started since');
+        console.log('      asked again: ' + (await box.locator('[data-os-restart-jobs]').innerText()).replace(/s+/g, ' '));
+      }
       expectEqual(await page.locator('[data-us-title]').innerText(), 'Restarting this computer', 'the update screen says what happens');
       expectEqual(await page.locator('[data-us-steps] li').count(), 2, 'its two steps: Restart, Back');
       const blocked = await page.locator('.os-status__brand').click({ timeout: 1500, trial: true }).then(() => false, () => true);

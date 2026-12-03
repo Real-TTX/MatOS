@@ -3724,7 +3724,8 @@
   // ------------------------------------------------------------------ Restart this computer… (the menu of MatOS, like Restart… in the menu of a Mac)
 
   // The window #os-restart (_Launcher, opened as About is, data-os-about): the question in the words of Settings, Updates (Core/Updates/HostRestart.cs);
-  // Restart posts to /api/host/restart. Tasks that wait or run: they are named (the words are a live region, the focus goes to the new question) and the
+  // Restart posts to /api/host/restart. Tasks that wait or run: they are named, and the focus goes to the new question (its heading is described by the words
+  // and the list, so a screen reader reads it all once, with no live region besides) and the
   // button becomes Restart anyway, which sends back the tasks it showed (seen): a task that started since is asked about again. Started: the update screen
   // (js/update-screen.js) is told to look now, and it locks the home screen until the computer is back. One request at a time; an answer that comes after
   // the window was closed is dropped (round), so a closed question never comes back as an old one.
@@ -3785,9 +3786,9 @@
             seen = d.seen;
             var one = d.jobs.length === 1;
             title.textContent = 'Restart anyway?';
+            list.hidden = false;
             list.textContent = '';
             d.jobs.forEach(function (j) { var li = document.createElement('li'); li.textContent = j; list.appendChild(li); });
-            list.hidden = false;
             label.textContent = 'Restart anyway';
             text.textContent = (one ? 'A task waits or runs' : d.jobs.length + ' tasks wait or run') + '. A restart stops ' + (one ? 'it; it counts' : 'them; they count') + ' as interrupted.';
             title.focus();

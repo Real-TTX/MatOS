@@ -138,6 +138,24 @@ public class HostRestartTests
         Assert.Contains(matdock.Seen, s => s.StartsWith("POST host/reboot", StringComparison.Ordinal) && s.Contains("\"confirm\":\"reboot\"", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task A_restart_MatDock_took_is_noted_also_when_the_page_went_away_in_the_meantime()
+    {
+        using var page = new CancellationTokenSource();
+        var matdock = new FakeMatDock { OnReboot = page.Cancel };
+        var config = Config();
+        var host = new HostUpdateService(new MatDockClient(new Locator(), new Factory(matdock)), config, NullLogger<HostUpdateService>.Instance,
+            new HostRestartSimulation(Options.Create(new MatOSOptions())));
+
+        await host.RestartAsync(page.Token);
+
+        Assert.True(page.IsCancellationRequested);
+        Assert.Contains(matdock.Seen, s => s.StartsWith("POST host/reboot", StringComparison.Ordinal));
+        var state = (await config.GetAsync()).Updates.Host;
+        Assert.NotNull(state.RestartRequestedAt);
+        Assert.True(state.RestartPending);
+    }
+
     private static SystemConfigService Config()
     {
         var paths = new AppPaths(Path.Combine(Path.GetTempPath(), "matos-tests-" + Guid.NewGuid().ToString("N")));
@@ -149,11 +167,19 @@ public class HostRestartTests
     {
         public List<string> Seen { get; } = [];
 
+        /// <summary>Runs when the reboot is asked for (the page goes away right then).</summary>
+        public Action? OnReboot { get; init; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath.Replace("/api/v1/", string.Empty, StringComparison.Ordinal);
             var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
             Seen.Add($"{request.Method} {path} {body}");
+            if (path == "host/reboot")
+            {
+                OnReboot?.Invoke();
+            }
+
             var json = path switch
             {
                 "host/updates" => """{"supported":true,"checkedAt":"2026-12-03T11:00:00Z","os":"Debian GNU/Linux 13 (trixie)","apt":true,"pending":0,"security":0}""",

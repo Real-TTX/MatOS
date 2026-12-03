@@ -41,23 +41,10 @@ public sealed class JobRunnerService : BackgroundService
     /// <summary>How long the work of a cancelled job gets to stop before the lane goes on without it.</summary>
     public TimeSpan StopGrace { get; init; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>
-    /// What the clean-up after a restart takes for left by an earlier MatOS: rows written before this moment (the start of this process; later in tests).
-    /// A job queued by this process, even one whose work is not handed over yet, is never marked interrupted.
-    /// </summary>
-    public DateTime RecoverBefore { get; init; } = ProcessStart();
+    private readonly TaskCompletionSource _recovered = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private static DateTime ProcessStart()
-    {
-        try
-        {
-            return System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime();
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
-        {
-            return DateTime.UtcNow;
-        }
-    }
+    /// <summary>Done once the clean-up after a restart ran (or failed); the lanes start then.</summary>
+    public Task Recovered => _recovered.Task;
 
     /// <summary>How long a lane waits before it starts again after it ended by an error.</summary>
     public TimeSpan LaneRestartPause { get; init; } = TimeSpan.FromSeconds(2);
@@ -72,6 +59,10 @@ public sealed class JobRunnerService : BackgroundService
         catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "The jobs interrupted by a restart could not be cleaned up; the queue runs regardless.");
+        }
+        finally
+        {
+            _recovered.TrySetResult();
         }
 
         await Task.WhenAll(KeepLaneAsync(JobLane.Main, stoppingToken), KeepLaneAsync(JobLane.Builder, stoppingToken));
@@ -168,22 +159,42 @@ public sealed class JobRunnerService : BackgroundService
 
     private static string Trim(string log) => log.Length > Job.MaxLogLength ? "… (earlier output trimmed)\n" + log[^Job.MaxLogLength..] : log;
 
+    /// <summary>
+    /// What an earlier MatOS left, found by who holds it, never by the clock (a computer may come up with its clock behind): every job that waits or runs
+    /// and is not held by this process (its work waits here or it runs here) was the earlier one's, and so are the apps and the builder's rows that no job of
+    /// this process holds. Job writes under way are waited for first (<see cref="JobQueue.SavedAsync"/>), so a row whose work is a moment away is kept.
+    /// </summary>
     private async Task RecoverInterruptedAsync(CancellationToken ct)
     {
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MatOSDbContext>();
 
-        // Only what an earlier MatOS left: not the jobs this process queued already (a page, the first start: their work is here, or is being handed over
-        // right now, the row saved a moment before), nor the apps and the builder's rows they hold.
-        var before = RecoverBefore;
+        // What may be stuck, read first: an app or a version a page sets up after this is not taken (its job comes after it).
+        var stuckApps = await db.InstalledApps
+            .Where(a => a.Lifecycle == AppLifecycle.Installing || a.Lifecycle == AppLifecycle.Removing)
+            .ToListAsync(ct);
+        var stuckVersions = await db.BuiltVersions
+            .Where(v => v.State == Builder.BuildState.Queued || v.State == Builder.BuildState.Writing || v.State == Builder.BuildState.Building)
+            .ToListAsync(ct);
+        var stuckMessages = await db.BuiltMessages
+            .Where(m => m.State == Builder.BuilderMessageState.Waiting || m.State == Builder.BuilderMessageState.Writing)
+            .ToListAsync(ct);
         var active = await db.Jobs
             .Where(j => j.Status == JobStatus.Queued || j.Status == JobStatus.Running)
             .ToListAsync(ct);
-        var interrupted = active.Where(j => j.CreateDate < before && !_queue.Work.ContainsKey(j.Id) && !_queue.Running.ContainsKey(j.Id)).ToList();
-        var kept = active.Except(interrupted).ToList();
-        var keptIds = kept.Select(j => j.Id).ToHashSet();
-        var keptApps = kept.Where(j => j.AppId is not null).Select(j => j.AppId!.Value).ToHashSet();
-        var queuedBuilt = (_builderLive?.QueuedApps ?? []).ToHashSet();
+
+        // A job written a moment ago hands its work over now: wait for those, then whatever this process holds is its own.
+        await _queue.SavedAsync(TimeSpan.FromSeconds(10), ct);
+        var held = _queue.Work.Keys.Concat(_queue.Running.Keys).ToHashSet();
+        var interrupted = active.Where(j => !held.Contains(j.Id)).ToList();
+        var heldList = held.ToList();
+        var heldJobs = heldList.Count == 0 ? [] : await db.Jobs.AsNoTracking().Where(j => heldList.Contains(j.Id)).ToListAsync(ct);
+        var heldApps = heldJobs.Where(j => j.AppId is not null && JobService.OwnsAppState(j.Kind, j.Status == JobStatus.Running)).Select(j => j.AppId!.Value).ToHashSet();
+        var heldBuilt = (_builderLive?.QueuedApps ?? []).Concat(held.Select(id => _builderLive?.AppOf(id)).OfType<long>()).ToHashSet();
+        stuckApps = stuckApps.Where(a => !heldApps.Contains(a.Id)).ToList();
+        stuckVersions = stuckVersions.Where(v => !(v.JobId is { } job && held.Contains(job)) && !heldBuilt.Contains(v.BuiltAppId)).ToList();
+        stuckMessages = stuckMessages.Where(m => !(m.JobId is { } job && held.Contains(job)) && !heldBuilt.Contains(m.BuiltAppId)).ToList();
+
         foreach (var job in interrupted)
         {
             job.Status = JobStatus.Failed;
@@ -191,11 +202,6 @@ public sealed class JobRunnerService : BackgroundService
             job.FinishedAt = DateTime.UtcNow;
         }
 
-        var stuckApps = (await db.InstalledApps
-            .Where(a => (a.Lifecycle == AppLifecycle.Installing || a.Lifecycle == AppLifecycle.Removing) && a.UpdateDate < before)
-            .ToListAsync(ct))
-            .Where(a => !keptApps.Contains(a.Id))
-            .ToList();
         foreach (var app in stuckApps)
         {
             app.Lifecycle = AppLifecycle.Failed;
@@ -203,11 +209,6 @@ public sealed class JobRunnerService : BackgroundService
         }
 
         // A version of the App Builder that was being written or built: its job is gone, so it failed (the app stays on the version before).
-        var stuckVersions = (await db.BuiltVersions
-            .Where(v => (v.State == Builder.BuildState.Queued || v.State == Builder.BuildState.Writing || v.State == Builder.BuildState.Building) && v.UpdateDate < before)
-            .ToListAsync(ct))
-            .Where(v => !(v.JobId is { } job && keptIds.Contains(job)) && !queuedBuilt.Contains(v.BuiltAppId))
-            .ToList();
         foreach (var version in stuckVersions)
         {
             version.State = Builder.BuildState.Failed;
@@ -215,11 +216,6 @@ public sealed class JobRunnerService : BackgroundService
         }
 
         // An answer of the AI that was waiting or being written: the same, or the app would stay busy for good.
-        var stuckMessages = (await db.BuiltMessages
-            .Where(m => (m.State == Builder.BuilderMessageState.Waiting || m.State == Builder.BuilderMessageState.Writing) && m.UpdateDate < before)
-            .ToListAsync(ct))
-            .Where(m => !(m.JobId is { } job && keptIds.Contains(job)) && !queuedBuilt.Contains(m.BuiltAppId))
-            .ToList();
         foreach (var message in stuckMessages)
         {
             message.State = Builder.BuilderMessageState.Failed;
@@ -385,16 +381,7 @@ public sealed class JobRunnerService : BackgroundService
             // was left behind: it still uses its scope).
             using var endScope = _scopes.CreateScope();
             var endDb = endScope.ServiceProvider.GetRequiredService<MatOSDbContext>();
-            var finishedAt = DateTime.UtcNow;
-            await DbBusy.RetryAsync(endDb, () => endDb.Jobs.Where(j => j.Id == id).ExecuteUpdateAsync(
-                s => s
-                    .SetProperty(j => j.Status, error is null ? JobStatus.Succeeded : JobStatus.Failed)
-                    .SetProperty(j => j.Error, error)
-                    .SetProperty(j => j.Log, log)
-                    .SetProperty(j => j.FinishedAt, finishedAt)
-                    .SetProperty(j => j.UpdateDate, finishedAt),
-                CancellationToken.None), _logger, CancellationToken.None, tries: 8);
-
+            // What it left is settled first: whoever sees the job over sees its app and the builder's rows settled too.
             if (settle)
             {
                 try
@@ -406,6 +393,16 @@ public sealed class JobRunnerService : BackgroundService
                     _logger.LogWarning(ex, "What job {JobId} left behind could not be marked as failed.", id);
                 }
             }
+
+            var finishedAt = DateTime.UtcNow;
+            await DbBusy.RetryAsync(endDb, () => endDb.Jobs.Where(j => j.Id == id).ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(j => j.Status, error is null ? JobStatus.Succeeded : JobStatus.Failed)
+                    .SetProperty(j => j.Error, error)
+                    .SetProperty(j => j.Log, log)
+                    .SetProperty(j => j.FinishedAt, finishedAt)
+                    .SetProperty(j => j.UpdateDate, finishedAt),
+                CancellationToken.None), _logger, CancellationToken.None, tries: 8);
 
             _logs.Remove(id);
         }

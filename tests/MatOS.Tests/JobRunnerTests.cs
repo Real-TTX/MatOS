@@ -51,27 +51,64 @@ public class JobRunnerTests
     }
 
     [Fact]
-    public async Task A_job_queued_before_the_worker_starts_is_not_taken_for_an_interrupted_one()
+    public async Task A_job_whose_row_is_saved_but_whose_work_comes_a_moment_later_is_not_taken_for_an_interrupted_one()
     {
         await using var h = await Harness.StartAsync(start: false);
-        var early = await h.Jobs.EnqueueAsync(JobKind.Provision, "Queued at the start", null, _ => Task.CompletedTask);
+        // A page writes a job while the worker starts: the row is there, its work is handed over a moment later (JobService.EnqueueAsync).
+        var ticket = h.Queue.BeginSave();
+        var row = await h.Database.AddJobAsync("Being written", JobStatus.Queued);
+        await h.Runner.StartAsync(CancellationToken.None);
+        await Task.Delay(300);
+        h.Logs.Start(row.Id);
+        h.Queue.Enqueue(row.Id, _ => Task.CompletedTask);
+        h.Queue.EndSave(ticket);
+
+        var ended = await h.WaitEndAsync(row.Id);
+        Assert.Equal(JobStatus.Succeeded, ended.Status);
+    }
+
+    [Fact]
+    public async Task What_an_earlier_MatOS_left_is_found_by_who_holds_it_not_by_its_date()
+    {
+        // The clock of a computer that restarted may be behind: the rows of the earlier MatOS are dated "later" than this start. They are taken all the same.
+        await using var h = await Harness.StartAsync(start: false);
+        var left = await h.Database.AddJobAsync("Left, dated in the future", JobStatus.Running);
+        var app = new InstalledApp { Slug = "future", Name = "Future", CatalogId = "future", Lifecycle = AppLifecycle.Installing, ProjectName = "matos-future" };
+        h.Database.Db.InstalledApps.Add(app);
+        await h.Database.Db.SaveChangesAsync();
+        var (built, version, message) = await h.BuiltAppAsync("future-build");
+        var future = DateTime.UtcNow.AddDays(2);
+        await h.Database.Db.Jobs.Where(j => j.Id == left.Id).ExecuteUpdateAsync(s => s.SetProperty(j => j.CreateDate, future).SetProperty(j => j.UpdateDate, future));
+        await h.Database.Db.InstalledApps.Where(a => a.Id == app.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.UpdateDate, future));
+        await h.Database.Db.BuiltVersions.Where(v => v.Id == version).ExecuteUpdateAsync(s => s.SetProperty(v => v.UpdateDate, future));
+
         await h.Runner.StartAsync(CancellationToken.None);
 
-        var ended = await h.WaitEndAsync(early);
-        Assert.Equal(JobStatus.Succeeded, ended.Status);
+        Assert.StartsWith("Interrupted", (await h.WaitEndAsync(left.Id)).Error);
+        await using var db = h.Database.NewContext();
+        Assert.Equal(AppLifecycle.Failed, (await db.InstalledApps.AsNoTracking().SingleAsync(a => a.Id == app.Id)).Lifecycle);
+        Assert.Equal(BuildState.Failed, (await db.BuiltVersions.AsNoTracking().SingleAsync(v => v.Id == version)).State);
+        Assert.Equal(BuilderMessageState.Failed, (await db.BuiltMessages.AsNoTracking().SingleAsync(m => m.Id == message)).State);
+        Assert.False(h.Live.IsQueued(built));
     }
 
     [Fact]
     public async Task What_an_earlier_MatOS_left_is_interrupted_and_what_this_one_holds_is_not()
     {
-        await using var h = await Harness.StartAsync(start: false, recoverBefore: DateTime.UtcNow.AddMinutes(1));
+        await using var h = await Harness.StartAsync(start: false);
         var left = await h.Database.AddJobAsync("Left by an earlier MatOS", JobStatus.Running);
         var leftApp = new InstalledApp { Slug = "left", Name = "Left", CatalogId = "left", Lifecycle = AppLifecycle.Installing, ProjectName = "matos-left" };
         var heldApp = new InstalledApp { Slug = "held", Name = "Held", CatalogId = "held", Lifecycle = AppLifecycle.Installing, ProjectName = "matos-held" };
-        h.Database.Db.InstalledApps.AddRange(leftApp, heldApp);
+        // Installing since the earlier MatOS; a backup of it queued now does not own that state, so the app is still taken.
+        var backedUp = new InstalledApp { Slug = "backed", Name = "Backed", CatalogId = "backed", Lifecycle = AppLifecycle.Installing, ProjectName = "matos-backed" };
+        h.Database.Db.InstalledApps.AddRange(leftApp, heldApp, backedUp);
         await h.Database.Db.SaveChangesAsync();
+        var (built, version, _) = await h.BuiltAppAsync("held-build");
         var gate = new TaskCompletionSource();
         var held = await h.Jobs.EnqueueAsync(JobKind.Install, "Install Held", heldApp, _ => gate.Task);
+        await h.Jobs.EnqueueAsync(JobKind.Backup, "Back up Backed", backedUp, _ => Task.CompletedTask);
+        var build = await h.Jobs.EnqueueAsync(JobKind.Build, "Build Held", null, _ => gate.Task, lane: JobLane.Builder);
+        h.Live.Queued(built, build);
         await h.Runner.StartAsync(CancellationToken.None);
 
         var interrupted = await h.WaitEndAsync(left.Id);
@@ -81,6 +118,8 @@ public class JobRunnerTests
         {
             Assert.Equal(AppLifecycle.Failed, (await db.InstalledApps.AsNoTracking().SingleAsync(a => a.Id == leftApp.Id)).Lifecycle);
             Assert.Equal(AppLifecycle.Installing, (await db.InstalledApps.AsNoTracking().SingleAsync(a => a.Id == heldApp.Id)).Lifecycle);
+            Assert.Equal(AppLifecycle.Failed, (await db.InstalledApps.AsNoTracking().SingleAsync(a => a.Id == backedUp.Id)).Lifecycle);
+            Assert.Equal(BuildState.Queued, (await db.BuiltVersions.AsNoTracking().SingleAsync(v => v.Id == version)).State);
         }
 
         gate.SetResult();
@@ -281,6 +320,22 @@ public class JobRunnerTests
     }
 
     [Fact]
+    public void A_line_of_a_job_that_is_over_brings_its_log_back_nowhere()
+    {
+        var logs = new JobLogStore();
+        logs.Start(5);
+        logs.Append(5, "working");
+        Assert.NotNull(logs.LastWrite(5));
+        logs.Remove(5);
+
+        // The work the worker left behind writes on.
+        logs.Append(5, "still working");
+        Assert.False(logs.IsLive(5));
+        Assert.Null(logs.LastWrite(5));
+        Assert.Equal(string.Empty, logs.Snapshot(5));
+    }
+
+    [Fact]
     public void A_note_that_comes_after_the_job_is_over_holds_nothing()
     {
         var live = new BuilderLive();
@@ -331,8 +386,7 @@ public class JobRunnerTests
 
         public ListLogger<JobRunnerService> Log { get; } = new();
 
-        public static async Task<Harness> StartAsync(TimeSpan? limit = null, TimeSpan? grace = null, bool start = true, DateTime? recoverBefore = null,
-            params IInterceptor[] interceptors)
+        public static async Task<Harness> StartAsync(TimeSpan? limit = null, TimeSpan? grace = null, bool start = true, params IInterceptor[] interceptors)
         {
             var h = new Harness { Database = await TestDatabase.CreateAsync(interceptors) };
             var services = new ServiceCollection();
@@ -343,12 +397,13 @@ public class JobRunnerTests
                 LimitOf = _ => limit ?? TimeSpan.FromMinutes(5),
                 StopGrace = grace ?? TimeSpan.FromSeconds(5),
                 LaneRestartPause = TimeSpan.FromMilliseconds(50),
-                RecoverBefore = recoverBefore ?? DateTime.UtcNow.AddMinutes(-1),
             };
             h.Jobs = new JobService(h.Database.Db, h.Queue, h.Logs, builderLive: h.Live);
             if (start)
             {
+                // (what a test sets up afterwards is this process's, not left by an earlier one)
                 await h.Runner.StartAsync(CancellationToken.None);
+                await h.Runner.Recovered;
             }
 
             return h;

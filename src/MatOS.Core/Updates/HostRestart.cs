@@ -203,7 +203,8 @@ public sealed class HostRestartService
         {
             await _host.RestartAsync(ct);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        // MatDock refused, failed or did not answer in time (the order runs without the page: a page closed meanwhile changes nothing): written down either way.
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or OperationCanceledException or IOException)
         {
             _logger.LogWarning(ex, "This computer could not be restarted");
             var reason = Logging.LogRedactor.Redact(ex.Message);

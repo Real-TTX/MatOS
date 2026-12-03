@@ -42,6 +42,39 @@ public sealed class JobQueue
         (lane == JobLane.Builder ? _builder : _channel).Writer.TryWrite(id);
     }
 
+    private readonly ConcurrentDictionary<long, TaskCompletionSource> _saving = new();
+    private long _tickets;
+
+    /// <summary>
+    /// A job is being written (<see cref="JobService.EnqueueAsync"/>): from before its row is saved until its work is here. The clean-up after a restart
+    /// waits for the ones that were under way when it read the rows (<see cref="SavedAsync"/>), so a row whose work is a moment away is never taken for one an
+    /// earlier MatOS left.
+    /// </summary>
+    public long BeginSave()
+    {
+        var ticket = Interlocked.Increment(ref _tickets);
+        _saving[ticket] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return ticket;
+    }
+
+    public void EndSave(long ticket)
+    {
+        if (_saving.TryRemove(ticket, out var done))
+        {
+            done.TrySetResult();
+        }
+    }
+
+    /// <summary>Waits for every job write that is under way now (not for later ones), at most <paramref name="atMost"/>.</summary>
+    public async Task SavedAsync(TimeSpan atMost, CancellationToken ct = default)
+    {
+        var now = _saving.Values.Select(t => t.Task).ToList();
+        if (now.Count > 0)
+        {
+            await Task.WhenAny(Task.WhenAll(now), Task.Delay(atMost, ct));
+        }
+    }
+
     public IAsyncEnumerable<long> ReadAllAsync(CancellationToken ct, JobLane lane = JobLane.Main)
         => (lane == JobLane.Builder ? _builder : _channel).Reader.ReadAllAsync(ct);
 
@@ -237,6 +270,21 @@ public sealed class JobService
             Status = JobStatus.Queued,
         };
         _db.Jobs.Add(job);
+        var ticket = _queue.BeginSave();
+        try
+        {
+            await SaveAndQueueAsync(job, kind, title, app, work, lane, ct);
+        }
+        finally
+        {
+            _queue.EndSave(ticket);
+        }
+
+        return job.Id;
+    }
+
+    private async Task SaveAndQueueAsync(Job job, JobKind kind, string title, InstalledApp? app, Func<JobContext, Task> work, JobLane lane, CancellationToken ct)
+    {
         // The worker writes the job before it the moment it is queued (two jobs queued by one click: Check now): SQLite can answer "database is locked" at once
         // then instead of waiting. The row is written again a moment later rather than failing the click.
         for (var attempt = 1; ; attempt++)
@@ -257,7 +305,6 @@ public sealed class JobService
         _audit?.Record(AuditActionOf(kind), title, "Queued as job " + job.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), app?.Slug);
         _logs.Start(job.Id);
         _queue.Enqueue(job.Id, work, lane);
-        return job.Id;
     }
 
     /// <summary>The action of the audit log a job stands for (<c>app.install</c>); a kind without its own words is <c>job.&lt;kind&gt;</c>.</summary>

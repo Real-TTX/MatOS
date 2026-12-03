@@ -900,8 +900,10 @@ by an error *around* a job (the database busy when the job was marked running, t
 lane kept the worker alive, and everything queued after it waited forever. Now (`Core/Jobs/JobRunnerService.cs`, `JobRunnerTests`):
 - **An error around a job fails that job, never the lane**: it is caught per job, logged and the job ended as failed (*MatOS could not run this task: ...*) as
   far as the database lets it; the writes are tried again while SQLite is busy (`Data/DbBusy`). A lane that ends anyway starts again after a moment, and the
-  clean-up after a restart (`RecoverInterruptedAsync`) failing does not keep the lanes from running. That clean-up takes only what an earlier MatOS left
-  (rows written before this process started, `RecoverBefore`): never a job this process queued, nor the app or the builder's rows such a job holds.
+  clean-up after a restart (`RecoverInterruptedAsync`) failing does not keep the lanes from running. That clean-up finds what an earlier MatOS left by who
+  holds it, never by the clock (a computer may come up with its clock behind): every job that waits or runs and whose work is not here was the earlier one's;
+  so are the apps and the builder's rows no job of this process holds (an app only by a job that owns its state). Job writes under way are waited for
+  first (`JobQueue.BeginSave`/`SavedAsync`), so a row saved a moment before its work is handed over is kept.
 - **A time limit per job** (`JobLimits`): an hour by default; 30 minutes to start, stop or restart an app; 2 hours to install, remove or redeploy one (images,
   a backup first); 3 hours for a build of the App Builder; 6 hours for updates (*Update all* and the night: every app, this computer, MatOS); 12 hours to copy
   data (backup, restore, move, volume, files). A job over its limit is cancelled and fails with *Took longer than 2 h: stopped.*
