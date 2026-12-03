@@ -1,0 +1,87 @@
+# Matgate – remote desktops, terminals, files, databases and websites behind one login (https://github.com/Real-TTX/Matgate; the entry is kept in step with
+# its docs/matos/matgate.yml).
+# Matgate alone, with its own engine for RDP, VNC and SSH (no Guacamole, as docker-compose.simple.yml): one service, three volumes.
+# Its /api (platform contract 2) puts four apps on the home screen: Matgate, and its focused views Terminal (/view/ssh),
+# Remote Desktop (/view/rdp) and VNC (/view/vnc) - the same connections, engine, credentials and rights, one kind each.
+x-matos:
+  id: matgate
+  name: Matgate
+  tagline: Remote desktops and terminals in the browser
+  description: >-
+    One login for your whole network. Remote desktops (RDP, VNC) and terminals (SSH) through Matgate's own engine, files over SFTP,
+    SMB, FTP and WebDAV, databases and the web pages of your devices - every machine a tile, every session a tab, every credential
+    stored encrypted in one place. On the home screen it brings three apps of its own: Terminal, Remote Desktop and VNC.
+  category: Tools
+  role: app
+  state: beta
+  stateNote: Speaks the platform contract (its launchers, the one sign-in, the window); not yet tested end to end through MatOS.
+  # The icon: Matgate's own (its /favicon.svg); the pictures: from docs/images of the repository (session.png, home.png, phone views).
+  icon: matgate.svg
+  homepage: https://github.com/Real-TTX/Matgate
+  screenshots:
+    - src: matgate/session.webp
+      caption: A remote desktop in a tab
+  # The platform contract (/api): MatOS fills MAT_API_KEY and MAT_FRAME_ANCESTORS.
+  platform: true
+  consumes:
+    # The sign-in through MatIdentity (MATIDENTITY_*): with it the sign-in page goes straight on to MatIdentity, and MatIdentity's role
+    # (admin or user, Matgate's /api names them) decides who administers Matgate. The default paths: /signin-oidc, /signout-callback-oidc
+    # (a sign-out in Matgate ends the session at MatIdentity too) and /signout-backchannel (MatIdentity ends Matgate's sessions; a
+    # session from MatIdentity also lasts twelve hours at most and then signs in again).
+    - capability: identity.oidc
+  ui:
+    service: matgate
+    port: 8080
+    hostPort: 8088
+    # With MatIdentity the app is opened here: the sign-in page goes straight on to MatIdentity and back.
+    signIn: /login
+  variables:
+    # Seeds the administrator "admin", so there is no setup page: with MatIdentity nobody needs it (its role admin makes the
+    # administrators), without it is the first sign-in.
+    - key: MATGATE_ADMIN_PASSWORD
+      label: Administrator password
+      type: secret
+      generate: true
+      hidden: true
+  folders:
+    - volume: matgate-files
+      name: Files
+      purpose: The places of the file manager and the files exchanged with remote sessions.
+  notes:
+    - Matgate reaches the machines of your network from its container. A name like nas or pc-terminal needs your home DNS (MATGATE_DNS_SERVER, see Matgate's README).
+    - The volume matgate-secrets holds the key that encrypts the stored passwords; back it up with matgate-data, or the passwords cannot be read again.
+  credentials:
+    - label: Username (without MatIdentity)
+      value: admin
+    - label: Password
+      value: ${MATGATE_ADMIN_PASSWORD}
+      secret: true
+
+services:
+  matgate:
+    image: ghcr.io/real-ttx/matgate:latest
+    restart: unless-stopped
+    environment:
+      # Matgate's own engine opens every connection; there is no Guacamole in this stack.
+      MATGATE_GUACAMOLE: "off"
+      MATGATE_ADMIN_USER: admin
+      MATGATE_ADMIN_PASSWORD: ${MATGATE_ADMIN_PASSWORD}
+      TZ: ${TZ:-Europe/Berlin}
+      MAT_API_KEY: ${MAT_API_KEY}
+      # The addresses of MatOS, which shows Matgate and its three views in the window of its home screen.
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
+      MATIDENTITY_AUTHORITY: ${MATIDENTITY_AUTHORITY:-}
+      MATIDENTITY_INTERNAL_URL: ${MATIDENTITY_INTERNAL_URL:-}
+      MATIDENTITY_CLIENT_ID: ${MATIDENTITY_CLIENT_ID:-}
+      MATIDENTITY_CLIENT_SECRET: ${MATIDENTITY_CLIENT_SECRET:-}
+    volumes:
+      - matgate-data:/data
+      - matgate-files:/files
+      - matgate-secrets:/run/matgate-secrets
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  matgate-data:
+  matgate-files:
+  matgate-secrets:
