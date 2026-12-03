@@ -27,8 +27,10 @@
     var flash = TempData["StatusMessage"] as string;
     var flashIsError = TempData["IsError"] is true;
 }
+@* No data-look here: the home screen has its own look (css/os.css), and under a look matui.js would write the colour of a header bar the home screen does not have
+   into <meta name="theme-color"> (black on a phone in dark), over the colour of the status bar that js/os.js keeps there (--os-chrome). *@
 <!DOCTYPE html>
-<html lang="en" data-app="@Ui.App.Id" data-look="airy" data-os="@name" @(theme is "light" or "dark" ? Html.Raw($"data-theme=\"{theme}\"") : null)>
+<html lang="en" data-app="@Ui.App.Id" data-os="@name" @(theme is "light" or "dark" ? Html.Raw($"data-theme=\"{theme}\"") : null)>
 <partial name="_Head" model="@(string.IsNullOrEmpty(title) || title == name ? name : $"{title} · {name}")" />
 <body class="os @(darkWall ? "os-desktop--dark-wall" : "")">
     <a class="mat-skip" href="#main">Skip to the content</a>
