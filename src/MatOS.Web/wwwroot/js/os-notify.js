@@ -1,20 +1,23 @@
 /* MatOS: the notification center of the home screen (Pages/Shared/_Launcher.cshtml #os-notify, css/os-notify.css; docs/ARCHITECTURE.md "Notifications").
    Plain JavaScript, no build step. It loads after js/os.js and keeps to the notifications, so the rest of the home screen stays in os.js.
 
-   THE BELL. The bell of the status bar (data-os-notify) opens a panel that slides in from the right below the status bar; on a phone (no status bar) it is a
-   sheet that fills the screen, opened by the tile of the panel MatOS or by pulling down from the top edge, closed by its X, Escape, Back, a swipe up on its
-   grip and a click beside it. The number on the bell (and on the app MatOS) is GET /api/notifications: every 30 seconds while the tab is seen, when it is seen
-   again, after a page loaded in a window (os.js calls MatOSNotify.bell()) and after every change made here. The home screen never reloads for it.
+   THE BELL. The bell of the status bar (data-os-notify) opens a panel that slides in from the right below the status bar, beside the windows (a click
+   beside it or Tab out of it closes it); on a phone (no status bar) it is a modal sheet that fills the screen, opened by the tile of the panel MatOS or by
+   pulling down from the top edge (below the inset of a notch), closed by its X, Escape, Back and a swipe up on its grip. The number on the bell (and on the
+   app MatOS) is GET /api/notifications: every 30 seconds while the tab is seen, when it is seen again, after a page loaded in a window (os.js calls
+   MatOSNotify.bell()) and after every change made here. The home screen never reloads for it.
 
    THE LIST. Grouped by the app that raised them (MatOS, an app), newest first, with the app's icon and a time in words. A group of more than one is a stack
    that a tap opens (Show less closes it again). A card:
    - a tap opens its link (a window for a path of MatOS, a new tab for an address) and marks it read;
    - a swipe to the right marks it read (or unread again); a swipe to the left shows Delete, a long swipe deletes at once (on a stack: the whole group);
    - without gestures: the buttons on the card (shown on hover and focus), and the keys: Delete or Backspace deletes, R reads or unreads, the arrows move
-     from card to card, Escape closes the panel.
-   Clear all, Clear (a group) and Mark all as read are on top. Every delete shows a toast with Undo (POST /api/notifications/restore with the ids the clear
-   named): nothing asks first. All and Unread filter the list. A finger that moves less than a few pixels is a tap; a move that is mostly vertical scrolls.
-   prefers-reduced-motion drops the slides (the CSS) and the fly-out. */
+     from card to card, Escape closes the panel. The keys pressed in the panel stay there (no shortcut of the home screen behind it).
+   Clear all, Clear (a group) and Mark all as read are on top. Every delete shows a toast with Undo, said aloud with its key (U or Ctrl+Z): nothing asks
+   first. Undo posts the token the clear answered to /api/notifications/restore. All and Unread filter the list. A finger that moves less than a few pixels
+   is a tap; a move that is mostly vertical scrolls. prefers-reduced-motion drops the slides (the CSS) and the fly-out.
+   The changes go to the server one after the other; a list asked for before the last change is dropped, a list that changes nothing redraws nothing (only
+   the times), and a new one waits while a card is swiped or open. When a card or a button with the focus goes, the focus goes to the next card. */
 (function () {
   'use strict';
 
@@ -42,7 +45,14 @@
   var loaded = false;
   var from = null;       // what had the focus before the panel opened
   var popping = false;   // the step of the history the panel took itself away
-  var undo = null;       // { ids, timer }
+  var undo = null;       // { token, timer }: the last clear, while its toast shows
+  var changes = 0;       // counts the changes made here: a list asked for before the last one is out of date when it comes
+  var landing = null;    // the card the focus goes to when the one that had it is gone (set by each action on a card)
+  var stale = false;     // a newer list came while a card was swiped or open: it is drawn when the card is let go
+  var drawn = '';        // what the list showed last time (the redraw is skipped when nothing changed)
+
+  // A reload while the panel was open: its step in the history is the home screen's now (as the drawer does).
+  try { if (history.state && history.state.osNotify) { history.replaceState({ os: 1 }, '', location.href); } } catch (e) { /* no history */ }
 
   // ------------------------------------------------------------------ the server
 
@@ -79,21 +89,27 @@
     clearTimeout(bellTimer);
     bellTimer = setTimeout(load, 300);
   }
-  // One look: the number, and the list when the panel is open (it is only fetched for the panel).
+  // One look: the number, and the list when the panel is open (it is only fetched for the panel). It waits for the changes sent before it, and an answer
+  // to a look asked for before a later change here is dropped: it would bring back a card just deleted or read.
   function load() {
     var open = isOpen();
-    return fetch(API + '?limit=' + (open ? 100 : 1), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
-      .then(function (r) { return r.ok && !r.redirected ? r.json() : null; })
+    var asked;
+    return queue.then(function () {
+      asked = changes;
+      return fetch(API + '?limit=' + (open ? 100 : 1), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
+    }).then(function (r) { return r.ok && !r.redirected ? r.json() : null; })
       .then(function (answer) {
-        if (!answer || typeof answer.unread !== 'number') { return; }
+        if (!answer || typeof answer.unread !== 'number' || asked !== changes) { return; }
         paintCount(answer.unread);
-        if (open && Array.isArray(answer.items)) {
+        if (open && isOpen() && Array.isArray(answer.items)) {
           items = answer.items;
           loaded = true;
-          render();
+          // never under a finger or a card slid open: drawn when it is let go
+          if (busy()) { stale = true; } else { render(); }
         }
       }).catch(function () { /* the next look */ });
   }
+  function busy() { return !!(g && g.on) || !!$('.os-notify__card.is-open, .os-notify__card.is-gone', listEl); }
   function paintCount(n) {
     unread = n;
     $$('[data-os-bell-count]').forEach(function (count) {
@@ -198,11 +214,50 @@
     '</li>';
   }
 
+  // What had the focus, in words that survive a redraw: its card or group and which of their controls.
+  var PARTS = ['data-os-notify-read', 'data-os-notify-delete', 'data-os-notify-toggle', 'data-os-notify-clear-group'];
+  function focusNow() {
+    var a = document.activeElement;
+    if (!a || !panel.contains(a)) { return null; }
+    var cardEl = a.closest('[data-os-notify-id]'), groupEl = a.closest('[data-os-notify-group]');
+    var part = PARTS.filter(function (p) { return a.hasAttribute(p); })[0] || (a.classList.contains('os-notify__main') ? 'main' : null);
+    return { el: a, id: cardEl ? cardEl.getAttribute('data-os-notify-id') : null, group: groupEl ? groupEl.getAttribute('data-os-notify-group') : null, part: part };
+  }
+  function focusAgain(was) {
+    if (!was || (document.contains(was.el) && !was.el.disabled && panel.contains(document.activeElement))) { return; }
+    var to = null;
+    if (was.id) {
+      var cardEl = $('[data-os-notify-id="' + cssEscape(was.id) + '"]', listEl);
+      if (cardEl) { to = (was.part && was.part !== 'main' && $('.os-notify__face [' + was.part + ']', cardEl)) || $('.os-notify__main', cardEl); }
+    } else if (was.group && was.part) {
+      to = $('[data-os-notify-group="' + cssEscape(was.group) + '"] .os-notify__ghead [' + was.part + ']', listEl);
+    }
+    if (!to && landing) { to = $('[data-os-notify-id="' + cssEscape(landing) + '"] .os-notify__main', listEl); }
+    if (!to && was.group) { to = $('[data-os-notify-group="' + cssEscape(was.group) + '"] .os-notify__main', listEl); }
+    to = to || $('.os-notify__main', listEl) || (undo && $('[data-os-notify-undo]', panel)) || $('[data-os-notify-close]', panel);
+    if (to) { to.focus({ preventScroll: true }); }
+  }
+  // the card after this one (or before it, at the end): where the focus goes when it leaves
+  function neighbour(el) {
+    var cards = $$('.os-notify__card', listEl);
+    var first = el.classList.contains('os-notify__card') ? el : $('.os-notify__card', el);
+    var last = el.classList.contains('os-notify__card') ? el : $$('.os-notify__card', el).pop();
+    var next = cards[cards.indexOf(last) + 1] || cards[cards.indexOf(first) - 1];
+    return next ? next.getAttribute('data-os-notify-id') : null;
+  }
+
   function render() {
     if (!listEl) { return; }
-    var focusId = document.activeElement && document.activeElement.closest && panel.contains(document.activeElement) && document.activeElement.closest('[data-os-notify-id]');
-    focusId = focusId ? focusId.getAttribute('data-os-notify-id') : null;
+    var was = focusNow();
+    stale = false;
     var all = groups();
+    // nothing new to show (a look every 30 seconds): only the times are written again, so the focus and the reading place stay
+    var sig = JSON.stringify([loaded, show, expanded, all.map(function (g) { return [g.key, g.items.map(function (n) { return [n.id, n.read, n.title, n.text, n.count, n.resolved, n.at]; })]; })]);
+    if (sig === drawn && loaded) {
+      $$('.os-notify__time', listEl).forEach(function (t) { t.textContent = when(t.getAttribute('datetime')); });
+      return;
+    }
+    drawn = sig;
     var html = all.map(function (g) {
       var stacked = g.items.length > 1 && !expanded[g.key];
       var unreadHere = g.items.filter(function (n) { return !n.read; }).length;
@@ -229,10 +284,8 @@
     if (clearAll) { clearAll.disabled = items.length === 0; }
     var loading = $('[data-os-notify-loading]', panel);
     if (loading) { loading.hidden = loaded; }
-    if (focusId) {
-      var again = $('[data-os-notify-id="' + focusId + '"] .os-notify__main', listEl);
-      if (again) { again.focus({ preventScroll: true }); }
-    }
+    focusAgain(was);
+    landing = null;
   }
 
   function say(text) { if (liveEl) { liveEl.textContent = ''; setTimeout(function () { liveEl.textContent = text; }, 30); } }
@@ -241,10 +294,16 @@
 
   function findItem(id) { return items.filter(function (n) { return String(n.id) === String(id); })[0] || null; }
   function groupItems(source) { return items.filter(function (n) { return (n.app || n.source || '') === source; }); }
+  function cardOf(id) { return $('[data-os-notify-id="' + cssEscape(String(id)) + '"]', listEl); }
+  function groupOf(source) { return $('[data-os-notify-group="' + cssEscape(source) + '"]', listEl); }
+  // before an action on a card or a group: where the focus goes if it leaves the list (a delete, Read under Unread)
+  function landFrom(el) { landing = el ? neighbour(el) : null; }
 
   function toggleRead(id) {
     var n = findItem(id);
     if (!n) { return; }
+    changes++;
+    landFrom(cardOf(id));
     n.read = !n.read;
     paintCount(Math.max(0, unread + (n.read ? -1 : 1)));
     render();
@@ -253,6 +312,8 @@
   }
   function readGroup(source) {
     var changed = groupItems(source).filter(function (n) { return !n.read; });
+    changes++;
+    landFrom(groupOf(source));
     changed.forEach(function (n) { n.read = true; });
     paintCount(Math.max(0, unread - changed.length));
     render();
@@ -260,53 +321,67 @@
     post(API + '/read?source=' + encodeURIComponent(source));
   }
   function readAll() {
+    changes++;
     items.forEach(function (n) { n.read = true; });
     paintCount(0);
     render();
     say('All marked as read');
     post(API + '/read');
   }
-  // A delete takes the cards away at once (they slide out), then asks the server; the toast offers Undo with the ids the server cleared.
-  function remove(ids, request, words) {
+  // A delete takes the cards away at once (they slide out), then asks the server; the toast offers Undo with the token of the clear. The bell counts the
+  // unread ones taken away off its own number (the list holds the newest 100 only).
+  function remove(ids, request, words, from) {
     var gone = {};
     ids.forEach(function (id) { gone[String(id)] = true; });
-    var before = items;
+    var before = items, count = unread;
+    var taken = items.filter(function (n) { return gone[String(n.id)] && !n.read; }).length;
+    changes++;
+    landFrom(from);
     items = items.filter(function (n) { return !gone[String(n.id)]; });
-    paintCount(items.filter(function (n) { return !n.read; }).length);
+    paintCount(Math.max(0, unread - taken));
     render();
     request().then(function (answer) {
-      if (!answer || !Array.isArray(answer.ids)) { items = before; render(); load(); say('That did not work. Try again.'); return; }
-      if (answer.ids.length) { offerUndo(answer.ids, words(answer.ids.length)); }
+      if (!answer || typeof answer.changed !== 'number') { items = before; paintCount(count); render(); load(); say('That did not work. Try again.'); return; }
+      if (answer.changed > 0 && answer.undo) { offerUndo(answer.undo, words(answer.changed)); }
     });
   }
   function deleteOne(id) {
     var n = findItem(id);
     if (!n) { return; }
-    remove([n.id], function () { return post(API + '/' + n.id, 'DELETE'); }, function () { return 'Notification deleted'; });
+    remove([n.id], function () { return post(API + '/' + n.id, 'DELETE'); }, function () { return 'Notification deleted'; }, cardOf(id));
   }
   function clearGroup(source) {
     var ids = groupItems(source).map(function (n) { return n.id; });
     if (!ids.length) { return; }
+    var el = groupOf(source);
     delete expanded[source];
-    remove(ids, function () { return post(API + '/clear?source=' + encodeURIComponent(source)); }, function (c) { return c === 1 ? 'Notification deleted' : c + ' notifications cleared'; });
+    remove(ids, function () { return post(API + '/clear?source=' + encodeURIComponent(source)); }, function (c) { return c === 1 ? 'Notification deleted' : c + ' notifications cleared'; }, el);
   }
   function clearAll() {
     if (!items.length) { return; }
     expanded = {};
-    remove(items.map(function (n) { return n.id; }), function () { return post(API + '/clear'); }, function (c) { return c === 1 ? '1 notification cleared' : 'All ' + c + ' notifications cleared'; });
+    remove(items.map(function (n) { return n.id; }), function () { return post(API + '/clear'); }, function (c) { return c === 1 ? '1 notification cleared' : 'All ' + c + ' notifications cleared'; }, null);
   }
 
   // ------------------------------------------------------------------ the toast with Undo
 
+  // It is said through the live region that is always there (a region that appears with its words is often not read), with the key that undoes it: U or
+  // Ctrl+Z anywhere in the panel. With nothing left in the list to stand on, the focus goes to Undo.
   var toastLeft = 0, toastSince = 0;
-  function offerUndo(ids, words) {
+  function offerUndo(token, words) {
     if (!toastEl) { return; }
     endToast();
-    undo = { ids: ids, timer: 0 };
+    undo = { token: token, timer: 0 };
     if (toastText) { toastText.textContent = words; }
     toastEl.hidden = false;
-    toastLeft = 7000;
+    toastLeft = 10000;
     runToast();
+    say(words + '. Press U to undo.');
+    var a = document.activeElement;
+    if (isOpen() && (!a || !panel.contains(a) || a.disabled || a.hasAttribute('data-os-notify-close'))) {
+      var b = $('[data-os-notify-undo]', toastEl);
+      if (b) { b.focus({ preventScroll: true }); }
+    }
   }
   // the toast waits while the pointer is over it or the focus is in it, like the toasts of the toolkit
   function runToast() {
@@ -322,8 +397,20 @@
   }
   function endToast() {
     if (undo) { clearTimeout(undo.timer); }
+    var had = toastEl && toastEl.contains(document.activeElement);
     undo = null;
     if (toastEl) { toastEl.hidden = true; }
+    if (had) { var to = $('.os-notify__main', listEl) || $('[data-os-notify-close]', panel); if (to) { to.focus({ preventScroll: true }); } }
+  }
+  function undoLast() {
+    if (!undo) { return; }
+    var token = undo.token;
+    endToast();
+    changes++;
+    post(API + '/restore', 'POST', { undo: token }).then(function (answer) {
+      say(answer && answer.changed ? (answer.changed === 1 ? 'Notification restored' : answer.changed + ' notifications restored') : 'Too late to undo');
+      load();
+    });
   }
   if (toastEl) {
     toastEl.addEventListener('pointerenter', holdToast);
@@ -332,17 +419,7 @@
     toastEl.addEventListener('focusout', runToast);
     var undoBtn = $('[data-os-notify-undo]', toastEl);
     if (undoBtn) {
-      undoBtn.addEventListener('click', function () {
-        if (!undo) { return; }
-        var ids = undo.ids;
-        endToast();
-        post(API + '/restore', 'POST', { ids: ids }).then(function (answer) {
-          say(answer && answer.changed ? (answer.changed === 1 ? 'Notification restored' : answer.changed + ' notifications restored') : 'Too late to undo');
-          load();
-        });
-        var first = $('.os-notify__main', listEl) || $('[data-os-notify-close]', panel);
-        if (first) { first.focus({ preventScroll: true }); }
-      });
+      undoBtn.addEventListener('click', undoLast);
     }
   }
 
@@ -354,6 +431,8 @@
     from = document.activeElement;
     if (window.MatOSOs && window.MatOSOs.closeOverlays) { window.MatOSOs.closeOverlays(); }
     panel.classList.remove('is-leaving');
+    // a sheet over the whole screen on a phone (modal, the focus kept in it); beside the windows on a larger screen (Tab may leave it, and it closes)
+    panel.setAttribute('aria-modal', phone.matches ? 'true' : 'false');
     panel.hidden = false;
     $$('[data-os-notify]').forEach(function (b) { b.setAttribute('aria-expanded', 'true'); });
     if (sheet) { sheet.scrollTop = 0; }
@@ -364,7 +443,8 @@
     var first = (opts && opts.focus) || $('[data-os-notify-close]', panel);
     if (first) { first.focus({ preventScroll: true }); }
   }
-  // how: 'back' (Back closed it), 'open' (a window opens from it: its step in the history becomes the window's), else the person closed it.
+  // how: 'back' (Back closed it), 'open' (a window opens from it: its step in the history becomes the window's), 'leave' (the person went elsewhere: the
+  // step goes back, the focus stays where they went), else the person closed it (the focus goes back to the bell).
   function close(how) {
     if (!isOpen()) { return; }
     try {
@@ -376,7 +456,7 @@
     closeSwiped();
     var done = function () { panel.hidden = true; panel.classList.remove('is-leaving'); };
     if (reduced.matches) { done(); } else { panel.classList.add('is-leaving'); setTimeout(done, 180); }
-    if (how !== 'open' && from && from.focus && document.contains(from)) { from.focus({ preventScroll: true }); }
+    if (how !== 'open' && how !== 'leave' && from && from.focus && document.contains(from)) { from.focus({ preventScroll: true }); }
     from = null;
   }
   function toggle() { if (isOpen()) { close(); } else { open(); } }
@@ -393,10 +473,17 @@
     if (!isOpen() || phone.matches) { return; }
     var t = e.target;
     if (panel.contains(t) || (t.closest && t.closest('[data-os-notify], .os-menu'))) { return; }
-    close();
+    close('leave');
   }, true);
   window.addEventListener('blur', function () {
-    setTimeout(function () { if (isOpen() && document.activeElement && document.activeElement.tagName === 'IFRAME') { close('open'); } }, 0);
+    // no window opens from here: the panel gives its step in the history back
+    setTimeout(function () { if (isOpen() && document.activeElement && document.activeElement.tagName === 'IFRAME') { close('leave'); } }, 0);
+  });
+  // on a larger screen the panel sits beside the windows: Tab out of it closes it, as a click beside it does
+  panel.addEventListener('focusout', function (e) {
+    var to = e.relatedTarget;
+    if (!isOpen() || phone.matches || !to || panel.contains(to) || (to.closest && to.closest('[data-os-notify]'))) { return; }
+    close('leave');
   });
 
   // ------------------------------------------------------------------ in the panel: clicks and keys
@@ -443,7 +530,7 @@
     var openLink = t.closest('[data-os-notify-open]');
     if (c && openLink) {
       var n = findItem(c.getAttribute('data-os-notify-id'));
-      if (n && !n.read) { n.read = true; paintCount(Math.max(0, unread - 1)); post(API + '/' + n.id + '/read'); }
+      if (n && !n.read) { changes++; n.read = true; paintCount(Math.max(0, unread - 1)); post(API + '/' + n.id + '/read'); }
       // a path of MatOS opens in a window (js/os.js hears the click of data-window after this), an address in a new tab: the panel goes either way
       if (openLink.hasAttribute('data-window')) { close('open'); } else if (openLink.tagName === 'A') { close(); } else { render(); }
       return;
@@ -455,6 +542,14 @@
 
   panel.addEventListener('keydown', function (e) {
     var t = e.target;
+    // the keys pressed in here are the panel's: no shortcut of the home screen behind it (the arrows turn its pages, / goes to its search)
+    e.stopPropagation();
+    // U or Ctrl+Z: the undo of the last clear, while its toast shows
+    if (undo && !e.altKey && ((e.key === 'u' || e.key === 'U') && !e.ctrlKey && !e.metaKey || (e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey) && !e.shiftKey)) {
+      e.preventDefault();
+      undoLast();
+      return;
+    }
     if (e.key === 'Escape') {
       var openCard = $('.os-notify__card.is-open', panel);
       e.preventDefault();
@@ -477,13 +572,8 @@
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        var cards = $$('.os-notify__card', listEl);
-        var i = cards.indexOf(c);
-        var next = cards[i + 1] || cards[i - 1];
-        var nextId = next ? next.getAttribute('data-os-notify-id') : null;
+        // the focus goes on to the next card (remove() and render() see to it)
         if (c.classList.contains('is-stack')) { clearGroup(source); } else { deleteOne(c.getAttribute('data-os-notify-id')); }
-        var land = (nextId && $('[data-os-notify-id="' + nextId + '"] .os-notify__main', listEl)) || $('.os-notify__main', listEl) || $('[data-os-notify-close]', panel);
-        if (land) { land.focus({ preventScroll: true }); }
         return;
       }
       if (e.key === 'r' || e.key === 'R') {
@@ -492,10 +582,8 @@
         return;
       }
     }
-    // the arrow keys never turn the pages of the home screen from in here
-    if (/^Arrow/.test(e.key)) { e.stopPropagation(); }
-    if (e.key !== 'Tab' || !sheet) { return; }
-    // the focus stays in the panel
+    if (e.key !== 'Tab' || !sheet || !phone.matches) { return; }
+    // on a phone the sheet is modal: the focus stays in it
     var f = $$('a[href], button:not([disabled])', sheet).filter(function (x) { return x.tabIndex !== -1 && !x.closest('[hidden]') && x.offsetParent !== null && getComputedStyle(x).visibility !== 'hidden'; });
     if (!f.length) { return; }
     if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
@@ -510,7 +598,13 @@
     c.classList.remove('is-swiping', 'is-armed');
     c.classList.toggle('is-open', x !== 0);
     setX(c, x);
-    if (x === 0) { setTimeout(function () { if (!c.classList.contains('is-swiping') && !c.classList.contains('is-open')) { c.classList.remove('is-left', 'is-right'); } }, 260); }
+    if (x === 0) {
+      setTimeout(function () {
+        if (!c.classList.contains('is-swiping') && !c.classList.contains('is-open')) { c.classList.remove('is-left', 'is-right'); }
+        // a newer list that came meanwhile
+        if (stale && !busy()) { render(); }
+      }, 260);
+    }
   }
   function closeSwiped(except) { $$('.os-notify__card.is-open', panel).forEach(function (c) { if (c !== except) { settle(c, 0); } }); }
   function flyOut(c, then) {
@@ -578,12 +672,14 @@
 
   // ------------------------------------------------------------------ a phone: pulled down from the top edge, pushed up on its grip
 
+  var PULL = 28;         // how far below the inset at the top a pull may begin
   var pull = null;
   document.addEventListener('touchstart', function (e) {
     if (!phone.matches || isOpen() || e.touches.length !== 1) { return; }
     var t = e.touches[0];
     var target = e.target;
-    var top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--os-notify-pull')) || 28;
+    // the top edge below what the device keeps for itself (a notch: the sheet's padding is that inset), where the system's own pull does not begin
+    var top = (sheet ? parseFloat(getComputedStyle(sheet).paddingTop) || 0 : 0) + PULL;
     if (t.clientY > top || (target.closest && target.closest('.os-window, .os-drawer, .os-center, .os-menu, .os-folder, .os-gallery, dialog, input'))) { return; }
     pull = { x0: t.clientX, y0: t.clientY };
   }, { passive: true });

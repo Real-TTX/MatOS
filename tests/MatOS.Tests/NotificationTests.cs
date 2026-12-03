@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using MatOS.Core.Catalog;
 using MatOS.Core.Configuration;
+using MatOS.Core.Data;
 using MatOS.Core.Docker;
 using MatOS.Core.Entities;
 using MatOS.Core.Integrations;
@@ -331,7 +332,7 @@ public sealed class NotificationTests
         Assert.False(queue.Reader.TryRead(out _));
 
         // Cleared: a raise stays quiet; resolved: the next one is new.
-        Assert.Single(await hub.ClearAsync(admin.Id, null));
+        Assert.Single((await hub.ClearAsync(admin.Id, null)).Ids);
         Assert.Equal(0, (await hub.RaiseAsync(down)).People);
         Assert.Empty(await hub.ListAsync(admin.Id));
         Assert.Equal(1, await hub.ResolveAsync(NotificationHub.Self, "app.down:matsplit"));
@@ -371,52 +372,160 @@ public sealed class NotificationTests
         await Raise("Invoice 2", "matbill");
         await Raise("A new file", "matdrive");
         Assert.Equal(3, await hub.UnreadCountAsync(anna.Id));
+        async Task<Notification> Row(long id) => await db.Notifications.IgnoreQueryFilters().AsNoTracking().SingleAsync(n => n.Id == id);
 
         // A group read: the other app and the other person keep theirs.
         Assert.Equal(2, await hub.MarkReadAsync(anna.Id, null, source: "matbill"));
         Assert.Equal(1, await hub.UnreadCountAsync(anna.Id));
         Assert.Equal(3, await hub.UnreadCountAsync(ben.Id));
 
-        // Unread again (a swipe to the right), and only the person's own.
+        // Unread again (a swipe to the right), and only by its person: Ben's call comes while Anna's row is read, so only the person decides.
         var invoice = (await hub.ListAsync(anna.Id)).First(n => n.Title == "Invoice 1");
-        Assert.True(await hub.MarkUnreadAsync(anna.Id, invoice.Id));
-        Assert.False(await hub.MarkUnreadAsync(anna.Id, invoice.Id));
         Assert.False(await hub.MarkUnreadAsync(ben.Id, invoice.Id));
+        Assert.NotNull((await Row(invoice.Id)).ReadAt);
+        Assert.True(await hub.MarkUnreadAsync(anna.Id, invoice.Id));
+        Assert.Null((await Row(invoice.Id)).ReadAt);
+        Assert.False(await hub.MarkUnreadAsync(anna.Id, invoice.Id));
         Assert.Equal(2, await hub.UnreadCountAsync(anna.Id));
 
-        // A group cleared names its ids; the undo brings them back read or unread as they were, never another person's.
+        // Read and clear of the rows a page shows: only those named, only the person's own.
+        var drive = (await hub.ListAsync(anna.Id)).Single(n => n.Source == "matdrive");
+        var bensDrive = (await hub.ListAsync(ben.Id)).Single(n => n.Source == "matdrive");
+        Assert.Equal(1, await hub.MarkReadAsync(anna.Id, null, ids: [drive.Id, bensDrive.Id]));
+        Assert.Null((await Row(bensDrive.Id)).ReadAt);
+
+        // A group cleared names its rows and a token; the token brings them back read or unread as they were.
         var cleared = await hub.ClearAsync(anna.Id, null, source: "matbill");
         Assert.Equal(2, cleared.Count);
+        Assert.NotNull(cleared.Undo);
         Assert.Single(await hub.ListAsync(anna.Id));
-        Assert.Equal(1, await hub.UnreadCountAsync(anna.Id));
-        var bens = (await hub.ListAsync(ben.Id)).Select(n => n.Id).ToList();
-        Assert.Equal(0, await hub.RestoreAsync(anna.Id, bens));
-        Assert.Equal(2, await hub.RestoreAsync(anna.Id, cleared));
+        Assert.Equal(0, await hub.UnreadCountAsync(anna.Id));
+        Assert.Equal(2, await hub.RestoreAsync(anna.Id, cleared.Undo));
         Assert.Equal(3, (await hub.ListAsync(anna.Id)).Count);
-        Assert.Equal(2, await hub.UnreadCountAsync(anna.Id));
-        Assert.Equal(0, await hub.RestoreAsync(anna.Id, cleared));
+        Assert.Equal(1, await hub.UnreadCountAsync(anna.Id));
+        Assert.Equal(0, await hub.RestoreAsync(anna.Id, cleared.Undo));
+        Assert.Equal(0, await hub.RestoreAsync(anna.Id, "not a token"));
+        Assert.Equal(new ClearResult([], null), await hub.ClearAsync(anna.Id, -1));
+
+        // Never another person's: Ben's rows cleared, Anna holding the token of Ben's clear brings back nothing, Ben's stay cleared, and Ben gets them back.
+        var bens = await hub.ClearAsync(ben.Id, null);
+        Assert.Equal(3, bens.Count);
+        Assert.Equal(0, await hub.RestoreAsync(anna.Id, bens.Undo));
+        Assert.Empty(await hub.ListAsync(ben.Id));
+        Assert.All(bens.Ids, id => Assert.Equal(UpdateState.Deleted, Row(id).Result.UpdateState));
+        Assert.Equal(3, await hub.RestoreAsync(ben.Id, bens.Undo));
 
         // Clear all, then too late: an undo after the window leaves them cleared.
         var all = await hub.ClearAsync(anna.Id, null);
         Assert.Equal(3, all.Count);
         Assert.Empty(await hub.ListAsync(anna.Id));
-        foreach (var row in db.Notifications.IgnoreQueryFilters().Where(n => all.Contains(n.Id)))
+        var late = NotificationRules.UndoTime(all.Undo)!.Value - NotificationRules.UndoWithin - TimeSpan.FromMinutes(1);
+        foreach (var row in db.Notifications.IgnoreQueryFilters().Where(n => all.Ids.Contains(n.Id)))
         {
-            row.ClearedAt = DateTime.UtcNow - NotificationRules.UndoWithin - TimeSpan.FromMinutes(1);
+            row.ClearedAt = late;
         }
 
         await db.SaveChangesAsync();
-        Assert.Equal(0, await hub.RestoreAsync(anna.Id, all));
+        Assert.Equal(0, await hub.RestoreAsync(anna.Id, NotificationRules.UndoToken(late)));
         Assert.Equal(3, (await hub.ListAsync(ben.Id)).Count);
     }
 
-    [Theory]
-    [InlineData(30, "now")]
-    [InlineData(5 * 60, "5 min")]
-    public void The_page_says_when_in_words(int secondsAgo, string expected)
+    [Fact]
+    public async Task The_undo_of_a_large_clear_all_brings_every_row_back()
     {
+        await using var database = await TestDatabase.CreateAsync();
+        var db = database.Db;
+        var anna = new User { Username = "anna@example.com", DisplayName = "Anna", PasswordHash = "x", Role = UserRole.Admin };
+        db.Users.Add(anna);
+        await db.SaveChangesAsync();
         var now = DateTime.UtcNow;
-        Assert.Equal(expected, NotificationRules.Ago(now.AddSeconds(-secondsAgo), now));
+        for (var i = 0; i < 1500; i++)
+        {
+            db.Notifications.Add(new Notification { UserId = anna.Id, Kind = NotificationKinds.App, Title = "n" + i, Source = "matbill", SourceName = "MatBill", DedupeKey = "k" + i, RaisedAt = now, LastRaisedAt = now });
+        }
+
+        await db.SaveChangesAsync();
+        var hub = new NotificationHub(db, Config(), new NotificationQueue());
+        var all = await hub.ClearAsync(anna.Id, null);
+        Assert.Equal(1500, all.Count);
+        Assert.True(all.Undo!.Length < 24, "the token is small, whatever was cleared");
+        Assert.Equal(0, await hub.UnreadCountAsync(anna.Id));
+        Assert.Equal(1500, await hub.RestoreAsync(anna.Id, all.Undo));
+        Assert.Equal(1500, await hub.UnreadCountAsync(anna.Id));
+    }
+
+    [Fact]
+    public void The_token_of_an_undo_is_the_time_of_the_clear()
+    {
+        var at = new DateTime(2026, 12, 3, 8, 15, 30, DateTimeKind.Utc).AddTicks(1234567);
+        Assert.Equal(at, NotificationRules.UndoTime(NotificationRules.UndoToken(at)));
+        Assert.Null(NotificationRules.UndoTime(null));
+        Assert.Null(NotificationRules.UndoTime("-5"));
+        Assert.Null(NotificationRules.UndoTime("1,5"));
+        Assert.Null(NotificationRules.UndoTime("99999999999999999999"));
+    }
+
+    [Fact]
+    public async Task A_change_is_tried_again_while_the_database_is_busy_and_only_then()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var busy = new DbUpdateException("x", new Microsoft.Data.Sqlite.SqliteException("database is locked", 5));
+        var calls = 0;
+        var done = await DbBusy.RetryAsync(database.Db, () => ++calls < 3 ? throw busy : Task.FromResult(calls), pause: TimeSpan.Zero);
+        Assert.Equal(3, done);
+
+        // never more than the tries, and never for another failure
+        calls = 0;
+        await Assert.ThrowsAsync<DbUpdateException>(() => DbBusy.RetryAsync<int>(database.Db, () => { calls++; throw busy; }, pause: TimeSpan.Zero));
+        Assert.Equal(DbBusy.Tries, calls);
+        calls = 0;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DbBusy.RetryAsync<int>(database.Db, () => { calls++; throw new InvalidOperationException(); }, pause: TimeSpan.Zero));
+        Assert.Equal(1, calls);
+        Assert.True(DbBusy.IsBusy(new Microsoft.Data.Sqlite.SqliteException("locked", 6)));
+        Assert.False(DbBusy.IsBusy(new DbUpdateException("x", new Microsoft.Data.Sqlite.SqliteException("constraint", 19))));
+    }
+
+    [Fact]
+    public async Task The_center_finds_the_icon_of_each_source()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var db = database.Db;
+        db.InstalledApps.Add(new InstalledApp { Slug = "films", Name = "Jellyfin", CatalogId = "jellyfin", ProjectName = "films" });
+        db.InstalledApps.Add(new InstalledApp { Slug = "odd", Name = "Odd", CatalogId = "no-such-entry", ProjectName = "odd" });
+        await db.SaveChangesAsync();
+        var hub = new NotificationHub(db, Config(), new NotificationQueue());
+        var catalog = new CatalogService(new AppPaths(Path.Combine(Path.GetTempPath(), "matos-tests-" + Guid.NewGuid().ToString("N"))), Microsoft.Extensions.Logging.Abstractions.NullLogger<CatalogService>.Instance);
+        var icons = await hub.IconsAsync(catalog, [new Notification { Source = "matos" }, new Notification { Source = "films" }, new Notification { Source = "odd" }, new Notification { Source = "gone" }]);
+        Assert.Equal("/img/logo.svg", icons["matos"]);
+        Assert.Equal("/img/apps/" + catalog.IconOf("jellyfin"), icons["films"]);
+        Assert.False(icons.ContainsKey("odd"));
+        Assert.False(icons.ContainsKey("gone"));
+    }
+
+    [Fact]
+    public void The_answer_of_a_change_has_the_unread_count_and_the_undo()
+    {
+        var json = JsonSerializer.Serialize(new CenterAnswer(2, 7, "638"), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal("""{"changed":2,"unread":7,"undo":"638"}""", json);
+    }
+
+    [Fact]
+    public void The_page_says_when_in_words()
+    {
+        // built from the local clock, so the days are the same in every time zone
+        var noon = DateTime.Today.AddHours(12).ToUniversalTime();
+        Assert.Equal("now", NotificationRules.Ago(noon.AddSeconds(-30), noon));
+        Assert.Equal("5 min", NotificationRules.Ago(noon.AddMinutes(-5), noon));
+        Assert.Equal("3 h", NotificationRules.Ago(noon.AddHours(-3), noon));
+        Assert.Equal("Yesterday", NotificationRules.Ago(DateTime.Today.AddDays(-1).AddHours(23).ToUniversalTime(), noon));
+        Assert.Equal("Yesterday", NotificationRules.Ago(DateTime.Today.AddDays(-1).ToUniversalTime(), noon));
+        var sixDays = DateTime.Today.AddDays(-6).AddHours(9);
+        Assert.Equal(sixDays.ToString("dddd", System.Globalization.CultureInfo.InvariantCulture), NotificationRules.Ago(sixDays.ToUniversalTime(), noon));
+        var week = DateTime.Today.AddDays(-7).AddHours(9);
+        Assert.Equal(week.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), NotificationRules.Ago(week.ToUniversalTime(), noon));
+        // just after midnight, an hour before is yesterday
+        var early = DateTime.Today.AddMinutes(30).ToUniversalTime();
+        Assert.Equal("Yesterday", NotificationRules.Ago(early.AddHours(-1), early));
     }
 
     [Fact]

@@ -14,14 +14,14 @@
 <div class="mat-list" data-notifications data-unread="@Model.Unread">
     <partial name="_Toolbar" model="list.Toolbar" />
 
-    @if (!string.IsNullOrEmpty(Model.UndoIds))
+    @if (!string.IsNullOrEmpty(Model.UndoToken))
     {
         <div class="mat-alert mat-alert--info" role="status" data-notification-undo>
             <icon name="broom" />
             <div class="mat-alert__body">@Model.UndoText</div>
             <div class="mat-alert__actions">
                 <form method="post" asp-page-handler="Restore">
-                    <input type="hidden" name="ids" value="@Model.UndoIds" />
+                    <input type="hidden" name="undo" value="@Model.UndoToken" />
                     <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm"><icon name="restore" /><span>Undo</span></button>
                 </form>
             </div>
@@ -59,9 +59,9 @@
                         <span class="mat-flex-grow">@first.SourceName@(unreadHere > 0 ? $" · {unreadHere} unread" : null)</span>
                         @if (unreadHere > 0)
                         {
-                            <button type="submit" form="nf-read-group-@group.Key" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Mark the notifications of @first.SourceName as read" data-tip="Mark as read"><icon name="check" /></button>
+                            <button type="submit" form="nf-read-group-@group.Key" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Mark the notifications of @first.SourceName shown here as read" data-tip="Mark as read"><icon name="check" /></button>
                         }
-                        <button type="submit" form="nf-clear-group-@group.Key" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Clear the notifications of @first.SourceName" data-tip="Clear"><icon name="x" /></button>
+                        <button type="submit" form="nf-clear-group-@group.Key" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Clear the notifications of @first.SourceName shown here" data-tip="Clear"><icon name="x" /></button>
                     </div>
                     <ul class="mat-itemlist__items">
                         @foreach (var n in group)
@@ -144,8 +144,9 @@
     @* The forms the rows and the groups submit (the buttons above name them by their form attribute). *@
     @foreach (var group in Model.Groups)
     {
-        <form id="nf-read-group-@group.Key" method="post" asp-page-handler="Read" hidden><input type="hidden" name="source" value="@group.Key" /></form>
-        <form id="nf-clear-group-@group.Key" method="post" asp-page-handler="Clear" hidden><input type="hidden" name="source" value="@group.Key" /></form>
+        @* a group acts on its rows as shown here (the search, the filter and the page leave the others alone) *@
+        <form id="nf-read-group-@group.Key" method="post" asp-page-handler="Read" hidden>@foreach (var n in group) {<input type="hidden" name="ids" value="@n.Id" />}</form>
+        <form id="nf-clear-group-@group.Key" method="post" asp-page-handler="Clear" hidden><input type="hidden" name="source" value="@group.Key" />@foreach (var n in group) {<input type="hidden" name="ids" value="@n.Id" />}</form>
         @foreach (var n in group)
         {
             <form id="nf-@(n.ReadAt is null ? "read" : "unread")-@n.Id" method="post" asp-page-handler="@(n.ReadAt is null ? "Read" : "Unread")" hidden><input type="hidden" name="id" value="@n.Id" /></form>

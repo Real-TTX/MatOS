@@ -66,6 +66,15 @@ public static class NotificationRules
     /// <summary>How long a clear can be undone (the toast of the notification center offers it a few seconds; the server allows a while longer).</summary>
     public static readonly TimeSpan UndoWithin = TimeSpan.FromMinutes(10);
 
+    /// <summary>The token that undoes a clear: the time of the clear (every row of one clear has it), as its ticks. It names no row; the hub restores only the person's own.</summary>
+    public static string UndoToken(DateTime clearedAtUtc) => clearedAtUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The time of the clear a token names (UTC), null for something else.</summary>
+    public static DateTime? UndoTime(string? token)
+        => long.TryParse(token, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ticks) && ticks > 0 && ticks <= DateTime.MaxValue.Ticks
+            ? new DateTime(ticks, DateTimeKind.Utc)
+            : null;
+
     /// <summary>How many notifications one app may hand over in a minute.</summary>
     public const int PerAppPerMinute = 30;
 

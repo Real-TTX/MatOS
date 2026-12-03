@@ -1,5 +1,4 @@
 using MatOS.Core.Catalog;
-using MatOS.Core.Data;
 using MatOS.Core.Entities;
 using MatOS.Core.Notifications;
 using MatOS.Web.Controls;
@@ -20,13 +19,11 @@ public class IndexModel : PageModel
     private const int PageSize = 25;
 
     private readonly NotificationHub _hub;
-    private readonly MatOSDbContext _db;
     private readonly CatalogService _catalog;
 
-    public IndexModel(NotificationHub hub, MatOSDbContext db, CatalogService catalog)
+    public IndexModel(NotificationHub hub, CatalogService catalog)
     {
         _hub = hub;
-        _db = db;
         _catalog = catalog;
     }
 
@@ -43,8 +40,8 @@ public class IndexModel : PageModel
     [TempData] public string? StatusMessage { get; set; }
     [TempData] public bool IsError { get; set; }
 
-    /// <summary>The ids the last clear took away (comma separated): the page offers to undo it.</summary>
-    [TempData] public string? UndoIds { get; set; }
+    /// <summary>The token of the last clear (<see cref="NotificationRules.UndoToken"/>): the page offers to undo it.</summary>
+    [TempData] public string? UndoToken { get; set; }
 
     /// <summary>What the undo says: "3 notifications cleared."</summary>
     [TempData] public string? UndoText { get; set; }
@@ -93,7 +90,7 @@ public class IndexModel : PageModel
         var (items, pager) = ListQuery.Slice(list, Request, PageSize, toolbar.UrlWithPage);
         List = new ListView<Notification> { Items = items, Toolbar = toolbar, Pager = pager };
         Groups = NotificationRules.ByGroup(items);
-        Icons = await NotificationEndpoints.IconsAsync(_db, _catalog, items, ct);
+        Icons = await _hub.IconsAsync(_catalog, items, ct);
         return Page();
     }
 
@@ -111,16 +108,16 @@ public class IndexModel : PageModel
         return NotificationRules.SafeLink(row?.Link) is { } link ? Redirect(link) : RedirectToPage();
     }
 
-    /// <summary>Marks one, a group (<paramref name="source"/>) or all as read.</summary>
-    public async Task<IActionResult> OnPostReadAsync(long? id, string? source)
+    /// <summary>Marks one, the rows of a group as the page shows them (<paramref name="ids"/>: the search, the filter and the page leave the others alone) or all as read.</summary>
+    public async Task<IActionResult> OnPostReadAsync(long? id, long[]? ids)
     {
         if (User.GetUserId() is not { } userId)
         {
             return Forbid();
         }
 
-        var group = id is null ? NotificationRules.GroupOf(source) : null;
-        var count = await _hub.MarkReadAsync(userId, id, HttpContext.RequestAborted, group);
+        var shown = id is null && ids is { Length: > 0 } ? ids : null;
+        var count = await _hub.MarkReadAsync(userId, id, HttpContext.RequestAborted, ids: shown);
         if (id is null)
         {
             StatusMessage = count == 0 ? "Everything was read already." : $"{count} marked as read.";
@@ -140,17 +137,20 @@ public class IndexModel : PageModel
         return RedirectToPage();
     }
 
-    /// <summary>Clears one, a group (<paramref name="source"/>) or all; the page then offers Undo instead of asking first.</summary>
-    public async Task<IActionResult> OnPostClearAsync(long? id, string? source)
+    /// <summary>
+    /// Clears one, the rows of a group as the page shows them (<paramref name="ids"/>; <paramref name="source"/> names the group for the audit log) or all; the
+    /// page then offers Undo instead of asking first. The undo is the small token of the clear, never a list of ids (TempData is a cookie).
+    /// </summary>
+    public async Task<IActionResult> OnPostClearAsync(long? id, long[]? ids, string? source)
     {
         if (User.GetUserId() is not { } userId)
         {
             return Forbid();
         }
 
-        var group = id is null ? NotificationRules.GroupOf(source) : null;
-        var ids = await _hub.ClearAsync(userId, id, HttpContext.RequestAborted, group);
-        if (ids.Count == 0)
+        var shown = id is null && ids is { Length: > 0 } ? ids : null;
+        var cleared = await _hub.ClearAsync(userId, id, HttpContext.RequestAborted, ids: shown);
+        if (cleared.Count == 0)
         {
             StatusMessage = "There was nothing to clear.";
             return RedirectToPage();
@@ -158,25 +158,23 @@ public class IndexModel : PageModel
 
         if (id is null)
         {
-            this.Audit("notifications.clear", group ?? "all", $"{ids.Count} cleared");
+            this.Audit("notifications.clear", shown is null ? "all" : NotificationRules.GroupOf(source) ?? "a group", $"{cleared.Count} cleared");
         }
 
-        UndoIds = string.Join(',', ids);
-        UndoText = ids.Count == 1 ? "1 notification cleared." : $"{ids.Count} notifications cleared.";
+        UndoToken = cleared.Undo;
+        UndoText = cleared.Count == 1 ? "1 notification cleared." : $"{cleared.Count} notifications cleared.";
         return RedirectToPage();
     }
 
     /// <summary>The undo of the last clear (<see cref="NotificationHub.RestoreAsync"/>).</summary>
-    public async Task<IActionResult> OnPostRestoreAsync(string? ids)
+    public async Task<IActionResult> OnPostRestoreAsync(string? undo)
     {
         if (User.GetUserId() is not { } userId)
         {
             return Forbid();
         }
 
-        var wanted = (ids ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(x => long.TryParse(x, out var v) ? v : 0).Where(v => v > 0).ToList();
-        var count = await _hub.RestoreAsync(userId, wanted, HttpContext.RequestAborted);
+        var count = await _hub.RestoreAsync(userId, undo, HttpContext.RequestAborted);
         StatusMessage = count == 0 ? "Too late to undo: those stay cleared." : count == 1 ? "1 notification is back." : $"{count} notifications are back.";
         IsError = count == 0;
         return RedirectToPage();

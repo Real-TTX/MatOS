@@ -844,10 +844,10 @@
 
   // The browser's Back and Forward, and an address with a window in it (#/Store).
   function fromAddress() {
-    // the notification center first (js/os-notify.js): Back closes its panel, and the step it took away itself is no step of the windows
-    if (window.MatOSNotify && window.MatOSNotify.back()) { return; }
     // Back with the drawer open closes it (as on a phone); the step the drawer took itself away is no step of the windows
     if (drawerPop) { drawerPop = false; return; }
+    // the notification center (js/os-notify.js): Back closes its panel, and the step it took away itself is no step of the windows
+    if (window.MatOSNotify && window.MatOSNotify.back()) { return; }
     if (drawerOpen()) { closeDrawer('back'); return; }
     // the same for the panel MatOS
     if (centerPop) { centerPop = false; return; }
@@ -960,8 +960,9 @@
         later(true);
       }).catch(function () { later(true); });
   }
-  // for js/os-notify.js: the notification center closes what is open (a menu, the drawer, a folder, the gallery, the panel MatOS) before its panel opens
-  window.MatOSOs = { refresh: refresh, closeOverlays: function () { closeMenus(); closeDrawer('quick'); closeFolders(); closeGallery(); closeCenter('open'); } };
+  // for js/os-notify.js: the notification center closes what is open (a menu, the drawer, a folder, the gallery, the panel MatOS) before its panel opens; the
+  // drawer and the panel MatOS hand their step in the history over (no history.back(), whose popstate would close the new panel)
+  window.MatOSOs = { refresh: refresh, closeOverlays: function () { closeMenus(); closeDrawer('open'); closeFolders(); closeGallery(); closeCenter('open'); } };
 
   // ------------------------------------------------------------------ the pages of the home screen
 

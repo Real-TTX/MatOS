@@ -2696,7 +2696,7 @@ async function notifications(signedIn, modes) {
         expectTrue((await raised.json()).ok, 'it reached the person');
       }
       const after = await unreadOf(page);
-      expectEqual(after.unread, before.unread + 3, 'three more unread');
+      expectTrue(after.unread >= before.unread + 3, 'three more unread');
       const tests = after.items.filter(i => i.title === TEST).slice(0, 3);
       expectEqual(tests.length, 3, 'the newest are the tests');
       made.push(...tests.map(t => t.id));
@@ -2709,7 +2709,8 @@ async function notifications(signedIn, modes) {
       // A phone has no status bar and so no bell (the phone shows its own clock): the number is on the app MatOS in the dock, whose panel has the rest.
       const count = page.locator(phone ? '.os-dock__app--matos [data-os-bell-count]' : '[data-os-bell] [data-os-bell-count]');
       expectTrue(await count.isVisible(), phone ? 'the app MatOS shows a number' : 'the bell shows a number');
-      expectEqual(await count.innerText(), after.unread > 99 ? '99+' : String(after.unread), 'it counts the unread ones');
+      const now = (await unreadOf(page)).unread;
+      expectEqual(await count.innerText(), now > 99 ? '99+' : String(now), 'it counts the unread ones');
       const panel = page.locator('#os-notify');
       const cdp = phone ? await ctx.newCDPSession(page) : null;
       const touch = async (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
@@ -2773,7 +2774,8 @@ async function notifications(signedIn, modes) {
       }
       await waitFor('read on the server', async () => (await state(first)).read === true);
       expectEqual(await panel.locator(`[data-os-notify-id="${first}"].is-unread`).count(), 0, 'read in the panel');
-      expectEqual(await count.innerText(), String(after.unread - 1), 'the bell follows at once');
+      // the bell follows at once, with the number of the server (a notification of the watchers may come meanwhile)
+      await waitFor('the bell follows at once', async () => { const n = (await unreadOf(page)).unread; return await count.innerText() === (n > 99 ? '99+' : String(n)); });
       if (!phone) {
         await panel.locator(`[data-os-notify-id="${first}"] .os-notify__main`).focus();
         await page.keyboard.press('r');
@@ -2788,26 +2790,44 @@ async function notifications(signedIn, modes) {
       await panel.locator('[data-os-notify-toast]').waitFor({ state: 'visible' });
       await shot('undo');
       expectEqual(await panel.locator(`[data-os-notify-id="${second}"]`).count(), 0, 'gone from the panel');
+      // a person's tap comes a moment later: Chromium gives no click to a synthetic tap a few milliseconds after the synthetic swipe
+      await page.waitForTimeout(400);
       await tap(panel.locator('[data-os-notify-undo]'));
       await waitFor('back after Undo', async () => !!(await state(second)));
       await panel.locator(`[data-os-notify-id="${second}"]`).waitFor();
 
-      // Clear all, nothing asks; the empty state; Undo brings every one back
+      // Clear all, nothing asks; the empty state; Undo brings every one back. It clears every notification of the account, so the token the server
+      // answered undoes it in the end whatever fails before the Undo of the panel.
       const all = (await unreadOf(page)).items.length;
+      const clearing = page.waitForResponse(r => r.url().endsWith('/api/notifications/clear') && r.request().method() === 'POST');
       await tap(panel.locator('[data-os-notify-clearall]'));
-      await panel.locator('[data-os-notify-empty]').waitFor({ state: 'visible' });
-      expectTrue(/No notifications/.test(await panel.locator('[data-os-notify-empty]').innerText()), 'it says so');
-      await waitFor('all cleared on the server', async () => (await unreadOf(page)).items.length === 0);
-      expectTrue(await count.isHidden(), 'no number when nothing is unread');
-      await shot('empty');
-      await tap(panel.locator('[data-os-notify-undo]'));
-      await waitFor('all back after Undo', async () => (await unreadOf(page)).items.length === all);
+      const undoToken = (await (await clearing).json()).undo;
+      let undone = false;
+      try {
+        expectTrue(!!undoToken, 'the clear answers its undo');
+        await panel.locator('[data-os-notify-empty]').waitFor({ state: 'visible' });
+        expectTrue(/No notifications/.test(await panel.locator('[data-os-notify-empty]').innerText()), 'it says so');
+        await waitFor('all cleared on the server', async () => (await unreadOf(page)).items.length === 0);
+        expectTrue(await count.isHidden(), 'no number when nothing is unread');
+        // nothing left to stand on: the focus is on Undo
+        expectTrue(await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-os-notify-undo')), 'the focus on Undo');
+        await shot('empty');
+        await tap(panel.locator('[data-os-notify-undo]'));
+        await waitFor('all back after Undo', async () => (await unreadOf(page)).items.length === all);
+        undone = true;
+      } finally {
+        if (!undone && undoToken) { await page.request.post(BASE + '/api/notifications/restore', { headers, data: { undo: undoToken } }); }
+      }
       await group.waitFor();
 
-      // the filter Unread shows only the unread ones
+      // the filter Unread shows the unread ones and only them
       await tap(panel.locator('[data-os-notify-show="unread"]'));
-      await page.waitForTimeout(200);
+      await panel.locator('[data-os-notify-show="unread"][aria-pressed="true"]').waitFor();
       expectEqual(await panel.locator(`[data-os-notify-id="${first}"]`).count(), 0, 'a read one is not under Unread');
+      const shownIds = await panel.locator('[data-os-notify-id]').evaluateAll(cards => cards.map(c => Number(c.getAttribute('data-os-notify-id'))));
+      expectTrue(shownIds.length > 0, 'the unread ones are there');
+      const listed = (await unreadOf(page)).items;
+      expectTrue(shownIds.every(id => listed.some(i => i.id === id && !i.read)), 'every card under Unread is unread');
       await tap(panel.locator('[data-os-notify-show="all"]'));
 
       // a tap on a card opens its link in a window and reads it; the panel makes way
@@ -2880,6 +2900,20 @@ async function notifications(signedIn, modes) {
     const list = await anonymous.request.get(BASE + '/api/notifications', { maxRedirects: 0 });
     expectTrue(list.status() !== 200, 'the list is not open without a sign-in');
     await anonymous.close();
+  });
+
+  await check('notifications: a change of the center needs the token of the page, answers the unread count, and an undo names no rows', async () => {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+    const before = await unreadOf(page);
+    const forged = await page.request.post(BASE + '/api/notifications/clear');
+    expectEqual(forged.status(), 400, 'no anti-forgery token, nothing cleared');
+    expectEqual((await unreadOf(page)).items.length, before.items.length, 'everything still there');
+    const token = await page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+    const bogus = await page.request.post(BASE + '/api/notifications/restore', { headers: { RequestVerificationToken: token }, data: { undo: '12345' } });
+    expectEqual(bogus.status(), 200, 'the restore answers');
+    const answer = await bogus.json();
+    expectEqual(answer.changed, 0, 'a token of no clear brings nothing back');
+    expectEqual(typeof answer.unread, 'number', 'with the unread count');
   });
 
   await check('notifications: the rules are saved, push waits for https, the test of the rules lands in the center', async () => {

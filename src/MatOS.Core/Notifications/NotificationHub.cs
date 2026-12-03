@@ -1,3 +1,4 @@
+using MatOS.Core.Catalog;
 using MatOS.Core.Setup;
 using MatOS.Core.Configuration;
 using MatOS.Core.Data;
@@ -5,6 +6,18 @@ using MatOS.Core.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace MatOS.Core.Notifications;
+
+/// <summary>What a clear took away: its rows, and the token that undoes it (null when nothing was cleared).</summary>
+public sealed record ClearResult(IReadOnlyList<long> Ids, string? Undo)
+{
+    public int Count => Ids.Count;
+}
+
+/// <summary>
+/// The answer of a change in the notification center (<c>/api/notifications/…</c>): how many rows it changed, the unread count after it, and for a clear the token
+/// that undoes it.
+/// </summary>
+public sealed record CenterAnswer(int Changed, int Unread, string? Undo = null);
 
 /// <summary>What a raise came to: how many people got it, of them how many as a new one and how many in one they had.</summary>
 public sealed record RaiseResult(int People, int New, int Merged, IReadOnlyList<string> Problems)
@@ -23,9 +36,6 @@ public sealed class NotificationHub
     public const string Self = "matos";
 
     public const int MaxList = 200;
-
-    /// <summary>The most rows one undo brings back (a Clear all of a long list).</summary>
-    public const int MaxUndo = 1000;
 
     private readonly MatOSDbContext _db;
     private readonly SystemConfigService _config;
@@ -179,12 +189,12 @@ public sealed class NotificationHub
         => _db.Notifications.CountAsync(n => n.UserId == userId && n.ReadAt == null, ct);
 
     /// <summary>
-    /// Marks one (<paramref name="id"/>), those of one source (<paramref name="source"/>, a group of the notification center) or all notifications of the person
-    /// as read; the number changed.
+    /// Marks notifications of the person as read: one (<paramref name="id"/>), those of one source (<paramref name="source"/>, a group of the notification center),
+    /// those named (<paramref name="ids"/>, the rows a page shows), or all; the number changed.
     /// </summary>
-    public async Task<int> MarkReadAsync(long userId, long? id, CancellationToken ct = default, string? source = null)
+    public async Task<int> MarkReadAsync(long userId, long? id, CancellationToken ct = default, string? source = null, IReadOnlyCollection<long>? ids = null)
     {
-        var rows = await Mine(userId, id, source).Where(n => n.ReadAt == null).ToListAsync(ct);
+        var rows = await Mine(userId, id, source, ids).Where(n => n.ReadAt == null).ToListAsync(ct);
         var now = DateTime.UtcNow;
         foreach (var row in rows)
         {
@@ -210,12 +220,18 @@ public sealed class NotificationHub
     }
 
     /// <summary>
-    /// Clears one, those of one source (a group) or all notifications of the person (a soft delete, so a key that is not over stays quiet a while); the ids
-    /// cleared, so the notification center can offer to undo it (<see cref="RestoreAsync"/>). Read stays as it was: an undo brings back what was unread.
+    /// Clears notifications of the person, as <see cref="MarkReadAsync"/> chooses them (a soft delete, so a key that is not over stays quiet a while). Every row
+    /// of one clear gets the same <see cref="Notification.ClearedAt"/>; that time is the undo (<see cref="NotificationRules.UndoToken"/>, <see cref="RestoreAsync"/>),
+    /// so an undo needs no list of ids, however many were cleared. Read stays as it was: an undo brings back what was unread.
     /// </summary>
-    public async Task<List<long>> ClearAsync(long userId, long? id, CancellationToken ct = default, string? source = null)
+    public async Task<ClearResult> ClearAsync(long userId, long? id, CancellationToken ct = default, string? source = null, IReadOnlyCollection<long>? ids = null)
     {
-        var rows = await Mine(userId, id, source).ToListAsync(ct);
+        var rows = await Mine(userId, id, source, ids).ToListAsync(ct);
+        if (rows.Count == 0)
+        {
+            return new ClearResult([], null);
+        }
+
         var now = DateTime.UtcNow;
         foreach (var row in rows)
         {
@@ -224,24 +240,22 @@ public sealed class NotificationHub
 
         _db.Notifications.RemoveRange(rows);
         await _db.SaveChangesAsync(ct);
-        return rows.Select(r => r.Id).ToList();
+        return new ClearResult(rows.Select(r => r.Id).ToList(), NotificationRules.UndoToken(now));
     }
 
     /// <summary>
-    /// The undo of a clear: the rows of the person among <paramref name="ids"/> that were cleared in the last <see cref="NotificationRules.UndoWithin"/> come back
-    /// as they were (read or unread); the number restored. Older ones stay cleared (the undo of the center is a toast of a few seconds).
+    /// The undo of a clear: the rows of the person that the clear of <paramref name="undo"/> took away come back as they were (read or unread), while the clear
+    /// is less than <see cref="NotificationRules.UndoWithin"/> ago; the number restored. Never a row of another person, whatever the token says.
     /// </summary>
-    public async Task<int> RestoreAsync(long userId, IReadOnlyCollection<long> ids, CancellationToken ct = default)
+    public async Task<int> RestoreAsync(long userId, string? undo, CancellationToken ct = default)
     {
-        if (ids.Count == 0)
+        if (NotificationRules.UndoTime(undo) is not { } at || DateTime.UtcNow - at > NotificationRules.UndoWithin)
         {
             return 0;
         }
 
-        var since = DateTime.UtcNow - NotificationRules.UndoWithin;
-        var wanted = ids.Distinct().Take(MaxUndo).ToList();
         var rows = await _db.Notifications.IgnoreQueryFilters()
-            .Where(n => n.UserId == userId && wanted.Contains(n.Id) && n.UpdateState == UpdateState.Deleted && n.ClearedAt != null && n.ClearedAt >= since)
+            .Where(n => n.UserId == userId && n.UpdateState == UpdateState.Deleted && n.ClearedAt == at)
             .ToListAsync(ct);
         foreach (var row in rows)
         {
@@ -253,9 +267,46 @@ public sealed class NotificationHub
         return rows.Count;
     }
 
-    /// <summary>The rows of a person that are not cleared: one, those of a source, or all.</summary>
-    private IQueryable<Notification> Mine(long userId, long? id, string? source)
-        => _db.Notifications.Where(n => n.UserId == userId && (id == null || n.Id == id) && (source == null || n.Source == source));
+    /// <summary>
+    /// The icon of each source of <paramref name="rows"/> (the notification center groups by it): MatOS's planet, an installed app's icon of the catalog; a source
+    /// without one is not in the map (the center draws its initials).
+    /// </summary>
+    public async Task<Dictionary<string, string>> IconsAsync(CatalogService catalog, IEnumerable<Notification> rows, CancellationToken ct = default)
+    {
+        var sources = rows.Select(n => n.Source).Distinct().ToList();
+        var icons = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (sources.Remove(Self))
+        {
+            icons[Self] = "/img/logo.svg";
+        }
+
+        if (sources.Count > 0)
+        {
+            var apps = await _db.InstalledApps.AsNoTracking().Where(a => sources.Contains(a.Slug)).Select(a => new { a.Slug, a.CatalogId }).ToListAsync(ct);
+            foreach (var a in apps)
+            {
+                if (NotificationRules.IconUrl(catalog.IconOf(a.CatalogId)) is { } url)
+                {
+                    icons[a.Slug] = url;
+                }
+            }
+        }
+
+        return icons;
+    }
+
+    /// <summary>The rows of a person that are not cleared: one, those of a source, those named, or all.</summary>
+    private IQueryable<Notification> Mine(long userId, long? id, string? source, IReadOnlyCollection<long>? ids)
+    {
+        var rows = _db.Notifications.Where(n => n.UserId == userId && (id == null || n.Id == id) && (source == null || n.Source == source));
+        if (ids is not null)
+        {
+            var named = ids.Distinct().Take(MaxList).ToList();
+            rows = rows.Where(n => named.Contains(n.Id));
+        }
+
+        return rows;
+    }
 
     /// <summary>
     /// Where the mail of a person goes: the address of their rules, else (an administrator) the one of the first start, else their user name when it is an
