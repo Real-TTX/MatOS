@@ -431,6 +431,19 @@ public partial class WebUiTests
         Assert.Contains("/api/updates/screen", script, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The home screen has the look airy like every layout, and keeps the colour of its status bar (js/os.js, --os-chrome) in theme-color: under a look
+    /// matui.js writes the colour of a header bar there, which the home screen does not have, unless the page says it keeps the metas itself (MatUi 0.14.0).
+    /// </summary>
+    [Fact]
+    public void The_home_screen_has_the_look_and_keeps_its_own_theme_color()
+    {
+        var html = Regex.Match(Read("Pages", "Shared", "_Launcher.cshtml"), "<html [^\n]*>").Value;
+        Assert.Contains("data-look=\"airy\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-theme-color=\"own\"", html, StringComparison.Ordinal);
+        Assert.Contains("root.getAttribute('data-theme-color') === 'own'", Read("wwwroot", "matui", "matui.js"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_tour_of_the_home_screen_is_loaded_only_when_it_is_due()
     {
