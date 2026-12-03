@@ -3724,63 +3724,83 @@
   // ------------------------------------------------------------------ Restart this computer… (the menu of MatOS, like Restart… in the menu of a Mac)
 
   // The window #os-restart (_Launcher, opened as About is, data-os-about): the question in the words of Settings, Updates (Core/Updates/HostRestart.cs);
-  // Restart posts to /api/host/restart. Tasks that wait or run: they are named and the button becomes Restart anyway. Started: the update screen
-  // (js/update-screen.js) is told to look now, and it locks the home screen until the computer is back.
+  // Restart posts to /api/host/restart. Tasks that wait or run: they are named (the words are a live region, the focus goes to the new question) and the
+  // button becomes Restart anyway, which sends back the tasks it showed (seen): a task that started since is asked about again. Started: the update screen
+  // (js/update-screen.js) is told to look now, and it locks the home screen until the computer is back. One request at a time; an answer that comes after
+  // the window was closed is dropped (round), so a closed question never comes back as an old one.
   (function () {
     var box = document.getElementById('os-restart');
     if (!box) { return; }
     var go = $('[data-os-restart-go]', box);
+    var cancel = $('[data-os-restart-cancel]', box);
     var title = $('[data-os-restart-title]', box);
     var text = $('[data-os-restart-text]', box);
     var list = $('[data-os-restart-jobs]', box);
     var error = $('[data-os-restart-error]', box);
     var label = go.lastElementChild;
     var first = { title: title.textContent, text: text.textContent, go: label.textContent };
-    var anyway = false;
+    var seen = null;      // the ids of the tasks the question named, once it named some
+    var inflight = false; // a request runs (also after the window was closed): no second one
+    var round = 0;        // the window's opening: an answer of an earlier one is dropped
+    function busy(on) {
+      inflight = on;
+      if (on) { go.setAttribute('aria-disabled', 'true'); } else { go.removeAttribute('aria-disabled'); }
+    }
     function reset() {
-      anyway = false;
+      round++;
+      seen = null;
       title.textContent = first.title;
       text.textContent = first.text;
       list.textContent = '';
       list.hidden = true;
       error.hidden = true;
       go.hidden = false;
-      go.disabled = false;
       label.textContent = first.go;
+      busy(inflight);
     }
     function fail(message) {
       error.textContent = message;
       error.hidden = false;
       go.hidden = true;
+      cancel.focus();
     }
     box.addEventListener('close', reset);
     go.addEventListener('click', function () {
-      go.disabled = true;
+      if (inflight) { return; }
+      busy(true);
+      var mine = round;
       var body = new URLSearchParams();
-      body.set('anyway', anyway ? 'true' : 'false');
+      if (seen !== null) { body.set('seen', seen); }
       fetch('/api/host/restart', { method: 'POST', credentials: 'same-origin', headers: { 'RequestVerificationToken': token(), 'Accept': 'application/json' }, body: body })
         .then(function (r) { if (!r.ok) { throw new Error(String(r.status)); } return r.json(); })
         .then(function (d) {
+          busy(false);
           if (d.outcome === 'started') {
-            box.close();
+            if (box.open) { box.close(); }
             window.postMessage({ type: 'mv-update-check' }, location.origin);
             return;
           }
-          go.disabled = false;
+          if (mine !== round || !box.open) { return; }
           if (d.outcome === 'ask') {
-            anyway = true;
+            seen = d.seen;
             var one = d.jobs.length === 1;
             title.textContent = 'Restart anyway?';
-            text.textContent = (one ? 'A task waits or runs' : d.jobs.length + ' tasks wait or run') + '. A restart stops ' + (one ? 'it; it counts' : 'them; they count') + ' as interrupted.';
             list.textContent = '';
             d.jobs.forEach(function (j) { var li = document.createElement('li'); li.textContent = j; list.appendChild(li); });
             list.hidden = false;
             label.textContent = 'Restart anyway';
+            text.textContent = (one ? 'A task waits or runs' : d.jobs.length + ' tasks wait or run') + '. A restart stops ' + (one ? 'it; it counts' : 'them; they count') + ' as interrupted.';
+            title.focus();
             return;
           }
           fail(d.message);
         })
-        .catch(function () { go.disabled = false; error.textContent = 'MatOS did not answer. Try again in a moment.'; error.hidden = false; });
+        .catch(function () {
+          busy(false);
+          if (mine !== round || !box.open) { return; }
+          error.textContent = 'MatOS did not answer. Try again in a moment.';
+          error.hidden = false;
+        });
     });
   })();
 

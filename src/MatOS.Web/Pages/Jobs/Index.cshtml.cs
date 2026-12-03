@@ -109,7 +109,7 @@ public class IndexModel : PageModel
     }
 
     /// <summary>Cancel (an administrator): a job that waits never runs; one that runs is told to stop (<see cref="JobService.CancelAsync"/>).</summary>
-    public async Task<IActionResult> OnPostCancelAsync(long id)
+    public async Task<IActionResult> OnPostCancelAsync(long id, string? returnUrl)
     {
         var job = await _jobs.GetAsync(id, HttpContext.RequestAborted);
         var done = await _jobs.CancelAsync(id, User.GetDisplayName(), HttpContext.RequestAborted);
@@ -119,6 +119,8 @@ public class IndexModel : PageModel
             JobCancel.Stopping => ($"{job!.Title} is being stopped.", false),
             _ => ("That task is not running any more.", true),
         };
-        return RedirectToPage();
+        return returnUrl is not null && Url.IsLocalUrl(returnUrl) && returnUrl.StartsWith("/Jobs", StringComparison.OrdinalIgnoreCase)
+            ? LocalRedirect(returnUrl)
+            : RedirectToPage();
     }
 }

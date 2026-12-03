@@ -41,7 +41,8 @@ public static class UpdateEndpoints
         }).RequireAuthorization();
 
         // Restart this computer… from the menu of MatOS (js/os.js; Settings, Updates posts its own form): the rules of Core/Updates/HostRestart.cs, form field
-        // anyway=true once the person saw the tasks that wait or run. The answer: started (the update screen takes over), ask (with the tasks), refused, failed.
+        // seen=<ids> once the person saw the tasks that wait or run (asked again when one started since). The answer: started (the update screen takes over), ask
+        // (with the tasks and their ids), refused, failed.
         app.MapPost("/api/host/restart", async (HttpContext http, IAntiforgery antiforgery, HostRestartService restart, CancellationToken ct) =>
         {
             try
@@ -53,8 +54,8 @@ public static class UpdateEndpoints
                 return Results.BadRequest();
             }
 
-            var anyway = http.Request.HasFormContentType && string.Equals(http.Request.Form["anyway"], "true", StringComparison.OrdinalIgnoreCase);
-            var answer = await restart.RestartAsync(anyway, ct);
+            var seen = http.Request.HasFormContentType && http.Request.Form.TryGetValue("seen", out var value) ? HostRestartRules.ParseSeen(value.ToString()) : null;
+            var answer = await restart.RestartAsync(seen, ct);
             return Results.Json(new
             {
                 outcome = answer.Outcome switch
@@ -65,7 +66,8 @@ public static class UpdateEndpoints
                     _ => "failed",
                 },
                 message = answer.Message,
-                jobs = answer.Jobs,
+                jobs = answer.Jobs.Select(j => j.Words),
+                seen = HostRestartRules.SeenValue(answer.Jobs),
             });
         }).RequireAuthorization("AdminOnly");
 

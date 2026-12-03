@@ -4,8 +4,9 @@ using MatOS.Core.Entities;
 using MatOS.Core.Jobs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using MatOS.Core.Builder;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace MatOS.Tests;
 
@@ -35,7 +36,7 @@ public class JobRunnerTests
     }
 
     [Fact]
-    public async Task A_job_without_its_row_is_skipped_and_the_lane_goes_on()
+    public async Task A_job_without_its_row_is_skipped_quietly_and_the_lane_goes_on()
     {
         await using var h = await Harness.StartAsync();
         var ranMissing = false;
@@ -44,7 +45,46 @@ public class JobRunnerTests
 
         Assert.Equal(JobStatus.Succeeded, (await h.WaitEndAsync(next)).Status);
         Assert.False(ranMissing);
-        Assert.False(h.Queue.Work.ContainsKey(987654));
+        // Skipped with a warning, not as an error of the lane (which would try to fail a job that does not exist).
+        Assert.Contains(h.Log.Lines, l => l.Level == LogLevel.Warning && l.Text.Contains("987654", StringComparison.Ordinal));
+        Assert.DoesNotContain(h.Log.Lines, l => l.Level >= LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task A_job_queued_before_the_worker_starts_is_not_taken_for_an_interrupted_one()
+    {
+        await using var h = await Harness.StartAsync(start: false);
+        var early = await h.Jobs.EnqueueAsync(JobKind.Provision, "Queued at the start", null, _ => Task.CompletedTask);
+        await h.Runner.StartAsync(CancellationToken.None);
+
+        var ended = await h.WaitEndAsync(early);
+        Assert.Equal(JobStatus.Succeeded, ended.Status);
+    }
+
+    [Fact]
+    public async Task What_an_earlier_MatOS_left_is_interrupted_and_what_this_one_holds_is_not()
+    {
+        await using var h = await Harness.StartAsync(start: false, recoverBefore: DateTime.UtcNow.AddMinutes(1));
+        var left = await h.Database.AddJobAsync("Left by an earlier MatOS", JobStatus.Running);
+        var leftApp = new InstalledApp { Slug = "left", Name = "Left", CatalogId = "left", Lifecycle = AppLifecycle.Installing, ProjectName = "matos-left" };
+        var heldApp = new InstalledApp { Slug = "held", Name = "Held", CatalogId = "held", Lifecycle = AppLifecycle.Installing, ProjectName = "matos-held" };
+        h.Database.Db.InstalledApps.AddRange(leftApp, heldApp);
+        await h.Database.Db.SaveChangesAsync();
+        var gate = new TaskCompletionSource();
+        var held = await h.Jobs.EnqueueAsync(JobKind.Install, "Install Held", heldApp, _ => gate.Task);
+        await h.Runner.StartAsync(CancellationToken.None);
+
+        var interrupted = await h.WaitEndAsync(left.Id);
+        Assert.StartsWith("Interrupted", interrupted.Error);
+        await h.WaitAsync(held, j => j.Status == JobStatus.Running);
+        await using (var db = h.Database.NewContext())
+        {
+            Assert.Equal(AppLifecycle.Failed, (await db.InstalledApps.AsNoTracking().SingleAsync(a => a.Id == leftApp.Id)).Lifecycle);
+            Assert.Equal(AppLifecycle.Installing, (await db.InstalledApps.AsNoTracking().SingleAsync(a => a.Id == heldApp.Id)).Lifecycle);
+        }
+
+        gate.SetResult();
+        Assert.Equal(JobStatus.Succeeded, (await h.WaitEndAsync(held)).Status);
     }
 
     [Fact]
@@ -100,6 +140,7 @@ public class JobRunnerTests
         var ranWaiting = false;
         var waiting = await h.Jobs.EnqueueAsync(JobKind.Install, "Install Waits", app, _ => { ranWaiting = true; return Task.CompletedTask; });
         await h.WaitAsync(running, j => j.Status == JobStatus.Running);
+        await h.UntilAsync(() => h.Logs.LastWrite(running) is not null, "the first line of its log");
 
         // Activity: how long the one in front runs, and what waits behind it.
         var front = h.Jobs.ProgressOf((await h.Jobs.GetAsync(running))!)!;
@@ -146,6 +187,109 @@ public class JobRunnerTests
         Assert.StartsWith("Cancelled by Matthias.", ended.Error);
     }
 
+    [Fact]
+    public async Task Cancel_of_a_waiting_task_leaves_an_app_alone_that_another_task_installs()
+    {
+        await using var h = await Harness.StartAsync();
+        var app = new InstalledApp { Slug = "restored", Name = "Restored", CatalogId = "restored", Lifecycle = AppLifecycle.Installing, ProjectName = "matos-restored" };
+        h.Database.Db.InstalledApps.Add(app);
+        await h.Database.Db.SaveChangesAsync();
+        var restore = await h.Jobs.EnqueueAsync(JobKind.Restore, "Restore Restored", app, ctx => Task.Delay(Timeout.Infinite, ctx.Cancellation));
+        var backup = await h.Jobs.EnqueueAsync(JobKind.Backup, "Back up Restored", app, _ => Task.CompletedTask);
+        await h.WaitAsync(restore, j => j.Status == JobStatus.Running);
+
+        Assert.Equal(JobCancel.Dropped, await h.Jobs.CancelAsync(backup, "Matthias"));
+        await using (var db = h.Database.NewContext())
+        {
+            Assert.Equal(AppLifecycle.Installing, (await db.InstalledApps.AsNoTracking().SingleAsync(a => a.Id == app.Id)).Lifecycle);
+        }
+
+        // The restore owns the state: stopping it fails the app (Retry or Remove).
+        Assert.Equal(JobCancel.Stopping, await h.Jobs.CancelAsync(restore, "Matthias"));
+        await h.WaitEndAsync(restore);
+        await using (var db = h.Database.NewContext())
+        {
+            Assert.Equal(AppLifecycle.Failed, (await db.InstalledApps.AsNoTracking().SingleAsync(a => a.Id == app.Id)).Lifecycle);
+        }
+    }
+
+    [Theory]
+    [InlineData(JobKind.Install, false, true)]
+    [InlineData(JobKind.Install, true, true)]
+    [InlineData(JobKind.Uninstall, false, false)]
+    [InlineData(JobKind.Uninstall, true, true)]
+    [InlineData(JobKind.Restore, false, false)]
+    [InlineData(JobKind.Restore, true, true)]
+    [InlineData(JobKind.Backup, true, false)]
+    [InlineData(JobKind.Update, true, false)]
+    public void Only_the_job_that_owns_an_apps_state_settles_it(JobKind kind, bool started, bool owns)
+        => Assert.Equal(owns, JobService.OwnsAppState(kind, started));
+
+    [Fact]
+    public async Task Cancel_of_a_waiting_build_frees_the_app_and_fails_its_version()
+    {
+        await using var h = await Harness.StartAsync();
+        var (built, version, message) = await h.BuiltAppAsync("waiting-build");
+        // Another job of the builder's lane runs: the build waits behind it.
+        var other = await h.Jobs.EnqueueAsync(JobKind.Build, "Build something else", null, ctx => Task.Delay(Timeout.Infinite, ctx.Cancellation), lane: JobLane.Builder);
+        var build = await h.Jobs.EnqueueAsync(JobKind.Build, "Build version 1 of Waiting", null, _ => Task.CompletedTask, lane: JobLane.Builder);
+        h.Live.Queued(built, build);
+        await h.WaitAsync(other, j => j.Status == JobStatus.Running);
+
+        Assert.Equal(JobCancel.Dropped, await h.Jobs.CancelAsync(build, "Matthias"));
+
+        Assert.False(h.Live.IsQueued(built));
+        await using (var db = h.Database.NewContext())
+        {
+            var v = await db.BuiltVersions.AsNoTracking().SingleAsync(x => x.Id == version);
+            Assert.Equal(BuildState.Failed, v.State);
+            Assert.Equal("Cancelled by Matthias before it started.", v.Error);
+            Assert.Equal(BuilderMessageState.Failed, (await db.BuiltMessages.AsNoTracking().SingleAsync(x => x.Id == message)).State);
+        }
+
+        await h.Jobs.CancelAsync(other, "Matthias");
+    }
+
+    [Fact]
+    public async Task Cancel_of_a_build_before_it_wrote_its_id_fails_its_version()
+    {
+        await using var h = await Harness.StartAsync();
+        var (built, version, _) = await h.BuiltAppAsync("early-build");
+        var build = await h.Jobs.EnqueueAsync(JobKind.Build, "Build version 1 of Early", null, ctx => Task.Delay(Timeout.Infinite, ctx.Cancellation), lane: JobLane.Builder);
+        h.Live.Queued(built, build);
+        await h.WaitAsync(build, j => j.Status == JobStatus.Running);
+
+        Assert.Equal(JobCancel.Stopping, await h.Jobs.CancelAsync(build, "Matthias"));
+        await h.WaitEndAsync(build);
+
+        Assert.False(h.Live.IsQueued(built));
+        Assert.Null(h.Live.AppOf(build));
+        await using var db = h.Database.NewContext();
+        Assert.Equal(BuildState.Failed, (await db.BuiltVersions.AsNoTracking().SingleAsync(x => x.Id == version)).State);
+    }
+
+    [Fact]
+    public async Task A_job_of_the_builder_that_ends_lets_go_of_its_app()
+    {
+        await using var h = await Harness.StartAsync();
+        // Use an earlier version (RunUseAsync writes no job id): queued, run, over.
+        var use = await h.Jobs.EnqueueAsync(JobKind.Build, "Use version 1 of Used", null, _ => Task.CompletedTask, lane: JobLane.Builder);
+        h.Live.Queued(4242, use);
+        await h.WaitEndAsync(use);
+        await h.UntilAsync(() => h.Live.AppOf(use) is null, "the hold released");
+        Assert.False(h.Live.IsQueued(4242));
+    }
+
+    [Fact]
+    public void A_note_that_comes_after_the_job_is_over_holds_nothing()
+    {
+        var live = new BuilderLive();
+        live.Release(77);
+        live.Queued(9, 77);
+        Assert.False(live.IsQueued(9));
+        Assert.Null(live.AppOf(77));
+    }
+
     [Theory]
     [InlineData(JobKind.Start, 30 * 60)]
     [InlineData(JobKind.Provision, 60 * 60)]
@@ -183,21 +327,59 @@ public class JobRunnerTests
 
         public JobService Jobs { get; private set; } = null!;
 
-        public static async Task<Harness> StartAsync(TimeSpan? limit = null, TimeSpan? grace = null, params IInterceptor[] interceptors)
+        public BuilderLive Live { get; } = new();
+
+        public ListLogger<JobRunnerService> Log { get; } = new();
+
+        public static async Task<Harness> StartAsync(TimeSpan? limit = null, TimeSpan? grace = null, bool start = true, DateTime? recoverBefore = null,
+            params IInterceptor[] interceptors)
         {
             var h = new Harness { Database = await TestDatabase.CreateAsync(interceptors) };
             var services = new ServiceCollection();
             services.AddScoped(_ => h.Database.NewContext());
             h._services = services.BuildServiceProvider();
-            h.Runner = new JobRunnerService(h._services.GetRequiredService<IServiceScopeFactory>(), h.Queue, h.Logs, NullLogger<JobRunnerService>.Instance)
+            h.Runner = new JobRunnerService(h._services.GetRequiredService<IServiceScopeFactory>(), h.Queue, h.Logs, h.Log, h.Live)
             {
                 LimitOf = _ => limit ?? TimeSpan.FromMinutes(5),
                 StopGrace = grace ?? TimeSpan.FromSeconds(5),
                 LaneRestartPause = TimeSpan.FromMilliseconds(50),
+                RecoverBefore = recoverBefore ?? DateTime.UtcNow.AddMinutes(-1),
             };
-            h.Jobs = new JobService(h.Database.Db, h.Queue, h.Logs);
-            await h.Runner.StartAsync(CancellationToken.None);
+            h.Jobs = new JobService(h.Database.Db, h.Queue, h.Logs, builderLive: h.Live);
+            if (start)
+            {
+                await h.Runner.StartAsync(CancellationToken.None);
+            }
+
             return h;
+        }
+
+        /// <summary>A built app with a version waiting to be built and a question waiting for the AI, neither with a job id yet (the builder writes it when its job starts).</summary>
+        public async Task<(long App, long Version, long Message)> BuiltAppAsync(string slug)
+        {
+            var app = new BuiltApp { Slug = slug, Name = slug };
+            Database.Db.BuiltApps.Add(app);
+            await Database.Db.SaveChangesAsync();
+            var version = new BuiltVersion { BuiltAppId = app.Id, Number = 1, Prompt = "An app", State = BuildState.Queued };
+            var message = new BuiltMessage { BuiltAppId = app.Id, Kind = BuilderMessageKind.Ask, Text = "?", State = BuilderMessageState.Waiting };
+            Database.Db.BuiltVersions.Add(version);
+            Database.Db.BuiltMessages.Add(message);
+            await Database.Db.SaveChangesAsync();
+            return (app.Id, version.Id, message.Id);
+        }
+
+        public async Task UntilAsync(Func<bool> condition, string what)
+        {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+            while (!condition())
+            {
+                if (DateTime.UtcNow > deadline)
+                {
+                    Assert.Fail("Waited in vain for " + what + ".");
+                }
+
+                await Task.Delay(20);
+            }
         }
 
         public async Task<Job> WaitAsync(long id, Func<Job, bool> until)
@@ -231,6 +413,35 @@ public class JobRunnerTests
             Runner.Dispose();
             await _services.DisposeAsync();
             await Database.DisposeAsync();
+        }
+    }
+
+    /// <summary>A logger that keeps what it is told.</summary>
+    internal sealed class ListLogger<T> : ILogger<T>
+    {
+        private readonly List<(LogLevel Level, string Text)> _lines = [];
+
+        public IReadOnlyList<(LogLevel Level, string Text)> Lines
+        {
+            get
+            {
+                lock (_lines)
+                {
+                    return _lines.ToList();
+                }
+            }
+        }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (_lines)
+            {
+                _lines.Add((logLevel, formatter(state, exception)));
+            }
         }
     }
 

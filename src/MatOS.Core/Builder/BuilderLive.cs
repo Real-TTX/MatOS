@@ -12,9 +12,50 @@ public sealed class BuilderLive
 {
     private readonly ConcurrentDictionary<long, LiveWork> _work = new();
     private readonly ConcurrentDictionary<long, long> _queued = new();
+    private readonly ConcurrentDictionary<long, long> _appOfJob = new();
+    private readonly ConcurrentQueue<long> _overOrder = new();
+    private readonly ConcurrentDictionary<long, byte> _over = new();
 
-    /// <summary>Notes the job queued for an app that has not started yet (Stop takes it off the queue).</summary>
-    public void Queued(long appId, long jobId) => _queued[appId] = jobId;
+    /// <summary>
+    /// Notes the job queued for an app that has not started yet (Stop takes it off the queue). The lane may have run it already (the note comes a moment
+    /// after the job was queued): a job that is over holds nothing.
+    /// </summary>
+    public void Queued(long appId, long jobId)
+    {
+        _queued[appId] = jobId;
+        _appOfJob[jobId] = appId;
+        if (_over.ContainsKey(jobId))
+        {
+            Release(jobId);
+        }
+    }
+
+    /// <summary>The app a job of the builder's lane is for (from its queueing until <see cref="Release"/>), or null.</summary>
+    public long? AppOf(long jobId) => _appOfJob.TryGetValue(jobId, out var app) ? app : null;
+
+    /// <summary>The apps whose job waits for its turn.</summary>
+    public IReadOnlyCollection<long> QueuedApps => _queued.Keys.ToList();
+
+    /// <summary>
+    /// A job is over (ended, cancelled from Activity, stopped at its time limit): it no longer holds its app (<see cref="IsQueued"/>), so the app is not
+    /// engaged for good by a job that will never start.
+    /// </summary>
+    public void Release(long jobId)
+    {
+        if (_over.TryAdd(jobId, 0))
+        {
+            _overOrder.Enqueue(jobId);
+            while (_overOrder.Count > 500 && _overOrder.TryDequeue(out var old))
+            {
+                _over.TryRemove(old, out _);
+            }
+        }
+
+        if (_appOfJob.TryRemove(jobId, out var app))
+        {
+            _queued.TryRemove(new KeyValuePair<long, long>(app, jobId));
+        }
+    }
 
     /// <summary>Whether a job of the builder's lane waits for its turn for the app.</summary>
     public bool IsQueued(long appId) => _queued.ContainsKey(appId);

@@ -50,7 +50,7 @@ else if (Model.RestartAsk is { } ask)
             <strong>Restart this computer anyway?</strong>
             <p class="mat-small">@ask</p>
             <form method="post" class="mat-alert__actions" asp-page-handler="HostRestart">
-                <input type="hidden" name="anyway" value="true" />
+                <input type="hidden" name="seen" value="@Model.RestartSeen" />
                 <button type="submit" class="mat-btn mat-btn--danger mat-btn--sm" data-restart-anyway data-confirm-title="Restart this computer?" data-confirm="@HostRestartRules.Confirm" data-confirm-ok="Restart anyway" data-confirm-danger><icon name="power" /><span>Restart anyway</span></button>
                 <a class="mat-btn mat-btn--ghost mat-btn--sm" href="/Jobs"><icon name="activity" /><span>See the tasks</span></a>
             </form>

@@ -209,13 +209,13 @@
         @* Restart this computer…: the question (the words of Settings, Updates), then js/os.js asks /api/host/restart; tasks that wait or run are named first. *@
         <dialog class="os-about os-restart" id="os-restart" aria-labelledby="os-restart-title" aria-describedby="os-restart-text" data-simulated="@(restartSimulated ? "true" : null)">
             <span class="os-restart__icon" aria-hidden="true">@Ui.Icon("power")</span>
-            <h2 class="os-about__title" id="os-restart-title" data-os-restart-title>Restart this computer?</h2>
-            <p class="os-restart__text" id="os-restart-text" data-os-restart-text>@MatOS.Core.Updates.HostRestartRules.Confirm</p>
+            <h2 class="os-about__title" id="os-restart-title" tabindex="-1" data-os-restart-title>Restart this computer?</h2>
+            <p class="os-restart__text" id="os-restart-text" aria-live="polite" data-os-restart-text>@MatOS.Core.Updates.HostRestartRules.Confirm</p>
             @if (restartSimulated)
             {
                 <p class="os-restart__text">Development: the restart is simulated, nothing restarts.</p>
             }
-            <ul class="os-restart__jobs" aria-label="Tasks that would stop" data-os-restart-jobs hidden></ul>
+            <ul class="os-restart__jobs" aria-label="Tasks that would stop" aria-live="polite" data-os-restart-jobs hidden></ul>
             <p class="os-restart__error" role="alert" data-os-restart-error hidden></p>
             <div class="os-about__actions">
                 <form method="dialog"><button type="submit" class="os-about__btn" data-os-restart-cancel>Cancel</button></form>

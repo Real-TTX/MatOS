@@ -32,17 +32,35 @@ public class HostRestartTests
 
     [Fact]
     public void Nothing_running_restarts_at_once()
-        => Assert.Equal(HostRestartOutcome.Started, HostRestartRules.Decide(Host(), Now, false, [], anyway: false).Outcome);
+        => Assert.Equal(HostRestartOutcome.Started, HostRestartRules.Decide(Host(), Now, false, [], seen: null).Outcome);
+
+    private static readonly HostRestartJob Backup = new(12, "Back up Vaultwarden");
+    private static readonly HostRestartJob UpdateAll = new(15, "Update all (waiting)");
 
     [Fact]
     public void Tasks_that_run_are_named_first_and_anyway_restarts()
     {
-        var ask = HostRestartRules.Decide(Host(), Now, false, ["Back up Vaultwarden", "Update all (waiting)"], anyway: false);
+        var ask = HostRestartRules.Decide(Host(), Now, false, [Backup, UpdateAll], seen: null);
         Assert.Equal(HostRestartOutcome.AskFirst, ask.Outcome);
-        Assert.Equal(["Back up Vaultwarden", "Update all (waiting)"], ask.Jobs);
+        Assert.Equal([Backup, UpdateAll], ask.Jobs);
         Assert.Equal("2 tasks are running: Back up Vaultwarden, Update all (waiting). A restart stops them; they count as interrupted.", ask.Message);
+        Assert.Equal("12,15", HostRestartRules.SeenValue(ask.Jobs));
 
-        Assert.Equal(HostRestartOutcome.Started, HostRestartRules.Decide(Host(), Now, false, ["Back up Vaultwarden"], anyway: true).Outcome);
+        // Restart anyway sends back what it was shown; tasks that ended since do not matter.
+        Assert.Equal(HostRestartOutcome.Started, HostRestartRules.Decide(Host(), Now, false, [Backup], HostRestartRules.ParseSeen("12,15")).Outcome);
+    }
+
+    [Fact]
+    public void A_task_started_after_the_question_is_asked_about_again()
+    {
+        var again = HostRestartRules.Decide(Host(), Now, false, [Backup, UpdateAll], HostRestartRules.ParseSeen("12"));
+        Assert.Equal(HostRestartOutcome.AskFirst, again.Outcome);
+        Assert.Contains(UpdateAll, again.Jobs);
+
+        // An empty answer is no answer to a question that named tasks.
+        Assert.Equal(HostRestartOutcome.AskFirst, HostRestartRules.Decide(Host(), Now, false, [Backup], HostRestartRules.ParseSeen("")).Outcome);
+        Assert.Null(HostRestartRules.ParseSeen(null));
+        Assert.Equal([12L], HostRestartRules.ParseSeen(" 12, x, -3 ,")!);
     }
 
     [Fact]
@@ -51,9 +69,9 @@ public class HostRestartTests
         var installing = Host();
         installing.RunUnit = "matdock-upgrade-1";
         installing.RunStartedAt = Now.AddMinutes(-3);
-        Assert.Equal(HostRestartRules.InstallingMessage, HostRestartRules.Decide(installing, Now, false, [], anyway: true).Message);
+        Assert.Equal(HostRestartRules.InstallingMessage, HostRestartRules.Decide(installing, Now, false, [], seen: []).Message);
 
-        var job = HostRestartRules.Decide(Host(), Now, installJob: true, [HostUpdateService.InstallJobTitle + " (waiting)"], anyway: true);
+        var job = HostRestartRules.Decide(Host(), Now, installJob: true, [new HostRestartJob(3, HostUpdateService.InstallJobTitle + " (waiting)")], seen: [3]);
         Assert.Equal(HostRestartOutcome.Refused, job.Outcome);
         Assert.Equal(HostRestartRules.InstallingMessage, job.Message);
     }
@@ -64,8 +82,8 @@ public class HostRestartTests
         var restarting = Host();
         restarting.RestartRequestedAt = Now.AddMinutes(-1);
         restarting.RestartPending = true;
-        Assert.Equal(HostRestartRules.RestartingMessage, HostRestartRules.Decide(restarting, Now, false, [], anyway: true).Message);
-        Assert.Equal(HostRestartRules.CannotMessage, HostRestartRules.Decide(Host(supported: false), Now, false, [], anyway: true).Message);
+        Assert.Equal(HostRestartRules.RestartingMessage, HostRestartRules.Decide(restarting, Now, false, [], seen: []).Message);
+        Assert.Equal(HostRestartRules.CannotMessage, HostRestartRules.Decide(Host(supported: false), Now, false, [], seen: []).Message);
     }
 
     [Fact]
@@ -84,19 +102,25 @@ public class HostRestartTests
         Assert.NotNull(state.RestartRequestedAt);
         var asked = state.RestartRequestedAt!.Value;
 
-        // At first it restarts in a few seconds, then it is away, then MatDock's real answer: back.
-        var view = UpdateScreen.Build(new UpdateScreenInput { NowUtc = asked.AddSeconds(1), Settings = new UpdateSettings { Host = state } });
+        // Every look in the order of HostUpdateService.ReadAsync: MatDock's real answer (it knows of no restart), then the simulation over it. At first it
+        // restarts in a few seconds, then it is away, then MatDock's answer stands: back.
+        UpdateScreenView Look(int seconds)
+        {
+            var at = asked.AddSeconds(seconds);
+            state.Apply(System.Text.Json.Nodes.JsonNode.Parse("""{"supported":true,"checkedAt":"2026-12-03T11:00:00Z","os":"Debian","apt":true}""")!.AsObject(), at);
+            simulation.Apply(state, at);
+            return UpdateScreen.Build(new UpdateScreenInput { NowUtc = at, Settings = new UpdateSettings { Host = state } });
+        }
+
+        var view = Look(1);
         Assert.True(view.Active);
         Assert.Equal(UpdateScreenKind.Restart, view.Kind);
         Assert.Equal("The computer restarts in a few seconds", view.Step);
 
-        simulation.Apply(state, asked.AddSeconds(8));
-        view = UpdateScreen.Build(new UpdateScreenInput { NowUtc = asked.AddSeconds(8), Settings = new UpdateSettings { Host = state } });
+        view = Look(8);
         Assert.Equal("Waiting for the computer to come back", view.Step);
 
-        state.Apply(System.Text.Json.Nodes.JsonNode.Parse("""{"supported":true,"checkedAt":"2026-12-03T11:00:00Z","os":"Debian","apt":true}""")!.AsObject(), asked.AddSeconds(20));
-        simulation.Apply(state, asked.AddSeconds(20));
-        view = UpdateScreen.Build(new UpdateScreenInput { NowUtc = asked.AddSeconds(20), Settings = new UpdateSettings { Host = state } });
+        view = Look(20);
         Assert.False(view.Active);
         Assert.Equal("This computer was restarted", view.Ended?.Title);
     }

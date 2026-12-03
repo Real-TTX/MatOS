@@ -38,15 +38,27 @@ public sealed class JobLogStore
     private readonly ConcurrentDictionary<long, StringBuilder> _logs = new();
     private readonly ConcurrentDictionary<long, DateTime> _written = new();
 
+    /// <summary>
+    /// Appends a line to a job whose log is live (<see cref="Start"/>). A line of a job that is over is dropped: the work of a job the worker left behind
+    /// (it did not stop when it was cancelled) must not bring its log back.
+    /// </summary>
     public void Append(long jobId, string line)
     {
-        var builder = _logs.GetOrAdd(jobId, _ => new StringBuilder());
+        if (!_logs.TryGetValue(jobId, out var builder))
+        {
+            return;
+        }
+
         lock (builder)
         {
             builder.Append(Logging.LogRedactor.Redact(line.TrimEnd('\r', '\n'))).Append('\n');
-        }
 
-        _written[jobId] = DateTime.UtcNow;
+            // (under the lock Remove takes too: a job removed in the meantime gets no entry back)
+            if (_logs.TryGetValue(jobId, out var current) && ReferenceEquals(current, builder))
+            {
+                _written[jobId] = DateTime.UtcNow;
+            }
+        }
     }
 
     public bool IsLive(long jobId) => _logs.ContainsKey(jobId);
@@ -84,8 +96,17 @@ public sealed class JobLogStore
 
     public void Remove(long jobId)
     {
-        _logs.TryRemove(jobId, out _);
-        _written.TryRemove(jobId, out _);
+        if (_logs.TryRemove(jobId, out var builder))
+        {
+            lock (builder)
+            {
+                _written.TryRemove(jobId, out _);
+            }
+        }
+        else
+        {
+            _written.TryRemove(jobId, out _);
+        }
     }
 
     public void Start(long jobId) => _logs.TryAdd(jobId, new StringBuilder());

@@ -374,13 +374,22 @@ public sealed class HostUpdateService
         }
         else
         {
-            await _matdock.RebootHostAsync(ct);
+            // Once asked, the order is seen through: a page closed in the middle does not leave a restart that nobody waits for.
+            await _matdock.RebootHostAsync(CancellationToken.None);
             _logger.LogWarning("This computer restarts (asked for over MatOS).");
         }
 
         state.RestartRequestedAt = DateTime.UtcNow;
         state.RestartPending = true;
-        await SaveAsync(state, ct);
+        try
+        {
+            await SaveAsync(state, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // The computer restarts regardless (the caller still writes the audit log); only the update screen may not lock for it.
+            _logger.LogError(ex, "The restart of this computer could not be noted in the settings; it restarts regardless.");
+        }
     }
 
     private Task SaveAsync(HostUpdateState state, CancellationToken ct) => _config.UpdateAsync(c => c.Updates.Host = state, ct);

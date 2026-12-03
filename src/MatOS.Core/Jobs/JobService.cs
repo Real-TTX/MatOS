@@ -160,7 +160,7 @@ public sealed record JobProgress(bool Running, DateTime? StartedAt, DateTime? La
     {
         if (!Known)
         {
-            return "Not in the queue of this MatOS any more: Cancel ends it.";
+            return "Not in the queue of this MatOS any more: Cancel ends it";
         }
 
         if (!Running)
@@ -212,8 +212,12 @@ public sealed class JobService
 
     private readonly ILogger<JobService> _logger;
 
-    public JobService(MatOSDbContext db, JobQueue queue, JobLogStore logs, Logging.AuditLog? audit = null, ILogger<JobService>? logger = null)
+    private readonly Builder.BuilderLive? _builderLive;
+
+    public JobService(MatOSDbContext db, JobQueue queue, JobLogStore logs, Logging.AuditLog? audit = null, ILogger<JobService>? logger = null,
+        Builder.BuilderLive? builderLive = null)
     {
+        _builderLive = builderLive;
         _logger = logger ?? NullLogger<JobService>.Instance;
         _audit = audit;
         _db = db;
@@ -306,6 +310,13 @@ public sealed class JobService
     /// <summary>The words of a job a person cancelled before it started.</summary>
     public static string CancelledBeforeStart(string who) => $"Cancelled by {who} before it started.";
 
+    /// <summary>
+    /// The question before Cancel, one for a job that waits and one that runs (a waiting job may start while the question is on the page): what is dropped,
+    /// what is stopped, and that what was done stays.
+    /// </summary>
+    public static string CancelQuestion(string title)
+        => $"{title}: if it is waiting, it will not run; if it runs, it stops now and what it did so far stays as it is. A task that does not stop by itself is left behind after half a minute.";
+
     /// <summary>A job a person (or MatOS's shutdown) cancelled: Activity shows it as cancelled, not as failed.</summary>
     public static bool WasCancelled(Job job) => job.Status == JobStatus.Failed && job.Error?.StartsWith("Cancelled", StringComparison.Ordinal) == true;
 
@@ -333,7 +344,7 @@ public sealed class JobService
         var reason = CancelledBeforeStart(who);
         if (await CancelQueuedAsync(id, reason, ct))
         {
-            await SettleAsync(_db, id, job.AppId, reason, _logger, ct);
+            await SettleAsync(_db, job, started: false, reason, _builderLive, _logger, ct);
             Audit(job, "Cancelled before it started");
             return JobCancel.Dropped;
         }
@@ -361,7 +372,7 @@ public sealed class JobService
         }
 
         _logs.Remove(id);
-        await SettleAsync(_db, id, job.AppId, orphan, _logger, ct);
+        await SettleAsync(_db, job, started: job.Status == JobStatus.Running, orphan, _builderLive, _logger, ct);
         Audit(job, "Cancelled; it was not running any more");
         return JobCancel.Dropped;
     }
@@ -370,13 +381,20 @@ public sealed class JobService
         => _audit?.Record("job.cancel", job.Title, detail + " (job " + job.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")", job.AppSlug);
 
     /// <summary>
-    /// What a job that was cancelled (or stopped at its time limit) leaves behind is not left "in progress": its app that was being installed or removed is
-    /// failed (Retry or Remove), the App Builder's version or answer of the job failed, as a restart of MatOS does for every job (<see cref="JobRunnerService"/>).
+    /// What a job that was cancelled (or stopped at its time limit) leaves behind is not left "in progress", as a restart of MatOS does for every job
+    /// (<see cref="JobRunnerService"/>). Its app is failed (Retry or Remove) only when this job owns the app's state: an install (its *installing* is set when it
+    /// is queued) and, once it ran, an uninstall or a restore (they set *removing* or *installing* when they start); a cancelled backup or update of an app
+    /// that another job installs, restores or removes leaves the app alone. The App Builder's version or answer of the job is failed, also when the job never
+    /// started or stopped before it wrote its id (the builder writes it when the job starts), and the app is no longer held by the job
+    /// (<see cref="Builder.BuilderLive.Release"/>).
     /// </summary>
-    public static async Task SettleAsync(MatOSDbContext db, long jobId, long? appId, string reason, ILogger? logger = null, CancellationToken ct = default)
+    /// <param name="started">The job ran (cancelled while running, or at its time limit); false: dropped before it started.</param>
+    public static async Task SettleAsync(MatOSDbContext db, Job job, bool started, string reason, Builder.BuilderLive? live, ILogger? logger = null,
+        CancellationToken ct = default)
     {
         db.ChangeTracker.Clear();
-        if (appId is { } id)
+        var jobId = job.Id;
+        if (job.AppId is { } id && OwnsAppState(job.Kind, started))
         {
             var message = reason + " Retry or remove the app.";
             await DbBusy.RetryAsync(db, () => db.InstalledApps
@@ -384,13 +402,22 @@ public sealed class JobService
                 .ExecuteUpdateAsync(s => s.SetProperty(a => a.Lifecycle, AppLifecycle.Failed).SetProperty(a => a.StatusMessage, message), ct), logger, ct);
         }
 
+        // The builder's rows of this job; and of its app the ones without a job id yet (one job of the builder at a time per app, BuilderService.Busy).
+        var built = live?.AppOf(jobId) ?? -1;
         await DbBusy.RetryAsync(db, () => db.BuiltVersions
-            .Where(v => v.JobId == jobId && (v.State == Builder.BuildState.Queued || v.State == Builder.BuildState.Writing || v.State == Builder.BuildState.Building))
+            .Where(v => (v.JobId == jobId || (v.JobId == null && v.BuiltAppId == built))
+                        && (v.State == Builder.BuildState.Queued || v.State == Builder.BuildState.Writing || v.State == Builder.BuildState.Building))
             .ExecuteUpdateAsync(s => s.SetProperty(v => v.State, Builder.BuildState.Failed).SetProperty(v => v.Error, reason), ct), logger, ct);
         await DbBusy.RetryAsync(db, () => db.BuiltMessages
-            .Where(m => m.JobId == jobId && (m.State == Builder.BuilderMessageState.Waiting || m.State == Builder.BuilderMessageState.Writing))
+            .Where(m => (m.JobId == jobId || (m.JobId == null && m.BuiltAppId == built))
+                        && (m.State == Builder.BuilderMessageState.Waiting || m.State == Builder.BuilderMessageState.Writing))
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.State, Builder.BuilderMessageState.Failed).SetProperty(m => m.Error, reason), ct), logger, ct);
+        live?.Release(jobId);
     }
+
+    /// <summary>Whether a job of <paramref name="kind"/> owns its app's *installing* or *removing* (<see cref="SettleAsync"/>).</summary>
+    public static bool OwnsAppState(JobKind kind, bool started)
+        => started ? kind is JobKind.Install or JobKind.Uninstall or JobKind.Restore : kind == JobKind.Install;
 
     /// <summary>How a job that waits or runs is doing, for Activity (null when it is over).</summary>
     public JobProgress? ProgressOf(Job job)

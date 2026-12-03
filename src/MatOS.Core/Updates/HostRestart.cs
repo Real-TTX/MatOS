@@ -23,8 +23,11 @@ public enum HostRestartOutcome
     Failed = 3,
 }
 
-/// <param name="Jobs">The tasks that wait or run, in words (with <see cref="HostRestartOutcome.AskFirst"/>).</param>
-public sealed record HostRestartAnswer(HostRestartOutcome Outcome, string Message, IReadOnlyList<string> Jobs)
+/// <summary>A task that waits or runs as the question names it: its job and its words (<c>Back up Vaultwarden</c>, <c>Update all (waiting)</c>).</summary>
+public sealed record HostRestartJob(long Id, string Words);
+
+/// <param name="Jobs">The tasks that wait or run (with <see cref="HostRestartOutcome.AskFirst"/>): the person answers with their ids (<c>seen</c>).</param>
+public sealed record HostRestartAnswer(HostRestartOutcome Outcome, string Message, IReadOnlyList<HostRestartJob> Jobs)
 {
     public static HostRestartAnswer Go { get; } = new(HostRestartOutcome.Started, HostRestartRules.StartedMessage, []);
 }
@@ -51,9 +54,12 @@ public static class HostRestartRules
     public static bool Offered(HostUpdateState state) => state.Reach == HostReach.Ok && state.Supported;
 
     /// <param name="installJob">An *Update this computer* job waits or runs.</param>
-    /// <param name="jobs">The tasks that wait or run, in words.</param>
-    /// <param name="anyway">The person saw them and restarts regardless.</param>
-    public static HostRestartAnswer Decide(HostUpdateState state, DateTime nowUtc, bool installJob, IReadOnlyList<string> jobs, bool anyway)
+    /// <param name="jobs">The tasks that wait or run now.</param>
+    /// <param name="seen">
+    /// The tasks the person was shown and restarts regardless of (<i>Restart anyway</i>), or null when they were asked nothing yet. A task that started since
+    /// the question was asked is not among them: the person is asked again, naming it.
+    /// </param>
+    public static HostRestartAnswer Decide(HostUpdateState state, DateTime nowUtc, bool installJob, IReadOnlyList<HostRestartJob> jobs, IReadOnlyCollection<long>? seen)
     {
         if (!Offered(state))
         {
@@ -70,7 +76,7 @@ public static class HostRestartRules
             return new HostRestartAnswer(HostRestartOutcome.Refused, InstallingMessage, []);
         }
 
-        if (jobs.Count > 0 && !anyway)
+        if (jobs.Count > 0 && (seen is null || jobs.Any(j => !seen.Contains(j.Id))))
         {
             return new HostRestartAnswer(HostRestartOutcome.AskFirst, AskMessage(jobs), jobs);
         }
@@ -78,9 +84,21 @@ public static class HostRestartRules
         return HostRestartAnswer.Go;
     }
 
+    /// <summary>The tasks of a question as a form sends them back: their ids, comma separated (<c>12,15</c>).</summary>
+    public static string SeenValue(IEnumerable<HostRestartJob> jobs)
+        => string.Join(',', jobs.Select(j => j.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    /// <summary>The tasks a form sends back (<see cref="SeenValue"/>): null when it sends none (nothing was asked yet).</summary>
+    public static IReadOnlyCollection<long>? ParseSeen(string? value)
+        => value is null ? null
+            : value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(v => long.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var id) ? id : -1)
+                .Where(id => id > 0)
+                .ToHashSet();
+
     /// <summary>The question when tasks wait or run: <c>2 tasks are running: Back up Vaultwarden, Update all (waiting). They stop and count as interrupted.</c></summary>
-    public static string AskMessage(IReadOnlyList<string> jobs)
-        => (jobs.Count == 1 ? "1 task is running: " : $"{jobs.Count} tasks are running: ") + string.Join(", ", jobs)
+    public static string AskMessage(IReadOnlyList<HostRestartJob> jobs)
+        => (jobs.Count == 1 ? "1 task is running: " : $"{jobs.Count} tasks are running: ") + string.Join(", ", jobs.Select(j => j.Words))
            + ". A restart stops " + (jobs.Count == 1 ? "it; it counts as interrupted." : "them; they count as interrupted.");
 }
 
@@ -152,24 +170,24 @@ public sealed class HostRestartService
         _logger = logger;
     }
 
-    /// <summary>The tasks that wait or run now, in words (<c>Back up Vaultwarden</c>, <c>Update all (waiting)</c>).</summary>
-    public async Task<List<string>> ActiveJobsAsync(CancellationToken ct = default)
+    /// <summary>The tasks that wait or run now, with their words (<c>Back up Vaultwarden</c>, <c>Update all (waiting)</c>).</summary>
+    public async Task<List<HostRestartJob>> ActiveJobsAsync(CancellationToken ct = default)
         => (await _db.Jobs.AsNoTracking()
                 .Where(j => j.Status == JobStatus.Queued || j.Status == JobStatus.Running)
                 .OrderBy(j => j.Id)
-                .Select(j => new { j.Title, j.Status })
+                .Select(j => new { j.Id, j.Title, j.Status })
                 .ToListAsync(ct))
-            .Select(j => j.Status == JobStatus.Running ? j.Title : j.Title + " (waiting)")
+            .Select(j => new HostRestartJob(j.Id, j.Status == JobStatus.Running ? j.Title : j.Title + " (waiting)"))
             .ToList();
 
-    /// <param name="anyway">The person was shown the tasks that run and restarts regardless.</param>
-    public async Task<HostRestartAnswer> RestartAsync(bool anyway, CancellationToken ct = default)
+    /// <param name="seen">The tasks the person was shown and restarts regardless of (<i>Restart anyway</i>); null when nothing was asked yet.</param>
+    public async Task<HostRestartAnswer> RestartAsync(IReadOnlyCollection<long>? seen, CancellationToken ct = default)
     {
         var state = await _host.ReadAsync(ct);
         var jobs = await ActiveJobsAsync(ct);
         var installJob = await _db.Jobs.AsNoTracking()
             .AnyAsync(j => j.Title == HostUpdateService.InstallJobTitle && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running), ct);
-        var answer = HostRestartRules.Decide(state, DateTime.UtcNow, installJob, jobs, anyway);
+        var answer = HostRestartRules.Decide(state, DateTime.UtcNow, installJob, jobs, seen);
         if (answer.Outcome == HostRestartOutcome.Refused)
         {
             _audit.Failed("host.restart", "This computer", answer.Message);
@@ -193,6 +211,7 @@ public sealed class HostRestartService
             return new HostRestartAnswer(HostRestartOutcome.Failed, $"This computer was not restarted: {reason}", []);
         }
 
+        // MatDock took it (or the simulation): whatever happens to the request now, every page locks and the audit log has it.
         _screen.Invalidate();
         var detail = jobs.Count > 0 ? HostRestartRules.AskMessage(jobs) + " Restarted anyway." : null;
         if (_host.Simulated)

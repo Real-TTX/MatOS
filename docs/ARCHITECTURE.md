@@ -201,7 +201,9 @@ computer…*, like *Restart…* in the menu of a Mac; a window of the home scree
 - **When** (`Core/Updates/HostRestart.cs`, `HostRestartRules`, pure, `HostRestartTests`): offered while MatDock answers about this host (`Reach` ok and
   `Supported`; MatDock's `POST /host/reboot`, `apiVersion` 7). Refused while the updates of this computer are installed (an upgrade that runs, or a job
   *Update this computer* that waits or runs; MatDock answers 409 then too) and while it restarts already. While tasks wait or run it **asks first and names
-  them** (they stop and count as interrupted; the first start resumes its own); *Restart anyway* restarts regardless.
+  them** (they stop and count as interrupted; the first start resumes its own); *Restart anyway* sends back the tasks it showed (`seen`, their ids) and
+  restarts regardless of them, but a task that started since is asked about again. Once MatDock took the order, it is seen through: the page closed in the
+  middle does not cancel it, the audit log has it either way.
 - **The question** is the one sentence of both places (`HostRestartRules.Confirm`): everything stops for a few minutes and starts again by itself, and
   somebody using an app loses what they have not saved.
 - **Then** the update screen locks every page through the restart (`HostUpdateState.RestartRequestedAt`/`Restarting`, *Restarting this computer*: Restart,
@@ -898,15 +900,18 @@ by an error *around* a job (the database busy when the job was marked running, t
 lane kept the worker alive, and everything queued after it waited forever. Now (`Core/Jobs/JobRunnerService.cs`, `JobRunnerTests`):
 - **An error around a job fails that job, never the lane**: it is caught per job, logged and the job ended as failed (*MatOS could not run this task: ...*) as
   far as the database lets it; the writes are tried again while SQLite is busy (`Data/DbBusy`). A lane that ends anyway starts again after a moment, and the
-  clean-up after a restart (`RecoverInterruptedAsync`) failing does not keep the lanes from running (it leaves the jobs this process queued already alone).
+  clean-up after a restart (`RecoverInterruptedAsync`) failing does not keep the lanes from running. That clean-up takes only what an earlier MatOS left
+  (rows written before this process started, `RecoverBefore`): never a job this process queued, nor the app or the builder's rows such a job holds.
 - **A time limit per job** (`JobLimits`): an hour by default; 30 minutes to start, stop or restart an app; 2 hours to install, remove or redeploy one (images,
   a backup first); 3 hours for a build of the App Builder; 6 hours for updates (*Update all* and the night: every app, this computer, MatOS); 12 hours to copy
   data (backup, restore, move, volume, files). A job over its limit is cancelled and fails with *Took longer than 2 h: stopped.*
 - **Cancel** (an administrator, on Activity: the list and a job's page, behind a question; `JobService.CancelAsync`, the audit log `job.cancel`): a job that
   waits never runs and its work is dropped (*Cancelled by <person> before it started.*); a job that runs has its `JobContext.Cancellation` cancelled and ends
   as *Cancelled by <person>.* (the work honours the token: every engine call, `docker` and `Task.Delay` take it). A row that says waiting or running while this
-  MatOS runs nothing of it is ended at once. What a cancelled or stopped job leaves is not left in progress (`JobService.SettleAsync`): its app that was being
-  installed or removed is failed (Retry or Remove), the App Builder's version or answer of the job failed. Work that does not stop within half a minute is
+  MatOS runs nothing of it is ended at once. What a cancelled or stopped job leaves is not left in progress (`JobService.SettleAsync`): its app is failed
+  (Retry or Remove) only when the job owns the app's state (an install; once it ran, an uninstall or a restore: a cancelled backup of an app another job
+  restores leaves the app alone); the App Builder's version or answer of the job is failed, also when the job had not written its id yet (the builder
+  writes it when the job starts; `BuilderLive` knows the app of every job of its lane), and the app is no longer held by the job (`BuilderLive.Release`). Work that does not stop within half a minute is
   left behind (it ends on its own; its scope goes when it does) and the lane goes on. Activity shows a cancelled job as *Cancelled*, not as an error.
 - **Activity makes a stuck queue visible**: on top what runs now, whatever page of the list it is on, with how long it has run, when it last wrote to its log
   and how many wait behind it (`JobProgress`, the lanes and the last write are known in memory: `JobQueue`, `JobLogStore.LastWrite`); a waiting row says

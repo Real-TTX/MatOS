@@ -67,6 +67,9 @@ public class UpdatesModel : PageModel
     /// <summary>*Restart this computer…* met tasks that wait or run: the question whether to restart anyway, naming them (<see cref="HostRestartRules.AskMessage"/>).</summary>
     [TempData] public string? RestartAsk { get; set; }
 
+    /// <summary>The tasks the question named (their ids, <see cref="HostRestartRules.SeenValue"/>): Restart anyway sends them back, and a task started since is asked about.</summary>
+    [TempData] public string? RestartSeen { get; set; }
+
     /// <summary>MatOS can restart this computer (MatDock answers about it): *Restart this computer…* is offered in its block, always.</summary>
     public bool RestartOffered => HostRestartRules.Offered(Host);
 
@@ -293,11 +296,12 @@ public class UpdatesModel : PageModel
 
     /// <summary>
     /// *Restart this computer…* (docs/ARCHITECTURE.md "Restart this computer"): refused while its updates are installed; while tasks wait or run the page asks
-    /// first, naming them, and <paramref name="anyway"/> restarts regardless. The update screen then locks every page until the computer is back.
+    /// first, naming them, and <paramref name="seen"/> (the tasks it named) restarts regardless, unless a task started since. The update screen then locks
+    /// every page until the computer is back.
     /// </summary>
-    public async Task<IActionResult> OnPostHostRestartAsync(bool anyway)
+    public async Task<IActionResult> OnPostHostRestartAsync(string? seen)
     {
-        var answer = await _restart.RestartAsync(anyway, HttpContext.RequestAborted);
+        var answer = await _restart.RestartAsync(HostRestartRules.ParseSeen(seen), HttpContext.RequestAborted);
         switch (answer.Outcome)
         {
             case HostRestartOutcome.Started:
@@ -305,6 +309,7 @@ public class UpdatesModel : PageModel
                 break;
             case HostRestartOutcome.AskFirst:
                 RestartAsk = answer.Message;
+                RestartSeen = HostRestartRules.SeenValue(answer.Jobs);
                 return RedirectToPage();
             default:
                 Say(answer.Outcome == HostRestartOutcome.Refused ? $"This computer was not restarted: {answer.Message}" : answer.Message, true);

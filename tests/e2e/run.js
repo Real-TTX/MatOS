@@ -3757,6 +3757,18 @@ async function jobUntil(page, id, until, what, ms = 30000) {
   }
 }
 
+// The newest entry of the audit log (its id), and the entries of an action written after it: a check proves what this run wrote, not an earlier run.
+async function auditNewest(page) {
+  await page.goto(BASE + '/Settings/Logs?view=audit');
+  const ids = await page.locator('[data-audit-entry]').evaluateAll(els => els.map(e => Number(e.getAttribute('data-audit-entry'))));
+  return ids.length ? Math.max(...ids) : 0;
+}
+
+async function auditSince(page, since, action) {
+  await page.goto(BASE + '/Settings/Logs?view=audit');
+  return page.locator(`[data-action="${action}"]`).evaluateAll((els, s) => els.filter(e => Number(e.getAttribute('data-audit-entry')) > s).map(e => e.innerText), since);
+}
+
 async function cancelTask(page, id) {
   try {
     const job = await jobState(page, id);
@@ -3771,8 +3783,10 @@ async function cancelTask(page, id) {
 async function jobsCancel(page) {
   let first = null;
   let second = null;
+  let auditBefore = 0;
   try {
     await check('Activity: a task that runs says for how long, its last output and what waits behind it; Cancel drops the one that waits', async () => {
+      auditBefore = await auditNewest(page);
       await page.goto(BASE + '/Jobs');
       first = await waitingTask(page, 300, 'e2e: a task that waits (first)');
       second = await waitingTask(page, 300, 'e2e: a task that waits (second)');
@@ -3796,7 +3810,8 @@ async function jobsCancel(page) {
       expectEqual(dropped.status, 'Failed', 'it never ran');
       expectTrue(/^Cancelled by .+ before it started\.$/.test(dropped.error), 'cancelled by the person: ' + dropped.error);
       expectTrue(!/Waited 1 of/.test(dropped.text), 'its work never ran');
-      expectEqual(await page.locator(`tr:has(a[href="/Jobs/Details?id=${second}"]) .mat-pill`).innerText(), 'Cancelled', 'the list says cancelled');
+      // (the page after the redirect: the pill of the row says so once it is there)
+      await page.locator(`tr:has(a[href="/Jobs/Details?id=${second}"]) .mat-pill`).filter({ hasText: 'Cancelled' }).waitFor({ timeout: 10000 });
     });
     await check('Activity: Cancel on the page of a task that runs stops it, and the page says so', async () => {
       expectTrue(first !== null, 'the first task');
@@ -3812,8 +3827,9 @@ async function jobsCancel(page) {
       expectTrue(await page.locator('[data-job-active]').isHidden(), 'no Cancel once it ended');
     });
     await check('Activity: Cancel is in the audit log', async () => {
-      await page.goto(BASE + '/Settings/Logs?view=audit');
-      expectTrue(await page.locator('[data-action="job.cancel"]').count() > 0, 'job.cancel is there');
+      const entries = await auditSince(page, auditBefore, 'job.cancel');
+      expectTrue(entries.some(t => t.includes('e2e: a task that waits (second)')), 'the waiting task cancelled in this run: ' + entries.join(' | '));
+      expectTrue(entries.some(t => t.includes('e2e: a task that waits (first)')), 'the running task cancelled in this run: ' + entries.join(' | '));
     });
   } finally {
     for (const id of [first, second]) { if (id) { await cancelTask(page, id); } }
@@ -3826,7 +3842,9 @@ async function hostRestart(signedIn) {
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
   const screen = page.locator('dialog[data-update-screen][open]');
   let task = null;
+  let auditBefore = 0;
   try {
+    auditBefore = await auditNewest(page);
     await check('Restart this computer…: Settings, Updates offers it in the block of this computer and names a task that runs before it restarts', async () => {
       await page.goto(BASE + '/Settings/Updates');
       const block = page.locator('[data-host-updates]');
@@ -3887,8 +3905,8 @@ async function hostRestart(signedIn) {
 
     await check('Restart this computer…: the audit log has it', async () => {
       await page.goto(BASE + '/Settings/Logs?view=audit');
-      expectTrue(await page.locator('[data-action="host.restart"]').count() > 0, 'the restart is in the audit log');
-      expectTrue((await page.locator('[data-action="host.restart"]').first().innerText()).includes('Restarted this computer'), 'in words');
+      const entries = await auditSince(page, auditBefore, 'host.restart');
+      expectTrue(entries.some(t => t.includes('Restarted this computer') && t.includes('Done')), 'the restart of this run is in the audit log, done: ' + entries.join(' | '));
     });
   } finally {
     if (task) { await cancelTask(page, task); }
