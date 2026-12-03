@@ -4374,29 +4374,46 @@ async function homeLauncherWindow(signedIn) {
     try {
       await p.goto(BASE + '/', { waitUntil: 'networkidle' });
       await p.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
-      const launchers = () => p.evaluate(() => [...document.querySelectorAll('.os-page .os-app[data-window-name]')].map(a => ({ name: a.getAttribute('data-window-name'), window: a.getAttribute('data-window') })));
-      let launcher = (await launchers())[0];
+      // a launcher's tile is titled "<launcher> · <app> · <state>": only one named otherwise than its app proves anything (the old code named the window after the app)
+      const launchers = () => p.evaluate(() => [...document.querySelectorAll('.os-page .os-app[data-window-name]:not([target="_blank"])')].map(a => ({
+        name: a.getAttribute('data-window-name'), window: a.getAttribute('data-window'), app: (a.getAttribute('title') || '').split(' · ')[1] || '',
+      })));
+      const differs = l => l && l.app && l.name !== l.app;
+      let launcher = (await launchers()).find(differs);
       const plain = await p.evaluate(() => {
         const a = document.querySelector('.os-page .os-app[data-window^="/Apps/Open?id="]:not([data-window-name])');
         return a ? { name: a.getAttribute('data-title'), window: a.getAttribute('data-window') } : null;
       });
+      // The home screen as the server sends it (also what it fetches to refresh itself), changed for the check: `inject` adds a launcher, `strip` takes the
+      // launcher's icons off it (the home screen and the dock), to see that a restored window has its name from sessionStorage and not from the page.
+      const esc = s => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+      const attr = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      let inject = null;
+      let strip = null;
+      await ctx.route(u => u.pathname === '/', async route => {
+        if (!inject && !strip) { await route.continue(); return; }
+        const r = await route.fetch();
+        let html = await r.text();
+        if (inject && !strip) { html = html.replace(inject.own, m => m + inject.tile); }
+        if (strip) { html = html.replace(strip, ''); }
+        await route.fulfill({ response: r, body: html });
+      });
       if (!launcher) {
         if (!plain) { console.log('  skip  no installed app: the window of a launcher is not checked'); return; }
-        // a launcher of that app as Index.cshtml draws one, right after the app's icon (also in what the home screen fetches to refresh itself)
+        // a launcher of that app as Index.cshtml draws one, right after the app's icon, named otherwise than the app
         const id = /id=(\d+)/.exec(plain.window)[1];
-        const tile = `<a class="os-app" href="/Apps/Open?id=${id}&amp;path=%2F" data-window="/Apps/Open?id=${id}&amp;path=%2F" data-title="Launcher" data-window-name="Launcher" data-app-key="app-${id}-e2e" data-home-key="a:e2e/launcher">`
-          + '<span class="os-app__icon"><span class="mv-appicon" aria-hidden="true"><img src="/img/logo.svg" alt="" /></span></span><span class="os-app__label">Launcher</span></a>';
-        const own = new RegExp('<a class="os-app[^"]*"[^>]*data-window="' + plain.window.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '"[^>]*>[\\s\\S]*?</a>');
-        await ctx.route(u => u.pathname === '/', async route => {
-          const r = await route.fetch();
-          const html = await r.text();
-          await route.fulfill({ response: r, body: html.replace(own, m => m + tile) });
-        });
+        const label = plain.name === 'E2E launcher' ? 'E2E launcher 2' : 'E2E launcher';
+        inject = {
+          own: new RegExp('<a class="os-app[^"]*"[^>]*data-window="' + esc(attr(plain.window)) + '"[^>]*>[\\s\\S]*?</a>'),
+          tile: `<a class="os-app" href="/Apps/Open?id=${id}&amp;path=%2F" data-window="/Apps/Open?id=${id}&amp;path=%2F" data-title="${label}" data-window-name="${label}" data-app-key="app-${id}-e2e" data-home-key="a:e2e/launcher" title="${label} · ${attr(plain.name)} · e2e">`
+            + `<span class="os-app__icon"><span class="mv-appicon" aria-hidden="true"><img src="/img/logo.svg" alt="" /></span></span><span class="os-app__label">${label}</span></a>`,
+        };
         await p.reload({ waitUntil: 'networkidle' });
-        launcher = (await launchers())[0];
+        launcher = (await launchers()).find(differs);
         expectTrue(launcher, 'the launcher put on the home screen for the check');
       }
-      const appName = await p.evaluate(w => { const a = [...document.querySelectorAll('.os-app[data-window^="/Apps/Open?id="]')].find(x => x.getAttribute('data-window') === w); return a ? (a.getAttribute('title') || '').split(' · ')[1] || '' : ''; }, launcher.window);
+      const appName = launcher.app;
+      expectTrue(launcher.name !== appName, 'the launcher checked is named otherwise than its app (' + launcher.name + ' vs ' + appName + ')');
 
       // what the window shows of itself; a picture is the same as the launcher's (an image by its address: an icon the browser cannot reach falls back alike)
       const state = () => p.evaluate(want => {
@@ -4422,14 +4439,18 @@ async function homeLauncherWindow(signedIn) {
         const tile = [...document.querySelectorAll('.os-app[data-window-name]')].find(a => a.getAttribute('data-window') === want);
         return win && tile && key(win.querySelector('[data-win-icon] > *')) === key(tile.querySelector('.os-app__icon > .mv-appicon, .os-app__icon > .os-ico'));
       }, launcher.window, { timeout: 5000 }).catch(() => {});
-      const expectLauncher = async (when) => {
-        await settled();
+      // picture: false where the launcher is not on the page (its picture comes from there)
+      const expectLauncher = async (when, picture = true) => {
+        if (picture) { await settled(); }
         const s = await state();
         expectEqual([s.title, s.status], [launcher.name, launcher.name], when + ': the bar and the status bar name the launcher (not ' + appName + ')');
         expectTrue(s.entry === 'pinned' || JSON.stringify(s.entry) === JSON.stringify([launcher.name, launcher.name]), when + ': its icon in the dock names the launcher (' + JSON.stringify(s.entry) + ')');
         expectEqual(s.loading, 'Loading ' + launcher.name + '…', when + ': the loading screen names the launcher');
-        expectTrue(s.tile && s.pics.every(k => k === 'pinned' || k === s.tile), when + ': the launcher\'s picture in the bar, the dock and the loading screen (' + JSON.stringify(s.pics) + ' vs ' + s.tile + ')');
+        if (picture) {
+          expectTrue(s.tile && s.pics.every(k => k === 'pinned' || k === s.tile), when + ': the launcher\'s picture in the bar, the dock and the loading screen (' + JSON.stringify(s.pics) + ' vs ' + s.tile + ')');
+        }
       };
+      const kept = () => p.evaluate(want => (JSON.parse(sessionStorage.getItem('matos.os.windows') || '[]').find(k => k.app === want) || {}).name, launcher.window);
 
       // opened from the launcher
       await p.evaluate(want => [...document.querySelectorAll('.os-page .os-app[data-window-name]')].find(a => a.getAttribute('data-window') === want).click(), launcher.window);
@@ -4451,8 +4472,51 @@ async function homeLauncherWindow(signedIn) {
       // (its address, #/Apps/Open?id=&path=%2F..., finds the window restored: no second one under the app's name)
       expectEqual(await p.locator('.os-window').count(), 1, 'after a reload of the home screen: the one window, not a second for its address');
       await expectLauncher('after a reload of the home screen');
+
+      // a reload of a home screen without the launcher (taken off it meanwhile): the window has its name from what this tab kept (sessionStorage), not from the page
+      expectEqual(await kept(), launcher.name, 'the name of the launcher\'s window is kept in sessionStorage');
+      strip = new RegExp('<a [^>]*data-window="' + esc(attr(launcher.window)) + '"[^>]*>[\\s\\S]*?</a>', 'g');
+      await p.reload({ waitUntil: 'networkidle' });
+      expectEqual(await p.evaluate(want => [...document.querySelectorAll('[data-window]')].filter(a => a.getAttribute('data-window') === want).length, launcher.window), 0,
+        'the launcher is off the home screen for the check');
+      await p.locator('.os-window.is-active').waitFor({ timeout: 15000 });
+      await loadedIn();
+      expectEqual(await p.locator('.os-window').count(), 1, 'after a reload without the launcher: the one window');
+      await expectLauncher('after a reload without the launcher', false);
+      strip = null;
+      await p.reload({ waitUntil: 'networkidle' });
+      await p.locator('.os-window.is-active').waitFor({ timeout: 15000 });
       await p.locator('.os-window.is-active .os-lights [data-win-close]').click();
       await p.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+
+      // the address of the launcher's window in a new tab (a bookmark; Forward after the window was closed), as the home screen writes it (path=%2F...):
+      // the window is the launcher's (its name and picture), and a click on the launcher brings that window, not a second one
+      const fresh = await ctx.newPage();
+      try {
+        await fresh.goto(BASE + '/#' + launcher.window, { waitUntil: 'networkidle' });
+        await fresh.locator('.os-window.is-active').waitFor({ timeout: 15000 });
+        await fresh.waitForFunction(() => { const w = document.querySelector('.os-window.is-active'); return w && !w.classList.contains('is-loading'); }, null, { timeout: 30000 });
+        const seen = await fresh.evaluate(want => {
+          const win = document.querySelector('.os-window.is-active');
+          const id = win.id.replace('os-window-', '');
+          const entry = document.querySelector('.os-dock__win[data-win-id="' + id + '"]');
+          const pinned = [...document.querySelectorAll('[data-os-dock] .os-dock__app[data-window]')].some(a => a.getAttribute('data-window') === want);
+          const kept = JSON.parse(sessionStorage.getItem('matos.os.windows') || '[]');
+          return {
+            title: win.querySelector('[data-win-title]').textContent,
+            entry: entry ? entry.getAttribute('data-title') : (pinned ? 'pinned' : null),
+            key: kept.length === 1 ? kept[0].app : JSON.stringify(kept),
+          };
+        }, launcher.window);
+        expectEqual(seen.title, launcher.name, 'from its address: the bar names the launcher (not ' + appName + ')');
+        expectTrue(seen.entry === 'pinned' || seen.entry === launcher.name, 'from its address: its icon in the dock names the launcher (' + seen.entry + ')');
+        expectEqual(seen.key, launcher.window, 'from its address: the window is the launcher\'s (its key as the launcher\'s data-window)');
+        await fresh.evaluate(want => [...document.querySelectorAll('.os-page .os-app[data-window-name]')].find(a => a.getAttribute('data-window') === want).click(), launcher.window);
+        await fresh.waitForTimeout(600);
+        expectEqual(await fresh.locator('.os-window').count(), 1, 'from its address, then a click on the launcher: the one window, not a second');
+      } finally {
+        await fresh.close().catch(() => {});
+      }
 
       // an app's own icon: the title of its page (the app's name), as before
       if (plain) {

@@ -131,8 +131,20 @@ public partial class WebUiTests
         Assert.Contains("data-window-name=\"@l?.Label\"", index, StringComparison.Ordinal);
         Assert.Equal(2, Regex.Matches(index, "data-window-name=").Count);
         var os = Read("wwwroot", "js", "os.js");
+        // the window takes the launcher's name (or the one it had before a reload) and shows it before its first page has loaded
+        Assert.Contains("name: windowName(app) || opts.name || null", os, StringComparison.Ordinal);
+        Assert.Contains("setTitle(w, w.name || opts.title || '')", os, StringComparison.Ordinal);
         Assert.Contains("setTitle(w, w.name || (doc.title", os, StringComparison.Ordinal);
+        // a reload: the name is kept in sessionStorage and given back
         Assert.Contains("name: w.name,", os, StringComparison.Ordinal);
+        Assert.Contains("name: typeof k.name === 'string' && k.name ? k.name : null", os, StringComparison.Ordinal);
+        // the address (decoded, path=/...) finds the launcher's window (path=%2F...), and a new window takes the key of the launcher, not the decoded path
+        var fromAddress = os[os.IndexOf("function fromAddress()", StringComparison.Ordinal)..];
+        fromAddress = fromAddress[..fromAddress.IndexOf("window.addEventListener('popstate'", StringComparison.Ordinal)];
+        Assert.Contains("ownPath(decodeURIComponent(p)) === path", fromAddress, StringComparison.Ordinal);
+        Assert.Contains("same(pathOf(o)) || same(o.url) || same(o.start)", fromAddress, StringComparison.Ordinal);
+        Assert.Contains("$$('[data-window]').filter(function (a) { return same(a.getAttribute('data-window')); })", fromAddress, StringComparison.Ordinal);
+        Assert.Contains("open(named ? named.getAttribute('data-window') : path,", fromAddress, StringComparison.Ordinal);
     }
 
     [Fact]

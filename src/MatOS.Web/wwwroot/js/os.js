@@ -870,7 +870,12 @@
         try { return ownPath(decodeURIComponent(p)) === path; } catch (e) { return p === path; }
       };
       var w = wins.filter(function (o) { return !o.leaving && (same(pathOf(o)) || same(o.url) || same(o.start)); })[0];
-      if (!w) { open(path, { fromAddress: true, title: '' }); } else if (w !== active()) { show(w, { fromAddress: true }); }
+      if (!w) {
+        // a new window takes the key of the icon that names this page (its data-window as written, path=%2F...), so a launcher's window gets the launcher's name
+        // and picture, and a click on the launcher later finds it instead of opening a second one (a bookmarked address, Forward after the window was closed)
+        var named = $$('[data-window]').filter(function (a) { return same(a.getAttribute('data-window')); })[0];
+        open(named ? named.getAttribute('data-window') : path, { fromAddress: true, title: '' });
+      } else if (w !== active()) { show(w, { fromAddress: true }); }
     } else if (active()) {
       showDesktop();
     }
