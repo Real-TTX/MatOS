@@ -1211,7 +1211,10 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   - **The bar of the browser is the colour of the status bar** (the owner's PWA rule: the status bar and the background of the app read as one): `--os-chrome` in
     `os.css` (light, dark; on a phone the colour of the window that fills the screen), written first by `_Head` (`Ui.Chrome`: one `<meta name="theme-color">` per
     scheme while the theme is System) and kept current by `paintChrome()` (the theme, the scheme of the device, a window in front); the manifest's `theme_color` is
-    the light one, so no accent flashes at the start. A unit test holds `Ui.Chrome`, `os.css` and the manifest together. The pages outside the home screen keep the accent.
+    the light one, so no accent flashes at the start. A unit test holds `Ui.Chrome`, `os.css` and the manifest together. The home screen has the look `airy` like
+    every layout, and under a look `matui.js` writes the colour of the header bar into every theme-color meta; `_Launcher` therefore carries `data-theme-color="own"`
+    (MatUi 0.14.0, MatDesign COLOR-12), so the metas stay `paintChrome()`'s (`WebUiTests` holds both attributes). The pages outside the home screen write the accent
+    for the first paint, and `matui.js` replaces it with the colour of their header bar (the look).
   - **The theme changes in place, everywhere in this browser**: the theme button (and a theme chosen in a window or in another tab: `js/matos.js` takes the
     `storage` event of `mat-theme` and applies it with `MatUi.theme`) changes `data-theme`; the colours of the shell, the dark wallpaper of Orbit and the widgets
     follow through CSS, the windows of MatOS through `syncTheme()`, the bar of the browser through `paintChrome()`; with the theme System, a device turning dark
