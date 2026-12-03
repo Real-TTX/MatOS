@@ -499,6 +499,7 @@ before you install it, and a preview cannot be installed yet. Your own apps in `
 | [MatDrive](https://github.com/Real-TTX/MatDrive) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatFile](https://github.com/Real-TTX/MatFile) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatGame](https://github.com/Real-TTX/MatGame) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
+| [Matgate](https://github.com/Real-TTX/Matgate) | Beta | Tested end to end through MatOS on 2026-12-03 (installed from the store, the launchers Terminal, Remote Desktop and VNC in windows of their own, the one sign-in in the window, the quick actions, a phone, removed with its data). |
 | [MatGit](https://github.com/Real-TTX/MatGit) | Beta | Works with one sign-in; not yet tested end to end through MatOS (git over HTTP through Matcad and over SSH). |
 | [MatMail](https://github.com/Real-TTX/MatMail) | Beta | Not shown in the MatOS window yet. |
 | [MatOffice](https://github.com/Real-TTX/MatOffice) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
