@@ -15,9 +15,8 @@ through the platform contract, its `/api` and the bindings); the wizard
 installs them and asks once for the domain and the DNS account. They are fixed parts, not options. Every app is a compose project.
 The **App Builder** (`/Builder`, a system app of the home screen: All apps, a page, the dock; `s:builder` in `Support/Launcher.cs`) writes apps with the AI of MatAi (MatOS consumes `ai.openai` itself), builds them into images
 and installs them like store apps; its instructions are files in `src/MatOS.Core/Builder/Instructions` (docs/ARCHITECTURE.md "The App Builder").
- The look is `airy` (`data-look` on `<html>` in every layout, MatDesign rule COLOR-12), except the home screen: `_Launcher` has its own look (`css/os.css`) and no `data-look`,
-because under a look `matui.js` writes the colour of a header bar into `<meta name="theme-color">`, over the colour of the status bar that `js/os.js` keeps there (`--os-chrome`).
-MatUi has no opt-out of that (it belongs into MatDesign), so the toast and the alert of the home screen have the flat tokens.
+ The look is `airy` (`data-look` on `<html>` in every layout, MatDesign rule COLOR-12). The home screen has its own look (`css/os.css`) on top of it, and `_Launcher` also
+carries `data-theme-color="own"`, so `matui.js` leaves `<meta name="theme-color">` to the colour of the status bar that `js/os.js` keeps there (`--os-chrome`).
 Stack: ASP.NET Core on **.NET 10**, C#, **Razor Pages** + TagHelper controls, EF Core + **SQLite**, the `docker` CLI against the mounted
 socket, plain JavaScript (no build step), Docker-first. Web port **8030**.
 

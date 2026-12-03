@@ -27,6 +27,7 @@
   <symbol id="mat-i-clock" viewBox="0 0 24 24"><circle cx='12' cy='12' r='10'/><polyline points='12 6 12 12 16 14'/></symbol>
   <symbol id="mat-i-cloud" viewBox="0 0 24 24"><path d='M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z'/></symbol>
   <symbol id="mat-i-code" viewBox="0 0 24 24"><polyline points='16 18 22 12 16 6'/><polyline points='8 6 2 12 8 18'/></symbol>
+  <symbol id="mat-i-commit-graph" viewBox="0 0 24 24"><circle cx='8' cy='5' r='2.5'/><circle cx='8' cy='19' r='2.5'/><circle cx='17' cy='8' r='2.5'/><path d='M8 7.5v9'/><path d='M17 10.5c0 3.5-3 5-9 5'/></symbol>
   <symbol id="mat-i-compass" viewBox="0 0 24 24"><circle cx='12' cy='12' r='10'/><polygon points='16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76'/></symbol>
   <symbol id="mat-i-copy" viewBox="0 0 24 24"><rect x='9' y='9' width='13' height='13' rx='2' ry='2'/><path d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/></symbol>
   <symbol id="mat-i-dashboard" viewBox="0 0 24 24"><rect x='3' y='3' width='7' height='9' rx='1'/><rect x='14' y='3' width='7' height='5' rx='1'/><rect x='14' y='12' width='7' height='9' rx='1'/><rect x='3' y='16' width='7' height='5' rx='1'/></symbol>
