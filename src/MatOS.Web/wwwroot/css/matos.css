@@ -408,8 +408,10 @@ a.mv-stat { display: flex; }
 .mv-bchat { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--mat-space-4); min-height: 0; }
 .mv-bchat > :not(.mv-chat-wrap) { flex: none; }
 .mv-chat-wrap { position: relative; display: flex; flex: 1 1 0; min-height: 12rem; }
+/* Positioned, so what is placed absolutely inside it (the words only a screen reader hears, .mat-sr-only) scrolls and is clipped with the turns instead of
+   making the page taller than the screen. */
 .mv-chat {
-  display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0;
+  position: relative; display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0;
   padding: var(--mat-space-4) var(--mat-space-1) var(--mat-space-8);
   overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--mat-scroll-thumb) transparent;
   border-radius: var(--mat-radius-lg);

@@ -221,7 +221,8 @@ tests/e2e                    run.js: the pages in a real browser against the run
 **Database**
 - JSON for configuration (`config/system.json`), SQLite for logic. Tables are PascalCase and singular; the key is `Id` (64 bit);
   rows have `CreateDate`, `CreateUserId`, `UpdateDate`, `UpdateUserId`, `UpdateState` (0 deleted, 1 created, 2 updated);
-  security keys are a `Token` UUID (`UserSession`, `ShareLink`). New schema: `dotnet ef migrations add <Name> --project src/MatOS.Core
+  security keys are a `Token` UUID (`UserSession`, `ShareLink`). Jobs and requests write at the same time: every connection has a busy timeout
+  (`Data/SqliteBusyTimeout`, `SqliteBusyTimeoutTests`), else a write fails with "database is locked" while a page is read. New schema: `dotnet ef migrations add <Name> --project src/MatOS.Core
   --startup-project src/MatOS.Web --output-dir Data/Migrations`.
 
 **UI** (the rules are MatDesign's: the rulebook and the Components page; where this list and the rulebook differ, the rulebook wins)
