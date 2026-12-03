@@ -233,7 +233,7 @@
                     var quick = l.Quick.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(l.Quick.Select(q => new { label = q.Label, icon = q.Icon, window = q.Window, tab = q.Tab }));
                     <a class="os-app" href="@(l.Tab ?? l.Window)" @(l.Tab is not null ? Html.Raw("target=\"_blank\" rel=\"noopener\"") : null)
                        data-window="@l.Window" data-tab="@l.Tab" data-details="@tile.Details" data-manage="@(isAdmin ? $"/Apps/Manage?id={tile.App.Id}" : null)"
-                       data-title="@l.Label" data-name="@($"{l.Label} {tile.App.Name}".ToLowerInvariant())" data-app-key="@l.Key" data-quick="@quick" title="@l.Label · @tile.App.Name · @tile.Status.Text" @Home(item)>
+                       data-title="@l.Label" data-window-name="@l.Label" data-name="@($"{l.Label} {tile.App.Name}".ToLowerInvariant())" data-app-key="@l.Key" data-quick="@quick" title="@l.Label · @tile.App.Name · @tile.Status.Text" @Home(item)>
                         <span class="os-app__icon">
                             @if (l.IconUrl is not null)
                             {
@@ -388,7 +388,7 @@
         var quick = l is null || l.Quick.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(l.Quick.Select(q => new { label = q.Label, icon = q.Icon, window = q.Window, tab = q.Tab }));
         <a class="os-dock__app" href="@(tab ?? window)" @(tab is not null ? Html.Raw("target=\"_blank\" rel=\"noopener\"") : null)
            data-window="@window" data-tab="@tab" data-details="@tile.Details" data-manage="@(isAdmin ? $"/Apps/Manage?id={tile.App.Id}" : null)"
-           data-title="@name" data-app-key="@(l?.Key ?? $"app-{tile.App.Id}")" data-quick="@quick" data-sub="@(l is null ? tile.Status.Text : $"{tile.App.Name} · {tile.Status.Text}")"
+           data-title="@name" data-window-name="@l?.Label" data-app-key="@(l?.Key ?? $"app-{tile.App.Id}")" data-quick="@quick" data-sub="@(l is null ? tile.Status.Text : $"{tile.App.Name} · {tile.Status.Text}")"
            data-dock-key="@d.Key" data-tip="@name" aria-label="@name, @tile.Status.Text">
             @if (l?.IconUrl is not null)
             {
