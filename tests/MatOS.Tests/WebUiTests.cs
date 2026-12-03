@@ -145,6 +145,9 @@ public partial class WebUiTests
         Assert.Contains("same(pathOf(o)) || same(o.url) || same(o.start)", fromAddress, StringComparison.Ordinal);
         Assert.Contains("$$('[data-window]').filter(function (a) { return same(a.getAttribute('data-window')); })", fromAddress, StringComparison.Ordinal);
         Assert.Contains("open(named ? named.getAttribute('data-window') : path,", fromAddress, StringComparison.Ordinal);
+        // a new tab with that address (a bookmark) has no windows to restore: the address is kept until fromAddress has read it
+        Assert.Contains("if (!want) { if (addressRead) {", os, StringComparison.Ordinal);
+        Assert.Contains("restoreWindows();\n  fromAddress();\n  addressRead = true;", os.ReplaceLineEndings("\n"), StringComparison.Ordinal);
     }
 
     [Fact]

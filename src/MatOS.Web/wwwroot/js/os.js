@@ -322,11 +322,13 @@
   }
 
   // The address names the page of the window in front; without one it is the home screen. The first window adds a step for the browser's Back
-  // (which shows the desktop again); after that the address only follows.
+  // (which shows the desktop again); after that the address only follows. Until the address the page was loaded with has been read (fromAddress at the
+  // start), no window is no reason to drop it: a new tab with a bookmarked #/... has no windows to restore, and the window it names opens next.
+  var addressRead = false;
   function address(top, push) {
     var want = top ? '#' + (pathOf(top) || top.start) : '';
     if (location.hash === want) { return; }
-    if (!want) { history.replaceState(null, '', location.pathname + location.search); return; }
+    if (!want) { if (addressRead) { history.replaceState(null, '', location.pathname + location.search); } return; }
     if (push && !location.hash) { history.pushState({ os: 1 }, '', want); } else { history.replaceState({ os: 1 }, '', want); }
   }
 
@@ -3730,6 +3732,9 @@
   markDock();
   restoreWindows();
   fromAddress();
+  addressRead = true;
+  // an address that opened nothing (not a page of this MatOS) is dropped now
+  if (!active()) { address(null, false); }
   // The end of the first start (/?start=1): the list "Getting started" in a window, only on an administrator's home screen (the page is theirs). The query
   // goes for everyone, so a reload or a refresh does not open it again.
   if (/(?:^\?|&)start=1(?:&|$)/.test(location.search)) {

@@ -5042,9 +5042,17 @@ async function homeInstalled(signedIn) {
     saved = p.waitForResponse(r => r.url().endsWith('/api/theme'));
     await center.locator(`[data-theme-set="${before}"]`).tap();
     await saved;
-    // an entry opens its window and closes the panel
+    // its bell opens the notification center (js/os-notify.js) in its place
     await center.locator('.os-center__tile', { hasText: 'Notifications' }).tap();
-    await p.waitForFunction(() => location.hash === '#/Notifications');
+    await p.locator('#os-notify').waitFor({ state: 'visible' });
+    expectEqual(await center.isHidden(), true, 'the bell of the panel opens the notification center in its place');
+    await p.keyboard.press('Escape');
+    await p.locator('#os-notify').waitFor({ state: 'hidden' });
+    // an entry opens its window and closes the panel (Activity: the test account is an administrator)
+    await app.tap();
+    await center.waitFor({ state: 'visible' });
+    await center.locator('.os-center__tile[data-window="/Jobs"]').tap();
+    await p.waitForFunction(() => location.hash === '#/Jobs');
     expectEqual(await center.isHidden(), true, 'an entry closes the panel');
     await closeWindow(p, true);
     await ctx.close();
