@@ -89,7 +89,9 @@
 /* Fitted again (js/os.js refit()): a rule only so that the class asks for the styles of the page anew, and the insets of the device are read again. */
 .os.os-refit { --os-refit: 1; }
 .os :focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
-.os button { font: inherit; color: inherit; }
+.os button { font: inherit; }
+/* a button takes the colour around it, but an app that is a button (a folder, MatOS) keeps the colour of the labels (:where keeps .os-app and its places in charge) */
+.os button:where(:not(.os-app)) { color: inherit; }
 
 /* ---- The wallpaper: the picture of the account, in a fixed layer behind everything ---- */
 .os-desktop { position: relative; isolation: isolate; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; overflow: clip; }
