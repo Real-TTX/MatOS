@@ -765,6 +765,15 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-about__btn:hover { background: var(--os-tint); text-decoration: none; }
 .os-about__btn .mat-icon { font-size: 15px; }
 .os-about__btn--main, .os-about__btn--main:hover { background: var(--os-accent); color: #fff; }
+.os-about__btn--danger, .os-about__btn--danger:hover { background: var(--os-danger); color: var(--os-on-danger); }
+.os-about__btn[disabled] { opacity: .55; cursor: default; }
+
+/* Restart this computer… (the menu of MatOS): the window of About with the question, the tasks that would stop, and a red Restart */
+.os-restart__icon { display: grid; place-items: center; width: 56px; height: 56px; margin: 0 auto 12px; border-radius: 16px; background: var(--os-hover); color: var(--os-danger); font-size: 28px; }
+.os-restart__text { margin: 8px 0 16px; color: var(--os-fg-soft); font-size: 13px; line-height: 1.45; }
+.os-restart__jobs { margin: 0 0 16px; padding: 10px 14px; border-radius: 14px; background: var(--os-hover); list-style: none; text-align: left; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.os-restart__jobs li + li { margin-top: 4px; }
+.os-restart__error { margin: 0 0 16px; color: var(--os-danger); font-size: 13px; font-weight: 600; }
 
 /* ---- The dock the person keeps: the icons kept there, a gap where a dragged app would go, a dock with nothing kept says where to drag ---- */
 .os-dock__kept { display: flex; align-items: center; gap: 12px; }

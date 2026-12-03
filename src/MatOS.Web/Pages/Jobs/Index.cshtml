@@ -7,9 +7,26 @@
     var list = Model.List;
 }
 
-<div class="mat-list" @(Model.Busy ? "data-autorefresh=4000" : "")>
+@* While something waits or runs, the parts below read themselves again (data-live: not while a dialog is open, so Cancel's question stays) until nothing does. *@
+@{ var live = Model.Busy || Model.Now.Count > 0 ? "4000" : null; }
+<div class="mat-list">
     <partial name="_Toolbar" model="list.Toolbar" />
 
+    <div class="mat-stack mat-stack--sm" id="jobs-list" data-live="@live" data-live-end>
+    @* What runs now, whatever page of the list it is on: how long, its last output and the line behind it, so a queue that hangs is seen (and cancelled). *@
+    @foreach (var (running, progress) in Model.Now)
+    {
+        <div class="mat-alert mat-alert--info" role="status" data-job-now="@running.Id">
+            <span class="mat-spinner mat-spinner--sm" aria-hidden="true"></span>
+            <div class="mat-alert__body">
+                <strong><a href="/Jobs/Details?id=@running.Id">@running.Title</a></strong>
+                <p class="mat-small" data-job-facts>@progress.Describe(DateTime.UtcNow).</p>
+                <form method="post" class="mat-alert__actions" asp-page-handler="Cancel" asp-route-id="@running.Id" data-confirm-title="Cancel this task?" data-confirm="@running.Title stops now; what it did so far stays as it is. A task that does not stop by itself is left behind after half a minute." data-confirm-ok="Cancel the task" data-confirm-danger>
+                    <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm" data-job-cancel="@running.Id"><icon name="stop" /><span>Cancel</span></button>
+                </form>
+            </div>
+        </div>
+    }
     @if (list.Items.Count == 0)
     {
         <div class="mat-empty">
@@ -38,19 +55,28 @@
                 <tbody>
                     @foreach (var job in list.Items)
                     {
+                        var cancelled = MatOS.Core.Jobs.JobService.WasCancelled(job);
                         var pill = job.Status switch
                         {
                             JobStatus.Succeeded => "mat-pill--ok",
+                            JobStatus.Failed when cancelled => string.Empty,
                             JobStatus.Failed => "mat-pill--error",
                             _ => "mat-pill--busy",
                         };
+                        var progress = Model.Progress.GetValueOrDefault(job.Id);
                         <tr>
-                            <td data-label="Task"><div class="mat-table__name"><a href="/Jobs/Details?id=@job.Id">@job.Title</a></div></td>
-                            <td data-label="Status" class="mv-statuscell"><span class="mat-pill @pill">@(job.Status == JobStatus.Succeeded ? "Done" : job.Status.ToString())</span></td>
+                            <td data-label="Task"><div class="mat-table__name"><span><a href="/Jobs/Details?id=@job.Id">@job.Title</a>@if (progress is not null) {<small data-job-facts>@progress.Describe(DateTime.UtcNow)</small>}</span></div></td>
+                            <td data-label="Status" class="mv-statuscell"><span class="mat-pill @pill">@(job.Status == JobStatus.Succeeded ? "Done" : cancelled ? "Cancelled" : job.Status.ToString())</span></td>
                             <td data-label="Started" class="mat-hide-sm mat-muted mat-nowrap">@Format.Ago(job.StartedAt ?? job.CreateDate)</td>
                             <td data-label="Duration" class="mat-hide-sm mat-muted mat-nowrap">@Format.Duration(job.StartedAt, job.FinishedAt)</td>
                             <td class="mat-table__cell-actions">
                                 <div class="mat-table__actions">
+                                    @if (progress is not null)
+                                    {
+                                        <form method="post" asp-page-handler="Cancel" asp-route-id="@job.Id" data-confirm-title="Cancel this task?" data-confirm="@(job.Status == JobStatus.Queued ? $"{job.Title} is waiting: it will not run." : $"{job.Title} stops now; what it did so far stays as it is.")" data-confirm-ok="Cancel the task" data-confirm-danger>
+                                            <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Cancel: @job.Title" data-tip="Cancel" data-job-cancel="@job.Id"><icon name="stop" /></button>
+                                        </form>
+                                    }
                                     <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Jobs/Details?id=@job.Id" aria-label="See what happened: @job.Title" data-tip="See what happened"><icon name="chevron-right" /></a>
                                 </div>
                             </td>
@@ -60,6 +86,7 @@
             </table>
         </div>
     }
+    </div>
 
     <partial name="_Pager" model="list.Pager" />
 </div>

@@ -36,6 +36,7 @@ public sealed class JobContext
 public sealed class JobLogStore
 {
     private readonly ConcurrentDictionary<long, StringBuilder> _logs = new();
+    private readonly ConcurrentDictionary<long, DateTime> _written = new();
 
     public void Append(long jobId, string line)
     {
@@ -44,9 +45,14 @@ public sealed class JobLogStore
         {
             builder.Append(Logging.LogRedactor.Redact(line.TrimEnd('\r', '\n'))).Append('\n');
         }
+
+        _written[jobId] = DateTime.UtcNow;
     }
 
     public bool IsLive(long jobId) => _logs.ContainsKey(jobId);
+
+    /// <summary>When the job last wrote a line (UTC), while it runs; null before its first line. Activity shows it, so a job that hangs is seen.</summary>
+    public DateTime? LastWrite(long jobId) => _written.TryGetValue(jobId, out var at) ? at : null;
 
     /// <summary>The log from <paramref name="offset"/> on, and the offset to ask for next time.</summary>
     public (string Text, int Offset)? Read(long jobId, int offset)
@@ -76,7 +82,11 @@ public sealed class JobLogStore
         }
     }
 
-    public void Remove(long jobId) => _logs.TryRemove(jobId, out _);
+    public void Remove(long jobId)
+    {
+        _logs.TryRemove(jobId, out _);
+        _written.TryRemove(jobId, out _);
+    }
 
     public void Start(long jobId) => _logs.TryAdd(jobId, new StringBuilder());
 }

@@ -39,6 +39,11 @@ builder.Services.AddSingleton(appPaths);
 // What an install of Mattiverse left on the volume (its database, its names), before the options and the database are used.
 var upgrade = await RenameUpgrade.RunAsync(appPaths, builder.Configuration);
 builder.Services.AddMatOSOptions(builder.Configuration, upgrade, dataPath);
+if (builder.Environment.IsDevelopment())
+{
+    // A development build never restarts the computer it runs on (its MatDock is the real one): the restart is simulated.
+    builder.Services.PostConfigure<MatOSOptions>(options => options.SimulateHostRestart = true);
+}
 
 var sessionLifetimeDays = MatOSConfiguration.Read(builder.Configuration).SessionLifetimeDays;
 

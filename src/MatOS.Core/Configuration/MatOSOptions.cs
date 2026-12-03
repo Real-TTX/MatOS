@@ -58,6 +58,12 @@ public sealed class MatOSOptions
     /// <c>my.mattiverse.de</c> is live, so the free address stays in the tunnel of MatOS Services (<c>MatOS__ServicesDirectAvailable</c>).
     /// </summary>
     public bool ServicesDirectAvailable { get; set; }
+
+    /// <summary>
+    /// A restart of this computer only pretends (docs/ARCHITECTURE.md "Restart this computer"): MatDock is never asked, the update screen runs through the
+    /// restart as it would (<see cref="Updates.HostRestartSimulation"/>). Always on in Development (the dev stack's MatDock is the real one of the PC).
+    /// </summary>
+    public bool SimulateHostRestart { get; set; }
 }
 
 /// <summary>Credentials used to seed the first administrator on an empty database (headless setups).</summary>

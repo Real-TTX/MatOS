@@ -12,6 +12,9 @@ namespace MatOS.Core.Jobs;
 /// The background worker: runs the queued jobs one after the other (Docker operations on the same host must not overlap),
 /// keeps their log, and records how they ended. Jobs that were still running when the container stopped are marked failed; the ones of the first start
 /// are queued again (<see cref="Setup.SetupService.ResumeAsync"/>).
+/// The queue never gets stuck (docs/ARCHITECTURE.md "How a long task runs"): whatever goes wrong around a job (the database busy when it is marked running, its log not
+/// written) fails that job and the lane goes on with the next; a lane that ends anyway starts again; a job has a time limit (<see cref="JobLimits"/>) and can
+/// be cancelled (<see cref="JobService.CancelAsync"/>); a job whose work does not stop when it is cancelled is left behind after <see cref="StopGrace"/>.
 /// </summary>
 public sealed class JobRunnerService : BackgroundService
 {
@@ -30,37 +33,131 @@ public sealed class JobRunnerService : BackgroundService
         _logger = logger;
     }
 
+    /// <summary>How long a job of a kind may run (<see cref="JobLimits.For"/>; shorter in tests).</summary>
+    public Func<JobKind, TimeSpan> LimitOf { get; init; } = JobLimits.For;
+
+    /// <summary>How long the work of a cancelled job gets to stop before the lane goes on without it.</summary>
+    public TimeSpan StopGrace { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long a lane waits before it starts again after it ended by an error.</summary>
+    public TimeSpan LaneRestartPause { get; init; } = TimeSpan.FromSeconds(2);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await RecoverInterruptedAsync(stoppingToken);
+        // What a restart left behind is cleaned up first; if that fails, the jobs still run (they would wait for good otherwise).
+        try
+        {
+            await RecoverInterruptedAsync(stoppingToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "The jobs interrupted by a restart could not be cleaned up; the queue runs regardless.");
+        }
 
-        await Task.WhenAll(RunLaneAsync(JobLane.Main, stoppingToken), RunLaneAsync(JobLane.Builder, stoppingToken));
+        await Task.WhenAll(KeepLaneAsync(JobLane.Main, stoppingToken), KeepLaneAsync(JobLane.Builder, stoppingToken));
     }
 
-    /// <summary>The jobs of one lane, one after the other (<see cref="JobLane"/>).</summary>
+    /// <summary>Runs a lane until MatOS stops: a lane that ends by an error starts again.</summary>
+    private async Task KeepLaneAsync(JobLane lane, CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await RunLaneAsync(lane, stoppingToken);
+                if (!stoppingToken.IsCancellationRequested)
+                {
+                    _logger.LogError("The {Lane} lane of the jobs ended by itself; it starts again.", lane);
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "The {Lane} lane of the jobs stopped by an error; it starts again.", lane);
+            }
+
+            try
+            {
+                await Task.Delay(LaneRestartPause, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>The jobs of one lane, one after the other (<see cref="JobLane"/>). An error around one job fails that job, never the lane.</summary>
     private async Task RunLaneAsync(JobLane lane, CancellationToken stoppingToken)
+    {
+        await foreach (var id in _queue.ReadAllAsync(stoppingToken, lane))
+        {
+            try
+            {
+                await RunAsync(id, lane, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Job {JobId} could not be run; the lane goes on with the next.", id);
+                await FailAsync(id, "MatOS could not run this task: " + Logging.LogRedactor.Redact(ex.Message));
+            }
+            finally
+            {
+                _queue.Running.TryRemove(id, out _);
+                _queue.Work.TryRemove(id, out _);
+                _queue.Forget(id);
+            }
+        }
+    }
+
+    /// <summary>Ends a job as failed, as far as the database lets it (best effort: the lane goes on either way).</summary>
+    private async Task FailAsync(long id, string error)
     {
         try
         {
-            await foreach (var id in _queue.ReadAllAsync(stoppingToken, lane))
-            {
-                await RunAsync(id, stoppingToken);
-            }
+            using var scope = _scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<MatOSDbContext>();
+            var log = _logs.Snapshot(id);
+            var now = DateTime.UtcNow;
+            await DbBusy.RetryAsync(db, () => db.Jobs.Where(j => j.Id == id && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running)).ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(j => j.Status, JobStatus.Failed)
+                    .SetProperty(j => j.Error, error)
+                    .SetProperty(j => j.Log, Trim(log + "✘ Failed: " + error + "\n"))
+                    .SetProperty(j => j.FinishedAt, now)
+                    .SetProperty(j => j.UpdateDate, now),
+                CancellationToken.None), _logger, CancellationToken.None, tries: 8);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex)
         {
-            // Shutting down.
+            _logger.LogError(ex, "Job {JobId} could not be marked as failed.", id);
+        }
+        finally
+        {
+            _logs.Remove(id);
         }
     }
+
+    private static string Trim(string log) => log.Length > Job.MaxLogLength ? "… (earlier output trimmed)\n" + log[^Job.MaxLogLength..] : log;
 
     private async Task RecoverInterruptedAsync(CancellationToken ct)
     {
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MatOSDbContext>();
 
-        var interrupted = await db.Jobs
+        // Not the jobs this process queued already (a page, the first start): their work is here and the lanes run them in a moment.
+        var interrupted = (await db.Jobs
             .Where(j => j.Status == JobStatus.Queued || j.Status == JobStatus.Running)
-            .ToListAsync(ct);
+            .ToListAsync(ct))
+            .Where(j => !_queue.Work.ContainsKey(j.Id) && !_queue.Running.ContainsKey(j.Id))
+            .ToList();
         foreach (var job in interrupted)
         {
             job.Status = JobStatus.Failed;
@@ -121,96 +218,201 @@ public sealed class JobRunnerService : BackgroundService
         }
     }
 
-    private async Task RunAsync(long id, CancellationToken stoppingToken)
+    private async Task RunAsync(long id, JobLane lane, CancellationToken stoppingToken)
     {
-        if (!_queue.Work.TryRemove(id, out var work))
+        if (!_queue.Work.ContainsKey(id))
         {
+            // Cancelled before it started.
             return;
         }
 
         // A job may wait for an engine that is being redeployed; a page never does (see EngineClient.StartGrace).
         EngineClient.InJob.Value = true;
-        using var scope = _scopes.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MatOSDbContext>();
-        var job = await db.Jobs.FirstOrDefaultAsync(j => j.Id == id, stoppingToken);
-        if (job is null)
-        {
-            return;
-        }
-
-        job.Status = JobStatus.Running;
-        job.StartedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(stoppingToken);
-
-        // Every line written while the job runs says which job and which app (the Logs page, the log of an app).
-        using var logScope = _logger.BeginScope(new Dictionary<string, object?> { [Logging.LogScope.JobIdKey] = id, [Logging.LogScope.AppKey] = job.AppSlug });
-        _logger.LogInformation("Job {JobId} started: {Title}", id, job.Title);
-        _logs.Start(id);
-        var context = new JobContext(id, job.AppSlug, scope.ServiceProvider, _logs, stoppingToken);
-        using var flushTimer = new PeriodicTimer(FlushInterval);
-        using var flushStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        var flushTask = FlushLoopAsync(id, flushTimer, flushStop.Token);
-
-        string? error = null;
+        var scope = _scopes.CreateScope();
+        Task? work = null;
         try
         {
+            var db = scope.ServiceProvider.GetRequiredService<MatOSDbContext>();
+            var job = await db.Jobs.AsNoTracking().FirstOrDefaultAsync(j => j.Id == id, stoppingToken);
+            if (job is null)
+            {
+                _queue.Work.TryRemove(id, out _);
+                _logger.LogWarning("Job {JobId} is not in the database (any more); it is skipped.", id);
+                return;
+            }
+
+            // Registered as running before its work is taken: Cancel always finds it in one of the two (JobService.CancelAsync).
+            var limit = LimitOf(job.Kind);
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            var startedAt = DateTime.UtcNow;
+            var running = new RunningJob(id, lane, startedAt, limit, cancel);
+            _queue.Running[id] = running;
+            if (!_queue.Work.TryRemove(id, out var run))
+            {
+                return;
+            }
+
+            await DbBusy.RetryAsync(db, () => db.Jobs.Where(j => j.Id == id).ExecuteUpdateAsync(
+                s => s.SetProperty(j => j.Status, JobStatus.Running).SetProperty(j => j.StartedAt, startedAt).SetProperty(j => j.UpdateDate, startedAt),
+                stoppingToken), _logger, stoppingToken, tries: 8);
+            job.StartedAt = startedAt;
+            cancel.CancelAfter(limit);
+
+            // Every line written while the job runs says which job and which app (the Logs page, the log of an app).
+            using var logScope = _logger.BeginScope(new Dictionary<string, object?> { [Logging.LogScope.JobIdKey] = id, [Logging.LogScope.AppKey] = job.AppSlug });
+            _logger.LogInformation("Job {JobId} started: {Title}", id, job.Title);
+            _logs.Start(id);
+            var context = new JobContext(id, job.AppSlug, scope.ServiceProvider, _logs, cancel.Token);
+            using var flushTimer = new PeriodicTimer(FlushInterval);
+            using var flushStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            var flushTask = FlushLoopAsync(id, flushTimer, flushStop.Token);
+
             context.Log($"▶ {job.Title}");
-            await work(context);
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            error = "Cancelled: MatOS is shutting down.";
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Job {JobId} ({Title}) failed.", id, job.Title);
-            error = Logging.LogRedactor.Redact(ex.Message);
-        }
+            try
+            {
+                work = run(context);
+            }
+            catch (Exception ex)
+            {
+                work = Task.FromException(ex);
+            }
 
-        await flushStop.CancelAsync();
-        await flushTask;
+            try
+            {
+                await work.WaitAsync(cancel.Token);
+            }
+            catch
+            {
+                // Read from the task below: it failed, or it was cancelled and is given a moment to stop.
+            }
 
-        context.Log(error is null ? "✔ Done." : $"✘ Failed: {error}");
-        if (error is null)
-        {
-            _logger.LogInformation("Job {JobId} done in {Elapsed}: {Title}", id, DateTime.UtcNow - job.StartedAt, job.Title);
+            if (!work.IsCompleted)
+            {
+                await Task.WhenAny(work, Task.Delay(stoppingToken.IsCancellationRequested ? TimeSpan.FromSeconds(5) : StopGrace, CancellationToken.None));
+            }
+
+            string? error = null;
+            var settle = false;
+            if (work.IsCompletedSuccessfully)
+            {
+                // Done (also when a cancel came a moment too late).
+            }
+            else if (stoppingToken.IsCancellationRequested)
+            {
+                error = "Cancelled: MatOS is shutting down.";
+            }
+            else if (running.CancelledBy is { } who)
+            {
+                error = JobService.CancelledWhileRunning(who);
+                settle = true;
+            }
+            else if (cancel.IsCancellationRequested)
+            {
+                error = $"Took longer than {JobLimits.Words(limit)}: stopped.";
+                settle = true;
+            }
+            else
+            {
+                // It ended (nothing cancelled it): its own exception, as it threw it.
+                Exception failure = new InvalidOperationException("The task ended without saying why.");
+                try
+                {
+                    await work;
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+
+                _logger.LogError(failure, "Job {JobId} ({Title}) failed.", id, job.Title);
+                error = Logging.LogRedactor.Redact(failure.Message);
+            }
+
+            if (!work.IsCompleted)
+            {
+                context.Log($"The task did not stop within {JobLimits.Words(StopGrace)}; MatOS goes on with the next one and leaves it behind.");
+                _logger.LogWarning("Job {JobId} did not stop when it was cancelled; the lane goes on without it.", id);
+            }
+
+            await flushStop.CancelAsync();
+            await flushTask;
+
+            context.Log(error is null ? "✔ Done." : $"✘ Failed: {error}");
+            if (error is null)
+            {
+                _logger.LogInformation("Job {JobId} done in {Elapsed}: {Title}", id, DateTime.UtcNow - startedAt, job.Title);
+            }
+            else
+            {
+                _logger.LogWarning("Job {JobId} failed after {Elapsed}: {Title}: {Error}", id, DateTime.UtcNow - startedAt, job.Title, error);
+            }
+
+            var log = Trim(_logs.Snapshot(id));
+
+            // The job may have changed the tracked entities of this scope; write the result on a fresh read of the row (a scope of its own when the work
+            // was left behind: it still uses its scope).
+            using var endScope = _scopes.CreateScope();
+            var endDb = endScope.ServiceProvider.GetRequiredService<MatOSDbContext>();
+            var finishedAt = DateTime.UtcNow;
+            await DbBusy.RetryAsync(endDb, () => endDb.Jobs.Where(j => j.Id == id).ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(j => j.Status, error is null ? JobStatus.Succeeded : JobStatus.Failed)
+                    .SetProperty(j => j.Error, error)
+                    .SetProperty(j => j.Log, log)
+                    .SetProperty(j => j.FinishedAt, finishedAt)
+                    .SetProperty(j => j.UpdateDate, finishedAt),
+                CancellationToken.None), _logger, CancellationToken.None, tries: 8);
+
+            if (settle)
+            {
+                try
+                {
+                    await JobService.SettleAsync(endDb, id, job.AppId, error!, _logger, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "What job {JobId} left behind could not be marked as failed.", id);
+                }
+            }
+
+            _logs.Remove(id);
         }
-        else
+        finally
         {
-            _logger.LogWarning("Job {JobId} failed after {Elapsed}: {Title}: {Error}", id, DateTime.UtcNow - job.StartedAt, job.Title, error);
+            if (work is null || work.IsCompleted)
+            {
+                scope.Dispose();
+            }
+            else
+            {
+                // Left behind: its scope goes when it ends at last.
+                _ = work.ContinueWith(t =>
+                {
+                    _ = t.Exception;
+                    scope.Dispose();
+                }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            }
         }
-
-        var log = _logs.Snapshot(id);
-        if (log.Length > Job.MaxLogLength)
-        {
-            log = "… (earlier output trimmed)\n" + log[^Job.MaxLogLength..];
-        }
-
-        // The job may have changed the tracked entities of this scope; write the result on a fresh read of the row.
-        db.ChangeTracker.Clear();
-        await db.Jobs.Where(j => j.Id == id).ExecuteUpdateAsync(
-            s => s
-                .SetProperty(j => j.Status, error is null ? JobStatus.Succeeded : JobStatus.Failed)
-                .SetProperty(j => j.Error, error)
-                .SetProperty(j => j.Log, log)
-                .SetProperty(j => j.FinishedAt, DateTime.UtcNow)
-                .SetProperty(j => j.UpdateDate, DateTime.UtcNow),
-            CancellationToken.None);
-
-        _logs.Remove(id);
     }
 
-    /// <summary>Writes the growing log to the database every few seconds, so a crash keeps what was done so far.</summary>
+    /// <summary>Writes the growing log to the database every few seconds, so a crash keeps what was done so far. A write that fails is tried at the next tick.</summary>
     private async Task FlushLoopAsync(long id, PeriodicTimer timer, CancellationToken ct)
     {
         try
         {
             while (await timer.WaitForNextTickAsync(ct))
             {
-                using var scope = _scopes.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<MatOSDbContext>();
-                var snapshot = _logs.Snapshot(id);
-                await db.Jobs.Where(j => j.Id == id).ExecuteUpdateAsync(s => s.SetProperty(j => j.Log, snapshot), ct);
+                try
+                {
+                    using var scope = _scopes.CreateScope();
+                    var db = scope.ServiceProvider.GetRequiredService<MatOSDbContext>();
+                    var snapshot = Trim(_logs.Snapshot(id));
+                    await db.Jobs.Where(j => j.Id == id).ExecuteUpdateAsync(s => s.SetProperty(j => j.Log, snapshot), ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogDebug(ex, "The log of job {JobId} could not be written; next time.", id);
+                }
             }
         }
         catch (OperationCanceledException)

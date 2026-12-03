@@ -3721,6 +3721,69 @@
     openBar((barOpen.index + (e.key === 'ArrowRight' ? 1 : count - 1)) % count, true);
   }, true);
 
+  // ------------------------------------------------------------------ Restart this computer… (the menu of MatOS, like Restart… in the menu of a Mac)
+
+  // The window #os-restart (_Launcher, opened as About is, data-os-about): the question in the words of Settings, Updates (Core/Updates/HostRestart.cs);
+  // Restart posts to /api/host/restart. Tasks that wait or run: they are named and the button becomes Restart anyway. Started: the update screen
+  // (js/update-screen.js) is told to look now, and it locks the home screen until the computer is back.
+  (function () {
+    var box = document.getElementById('os-restart');
+    if (!box) { return; }
+    var go = $('[data-os-restart-go]', box);
+    var title = $('[data-os-restart-title]', box);
+    var text = $('[data-os-restart-text]', box);
+    var list = $('[data-os-restart-jobs]', box);
+    var error = $('[data-os-restart-error]', box);
+    var label = go.lastElementChild;
+    var first = { title: title.textContent, text: text.textContent, go: label.textContent };
+    var anyway = false;
+    function reset() {
+      anyway = false;
+      title.textContent = first.title;
+      text.textContent = first.text;
+      list.textContent = '';
+      list.hidden = true;
+      error.hidden = true;
+      go.hidden = false;
+      go.disabled = false;
+      label.textContent = first.go;
+    }
+    function fail(message) {
+      error.textContent = message;
+      error.hidden = false;
+      go.hidden = true;
+    }
+    box.addEventListener('close', reset);
+    go.addEventListener('click', function () {
+      go.disabled = true;
+      var body = new URLSearchParams();
+      body.set('anyway', anyway ? 'true' : 'false');
+      fetch('/api/host/restart', { method: 'POST', credentials: 'same-origin', headers: { 'RequestVerificationToken': token(), 'Accept': 'application/json' }, body: body })
+        .then(function (r) { if (!r.ok) { throw new Error(String(r.status)); } return r.json(); })
+        .then(function (d) {
+          if (d.outcome === 'started') {
+            box.close();
+            window.postMessage({ type: 'mv-update-check' }, location.origin);
+            return;
+          }
+          go.disabled = false;
+          if (d.outcome === 'ask') {
+            anyway = true;
+            var one = d.jobs.length === 1;
+            title.textContent = 'Restart anyway?';
+            text.textContent = (one ? 'A task waits or runs' : d.jobs.length + ' tasks wait or run') + '. A restart stops ' + (one ? 'it; it counts' : 'them; they count') + ' as interrupted.';
+            list.textContent = '';
+            d.jobs.forEach(function (j) { var li = document.createElement('li'); li.textContent = j; list.appendChild(li); });
+            list.hidden = false;
+            label.textContent = 'Restart anyway';
+            return;
+          }
+          fail(d.message);
+        })
+        .catch(function () { go.disabled = false; error.textContent = 'MatOS did not answer. Try again in a moment.'; error.hidden = false; });
+    });
+  })();
+
   // ------------------------------------------------------------------ the bell: the number of unread notifications
 
   // The notification center is js/os-notify.js (the panel of the bell, the number on the bell and on the app MatOS, every 30 seconds): a page that loaded in a

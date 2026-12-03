@@ -16,6 +16,20 @@
         </div>
     </div>
 
+    @* While it waits or runs: how long, its last output, the line behind it (the log's poll keeps the words current), and Cancel. *@
+    @if (Model.Progress is { } progress)
+    {
+        <div class="mat-alert mat-alert--info" role="status" data-job-active>
+            <icon name="clock" />
+            <div class="mat-alert__body">
+                <p data-job-facts>@progress.Describe(DateTime.UtcNow).</p>
+                <form method="post" class="mat-alert__actions" asp-page-handler="Cancel" asp-route-id="@job.Id" data-confirm-title="Cancel this task?" data-confirm="@(job.Status == JobStatus.Queued ? $"{job.Title} is waiting: it will not run." : $"{job.Title} stops now; what it did so far stays as it is. A task that does not stop by itself is left behind after half a minute.")" data-confirm-ok="Cancel the task" data-confirm-danger>
+                    <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm" data-job-cancel="@job.Id"><icon name="stop" /><span>Cancel</span></button>
+                </form>
+            </div>
+        </div>
+    }
+
     <div class="mat-alert mat-alert--danger" role="alert" data-job-error hidden>
         <icon name="x-circle" />
         <div class="mat-alert__body"></div>

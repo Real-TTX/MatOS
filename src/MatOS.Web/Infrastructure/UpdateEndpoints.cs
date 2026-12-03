@@ -40,6 +40,35 @@ public static class UpdateEndpoints
             });
         }).RequireAuthorization();
 
+        // Restart this computer… from the menu of MatOS (js/os.js; Settings, Updates posts its own form): the rules of Core/Updates/HostRestart.cs, form field
+        // anyway=true once the person saw the tasks that wait or run. The answer: started (the update screen takes over), ask (with the tasks), refused, failed.
+        app.MapPost("/api/host/restart", async (HttpContext http, IAntiforgery antiforgery, HostRestartService restart, CancellationToken ct) =>
+        {
+            try
+            {
+                await antiforgery.ValidateRequestAsync(http);
+            }
+            catch (AntiforgeryValidationException)
+            {
+                return Results.BadRequest();
+            }
+
+            var anyway = http.Request.HasFormContentType && string.Equals(http.Request.Form["anyway"], "true", StringComparison.OrdinalIgnoreCase);
+            var answer = await restart.RestartAsync(anyway, ct);
+            return Results.Json(new
+            {
+                outcome = answer.Outcome switch
+                {
+                    HostRestartOutcome.Started => "started",
+                    HostRestartOutcome.AskFirst => "ask",
+                    HostRestartOutcome.Refused => "refused",
+                    _ => "failed",
+                },
+                message = answer.Message,
+                jobs = answer.Jobs,
+            });
+        }).RequireAuthorization("AdminOnly");
+
         if (app.Environment.IsDevelopment())
         {
             // A simulated update for the browser checks (tests/e2e/run.js, MATOS_E2E_ONLY=updates): a job with the title and the log lines of the real one,

@@ -23,8 +23,39 @@ public static class ApiEndpoints
                     offset = chunk.Offset,
                     finished = chunk.Finished,
                     error = chunk.Error,
+                    facts = chunk.Facts,
                 });
         }).RequireAuthorization("AdminOnly");
+
+        if (app.Environment.IsDevelopment())
+        {
+            // A task that only waits, for the browser checks of Cancel (tests/e2e/run.js): it writes a line every second for seconds=N (at most ten minutes)
+            // and stops when it is cancelled. Development only.
+            app.MapPost("/api/jobs/simulate", async (HttpContext http, IAntiforgery antiforgery, JobService jobs, int? seconds, string? title, CancellationToken ct) =>
+            {
+                try
+                {
+                    await antiforgery.ValidateRequestAsync(http);
+                }
+                catch (AntiforgeryValidationException)
+                {
+                    return Results.BadRequest();
+                }
+
+                var wait = Math.Clamp(seconds ?? 60, 1, 600);
+                var name = string.IsNullOrWhiteSpace(title) ? "A task that waits (simulated)" : title.Trim();
+                var id = await jobs.EnqueueAsync(MatOS.Core.Entities.JobKind.Provision, name, null, async job =>
+                {
+                    job.Log("Simulated (Development): this task only waits.");
+                    for (var i = 1; i <= wait; i++)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(1), job.Cancellation);
+                        job.Log($"Waited {i} of {wait} s.");
+                    }
+                }, ct);
+                return Results.Json(new { job = id });
+            }).RequireAuthorization("AdminOnly");
+        }
 
         // Remembers the theme on the account (the browser applies it itself right away) and refreshes the cookie claim. The toolkit's theme button posts
         // the choice as a form (theme=system|light|dark) with the anti-forgery token of the page.
