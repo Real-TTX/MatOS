@@ -119,6 +119,22 @@ public partial class WebUiTests
         Assert.Contains("id=\"os-center\"", Read("Pages", "Shared", "_Launcher.cshtml"), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A launcher's window has the launcher's name, not the app's (docs/ARCHITECTURE.md "A launcher's window is the launcher's"): its icon on the screen and in the dock
+    /// names it (data-window-name, only a launcher's: a plain app's window takes the title of its page), and js/os.js keeps that name over the page's title and across a reload.
+    /// </summary>
+    [Fact]
+    public void A_launcher_names_its_window_and_the_window_keeps_that_name()
+    {
+        var index = Read("Pages", "Index.cshtml");
+        Assert.Contains("data-window-name=\"@l.Label\"", index, StringComparison.Ordinal);
+        Assert.Contains("data-window-name=\"@l?.Label\"", index, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Matches(index, "data-window-name=").Count);
+        var os = Read("wwwroot", "js", "os.js");
+        Assert.Contains("setTitle(w, w.name || (doc.title", os, StringComparison.Ordinal);
+        Assert.Contains("name: w.name,", os, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Every_icon_the_pages_name_is_in_the_sprite()
     {

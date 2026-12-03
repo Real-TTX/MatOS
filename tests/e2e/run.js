@@ -195,6 +195,8 @@ const pages = [
       await homeLoading(signedIn);
       console.log('The menu of an open app');
       await homeIconMenu(signedIn);
+      console.log('The window of a launcher');
+      await homeLauncherWindow(signedIn);
     } else if (process.env.MATOS_E2E_ONLY === 'notifications') {
       console.log('Notifications');
       await notifications(signedIn, modes);
@@ -4357,6 +4359,112 @@ async function homeIconMenu(signedIn) {
       await p.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
       expectEqual(await p.locator('[data-os-dock] > [data-dock-key="s:store"].is-running').count(), 0, 'the dot under the icon goes');
     } finally {
+      await ctx.close();
+    }
+  });
+}
+
+// The window of a launcher (docs/ARCHITECTURE.md "What the apps add", "A launcher's window is the launcher's"): it has the launcher's name and picture in its bar,
+// its icon in the dock, the loading screen and the status bar, also on another page of the app and after a reload of the home screen; an app's own icon opens a
+// window with the title of its page, as before. A launcher on the home screen is used; without one (no installed app contributes launchers) the home screen as the
+// server sends it gets one for an installed app, drawn as Index.cshtml draws a launcher (its window /Apps/Open?id=&path=, its own picture); without an installed app it is skipped.
+async function homeLauncherWindow(signedIn) {
+  await check('the window of a launcher keeps the launcher\'s name and picture: the bar, the dock, the loading screen, the status bar, another page of the app, a reload of the home screen; an app\'s own icon as before', async () => {
+    const { ctx, page: p } = await signedIn({ viewport: { width: 1360, height: 900 } });
+    try {
+      await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+      await p.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
+      const launchers = () => p.evaluate(() => [...document.querySelectorAll('.os-page .os-app[data-window-name]')].map(a => ({ name: a.getAttribute('data-window-name'), window: a.getAttribute('data-window') })));
+      let launcher = (await launchers())[0];
+      const plain = await p.evaluate(() => {
+        const a = document.querySelector('.os-page .os-app[data-window^="/Apps/Open?id="]:not([data-window-name])');
+        return a ? { name: a.getAttribute('data-title'), window: a.getAttribute('data-window') } : null;
+      });
+      if (!launcher) {
+        if (!plain) { console.log('  skip  no installed app: the window of a launcher is not checked'); return; }
+        // a launcher of that app as Index.cshtml draws one, right after the app's icon (also in what the home screen fetches to refresh itself)
+        const id = /id=(\d+)/.exec(plain.window)[1];
+        const tile = `<a class="os-app" href="/Apps/Open?id=${id}&amp;path=%2F" data-window="/Apps/Open?id=${id}&amp;path=%2F" data-title="Launcher" data-window-name="Launcher" data-app-key="app-${id}-e2e" data-home-key="a:e2e/launcher">`
+          + '<span class="os-app__icon"><span class="mv-appicon" aria-hidden="true"><img src="/img/logo.svg" alt="" /></span></span><span class="os-app__label">Launcher</span></a>';
+        const own = new RegExp('<a class="os-app[^"]*"[^>]*data-window="' + plain.window.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '"[^>]*>[\\s\\S]*?</a>');
+        await ctx.route(u => u.pathname === '/', async route => {
+          const r = await route.fetch();
+          const html = await r.text();
+          await route.fulfill({ response: r, body: html.replace(own, m => m + tile) });
+        });
+        await p.reload({ waitUntil: 'networkidle' });
+        launcher = (await launchers())[0];
+        expectTrue(launcher, 'the launcher put on the home screen for the check');
+      }
+      const appName = await p.evaluate(w => { const a = [...document.querySelectorAll('.os-app[data-window^="/Apps/Open?id="]')].find(x => x.getAttribute('data-window') === w); return a ? (a.getAttribute('title') || '').split(' · ')[1] || '' : ''; }, launcher.window);
+
+      // what the window shows of itself; a picture is the same as the launcher's (an image by its address: an icon the browser cannot reach falls back alike)
+      const state = () => p.evaluate(want => {
+        const key = el => { if (!el) { return null; } const img = el.querySelector('img'); return img ? 'img:' + img.src : el.outerHTML; };
+        const win = document.querySelector('.os-window.is-active');
+        const tile = [...document.querySelectorAll('.os-app[data-window-name]')].find(a => a.getAttribute('data-window') === want);
+        const id = win && win.id.replace('os-window-', '');
+        const entry = id ? document.querySelector('.os-dock__win[data-win-id="' + id + '"]') : null;
+        const pinned = [...document.querySelectorAll('[data-os-dock] .os-dock__app[data-window]')].some(a => a.getAttribute('data-window') === want);
+        return {
+          title: win ? win.querySelector('[data-win-title]').textContent : null,
+          entry: entry ? [entry.getAttribute('data-title'), entry.getAttribute('data-tip')] : (pinned ? 'pinned' : null),
+          status: (document.querySelector('[data-os-active]') || {}).textContent,
+          loading: win ? win.querySelector('[data-win-loading-text]').textContent : null,
+          pics: win ? [key(win.querySelector('[data-win-icon] > *')), entry ? key(entry.firstElementChild) : 'pinned', key(win.querySelector('[data-win-loading-icon] > *'))] : [],
+          tile: tile ? key(tile.querySelector('.os-app__icon > .mv-appicon, .os-app__icon > .os-ico')) : null,
+        };
+      }, launcher.window);
+      const loadedIn = () => p.waitForFunction(() => { const w = document.querySelector('.os-window.is-active'); return w && !w.classList.contains('is-loading'); }, null, { timeout: 30000 });
+      const settled = () => p.waitForFunction(want => {
+        const key = el => { if (!el) { return null; } const img = el.querySelector('img'); return img ? 'img:' + img.src : el.outerHTML; };
+        const win = document.querySelector('.os-window.is-active');
+        const tile = [...document.querySelectorAll('.os-app[data-window-name]')].find(a => a.getAttribute('data-window') === want);
+        return win && tile && key(win.querySelector('[data-win-icon] > *')) === key(tile.querySelector('.os-app__icon > .mv-appicon, .os-app__icon > .os-ico'));
+      }, launcher.window, { timeout: 5000 }).catch(() => {});
+      const expectLauncher = async (when) => {
+        await settled();
+        const s = await state();
+        expectEqual([s.title, s.status], [launcher.name, launcher.name], when + ': the bar and the status bar name the launcher (not ' + appName + ')');
+        expectTrue(s.entry === 'pinned' || JSON.stringify(s.entry) === JSON.stringify([launcher.name, launcher.name]), when + ': its icon in the dock names the launcher (' + JSON.stringify(s.entry) + ')');
+        expectEqual(s.loading, 'Loading ' + launcher.name + '…', when + ': the loading screen names the launcher');
+        expectTrue(s.tile && s.pics.every(k => k === 'pinned' || k === s.tile), when + ': the launcher\'s picture in the bar, the dock and the loading screen (' + JSON.stringify(s.pics) + ' vs ' + s.tile + ')');
+      };
+
+      // opened from the launcher
+      await p.evaluate(want => [...document.querySelectorAll('.os-page .os-app[data-window-name]')].find(a => a.getAttribute('data-window') === want).click(), launcher.window);
+      await loadedIn();
+      await expectLauncher('opened');
+
+      // another page of the app in the window (here: the app's own start), its title is the app's: the window keeps the launcher's name
+      const frame = p.frame({ name: await p.locator('.os-window.is-active iframe').getAttribute('name') });
+      const other = '/Apps/Open?id=' + /id=(\d+)/.exec(launcher.window)[1];
+      await Promise.all([frame.waitForNavigation({ timeout: 30000 }), frame.evaluate(u => { location.href = u; }, other)]);
+      await p.waitForFunction(u => JSON.parse(sessionStorage.getItem('matos.os.windows') || '[]').some(k => k.url === u), other, { timeout: 15000 });
+      await loadedIn();
+      await expectLauncher('another page of the app');
+
+      // a reload of the home screen brings the window back as it was
+      await p.reload({ waitUntil: 'networkidle' });
+      await p.locator('.os-window.is-active').waitFor({ timeout: 15000 });
+      await loadedIn();
+      // (its address, #/Apps/Open?id=&path=%2F..., finds the window restored: no second one under the app's name)
+      expectEqual(await p.locator('.os-window').count(), 1, 'after a reload of the home screen: the one window, not a second for its address');
+      await expectLauncher('after a reload of the home screen');
+      await p.locator('.os-window.is-active .os-lights [data-win-close]').click();
+      await p.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+
+      // an app's own icon: the title of its page (the app's name), as before
+      if (plain) {
+        await p.evaluate(want => [...document.querySelectorAll('.os-page .os-app[data-window]')].find(a => a.getAttribute('data-window') === want).click(), plain.window);
+        await loadedIn();
+        await p.waitForFunction(() => JSON.parse(sessionStorage.getItem('matos.os.windows') || '[]').length === 1);
+        const s = await state();
+        expectEqual(s.title, plain.name, 'an app\'s own icon: the title of its page');
+        expectEqual(await p.evaluate(() => JSON.parse(sessionStorage.getItem('matos.os.windows'))[0].name), null, 'and no name of a launcher kept');
+      }
+    } finally {
+      await p.evaluate(() => sessionStorage.removeItem('matos.os.windows')).catch(() => {});
       await ctx.close();
     }
   });

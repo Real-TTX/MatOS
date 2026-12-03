@@ -1231,6 +1231,12 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   `/api/widgets/{id}`; `_AppWidgetBody`). Who sees what follows `audience` (`admin` for administrators); widgets with the values of the `person` who is looking are left out
   until MatOS can ask an app on a person's behalf. The definitions and values are asked with a short timeout and kept a little while (`AppManifests`, `ManifestCache`),
   so a slow or stopped app does not hold the home screen up; a widget with `refresh` makes the home screen reload itself that often (at least every 30 s).
+  - **A launcher's window is the launcher's**: it has the launcher's name and picture, not the app's (Matgate's *Terminal* opens a window called *Terminal* with the
+    Terminal picture). The icon on the screen and in the dock names it (`data-window-name`); `js/os.js` keeps that name in the title bar, the dock, the loading screen and the
+    status bar whatever page of the app the window shows (the page `/Apps/Open` is titled with the app's name), and after a reload of the home screen (`name` among the
+    windows kept in `sessionStorage`); the picture is the launcher's icon (its `data-window` is the window's key). The address of such a window (`#/Apps/Open?id=&path=%2F…`)
+    is compared decoded, so a reload finds the window it restored instead of opening a second one under the app's name. A plain app icon and every other window take the
+    title of their page, as before.
   - **A stopped app keeps its widgets and launchers in their places** (the owner's wish of 2026-11-29). An app Docker says does not run is not asked at all, and one that does
     not answer in time is treated alike: its launchers and widgets come from the last definition it gave while this MatOS runs (`AppManifests.LastKnown`, kept 30 days),
     asleep (`AppWidgetView.Asleep`, `data-asleep`): the same place and size, its head, and one calm line ("Stopped", "Not answering"; "Back when MatDo runs"); it opens the
