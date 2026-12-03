@@ -53,6 +53,11 @@
         @* The file manager: its two panes, the tiles, the drop zone and the uploads (css/files.css). *@
         <link rel="stylesheet" href="~/css/files.css" asp-append-version="true" />
     }
+    @if (ViewData["Backups"] is true)
+    {
+        @* The backups like Hyper Backup: the task cards, the version browser, the chart of the runs (css/backups.css). *@
+        <link rel="stylesheet" href="~/css/backups.css" asp-append-version="true" />
+    }
     @if (ViewData["Tasks"] is true)
     {
         @* The Task Manager: its cards, charts and the list grouped by app (css/tasks.css). *@

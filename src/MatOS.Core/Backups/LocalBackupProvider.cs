@@ -205,8 +205,26 @@ public sealed class LocalBackupProvider : IBackupProvider
         return (int)TimeZoneInfo.ConvertTime(there, zone, TimeZoneInfo.Local).TimeOfDay.TotalMinutes;
     }
 
-    private static BackupItem ToItem(Backup b) => new(
-        $"local:{b.Id}", "local", b.AppSlug, b.AppName, b.CatalogId, b.Kind, b.Status, b.CreateDate, b.SizeBytes, b.VolumeCount, b.Consistent, b.Note, b.Error);
+    public static BackupItem ToItem(Backup b) => new(
+        $"local:{b.Id}", "local", b.AppSlug, b.AppName, b.CatalogId, b.Kind, b.Status, b.CreateDate, b.SizeBytes, b.VolumeCount, b.Consistent, b.Note, b.Error,
+        PlanName: b.Kind == BackupKind.Scheduled ? PlanOfNote(b.Note) : null);
+
+    /// <summary>
+    /// The plan a scheduled backup of MatOS's own runner was made by: the runner writes it into the note, <c>Plan '&lt;name&gt;'</c> (its plans) or
+    /// <c>Schedule '&lt;name&gt;'</c> (the job of an older MatOS). Null for any other note.
+    /// </summary>
+    public static string? PlanOfNote(string? note)
+    {
+        foreach (var prefix in new[] { "Plan '", "Schedule '" })
+        {
+            if (note is not null && note.StartsWith(prefix, StringComparison.Ordinal) && note.EndsWith('\'') && note.Length > prefix.Length + 1)
+            {
+                return note[prefix.Length..^1];
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>A schedule of MatOS's own runner as a plan (an older MatOS made them the same way): the time of the host, the last N, this machine.</summary>
     public static BackupPlan ToPlan(BackupSchedule s, string? slug, DateTime now)

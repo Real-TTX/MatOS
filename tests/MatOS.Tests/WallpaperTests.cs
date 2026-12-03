@@ -42,6 +42,17 @@ public class WallpaperTests
     }
 
     [Fact]
+    public void Every_wallpaper_stands_in_a_group_of_the_picker_and_no_group_is_empty()
+    {
+        Assert.Equal(Wallpapers.Groups.Count, Wallpapers.Groups.Distinct().Count());
+        Assert.All(Wallpapers.All, w => Assert.Contains(w.Group, Wallpapers.Groups));
+        Assert.All(Wallpapers.Groups, g => Assert.Contains(Wallpapers.All, w => w.Group == g));
+        // The default comes first, so the picker opens with it.
+        Assert.Equal(Wallpapers.Default, Wallpapers.All[0].Id);
+        Assert.Equal(Wallpapers.All[0].Group, Wallpapers.Groups[0]);
+    }
+
+    [Fact]
     public void Every_wallpaper_has_its_pictures_and_a_rule_in_the_stylesheet()
     {
         var css = File.ReadAllText(Path.Combine(Web, "wwwroot", "css", "os.css"));
