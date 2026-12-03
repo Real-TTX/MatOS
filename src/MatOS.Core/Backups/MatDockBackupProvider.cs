@@ -219,8 +219,8 @@ public sealed class MatDockBackupProvider : IBackupProvider
                 plan = plan with
                 {
                     What = plan.What.AllApps ? plan.What : plan.What with { Apps = plan.What.Apps.Concat(mine.SelectMany(c => c.What.Apps)).Distinct().ToList() },
-                    LastRun = PlanSchedules.Merge(mine.Select(c => c.LastRun).Append(plan.LastRun)),
                     Running = plan.Running || mine.Any(c => c.Running),
+                    LastRun = PlanSchedules.MergeLastRun(plan.LastRun, mine.Select(c => c.LastRun), plan.Running || mine.Any(c => c.Running)),
                 };
             }
 

@@ -1,0 +1,108 @@
+@page
+@model MatOS.Web.Pages.Backups.HistoryModel
+@using MatOS.Core.Backups
+@{
+    ViewData["Title"] = "All backups";
+    ViewData["PageSub"] = "Every backup made so far, of every task and by hand.";
+    ViewData["Crumbs"] = Crumbs.Of(("Backups", "/Backups"), ("All backups", null));
+    ViewData["Backups"] = true;
+    var history = Model.History;
+}
+
+<div class="mat-stack mv-bk">
+    <tab-bar model="Model.Tabs" label="Backups" />
+
+    <section aria-labelledby="history-title" data-history>
+        <h2 class="mat-sr-only" id="history-title">All backups</h2>
+        <p class="mat-muted">A backup of an app holds its volumes (its data), its compose file and its settings; a backup of a volume holds that volume.</p>
+
+        <div class="mat-list">
+            <partial name="_Toolbar" model="history.Toolbar" />
+
+            @if (history.Items.Count == 0)
+            {
+                <div class="mat-empty">
+                    <span class="mat-empty__icon"><icon name="archive" /></span>
+                    @if (history.Filtered)
+                    {
+                        <div class="mat-empty__title">Nothing matches</div>
+                        <p>Change the search or the filter.</p>
+                        <a class="mat-btn mat-btn--secondary" href="/Backups/History">Reset the tools</a>
+                    }
+                    else
+                    {
+                        <div class="mat-empty__title">No backups yet</div>
+                        <p>A backup copies the data of an app, so you can go back if something goes wrong. Run a task, or back up one app by hand.</p>
+                        <a class="mat-btn mat-btn--secondary" href="/Backups/Create"><icon name="plus" /><span>Back up an app now</span></a>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="mat-table-wrap">
+                    <table class="mat-table">
+                        <caption class="mat-sr-only">Backups</caption>
+                        <thead><tr><th scope="col">Of</th><th scope="col">Created</th><th scope="col" class="mat-hide-sm">Made by</th><th scope="col" class="mat-hide-sm mat-num">Size</th><th scope="col">Status</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                        <tbody>
+                            @foreach (var backup in history.Items)
+                            {
+                                <tr data-backup="@backup.Subject">
+                                    <td data-label="Of">
+                                        <div class="mat-table__name">
+                                            @if (backup.IsVolume)
+                                            {
+                                                <icon name="hard-drive" />
+                                                <span>@backup.Volume<small>Volume</small></span>
+                                            }
+                                            else
+                                            {
+                                                <app-icon name="@backup.AppName" icon="@Model.IconOf(backup.CatalogId)" size="sm" />
+                                                <span>@backup.AppName@if (!string.IsNullOrEmpty(backup.Note)) {<small>@backup.Note</small>}</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td data-label="Created" class="mat-nowrap"><span class="mv-when"><span>@Format.DateTimeLocal(backup.CreatedUtc)</span>@if (Format.AgoBesideDate(backup.CreatedUtc) is { } ago) {<small>@ago</small>}</span></td>
+                                    <td data-label="Made by" class="mat-hide-sm">@(backup.PlanName ?? (backup.Kind == BackupKind.PreUpdate ? "Before an update" : backup.Kind == BackupKind.Scheduled ? "A task" : "By hand"))<small class="mat-muted mat-d-block">kept at @(backup.TargetName ?? "this machine")</small></td>
+                                    <td data-label="Size" class="mat-hide-sm mat-num">@Format.Size(backup.SizeBytes)@if (!backup.IsVolume) {<small class="mat-muted mat-d-block">@backup.VolumeCount volume@(backup.VolumeCount == 1 ? "" : "s")</small>}</td>
+                                    <td data-label="Status">
+                                        <span class="mat-pill @(backup.Status == BackupStatus.Succeeded ? "mat-pill--ok" : backup.Status == BackupStatus.Failed ? "mat-pill--error" : "mat-pill--busy")">@backup.Status</span>
+                                        @if (backup.Status == BackupStatus.Succeeded && !backup.Consistent)
+                                        {
+                                            <small class="mat-muted mat-d-block">live copy</small>
+                                        }
+                                        @if (backup.Status == BackupStatus.Failed && !string.IsNullOrEmpty(backup.Error))
+                                        {
+                                            <small class="mat-muted mat-d-block">@backup.Error</small>
+                                        }
+                                    </td>
+                                    <td class="mat-table__cell-actions">
+                                        <div class="mat-table__actions">
+                                            @if (backup.Status == BackupStatus.Succeeded)
+                                            {
+                                                <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" asp-page="/Backups/Restore" asp-route-id="@backup.Id" aria-label="Restore the backup of @backup.Subject" data-tip="Restore"><icon name="restore" /></a>
+                                                <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" asp-page="/Backups/History" asp-page-handler="Download" asp-route-id="@backup.Id" aria-label="Download the backup of @backup.Subject as tar" data-tip="Download as tar"><icon name="download" /></a>
+                                            }
+                                            <form method="post" asp-page-handler="Delete" asp-route-id="@backup.Id" data-confirm="Delete the backup of @backup.Subject from @Format.DateTimeLocal(backup.CreatedUtc)? Its files are removed." data-confirm-ok="Delete" data-confirm-danger>
+                                                <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Delete the backup of @backup.Subject" data-tip="Delete"><icon name="trash" /></button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            <partial name="_Pager" model="history.Pager" />
+
+            @if (history.Items.Count > 0 || history.Filtered)
+            {
+                <div class="mat-actions">
+                    <a href="/Backups/Create" class="mat-btn mat-btn--secondary"><icon name="plus" /><span>Back up an app now</span></a>
+                    <span class="mat-muted">@Format.Size(Model.TotalSize) in total</span>
+                </div>
+            }
+        </div>
+    </section>
+</div>
