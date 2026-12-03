@@ -3,7 +3,6 @@
 @model MatOS.Web.Pages.Tasks.IndexModel
 @{
     ViewData["Title"] = "Task Manager";
-    ViewData["PageSub"] = Model.NodeName == MatOS.Core.Nodes.NodeService.ThisMachine ? "What runs on this machine and what it uses, live." : $"What runs on the node {Model.NodeName} and what it uses, live.";
     ViewData["Crumbs"] = Crumbs.Of(("Task Manager", null));
     ViewData["Tasks"] = true;
     var view = Model.View;
