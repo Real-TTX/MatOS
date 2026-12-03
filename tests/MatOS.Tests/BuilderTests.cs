@@ -661,6 +661,19 @@ public class BuilderTests
     }
 
     [Fact]
+    public void Rules_TheModelOfAnApp_EmptyIsTheBindingsAndALongOneIsRefused()
+    {
+        // The chip of the composer and Settings (BuilderService.SetModelAsync, SaveSettingsAsync) share the rule.
+        Assert.Equal((null, null), BuilderRules.CleanModel(null));
+        Assert.Equal((null, null), BuilderRules.CleanModel("   "));
+        Assert.Equal(("gpt-5-mini", null), BuilderRules.CleanModel("  gpt-5-mini "));
+        Assert.Equal((new string('m', BuilderRules.MaxModel), null), BuilderRules.CleanModel(new string('m', BuilderRules.MaxModel)));
+        var (model, error) = BuilderRules.CleanModel(new string('m', BuilderRules.MaxModel + 1));
+        Assert.Null(model);
+        Assert.Equal("At most 120 characters.", error);
+    }
+
+    [Fact]
     public void Rules_TheStackOfATree()
     {
         Assert.Equal(BuilderStacks.DotNet, BuilderRules.StackOf(new Dictionary<string, string> { ["src/A/A.csproj"] = "" }));

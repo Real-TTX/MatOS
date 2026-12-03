@@ -10,9 +10,21 @@
     var live = Model.Working is { } w ? new MatOS.Web.Pages.Builder.BuilderLiveCard(app.Id, w.Number, w.JobId, w.State != BuildState.Queued, $"Version {w.Number} waits for its turn")
         : Model.Talking is { } t ? new MatOS.Web.Pages.Builder.BuilderLiveCard(app.Id, null, t.JobId, t.State != BuilderMessageState.Waiting, "The question waits for its turn")
         : null;
+    var me = Ui.Initials(User.GetDisplayName());
+    var ask = Model.Mode == "ask";
+    var next = app.Versions.Count == 0 ? 1 : app.Versions.Max(v => v.Number) + 1;
+    var hintBuild = !Model.Built
+        ? "Nothing was built yet. Build writes the app (the description is filled in, maybe say it in other words); Ask asks the AI first."
+        : $"Build writes version {next.ToString(inv)} and tries it" + (Model.IsInstalled ? (app.AutoApply ? "; the installed app follows it." : "; the installed app follows it when you apply it.") : ".");
+    var hintAsk = Model.Built ? "Ask only talks: nothing changes." : "Ask only talks: the AI answers, nothing is built yet.";
+    var hintBusy = "The AI is working: write your next message, it is kept; send it when the AI is done.";
+    var modelName = app.Model is { Length: > 0 } chosen ? chosen : null;
 }
 
-<div class="mat-stack">
+@* The conversation fills the page: the head and the tabs on top, the turns in a scroll area of their own that opens at the newest and follows the AI while it
+   writes, the composer always at the bottom (js/builder.js; docs/ARCHITECTURE.md "The conversation"). A short window falls back to a page that scrolls, with
+   the composer kept at the bottom of the screen. *@
+<div class="mv-bchat" data-builder-chat="@app.Id">
     <partial name="_BuilderHead" model="Model" />
 
     @if (Model.Engaged && live is null)
@@ -20,167 +32,210 @@
         <div class="mat-alert mat-alert--info" role="status" data-autorefresh="3000"><icon name="restore" /><div class="mat-alert__body">A version is being taken back: the page follows in a moment.</div></div>
     }
 
-    <section class="mv-chat" aria-label="The conversation with the AI">
-        @if (Model.Timeline.Count == 0)
-        {
-            <div class="mat-empty"><span class="mat-empty__icon"><icon name="message-square" /></span><div class="mat-empty__title">Nothing said yet</div><p>Ask the AI something about the app, or ask for it to be built.</p></div>
-        }
-        <ol class="mv-chat__list">
-            @foreach (var item in Model.Timeline)
+    <div class="mv-chat-wrap">
+        <section class="mv-chat" id="chat" aria-label="The conversation with the AI" tabindex="0" data-builder-scroll>
+            @if (Model.Timeline.Count == 0)
             {
-                if (item.Message is { } message)
+                <div class="mat-empty mv-chat__empty">
+                    <span class="mat-empty__icon"><icon name="message-square" /></span>
+                    <div class="mat-empty__title">Nothing said yet</div>
+                    <p>Ask the AI something about the app, or ask for it to be built.</p>
+                    <div class="mv-chat__starters" role="group" aria-label="Ideas to start with">
+                        <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-builder-starter="ask" data-text="What would you add to this app?"><icon name="message-square" /><span>What would you add to this app?</span></button>
+                        <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-builder-starter="build" data-text="Make it work well on a phone."><icon name="sparkles" /><span>Make it work well on a phone</span></button>
+                        <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-builder-starter="ask" data-text="Explain how it stores its data."><icon name="message-square" /><span>Explain how it stores its data</span></button>
+                    </div>
+                </div>
+            }
+            <ol class="mv-chat__list">
+                @foreach (var item in Model.Timeline)
                 {
-                    if (message.Kind is BuilderMessageKind.Ask or BuilderMessageKind.Describe)
+                    if (item.Message is { } message)
                     {
-                        <li class="mv-chat__item mv-chat__item--me">
-                            <div class="mv-chat__bubble"><span class="mat-sr-only">You @(message.Kind == BuilderMessageKind.Describe ? "described the app" : "asked"): </span>@message.Text</div>
-                            <span class="mv-chat__meta">@(message.Kind == BuilderMessageKind.Describe ? "You described the app" : "You asked") · @Format.Ago(message.CreateDate)</span>
-                        </li>
+                        if (message.Kind is BuilderMessageKind.Ask or BuilderMessageKind.Describe)
+                        {
+                            var described = message.Kind == BuilderMessageKind.Describe;
+                            <li class="mv-chat__item mv-chat__item--me" data-chat-key="m@(message.Id)">
+                                <div class="mv-chat__bubble"><span class="mat-sr-only">You @(described ? "described the app" : "asked"): </span>@message.Text</div>
+                                <span class="mat-avatar mv-chat__me" aria-hidden="true">@me</span>
+                                <span class="mv-chat__meta">@(described ? "You described the app" : "You asked") · <time datetime="@Format.Iso(message.CreateDate)" title="@Format.DateTimeLocal(message.CreateDate)">@Format.Ago(message.CreateDate)</time></span>
+                            </li>
+                        }
+                        else
+                        {
+                            var questions = BuilderQuestion.FromJson(message.QuestionsJson);
+                            var suggestions = BuilderQuestion.ListFromJson(message.SuggestionsJson);
+                            var writing = message.State is BuilderMessageState.Waiting or BuilderMessageState.Writing && live is not null && Model.Talking?.Id == message.Id;
+                            var done = !writing && message.State != BuilderMessageState.Failed;
+                            <li class="mv-chat__item mv-chat__item--ai" data-message="@message.Id" data-chat-key="m@(message.Id)">
+                                <span class="mv-chat__avatar" aria-hidden="true"><icon name="sparkles" /></span>
+                                <div class="mv-chat__head">
+                                    <strong>AI</strong>
+                                    @if (message.Kind == BuilderMessageKind.Plan)
+                                    {
+                                        <span class="mat-pill mat-pill--info">The plan</span>
+                                    }
+                                    <span class="mv-chat__meta"><time datetime="@Format.Iso(message.UpdateDate)" title="@Format.DateTimeLocal(message.UpdateDate)">@Format.Ago(message.UpdateDate)</time>@(message.Tokens > 0 ? $" · {message.Tokens.ToString("N0", inv)} tokens" : "")</span>
+                                    @if (done && message.Text is { Length: > 0 })
+                                    {
+                                        <data id="reply-@message.Id" value="@message.Text" hidden></data>
+                                        <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm mv-chat__copy" data-copy="#reply-@message.Id" aria-label="Copy the answer" data-tip="Copy the answer"><icon name="copy" /></button>
+                                    }
+                                </div>
+                                <div class="mv-chat__bubble">
+                                    @if (writing)
+                                    {
+                                        <partial name="_BuilderLive" model="live" />
+                                    }
+                                    else if (message.State == BuilderMessageState.Failed)
+                                    {
+                                        <div class="mat-alert mat-alert--danger" role="status"><icon name="x-circle" /><div class="mat-alert__body">@(message.Error ?? "The AI did not answer.")</div></div>
+                                    }
+                                    else
+                                    {
+                                        <partial name="_ReplyText" model="message.Text" />
+                                        var open = message.Answers is null && (message.Kind == BuilderMessageKind.Plan ? message.BuiltAs is null : questions.Count > 0);
+                                        @if (message.Answers is { Length: > 0 } given)
+                                        {
+                                            <div class="mv-answers">
+                                                <p class="mv-answers__label">Your answers</p>
+                                                <partial name="_ReplyText" model="given" />
+                                            </div>
+                                        }
+                                        else if (open)
+                                        {
+                                            <form method="post" asp-page-handler="Answer" asp-route-id="@app.Id" asp-route-messageId="@message.Id" class="mat-form mv-questions" novalidate data-builder-answer>
+                                                @for (var i = 0; i < questions.Count; i++)
+                                                {
+                                                    var q = questions[i];
+                                                    <fieldset class="mat-fieldset mv-question">
+                                                        <legend class="mat-legend">@q.Text</legend>
+                                                        @if (q.Options.Count > 0)
+                                                        {
+                                                            <div class="mat-choices">
+                                                                @for (var o = 0; o < q.Options.Count; o++)
+                                                                {
+                                                                    <label class="mat-choice">
+                                                                        <input type="radio" name="Answers[@i]" value="@q.Options[o]" checked="@(o == 0)" disabled="@(!open || Model.Busy)" />
+                                                                        <span class="mat-choice__text"><span>@q.Options[o]</span>@if (o == 0) {<small>Suggested</small>}</span>
+                                                                    </label>
+                                                                }
+                                                            </div>
+                                                        }
+                                                        else
+                                                        {
+                                                            @* Every question sends an answer, so the list binds without a gap. *@
+                                                            <input type="hidden" name="Answers[@i]" value="" />
+                                                        }
+                                                        <label class="mat-sr-only" for="other-@message.Id-@i">Or in your words: @q.Text</label>
+                                                        <input id="other-@message.Id-@i" name="Others[@i]" class="mat-input" maxlength="1000" autocomplete="off" placeholder="Or in your words …" disabled="@(!open || Model.Busy)" />
+                                                    </fieldset>
+                                                }
+                                                @if (open && !Model.Busy)
+                                                {
+                                                    <div class="mat-btn-row mat-btn-row--plain">
+                                                        @if (message.Kind == BuilderMessageKind.Plan)
+                                                        {
+                                                            <button type="submit" name="build" value="true" class="mat-btn mat-btn--primary"><icon name="sparkles" /><span>@(questions.Count > 0 ? "Build it with these answers" : "Build it")</span></button>
+                                                        }
+                                                        else
+                                                        {
+                                                            <button type="submit" name="build" value="false" class="mat-btn mat-btn--secondary"><icon name="message-square" /><span>Send my answers</span></button>
+                                                            <button type="submit" name="build" value="true" class="mat-btn mat-btn--ghost"><icon name="sparkles" /><span>Build with these answers</span></button>
+                                                        }
+                                                    </div>
+                                                }
+                                            </form>
+                                        }
+                                        @if (message.Kind == BuilderMessageKind.Plan && message.BuiltAs is { } builtAs)
+                                        {
+                                            <p class="mat-muted mat-small">Built as version @builtAs.ToString(inv).</p>
+                                        }
+                                        @if (suggestions.Count > 0 && !Model.Busy)
+                                        {
+                                            <div class="mv-suggestions" role="group" aria-label="Changes the AI suggests">
+                                                @foreach (var suggestion in suggestions)
+                                                {
+                                                    <form method="post" asp-page-handler="Suggestion" asp-route-id="@app.Id" class="mv-inline-form">
+                                                        <input type="hidden" name="suggestion" value="@suggestion" />
+                                                        <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm" data-builder-suggestion><icon name="sparkles" /><span>Build: @suggestion</span></button>
+                                                    </form>
+                                                }
+                                            </div>
+                                        }
+                                    }
+                                </div>
+                            </li>
+                        }
                     }
-                    else
+                    else if (item.Version is { } version)
                     {
-                        var questions = BuilderQuestion.FromJson(message.QuestionsJson);
-                        var suggestions = BuilderQuestion.ListFromJson(message.SuggestionsJson);
-                        <li class="mv-chat__item mv-chat__item--ai" data-message="@message.Id">
+                        var asked = version.Context is { } c ? c.Contains(BuilderService.LogMarker, StringComparison.Ordinal) ? "with the log of the installed app" : c.StartsWith("You planned", StringComparison.Ordinal) ? "with the plan and your answers" : null : null;
+                        <li class="mv-chat__item mv-chat__item--me" data-chat-key="v@(version.Number)q">
+                            <div class="mv-chat__bubble"><span class="mat-sr-only">You asked for: </span>@version.Prompt</div>
+                            <span class="mat-avatar mv-chat__me" aria-hidden="true">@me</span>
+                            <span class="mv-chat__meta">You asked for @(version.Number == 1 ? "the app" : $"version {version.Number.ToString(inv)}")@(asked is null ? "" : $", {asked}") · <time datetime="@Format.Iso(version.CreateDate)" title="@Format.DateTimeLocal(version.CreateDate)">@Format.Ago(version.CreateDate)</time></span>
+                        </li>
+                        <li class="mv-chat__item mv-chat__item--ai" data-version-item="@version.Number" data-chat-key="v@(version.Number)">
                             <span class="mv-chat__avatar" aria-hidden="true"><icon name="sparkles" /></span>
+                            <div class="mv-chat__head"><strong>AI</strong></div>
                             <div class="mv-chat__bubble">
-                                @if (message.State is BuilderMessageState.Waiting or BuilderMessageState.Writing && live is not null && Model.Talking?.Id == message.Id)
+                                @if (Model.Working?.Number == version.Number && live is not null)
                                 {
                                     <partial name="_BuilderLive" model="live" />
                                 }
-                                else if (message.State == BuilderMessageState.Failed)
-                                {
-                                    <div class="mat-alert mat-alert--danger" role="status"><icon name="x-circle" /><div class="mat-alert__body">@(message.Error ?? "The AI did not answer.")</div></div>
-                                }
                                 else
                                 {
-                                    @if (message.Kind == BuilderMessageKind.Plan)
-                                    {
-                                        <p class="mv-chat__label">The plan</p>
-                                    }
-                                    <partial name="_ReplyText" model="message.Text" />
-                                    var open = message.Answers is null && (message.Kind == BuilderMessageKind.Plan ? message.BuiltAs is null : questions.Count > 0);
-                                    @if (message.Answers is { Length: > 0 } given)
-                                    {
-                                        <div class="mv-answers">
-                                            <p class="mv-chat__label">Your answers</p>
-                                            <partial name="_ReplyText" model="given" />
-                                        </div>
-                                    }
-                                    else if (open)
-                                    {
-                                        <form method="post" asp-page-handler="Answer" asp-route-id="@app.Id" asp-route-messageId="@message.Id" class="mat-form mv-questions" novalidate data-builder-answer>
-                                            @for (var i = 0; i < questions.Count; i++)
-                                            {
-                                                var q = questions[i];
-                                                <fieldset class="mat-fieldset mv-question">
-                                                    <legend class="mat-legend">@q.Text</legend>
-                                                    @if (q.Options.Count > 0)
-                                                    {
-                                                        <div class="mat-choices">
-                                                            @for (var o = 0; o < q.Options.Count; o++)
-                                                            {
-                                                                <label class="mat-choice">
-                                                                    <input type="radio" name="Answers[@i]" value="@q.Options[o]" checked="@(o == 0)" disabled="@(!open || Model.Busy)" />
-                                                                    <span class="mat-choice__text"><span>@q.Options[o]</span>@if (o == 0) {<small>Suggested</small>}</span>
-                                                                </label>
-                                                            }
-                                                        </div>
-                                                    }
-                                                    else
-                                                    {
-                                                        @* Every question sends an answer, so the list binds without a gap. *@
-                                                        <input type="hidden" name="Answers[@i]" value="" />
-                                                    }
-                                                    <label class="mat-sr-only" for="other-@message.Id-@i">Or in your words: @q.Text</label>
-                                                    <input id="other-@message.Id-@i" name="Others[@i]" class="mat-input" maxlength="1000" autocomplete="off" placeholder="Or in your words …" disabled="@(!open || Model.Busy)" />
-                                                </fieldset>
-                                            }
-                                            @if (open && !Model.Busy)
-                                            {
-                                                <div class="mat-btn-row mat-btn-row--plain">
-                                                    @if (message.Kind == BuilderMessageKind.Plan)
-                                                    {
-                                                        <button type="submit" name="build" value="true" class="mat-btn mat-btn--primary"><icon name="sparkles" /><span>@(questions.Count > 0 ? "Build it with these answers" : "Build it")</span></button>
-                                                    }
-                                                    else
-                                                    {
-                                                        <button type="submit" name="build" value="false" class="mat-btn mat-btn--secondary"><icon name="message-square" /><span>Send my answers</span></button>
-                                                        <button type="submit" name="build" value="true" class="mat-btn mat-btn--ghost"><icon name="sparkles" /><span>Build with these answers</span></button>
-                                                    }
-                                                </div>
-                                            }
-                                        </form>
-                                    }
-                                    @if (message.Kind == BuilderMessageKind.Plan && message.BuiltAs is { } builtAs)
-                                    {
-                                        <p class="mat-muted mat-small">Built as version @builtAs.ToString(inv).</p>
-                                    }
-                                    @if (suggestions.Count > 0 && !Model.Busy)
-                                    {
-                                        <div class="mv-suggestions" aria-label="Changes the AI suggests">
-                                            @foreach (var suggestion in suggestions)
-                                            {
-                                                <form method="post" asp-page-handler="Suggestion" asp-route-id="@app.Id" class="mv-inline-form">
-                                                    <input type="hidden" name="suggestion" value="@suggestion" />
-                                                    <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm" data-builder-suggestion><icon name="sparkles" /><span>Build: @suggestion</span></button>
-                                                </form>
-                                            }
-                                        </div>
-                                    }
+                                    <partial name="_VersionCard" model="new MatOS.Web.Pages.Builder.BuilderVersionCard(app, version, Model.Busy, Model.IsInstalled)" />
                                 }
                             </div>
-                            <span class="mv-chat__meta">@(message.Kind == BuilderMessageKind.Plan ? "The AI planned" : "The AI answered") · @Format.Ago(message.UpdateDate)@(message.Tokens > 0 ? $" · {message.Tokens.ToString("N0", inv)} tokens" : "")</span>
                         </li>
                     }
                 }
-                else if (item.Version is { } version)
-                {
-                    var asked = version.Context is { } c ? c.Contains(BuilderService.LogMarker, StringComparison.Ordinal) ? "with the log of the installed app" : c.StartsWith("You planned", StringComparison.Ordinal) ? "with the plan and your answers" : null : null;
-                    <li class="mv-chat__item mv-chat__item--me">
-                        <div class="mv-chat__bubble"><span class="mat-sr-only">You asked for: </span>@version.Prompt</div>
-                        <span class="mv-chat__meta">You asked for @(version.Number == 1 ? "the app" : $"version {version.Number.ToString(inv)}")@(asked is null ? "" : $", {asked}") · @Format.Ago(version.CreateDate)</span>
-                    </li>
-                    <li class="mv-chat__item mv-chat__item--ai" data-version-item="@version.Number">
-                        <span class="mv-chat__avatar" aria-hidden="true"><icon name="sparkles" /></span>
-                        <div class="mv-chat__bubble">
-                            @if (Model.Working?.Number == version.Number && live is not null)
-                            {
-                                <partial name="_BuilderLive" model="live" />
-                            }
-                            else
-                            {
-                                <partial name="_VersionCard" model="new MatOS.Web.Pages.Builder.BuilderVersionCard(app, version, Model.Busy, Model.IsInstalled)" />
-                            }
-                        </div>
-                    </li>
-                }
-            }
-        </ol>
-    </section>
+            </ol>
+        </section>
+        <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm mv-chat__jump" data-builder-jump hidden><icon name="arrow-down" /><span data-jump-text>Jump to latest</span></button>
+    </div>
 
-    @if (!Model.Busy)
-    {
-        <form method="post" asp-page-handler="Prompt" asp-route-id="@app.Id" class="mat-form mv-composer" id="composer" novalidate data-builder-prompt>
-            <partial name="_ValidationSummary" />
-            <mat-field label="@(Model.Built ? "Your message" : "Try again")" asp-for="Prompt" full="true"
-                       hint="@(Model.Built ? (Model.IsInstalled ? "Build writes a new version and tries it; the installed app follows it" + (app.AutoApply ? "." : " when you apply it.") + " Ask only talks: nothing changes." : "Build writes a new version and tries it. Ask only talks: nothing changes.") : "Nothing was built yet. Build writes the app (the description is filled in, maybe say it in other words); Ask asks the AI first.")">
-                <textarea asp-for="Prompt" class="mat-textarea mv-builder-prompt" rows="@(Model.Built ? 3 : 6)" required minlength="3" maxlength="@BuilderRules.MaxPrompt"
-                          placeholder="Add a field for the cooking time · Why does the list start empty? · Make it work offline …" data-msg-required="Write what you want or what you want to know."></textarea>
+    <form method="post" asp-page-handler="Prompt" asp-route-id="@app.Id" class="mat-form mv-composer" id="composer" novalidate data-builder-prompt>
+        <partial name="_ValidationSummary" />
+        <div class="mv-composer__box">
+            <mat-field label="Your message" asp-for="Prompt" full="true">
+                <textarea asp-for="Prompt" class="mv-composer__input" rows="1" required minlength="3" maxlength="@BuilderRules.MaxPrompt" enterkeyhint="send" autocomplete="off" data-builder-input
+                          placeholder="@(ask ? "Ask about the app: why does the list start empty? …" : "Describe a change: add a field for the cooking time …")"
+                          data-ph-build="Describe a change: add a field for the cooking time …" data-ph-ask="Ask about the app: why does the list start empty? …"
+                          data-msg-required="Write what you want or what you want to know." aria-describedby="composer-hint"></textarea>
             </mat-field>
-            <div class="mat-btn-row mat-btn-row--plain">
-                <button type="submit" name="Mode" value="build" class="mat-btn mat-btn--primary" data-builder-build><icon name="sparkles" /><span>@(Model.Built ? "Build" : "Write it again")</span></button>
-                <button type="submit" name="Mode" value="ask" class="mat-btn mat-btn--secondary" data-builder-ask><icon name="message-square" /><span>Ask</span></button>
+            <div class="mv-composer__bar">
+                <div class="mat-seg mv-composer__mode" role="radiogroup" aria-label="What the message does">
+                    <label class="mat-seg__btn" data-builder-build data-tip="Write a new version and try it"><input type="radio" name="Mode" value="build" class="mat-sr-only" checked="@(!ask)" /><icon name="sparkles" /><span>Build</span></label>
+                    <label class="mat-seg__btn" data-builder-ask data-tip="Only talk: nothing changes"><input type="radio" name="Mode" value="ask" class="mat-sr-only" checked="@ask" /><icon name="message-square" /><span>Ask</span></label>
+                </div>
+                <a class="mat-btn mat-btn--ghost mat-btn--sm mv-composer__model" href="/Builder/Settings?id=@app.Id#set-ai" data-builder-model="/api/builder/@app.Id/models"
+                   aria-label="@(modelName ?? "MatAi's model"), the model" data-tip="The model"><icon name="sliders" /><span class="mv-composer__label">@(modelName ?? "MatAi's model")</span></a>
+                @if (Model.IsInstalled)
+                {
+                    <button type="submit" asp-page-handler="Fix" asp-route-id="@app.Id" formnovalidate class="mat-btn mat-btn--ghost mat-btn--sm mv-composer__fix" data-builder-log
+                            data-tip="The AI reads the end of the app's log and fixes what it finds, as a new version" aria-label="Fix from its log" disabled="@Model.Busy"><icon name="terminal" /><span class="mv-composer__label">Fix from its log</span></button>
+                }
+                <span class="mat-btn-row__spacer"></span>
+                @if (!Model.Busy)
+                {
+                    <button type="submit" class="mat-btn mat-btn--primary mat-btn--icon mv-composer__send" aria-label="Send" data-tip="Send (Enter)" data-builder-send><icon name="arrow-up" /></button>
+                }
+                else
+                {
+                    <button type="submit" form="builder-stop" class="mat-btn mat-btn--secondary mat-btn--icon mv-composer__send" aria-label="Stop the AI" data-tip="Stop"
+                            data-builder-stop data-confirm="Stop the AI? What it wrote so far is dropped; the app stays as it is." data-confirm-ok="Stop"><icon name="stop" /></button>
+                }
             </div>
-        </form>
-        @if (Model.IsInstalled)
-        {
-            <form method="post" asp-page-handler="Prompt" asp-route-id="@app.Id" class="mv-inline-form mv-composer__more">
-                <input type="hidden" name="Mode" value="log" />
-                <p class="mat-hint">Something goes wrong in the running app? The AI reads the end of its log and fixes what it finds, as a new version.</p>
-                <button type="submit" class="mat-btn mat-btn--ghost" data-builder-log><icon name="terminal" /><span>Fix from its log</span></button>
-            </form>
-        }
-    }
+        </div>
+        <p class="mv-composer__hint" id="composer-hint" aria-live="polite" data-hint-build="@hintBuild" data-hint-ask="@hintAsk" data-hint-busy="@hintBusy">
+            <span data-hint-text>@(Model.Busy ? hintBusy : ask ? hintAsk : hintBuild)</span><span class="mv-composer__keys"> · Enter sends, Shift+Enter makes a new line</span>
+        </p>
+    </form>
+    <form id="builder-stop" method="post" asp-page-handler="Stop" asp-route-id="@app.Id" hidden></form>
+    <form id="builder-model" method="post" asp-page-handler="Model" asp-route-id="@app.Id" hidden></form>
+    <div class="mat-menu" id="builder-models" role="menu" aria-label="The model" hidden></div>
 </div>
 <script src="~/js/builder.js" asp-append-version="true"></script>

@@ -1,13 +1,14 @@
-using MatOS.Core.Logging;
 using MatOS.Core.Entities;
 using MatOS.Core.Users;
 using MatOS.Web.Controls;
-using MatOS.Web.Infrastructure;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace MatOS.Web.Pages.Users;
 
+/// <summary>
+/// MatOS's own accounts (a tab of People): the local administrator, the way in when MatIdentity is down, and the accounts of the people who signed in to MatOS through
+/// MatIdentity (linked to their person, <see cref="User.ExternalSubject"/>). A list with its toolbar and pager; an account opens its form (with Delete, LIST-08).
+/// </summary>
 public class IndexModel : PageModel
 {
     private const int PageSize = 15;
@@ -23,14 +24,12 @@ public class IndexModel : PageModel
 
     public ListView<User> List { get; private set; } = default!;
 
-    [TempData] public string? StatusMessage { get; set; }
-    [TempData] public bool IsError { get; set; }
-
     public async Task OnGetAsync()
     {
         var all = await _userService.GetAllAsync(HttpContext.RequestAborted);
         var q = ListQuery.Text(Request, "q");
         var role = ListQuery.Text(Request, "role");
+        var signsIn = ListQuery.Text(Request, "signin") is "local" or "identity" ? ListQuery.Text(Request, "signin") : null;
         var sort = ListQuery.Text(Request, "sort") is { } s && SortKeys.Contains(s) ? s : "username";
         var descending = ListQuery.Descending(Request, defaultDescending: sort == "login");
 
@@ -42,6 +41,11 @@ public class IndexModel : PageModel
         else
         {
             role = null;
+        }
+
+        if (signsIn is not null)
+        {
+            query = query.Where(u => string.IsNullOrEmpty(u.ExternalSubject) == (signsIn == "local"));
         }
 
         if (q is not null)
@@ -62,42 +66,26 @@ public class IndexModel : PageModel
         {
             Id = "users",
             Action = "/Users",
-            Label = "Users",
+            Label = "MatOS accounts",
             Search = q,
-            SearchPlaceholder = "Search users",
+            SearchPlaceholder = "Search accounts",
             SearchField = true,
-            Filters = [new FilterField("role", "Role", [new(nameof(UserRole.Admin), "Admin"), new(nameof(UserRole.User), "User")], role)],
-            SortOptions = [new("username", "Username"), new("name", "Display name"), new("role", "Role"), new("login", "Last login")],
+            Filters =
+            [
+                new FilterField("role", "Role", [new(nameof(UserRole.Admin), "Administrator"), new(nameof(UserRole.User), "User")], role),
+                new FilterField("signin", "Signs in", [new("local", "Local"), new("identity", "Through MatIdentity")], signsIn),
+            ],
+            SortOptions = [new("username", "Username"), new("name", "Display name"), new("role", "Role"), new("login", "Last sign-in")],
             Sort = sort,
             Descending = descending,
             DefaultSort = "username",
             Total = all.Count,
             Matching = list.Count,
-            Noun = all.Count == 1 ? "user" : "users",
+            Noun = all.Count == 1 ? "account" : "accounts",
         };
 
         var (items, pager) = ListQuery.Slice(list, Request, PageSize, toolbar.UrlWithPage);
         List = new ListView<User> { Items = items, Toolbar = toolbar, Pager = pager };
-    }
-
-    public async Task<IActionResult> OnPostDeleteAsync(long id)
-    {
-        if (User.GetUserId() == id)
-        {
-            StatusMessage = "You cannot delete your own account.";
-            IsError = true;
-            return RedirectToPage();
-        }
-
-        var deleted = await _userService.DeleteAsync(id, HttpContext.RequestAborted);
-        if (deleted)
-        {
-            this.Audit("user.delete", "Account " + id.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
-
-        StatusMessage = deleted ? "User deleted." : "User not found.";
-        IsError = !deleted;
-        return RedirectToPage();
     }
 
     private static IEnumerable<User> Order<TKey>(IEnumerable<User> source, Func<User, TKey> key, bool descending)

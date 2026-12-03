@@ -115,6 +115,94 @@ public sealed class MatIdentityPeopleTests
     }
 
     [Fact]
+    public async Task The_dates_of_meta_and_the_names_of_the_members_are_read()
+    {
+        var json = Anna.Replace("\"active\": true,", "\"active\": true, \"meta\": { \"resourceType\": \"User\", \"created\": \"2026-11-03T09:15:00Z\", \"lastModified\": \"2026-12-01T18:30:00+01:00\" },", StringComparison.Ordinal);
+        var anna = await People(new ScimHandler { Answer = _ => (HttpStatusCode.OK, json) }).PersonAsync("sub-anna");
+        Assert.Equal(new DateTime(2026, 11, 3, 9, 15, 0, DateTimeKind.Utc), anna!.Created);
+        Assert.Equal(DateTimeKind.Utc, anna.Created!.Value.Kind);
+        Assert.Equal(new DateTime(2026, 12, 1, 17, 30, 0, DateTimeKind.Utc), anna.Changed);
+
+        // Without meta MatIdentity says nothing about the dates.
+        Assert.Null((await People(new ScimHandler { Answer = _ => (HttpStatusCode.OK, Anna) }).PersonAsync("sub-anna"))!.Created);
+
+        var handler = new ScimHandler
+        {
+            Answer = _ => (HttpStatusCode.OK, """
+                { "id": "3", "displayName": "Family", "meta": { "created": "2026-10-01T08:00:00Z" },
+                  "members": [ { "value": "sub-anna", "display": "Anna Berg", "type": "User" }, { "value": "sub-ben" } ] }
+                """),
+        };
+        var family = await People(handler).GroupAsync("3");
+        Assert.Equal(["sub-anna", "sub-ben"], family!.Members);
+        Assert.Equal("Anna Berg", family.NameOf("sub-anna"));
+        Assert.Equal("sub-ben", family.NameOf("sub-ben"));
+        Assert.Equal(new DateTime(2026, 10, 1, 8, 0, 0, DateTimeKind.Utc), family.Created);
+    }
+
+    [Fact]
+    public async Task Adding_people_to_a_group_is_one_patch_that_adds_them()
+    {
+        var handler = new ScimHandler { Answer = _ => (HttpStatusCode.OK, """{ "id": "3", "displayName": "Family", "members": [ { "value": "sub-anna" }, { "value": "sub-ben" } ] }""") };
+        var family = await People(handler).AddMembersAsync("3", ["sub-anna", "sub-ben"], "sub-admin");
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("PATCH", request.Method);
+        Assert.Equal("http://matidentity.test/scim/v2/Groups/3", request.Url);
+        Assert.Equal("sub-admin", request.Actor);
+        var operation = Assert.Single(request.Body!["Operations"]!.AsArray())!;
+        Assert.Equal("add", operation["op"]!.GetValue<string>());
+        Assert.Equal("members", operation["path"]!.GetValue<string>());
+        Assert.Equal(["sub-anna", "sub-ben"], operation["value"]!.AsArray().Select(m => m!["value"]!.GetValue<string>()));
+        Assert.Equal(2, family.Members.Count);
+    }
+
+    [Fact]
+    public async Task Taking_a_person_out_of_a_group_is_one_patch_that_removes_only_them()
+    {
+        var handler = new ScimHandler { Answer = _ => (HttpStatusCode.OK, """{ "id": "3", "displayName": "Family", "members": [] }""") };
+        await People(handler).RemoveMemberAsync("3", "sub-anna", "sub-admin");
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("PATCH", request.Method);
+        Assert.Equal("sub-admin", request.Actor);
+        var operation = Assert.Single(request.Body!["Operations"]!.AsArray())!;
+        Assert.Equal("remove", operation["op"]!.GetValue<string>());
+        Assert.Equal("members[value eq \"sub-anna\"]", operation["path"]!.GetValue<string>());
+        Assert.False(((JsonObject)operation).ContainsKey("value"));
+    }
+
+    [Fact]
+    public async Task A_group_that_answers_a_patch_without_a_body_is_read_again()
+    {
+        var handler = new ScimHandler { Answer = r => r.Method == "PATCH" ? (HttpStatusCode.NoContent, string.Empty) : (HttpStatusCode.OK, """{ "id": "3", "displayName": "Kin" }""") };
+        var group = await People(handler).RenameGroupAsync("3", "Kin", null);
+
+        Assert.Equal("Kin", group.Name);
+        Assert.Equal(["PATCH", "GET"], handler.Requests.Select(r => r.Method));
+        var operation = Assert.Single(handler.Requests[0].Body!["Operations"]!.AsArray())!;
+        Assert.Equal("replace", operation["op"]!.GetValue<string>());
+        Assert.Equal("displayName", operation["path"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Deactivating_a_person_patches_only_active()
+    {
+        var handler = new ScimHandler { Answer = _ => (HttpStatusCode.OK, Anna.Replace("\"active\": true", "\"active\": false", StringComparison.Ordinal)) };
+        var anna = await People(handler).SetActiveAsync("sub-anna", false, "sub-admin");
+
+        Assert.False(anna.Active);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("PATCH", request.Method);
+        Assert.Equal("http://matidentity.test/scim/v2/Users/sub-anna", request.Url);
+        Assert.Equal("sub-admin", request.Actor);
+        var operation = Assert.Single(request.Body!["Operations"]!.AsArray())!;
+        Assert.Equal("replace", operation["op"]!.GetValue<string>());
+        Assert.Equal("active", operation["path"]!.GetValue<string>());
+        Assert.False(operation["value"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task The_apps_come_with_their_roles_permissions_and_quotas()
     {
         var handler = new ScimHandler

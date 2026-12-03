@@ -35,10 +35,26 @@ public sealed record IdentityPerson(string Subject, string UserName, string Disp
 
     /// <summary>What the person ends up with in each app they may use.</summary>
     public IReadOnlyList<IdentityAccess> Access { get; init; } = [];
+
+    /// <summary>When the person was added (SCIM <c>meta.created</c>, UTC); null when MatIdentity does not say.</summary>
+    public DateTime? Created { get; init; }
+
+    /// <summary>When the person was last changed (SCIM <c>meta.lastModified</c>, UTC); null when MatIdentity does not say.</summary>
+    public DateTime? Changed { get; init; }
 }
 
 /// <summary>A group of MatIdentity: its members (subjects) and what it is given.</summary>
-public sealed record IdentityGroup(string Id, string Name, IReadOnlyList<string> Members, IReadOnlyList<IdentityGrant> Grants);
+public sealed record IdentityGroup(string Id, string Name, IReadOnlyList<string> Members, IReadOnlyList<IdentityGrant> Grants)
+{
+    /// <summary>The names of the members by subject (SCIM <c>members[].display</c>; the subject when MatIdentity sends no name).</summary>
+    public IReadOnlyDictionary<string, string> MemberNames { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>When the group was added (SCIM <c>meta.created</c>, UTC); null when MatIdentity does not say.</summary>
+    public DateTime? Created { get; init; }
+
+    /// <summary>The name of a member: what MatIdentity sent, else the subject.</summary>
+    public string NameOf(string subject) => MemberNames.GetValueOrDefault(subject) ?? subject;
+}
 
 /// <summary>A role, permission or quota of an app as MatIdentity keeps it (what the forms are drawn from).</summary>
 public sealed record IdentityRole(string Key, string Label);
@@ -159,6 +175,14 @@ public sealed class MatIdentityPeople
         return person;
     }
 
+    /// <summary>Lets the person sign in again, or stops them (one PATCH of <c>active</c>, nothing else of the person changes).</summary>
+    public async Task<IdentityPerson> SetActiveAsync(string subject, bool active, string? actor, CancellationToken ct = default)
+    {
+        var person = await PatchPersonAsync(subject, new JsonArray(Op("replace", "active", active)), actor, ct);
+        _logger.LogInformation("{Change} the person {UserName} ({Subject}) in MatIdentity", active ? "Activated" : "Deactivated", person.UserName, subject);
+        return person;
+    }
+
     /// <summary>Sets what is given to the person directly, in every app (the whole list).</summary>
     public async Task<IdentityPerson> SetPersonGrantsAsync(string subject, IReadOnlyList<IdentityGrant> grants, string? actor, CancellationToken ct = default)
     {
@@ -207,6 +231,30 @@ public sealed class MatIdentityPeople
         return group;
     }
 
+    /// <summary>Gives the group a new name (one PATCH of <c>displayName</c>: the members are not sent again).</summary>
+    public async Task<IdentityGroup> RenameGroupAsync(string id, string name, string? actor, CancellationToken ct = default)
+    {
+        var group = await PatchGroupAsync(id, Op("replace", "displayName", name), actor, ct);
+        _logger.LogInformation("Renamed the group {GroupId} to {Group} in MatIdentity", id, name);
+        return group;
+    }
+
+    /// <summary>Adds people to a group (one PATCH <c>add members</c>); the members it has stay.</summary>
+    public async Task<IdentityGroup> AddMembersAsync(string groupId, IReadOnlyCollection<string> subjects, string? actor, CancellationToken ct = default)
+    {
+        var group = await PatchGroupAsync(groupId, Op("add", "members", new JsonArray([.. subjects.Select(s => (JsonNode)new JsonObject { ["value"] = s })])), actor, ct);
+        _logger.LogInformation("Added {Count} person(s) to the group {Group} ({GroupId}) in MatIdentity", subjects.Count, group.Name, groupId);
+        return group;
+    }
+
+    /// <summary>Takes one person out of a group (one PATCH <c>remove members[value eq "subject"]</c>).</summary>
+    public async Task<IdentityGroup> RemoveMemberAsync(string groupId, string subject, string? actor, CancellationToken ct = default)
+    {
+        var group = await PatchGroupAsync(groupId, Op("remove", $"members[value eq \"{subject}\"]", null), actor, ct);
+        _logger.LogInformation("Took the person {Subject} out of the group {Group} ({GroupId}) in MatIdentity", subject, group.Name, groupId);
+        return group;
+    }
+
     /// <summary>Adds the person to these groups and takes them out of the others (one change per group that changes).</summary>
     public async Task SetGroupsOfAsync(string subject, IReadOnlySet<string> groupIds, string? actor, CancellationToken ct = default)
     {
@@ -219,12 +267,14 @@ public sealed class MatIdentityPeople
                 continue;
             }
 
-            var operation = wanted
-                ? Op("add", "members", new JsonArray(new JsonObject { ["value"] = subject }))
-                : Op("remove", $"members[value eq \"{subject}\"]", null);
-            await SendAsync(HttpMethod.Patch, "/scim/v2/Groups/" + Uri.EscapeDataString(group.Id),
-                new JsonObject { ["schemas"] = new JsonArray(PatchSchema), ["Operations"] = new JsonArray(operation) }, actor, ct);
-            _logger.LogInformation("{Change} the person {Subject} {Direction} the group {Group} in MatIdentity", wanted ? "Added" : "Took", subject, wanted ? "to" : "out of", group.Name);
+            if (wanted)
+            {
+                await AddMembersAsync(group.Id, [subject], actor, ct);
+            }
+            else
+            {
+                await RemoveMemberAsync(group.Id, subject, actor, ct);
+            }
         }
     }
 
@@ -271,15 +321,39 @@ public sealed class MatIdentityPeople
             Grants = GrantsOf(extension?["grants"]),
             Access = [.. ((extension?["access"] as JsonArray)?.OfType<JsonObject>() ?? []).Select(a => new IdentityAccess(
                 Text(a, "app") ?? string.Empty, Text(a, "role"), Keys(a["permissions"]), QuotasOf(a["quotas"]), Keys(a["via"])))],
+            Created = Date(user["meta"] as JsonObject, "created"),
+            Changed = Date(user["meta"] as JsonObject, "lastModified"),
         };
     }
 
     private static IdentityGroup? Group(JsonObject group)
-        => Text(group, "id") is { } id
-            ? new IdentityGroup(id, Text(group, "displayName") ?? id,
-                [.. ((group["members"] as JsonArray)?.OfType<JsonObject>() ?? []).Select(m => Text(m, "value")).OfType<string>()],
-                GrantsOf((group[GroupAccess] as JsonObject)?["grants"]))
-            : null;
+    {
+        if (Text(group, "id") is not { } id)
+        {
+            return null;
+        }
+
+        var members = new List<string>();
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var member in (group["members"] as JsonArray)?.OfType<JsonObject>() ?? [])
+        {
+            if (Text(member, "value") is { } subject)
+            {
+                members.Add(subject);
+                names[subject] = Text(member, "display") ?? subject;
+            }
+        }
+
+        return new IdentityGroup(id, Text(group, "displayName") ?? id, members, GrantsOf((group[GroupAccess] as JsonObject)?["grants"]))
+        {
+            MemberNames = names,
+            Created = Date(group["meta"] as JsonObject, "created"),
+        };
+    }
+
+    /// <summary>A time of SCIM <c>meta</c> (ISO 8601) in UTC; null when it is missing or no time.</summary>
+    private static DateTime? Date(JsonObject? meta, string name)
+        => Text(meta, name) is { } text && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time) ? time.UtcDateTime : null;
 
     private static IdentityApp? App(JsonObject client)
         => Text(client, "clientId") is { } id
@@ -352,6 +426,16 @@ public sealed class MatIdentityPeople
         var answer = await SendAsync(HttpMethod.Patch, "/scim/v2/Users/" + Uri.EscapeDataString(subject),
             new JsonObject { ["schemas"] = new JsonArray(PatchSchema), ["Operations"] = operations }, actor, ct);
         return Person((JsonObject)answer!) ?? throw new InvalidOperationException("MatIdentity answered no person.");
+    }
+
+    /// <summary>One PATCH of a group; a MatIdentity that answers without the group is asked for it.</summary>
+    private async Task<IdentityGroup> PatchGroupAsync(string id, JsonObject operation, string? actor, CancellationToken ct)
+    {
+        var answer = await SendAsync(HttpMethod.Patch, "/scim/v2/Groups/" + Uri.EscapeDataString(id),
+            new JsonObject { ["schemas"] = new JsonArray(PatchSchema), ["Operations"] = new JsonArray(operation) }, actor, ct);
+        return (answer is JsonObject group ? Group(group) : null)
+            ?? await GroupAsync(id, ct)
+            ?? throw new InvalidOperationException("MatIdentity answered no group.");
     }
 
     /// <summary>Every resource of a SCIM list (all pages).</summary>

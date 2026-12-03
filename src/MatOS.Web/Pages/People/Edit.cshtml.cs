@@ -9,28 +9,17 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace MatOS.Web.Pages.People;
 
 /// <summary>
-/// One person of MatIdentity: who they are, their groups, what they may do in each app (the section Apps, drawn from what MatIdentity keeps of each app), and the
-/// actions on the account (invitation, a link for a new password, sign out everywhere, unlock, the second step). Everything is written to MatIdentity through SCIM.
+/// The form of a person of MatIdentity (LIST-01: the page of a person is <see cref="PersonModel"/>, this is its form): name, user name, e-mail, whether they may sign in
+/// and whether they are an administrator, the password (an invitation or a starting password for a new person, a new one only when asked for), and the groups of a new
+/// person. Written to MatIdentity through SCIM; Delete is here too.
 /// </summary>
 public class EditModel : PageModel
 {
-    /// <summary>The actions on an account, as MatIdentity names them, with their buttons.</summary>
-    public static readonly IReadOnlyList<(string Action, string Label, string Icon, string? Confirm)> Actions =
-    [
-        ("invite", "Send the invitation again", "mail", null),
-        ("resetPassword", "Send a link for a new password", "key", null),
-        ("signOut", "Sign out everywhere", "logout", "Sign this person out of MatIdentity and every app?"),
-        ("unlock", "Unlock", "lock", null),
-        ("resetSecondStep", "Reset the second step", "shield", "Turn off the authenticator app and remove the passkeys of this person?"),
-        (ConfirmEmail, "Count the e-mail as confirmed", "check-circle", "Count the address as confirmed? Do it only for an address you know is this person's: apps such as Vaultwarden then let them in by it."),
-    ];
+    /// <summary>A new person gets an invitation to their address.</summary>
+    public const string Invite = "invite";
 
-    /// <summary>The action that counts the address as confirmed: offered only while it is not (<see cref="IdentityPerson.EmailVerified"/> false).</summary>
-    public const string ConfirmEmail = "confirmEmail";
-
-    /// <summary>The actions to show for the person: <see cref="ConfirmEmail"/> only while MatIdentity says the address is not confirmed.</summary>
-    public IEnumerable<(string Action, string Label, string Icon, string? Confirm)> ShownActions
-        => Actions.Where(a => a.Action != ConfirmEmail || (Person is { EmailVerified: false, Email.Length: > 0 }));
+    /// <summary>A new person signs in with a starting password.</summary>
+    public const string StartPassword = "start";
 
     private readonly MatIdentityPeople _people;
     private readonly UserService _users;
@@ -51,10 +40,11 @@ public class EditModel : PageModel
 
     public IdentityPerson? Person { get; private set; }
 
+    /// <summary>Every group of MatIdentity, by name (what a new person can join).</summary>
     public IReadOnlyList<IdentityGroup> Groups { get; private set; } = [];
 
-    /// <summary>The apps people sign in to, by name.</summary>
-    public IReadOnlyList<IdentityApp> Apps { get; private set; } = [];
+    /// <summary>The names of the apps by client id (the line of a group).</summary>
+    public IReadOnlyDictionary<string, string> AppNames { get; private set; } = new Dictionary<string, string>();
 
     [TempData] public string? StatusMessage { get; set; }
     [TempData] public bool IsError { get; set; }
@@ -77,13 +67,20 @@ public class EditModel : PageModel
 
         public bool Administrator { get; set; }
 
+        /// <summary>A new person: <see cref="Invite"/> or <see cref="StartPassword"/>.</summary>
+        public string PasswordMode { get; set; } = Invite;
+
+        /// <summary>A person who is there: a new password is set (else the fields are not even shown).</summary>
+        public bool SetPassword { get; set; }
+
         [StringLength(256)]
         public string? Password { get; set; }
 
         [Compare(nameof(Password), ErrorMessage = "The passwords do not match.")]
         public string? ConfirmPassword { get; set; }
 
-        public List<string> GroupIds { get; set; } = [];
+        /// <summary>The groups of a new person: their ids as the picker posts them (joined by a comma).</summary>
+        public string? Groups { get; set; }
     }
 
     public async Task<IActionResult> OnGetAsync()
@@ -102,7 +99,6 @@ public class EditModel : PageModel
                 Email = person.Email,
                 IsActive = person.Active,
                 Administrator = person.Administrator,
-                GroupIds = [.. person.Groups.Select(g => g.Id)],
             };
         }
 
@@ -117,9 +113,22 @@ public class EditModel : PageModel
             return NotFound();
         }
 
-        if (!IsEdit && string.IsNullOrWhiteSpace(Input.Password) && string.IsNullOrWhiteSpace(Input.Email))
+        // The password counts only where the form asks for one: a starting password of a new person, or a new one that is asked for.
+        var wantsPassword = IsEdit ? Input.SetPassword : Input.PasswordMode == StartPassword;
+        if (!wantsPassword)
         {
-            ModelState.AddModelError("Input.Email", "Give an e-mail address for the invitation, or a starting password.");
+            Input.Password = Input.ConfirmPassword = null;
+            ModelState.Remove("Input.ConfirmPassword");
+        }
+
+        if (!IsEdit && !wantsPassword && string.IsNullOrWhiteSpace(Input.Email))
+        {
+            ModelState.AddModelError("Input.Email", "Give an e-mail address for the invitation, or set a starting password.");
+        }
+
+        if (wantsPassword && string.IsNullOrEmpty(Input.Password))
+        {
+            ModelState.AddModelError("Input.Password", IsEdit ? "Please enter the new password." : "Please enter a starting password.");
         }
 
         if (!ModelState.IsValid)
@@ -128,23 +137,38 @@ public class EditModel : PageModel
         }
 
         var input = new IdentityPersonInput(Input.UserName.Trim(), Input.DisplayName.Trim(), Input.Email?.Trim(), Input.IsActive, Input.Administrator,
-            string.IsNullOrEmpty(Input.Password) ? null : Input.Password);
+            wantsPassword ? Input.Password : null);
         try
         {
-            var actor = await ActorAsync();
+            var actor = await PeopleView.ActorAsync(this, _users);
             var saved = IsEdit ? await _people.UpdatePersonAsync(Id!, input, actor, ct) : await _people.CreatePersonAsync(input, actor, ct);
-            await _people.SetGroupsOfAsync(saved.Subject, Input.GroupIds.ToHashSet(StringComparer.Ordinal), actor, ct);
-            HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(saved.Subject);
+            var joined = new List<string>();
             if (!IsEdit)
             {
+                foreach (var group in PeopleView.SplitIds(Input.Groups).Select(id => Groups.FirstOrDefault(g => g.Id == id)).OfType<IdentityGroup>())
+                {
+                    await _people.AddMembersAsync(group.Id, [saved.Subject], actor, ct);
+                    joined.Add(group.Name);
+                }
+
                 // The row "Invite a person" of the list "Getting started" ticks off on its next look.
                 HttpContext.RequestServices.GetRequiredService<MatOS.Core.Setup.GettingStartedService>().Forget();
             }
 
-            this.Audit(IsEdit ? "person.change" : "person.create", saved.UserName, IsEdit ? (Input.Administrator ? "Administrator" : "Person") + (Input.IsActive ? string.Empty : ", deactivated") + (input.Password is null ? string.Empty : ", a new password") : (input.Password is null ? "Invited by mail" : "With a starting password"));
-            StatusMessage = IsEdit ? "Saved." : input.Password is null ? $"{saved.DisplayName} is created; MatIdentity sends the invitation to {saved.Email}." : $"{saved.DisplayName} is created.";
+            HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(saved.Subject);
+            this.Audit(IsEdit ? "person.change" : "person.create", saved.UserName, IsEdit
+                ? (Input.Administrator ? "Administrator" : "Person") + (Input.IsActive ? string.Empty : ", deactivated") + (input.Password is null ? string.Empty : ", a new password")
+                : (input.Password is null ? "Invited by mail" : "With a starting password") + (joined.Count == 0 ? string.Empty : ", in " + string.Join(", ", joined)));
             IsError = false;
-            return RedirectToPage(new { id = saved.Subject });
+            if (IsEdit)
+            {
+                StatusMessage = "Saved.";
+                return Redirect(PeopleView.PersonHref(saved.Subject));
+            }
+
+            StatusMessage = (input.Password is null ? $"{saved.DisplayName} is created; MatIdentity sends the invitation to {saved.Email}." : $"{saved.DisplayName} is created.")
+                + " Now give them their apps.";
+            return Redirect(PeopleView.PersonHref(saved.Subject, "apps"));
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
         {
@@ -154,29 +178,6 @@ public class EditModel : PageModel
         }
     }
 
-    public async Task<IActionResult> OnPostActionAsync(string action)
-    {
-        if (!IsEdit || Actions.All(a => a.Action != action))
-        {
-            return NotFound();
-        }
-
-        try
-        {
-            var (ok, message) = await _people.RunActionAsync(Id!, action, await ActorAsync(), HttpContext.RequestAborted);
-            HttpContext.Audit("person.change", Person?.UserName ?? Id, action + ": " + message, ok ? AuditOutcome.Succeeded : AuditOutcome.Failed);
-            StatusMessage = message;
-            IsError = !ok;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            StatusMessage = ex.Message;
-            IsError = true;
-        }
-
-        return RedirectToPage(new { id = Id });
-    }
-
     public async Task<IActionResult> OnPostDeleteAsync()
     {
         if (!IsEdit)
@@ -184,10 +185,13 @@ public class EditModel : PageModel
             return NotFound();
         }
 
+        var ct = HttpContext.RequestAborted;
         try
         {
-            await _people.DeletePersonAsync(Id!, await ActorAsync(), HttpContext.RequestAborted);
-            this.Audit("person.delete", Person?.UserName ?? Id);
+            var name = (await _people.PersonAsync(Id!, ct))?.UserName ?? Id;
+            await _people.DeletePersonAsync(Id!, await PeopleView.ActorAsync(this, _users), ct);
+            HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(Id!);
+            this.Audit("person.delete", name);
             StatusMessage = "The person is deleted, and signed out of every app.";
             IsError = false;
             return RedirectToPage("/People/Index");
@@ -196,38 +200,9 @@ public class EditModel : PageModel
         {
             StatusMessage = ex.Message;
             IsError = true;
-            return RedirectToPage(new { id = Id });
+            return Redirect(PeopleView.PersonHref(Id!));
         }
     }
-
-    /// <summary>How the person comes into an app: directly, through a group, everyone, as an administrator; null when they do not.</summary>
-    public static string? HowIn(IdentityAccess? access) => access is null ? null : Via(access.Via);
-
-    /// <summary>The reasons of <see cref="IdentityAccess.Via"/> in words.</summary>
-    public static string Via(IEnumerable<string> via)
-        => string.Join(", ", via.Select(v => v switch
-        {
-            "person" => "Given",
-            "everyone" => "Open to everyone",
-            "administrator" => "Administrator",
-            _ when v.StartsWith("group:", StringComparison.Ordinal) => "Group " + v[6..],
-            _ => v,
-        }));
-
-    /// <summary>What the person has in an app on top of the role, in a few words.</summary>
-    public static string Summary(IdentityApp app, IdentityAccess access)
-    {
-        var parts = app.Permissions.Where(p => access.Permissions.Contains(p.Key)).Select(p => p.Label)
-            .Concat(app.Quotas.Where(q => access.Quotas.ContainsKey(q.Key)).Select(q => access.Quotas[q.Key] is { } value
-                ? $"{q.Label} {MatIdentityPeople.Show(q, value)} {MatIdentityPeople.UnitOf(q)}"
-                : $"{q.Label} without limit"))
-            .ToList();
-        return parts.Count == 0 ? "–" : string.Join(" · ", parts);
-    }
-
-    /// <summary>The subject of the person who acts (their account in MatOS signed in through MatIdentity), for MatIdentity's activity list.</summary>
-    private async Task<string?> ActorAsync()
-        => User.GetUserId() is { } id ? (await _users.GetAsync(id, HttpContext.RequestAborted))?.ExternalSubject : null;
 
     private async Task<bool> LoadAsync()
     {
@@ -239,14 +214,14 @@ public class EditModel : PageModel
 
         try
         {
-            Groups = await _people.GroupsAsync(ct);
-            Apps = [.. (await _people.AppsAsync(ct)).Where(a => a.AllowSignIn).OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)];
             if (IsEdit)
             {
                 Person = await _people.PersonAsync(Id!, ct);
                 return Person is not null;
             }
 
+            Groups = [.. (await _people.GroupsAsync(ct)).OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)];
+            AppNames = (await _people.AppsAsync(ct)).ToDictionary(a => a.ClientId, a => a.Name, StringComparer.Ordinal);
             return true;
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)

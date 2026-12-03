@@ -1,0 +1,426 @@
+@page
+@model MatOS.Web.Pages.People.PersonModel
+@using MatOS.Web.Pages.People
+@{
+    // Nothing of the person when MatIdentity failed half-way: their groups and apps would read as none.
+    var p = Model.Problem is null ? Model.Person : null;
+    ViewData["Title"] = p?.DisplayName ?? "Person";
+    ViewData["OwnHead"] = p is not null;
+    ViewData["Crumbs"] = Crumbs.Of(("People", "/People"), (p?.DisplayName ?? "Person", null));
+}
+
+@if (p is null)
+{
+    <div class="mat-alert mat-alert--danger" role="alert"><icon name="alert" /><div class="mat-alert__body">MatIdentity could not be read: @Model.Problem</div></div>
+    <div class="mat-btn-row"><a href="/People" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a></div>
+}
+else
+{
+    var state = PeopleView.StateOf(p);
+    var self = PeopleView.PersonHref(p.Subject);
+    var uses = Model.Using;
+    var groupsTab = self + "&tab=groups";
+    var appsTab = self + "&tab=apps";
+
+    @* A person (docs/ARCHITECTURE.md "People"): the head on every tab (who, the state, the groups, the everyday buttons and a menu with the actions on the account),
+       then the tabs Overview, Apps and Groups. *@
+    <div class="mat-stack mv-apppage">
+        <header class="mat-card mv-apphero mv-personhero" aria-labelledby="person-name">
+            <span class="@PeopleView.AvatarClass(p.DisplayName, "xl")" role="img" aria-label="@p.DisplayName">@PeopleView.Initials(p.DisplayName)</span>
+            <div class="mv-apphero__text">
+                <div class="mv-apphero__title">
+                    <h1 id="person-name">@p.DisplayName</h1>
+                    <span class="@state.Css" data-person-state>@state.Label</span>
+                    @if (p.Administrator)
+                    {
+                        <span class="@PeopleView.Administrator.Css">@PeopleView.Administrator.Label</span>
+                    }
+                </div>
+                <p class="mv-apphero__tagline">
+                    @if (p.Email is { Length: > 0 } email)
+                    {
+                        <a href="mailto:@email">@email</a>
+                        @if (p.EmailVerified == false)
+                        {
+                            <text> </text><span class="mat-pill mat-pill--warn">Not confirmed</span>
+                        }
+                    }
+                    else
+                    {
+                        <span>No e-mail address</span>
+                    }
+                </p>
+                <ul class="mv-apphero__meta" aria-label="About @p.DisplayName">
+                    <li><icon name="user" /><span>@("@" + p.UserName)</span></li>
+                    <li data-person-groups>
+                        <icon name="layers" />
+                        @if (Model.MemberOf.Count == 0)
+                        {
+                            <span>In no group</span>
+                        }
+                        else
+                        {
+                            <span class="mv-people-links">@for (var i = 0; i < Model.MemberOf.Count; i++) { if (i > 0) { <text>, </text> } <a href="@PeopleView.GroupHref(Model.MemberOf[i].Id)">@Model.MemberOf[i].Name</a> }</span>
+                        }
+                    </li>
+                    @* Counted as the list of people counts: the apps open to everyone apart. *@
+                    <li data-person-appcount><icon name="apps" /><span>@(p.Administrator ? "Every app (administrator)"
+                        : Model.OwnCount == 0 ? (Model.OpenCount == 0 ? "Uses no app yet" : "Only the apps open to everyone (" + Model.OpenCount + ")")
+                        : "Uses " + PeopleView.Count(Model.OwnCount, "app") + (Model.OpenCount == 0 ? string.Empty : " and " + Model.OpenCount + " open to everyone"))</span></li>
+                    @if (p.Created is { } created)
+                    {
+                        <li><icon name="clock" /><span>Added @PeopleView.Day(created)</span></li>
+                    }
+                </ul>
+            </div>
+            <div class="mat-actions mv-apphero__actions">
+                <a href="/People/Edit?id=@Uri.EscapeDataString(p.Subject)" class="mat-btn mat-btn--primary"><icon name="edit" /><span>Edit</span></a>
+                @if (Model.ActiveTab != "groups")
+                {
+                    <a href="@groupsTab" class="mat-btn mat-btn--secondary"><icon name="layers" /><span>Groups</span></a>
+                }
+                <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mv-apphero__more" data-menu-toggle="person-more" aria-haspopup="menu" aria-expanded="false" aria-label="More for @p.DisplayName" data-tip="More"><icon name="more-horizontal" /></button>
+            </div>
+        </header>
+
+        @* The actions on the account; Deactivate and Delete last and apart. *@
+        <div class="mat-menu" id="person-more" role="menu" aria-label="More for @p.DisplayName" hidden>
+            @foreach (var (action, label, icon, confirm) in Model.ShownActions)
+            {
+                <form class="mat-menu__form" method="post" asp-page-handler="Action" asp-route-id="@p.Subject">
+                    <input type="hidden" name="action" value="@action" />
+                    @if (confirm is null)
+                    {
+                        <button type="submit" class="mat-menu__item" role="menuitem"><icon name="@icon" /><span>@label</span></button>
+                    }
+                    else
+                    {
+                        <button type="submit" class="mat-menu__item" role="menuitem" data-confirm="@confirm" data-confirm-ok="@label"><icon name="@icon" /><span>@label</span></button>
+                    }
+                </form>
+            }
+            <div class="mat-menu__sep" role="separator"></div>
+            <form class="mat-menu__form" method="post" asp-page-handler="Active" asp-route-id="@p.Subject">
+                <input type="hidden" name="active" value="@(p.Active ? "false" : "true")" />
+                @if (p.Active)
+                {
+                    <button type="submit" class="mat-menu__item" role="menuitem" data-confirm="Deactivate @p.DisplayName? They can no longer sign in anywhere." data-confirm-ok="Deactivate"><icon name="power" /><span>Deactivate</span></button>
+                }
+                else
+                {
+                    <button type="submit" class="mat-menu__item" role="menuitem"><icon name="power" /><span>Activate</span></button>
+                }
+            </form>
+            <div class="mat-menu__sep" role="separator"></div>
+            <form class="mat-menu__form" method="post" asp-page="/People/Edit" asp-page-handler="Delete" asp-route-id="@p.Subject">
+                <button type="submit" class="mat-menu__item mat-menu__item--danger" role="menuitem" data-person-delete
+                        data-confirm="Delete @p.DisplayName? They are signed out of every app and can no longer sign in." data-confirm-ok="Delete" data-confirm-danger><icon name="trash" /><span>Delete @p.DisplayName</span></button>
+            </form>
+        </div>
+
+        @if (p is { EmailVerified: false, Email.Length: > 0 })
+        {
+            <div class="mat-alert mat-alert--info" data-email-unconfirmed>
+                <icon name="info" />
+                <div class="mat-alert__body">
+                    <p class="mv-alert-text">@p.Email is not confirmed yet. Apps that let a person in by the address (Vaultwarden) wait for it: the link of the invitation confirms it, or count it as confirmed here.</p>
+                    <form class="mv-alert-action" method="post" asp-page-handler="Action" asp-route-id="@p.Subject">
+                        <input type="hidden" name="action" value="@PersonModel.ConfirmEmail" />
+                        <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm" data-confirm="@PersonModel.Actions.First(a => a.Action == PersonModel.ConfirmEmail).Confirm" data-confirm-ok="Count as confirmed"><icon name="check-circle" /><span>Count as confirmed</span></button>
+                    </form>
+                </div>
+            </div>
+        }
+
+        <tab-bar model="Model.Tabs" label="@p.DisplayName" />
+
+        @switch (Model.ActiveTab)
+        {
+            case "apps":
+                <section class="mat-card mat-card--flush" aria-labelledby="person-apps-title" data-person-apps>
+                    <div class="mat-card__head"><icon name="apps" /><h2 class="mat-card__title" id="person-apps-title">Apps of @p.DisplayName</h2></div>
+                    <div class="mat-card__body">
+                        @if (Model.Apps.Count == 0)
+                        {
+                            <div class="mat-empty mv-empty-sm">
+                                <span class="mat-empty__icon"><icon name="apps" /></span>
+                                <div class="mat-empty__title">No app signs in through MatIdentity yet</div>
+                                <p>An app that uses the single sign-on appears here once it is installed.</p>
+                            </div>
+                        }
+                        else
+                        {
+                            <p class="mat-muted mv-people-intro">What @p.DisplayName may use, and with which role, rights and quotas. A change reaches the app at once: the person is signed in again there with the new values.</p>
+                            <div class="mat-table-wrap">
+                                <table class="mat-table">
+                                    <caption class="mat-sr-only">Apps of @p.DisplayName</caption>
+                                    <thead><tr><th scope="col">App</th><th scope="col">Access</th><th scope="col">Through</th><th scope="col">Role</th><th scope="col" class="mat-hide-sm">Rights and quotas</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                                    <tbody>
+                                        @foreach (var app in Model.Apps)
+                                        {
+                                            var access = p.Access.FirstOrDefault(a => a.App == app.ClientId);
+                                            var href = "/People/Access?person=" + Uri.EscapeDataString(p.Subject) + "&app=" + Uri.EscapeDataString(app.ClientId);
+                                            <tr>
+                                                <td data-label="App"><div class="mat-table__name"><app-icon name="@app.Name" icon="@Model.Icons.GetValueOrDefault(app.ClientId)" size="sm" /><a href="@href">@app.Name</a></div></td>
+                                                <td data-label="Access">@if (access is null) {<span class="mat-pill">No</span>} else {<span class="mat-pill mat-pill--ok">Yes</span>}</td>
+                                                <td data-label="Through">
+                                                    @if (access is null)
+                                                    {
+                                                        <span class="mat-muted">–</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="mat-chips mv-people-chips">
+                                                            @foreach (var part in PeopleView.ViaParts(access, Model.Groups))
+                                                            {
+                                                                if (part.Href is null)
+                                                                {
+                                                                    <span class="mat-tag">@part.Label</span>
+                                                                }
+                                                                else
+                                                                {
+                                                                    <a class="mat-tag mv-taglink" href="@part.Href"><icon name="layers" />@part.Label</a>
+                                                                }
+                                                            }
+                                                        </span>
+                                                    }
+                                                </td>
+                                                <td data-label="Role">@PeopleView.RoleOf(app, access)</td>
+                                                <td data-label="Rights and quotas" class="mat-hide-sm mat-muted">@(access is null ? "–" : PeopleView.Summary(app, access))</td>
+                                                <td class="mat-table__cell-actions">
+                                                    <div class="mat-table__actions">
+                                                        <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="@href" aria-label="@app.Name for @p.DisplayName" data-tip="Change"><icon name="sliders" /></a>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+                </section>
+                break;
+
+            case "groups":
+                <section class="mat-card mat-card--flush" aria-labelledby="person-groups-title" data-person-groups-tab>
+                    <div class="mat-card__head"><icon name="layers" /><h2 class="mat-card__title" id="person-groups-title">Groups of @p.DisplayName</h2></div>
+                    <div class="mat-card__body">
+                        @if (Model.Groups.Count == 0)
+                        {
+                            <div class="mat-empty mv-empty-sm">
+                                <span class="mat-empty__icon"><icon name="layers" /></span>
+                                <div class="mat-empty__title">There are no groups yet</div>
+                                <p>A group (family, guests, a team) gives its apps to all its members at once.</p>
+                                <a class="mat-btn mat-btn--primary" href="/People/GroupEdit"><icon name="plus" /><span>New group</span></a>
+                            </div>
+                        }
+                        else if (Model.MemberOf.Count == 0)
+                        {
+                            <div class="mat-empty mv-empty-sm">
+                                <span class="mat-empty__icon"><icon name="layers" /></span>
+                                <div class="mat-empty__title">In no group</div>
+                                <p>A group gives its apps to all its members. Add @p.DisplayName to one below.</p>
+                            </div>
+                        }
+                        else
+                        {
+                            <ul class="mat-itemlist mat-itemlist--lines-inset mv-cardlist" aria-labelledby="person-groups-title">
+                                @foreach (var g in Model.MemberOf)
+                                {
+                                    var gives = PeopleView.AppsOf(g, Model.AppNames);
+                                    <li class="mat-item">
+                                        <a class="mat-item__main" href="@PeopleView.GroupHref(g.Id)">
+                                            <span class="mat-item__lead"><span class="mv-grouptile" aria-hidden="true"><icon name="layers" /></span></span>
+                                            <span class="mat-item__body"><span class="mat-item__title">@g.Name</span><span class="mat-item__text">@PeopleView.GroupLine(g, Model.AppNames)</span></span>
+                                            <span class="mat-item__end mat-hide-sm">
+                                                <span class="mat-avatars" aria-hidden="true">
+                                                    @foreach (var member in g.Members.Take(3))
+                                                    {
+                                                        var name = g.NameOf(member);
+                                                        <span class="@PeopleView.AvatarClass(name, "sm")">@PeopleView.Initials(name)</span>
+                                                    }
+                                                </span>
+                                            </span>
+                                        </a>
+                                        <form class="mat-item__aside" method="post" asp-page-handler="Leave" asp-route-id="@p.Subject">
+                                            <input type="hidden" name="group" value="@g.Id" />
+                                            <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Take @p.DisplayName out of @g.Name" data-tip="Remove"
+                                                    data-confirm="Take @p.DisplayName out of @g.Name? @(gives.Count == 0 ? "The group gives no app yet." : "They lose what " + g.Name + " gives them: " + PeopleView.NameList(gives) + ".")" data-confirm-ok="Remove"><icon name="x" /></button>
+                                        </form>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                    @if (Model.NotIn.Count > 0)
+                    {
+                        <div class="mat-card__foot">
+                            <form method="post" asp-page-handler="Join" asp-route-id="@p.Subject" class="mat-form mv-people-add" novalidate data-person-join>
+                                <div class="mat-field">
+                                    <label class="mat-label" for="join-groups">Add to groups</label>
+                                    <div class="mat-picker" data-picker="select" data-multiple data-search data-placeholder="Choose groups">
+                                        <input class="mat-picker__input" id="join-groups" name="groups" value="" />
+                                        <div class="mat-picker__options" hidden>
+                                            @foreach (var g in Model.NotIn)
+                                            {
+                                                <button type="button" class="mat-picker__option" data-value="@g.Id"><span class="mat-picker__text"><span class="mat-picker__name">@g.Name</span><span class="mat-picker__desc">@PeopleView.GroupLine(g, Model.AppNames)</span></span></button>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                                <button type="submit" class="mat-btn mat-btn--primary"><icon name="plus" /><span>Add</span></button>
+                            </form>
+                        </div>
+                    }
+                </section>
+                <p class="mat-hint">What a group gives shows in the tab <a href="@appsTab">Apps</a> under Through.</p>
+                break;
+
+            default:
+                var shown = uses.Take(6).ToList();
+                <div class="mv-appgrid">
+                    <section class="mat-card" aria-labelledby="person-details-title">
+                        <div class="mat-card__head">
+                            <icon name="user" /><h2 class="mat-card__title" id="person-details-title">Details</h2>
+                            <a href="/People/Edit?id=@Uri.EscapeDataString(p.Subject)" class="mat-btn mat-btn--ghost mat-btn--sm mat-ms-auto"><icon name="edit" /><span>Edit</span></a>
+                        </div>
+                        <div class="mat-card__body">
+                            <dl class="mat-kv">
+                                <dt>Name</dt>
+                                <dd>@p.DisplayName</dd>
+                                <dt>User name</dt>
+                                <dd class="mat-mono">@p.UserName</dd>
+                                <dt>E-mail</dt>
+                                <dd>
+                                    @if (p.Email is { Length: > 0 } address)
+                                    {
+                                        <a href="mailto:@address">@address</a>
+                                        @if (p.EmailVerified is { } verified)
+                                        {
+                                            <small class="mv-kvnote">@(verified ? "Confirmed" : "Not confirmed yet")</small>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="mat-muted">None</span>
+                                    }
+                                </dd>
+                                <dt>Role in MatIdentity</dt>
+                                <dd>@if (p.Administrator) {<span>Administrator</span><small class="mv-kvnote">May use every app, with its first role</small>} else {<span>Person</span>}</dd>
+                                <dt>Status</dt>
+                                <dd><span class="@state.Css">@state.Label</span></dd>
+                                @if (p.Created is { } added)
+                                {
+                                    <dt>Added</dt>
+                                    <dd>@Format.DateTimeLocal(added)</dd>
+                                }
+                                @if (p.Changed is { } changed)
+                                {
+                                    <dt>Last changed</dt>
+                                    <dd>@Format.DateTimeLocal(changed)</dd>
+                                }
+                                <dt>MatOS account</dt>
+                                <dd data-person-account>
+                                    @if (Model.Account is { } account)
+                                    {
+                                        <a href="/Users/Edit?id=@account.Id">@account.Username</a>
+                                        @if (account.LastLoginAt is { } login)
+                                        {
+                                            <small class="mv-kvnote">Last sign-in to MatOS @Format.DateTimeLocal(login)</small>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="mat-muted">Signs in to MatOS through MatIdentity only</span>
+                                    }
+                                </dd>
+                            </dl>
+                        </div>
+                    </section>
+
+                    <section class="mat-card mat-card--flush" aria-labelledby="person-groups-card-title" data-person-groups-card>
+                        <div class="mat-card__head">
+                            <icon name="layers" /><h2 class="mat-card__title" id="person-groups-card-title">Groups</h2>
+                            @if (Model.MemberOf.Count > 0)
+                            {
+                                <span class="mat-badge">@Model.MemberOf.Count</span>
+                            }
+                        </div>
+                        <div class="mat-card__body">
+                            @if (Model.MemberOf.Count == 0)
+                            {
+                                <div class="mat-empty mv-empty-sm">
+                                    <span class="mat-empty__icon"><icon name="layers" /></span>
+                                    <div class="mat-empty__title">In no group</div>
+                                    <p>A group gives its apps to all its members.</p>
+                                    <a class="mat-btn mat-btn--secondary mat-btn--sm" href="@groupsTab"><icon name="plus" /><span>Add to a group</span></a>
+                                </div>
+                            }
+                            else
+                            {
+                                <ul class="mat-itemlist mat-itemlist--lines-inset mv-cardlist" aria-labelledby="person-groups-card-title">
+                                    @foreach (var g in Model.MemberOf)
+                                    {
+                                        <li class="mat-item">
+                                            <a class="mat-item__main" href="@PeopleView.GroupHref(g.Id)">
+                                                <span class="mat-item__lead"><span class="mv-grouptile" aria-hidden="true"><icon name="layers" /></span></span>
+                                                <span class="mat-item__body"><span class="mat-item__title">@g.Name</span><span class="mat-item__text">@PeopleView.GroupLine(g, Model.AppNames)</span></span>
+                                                <span class="mat-item__end"><icon name="chevron-right" class="mat-item__chevron" /></span>
+                                            </a>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                        @if (Model.MemberOf.Count > 0)
+                        {
+                            <div class="mat-card__foot"><a class="mat-btn mat-btn--ghost mat-btn--sm" href="@groupsTab"><icon name="edit" /><span>Change the groups</span></a></div>
+                        }
+                    </section>
+
+                    <section class="mat-card mat-card--flush mv-appgrid__wide" aria-labelledby="person-apps-card-title" data-person-apps-card>
+                        <div class="mat-card__head">
+                            <icon name="apps" /><h2 class="mat-card__title" id="person-apps-card-title">Apps</h2>
+                            @if (Model.OwnCount > 0)
+                            {
+                                <span class="mat-badge">@Model.OwnCount</span>
+                            }
+                        </div>
+                        <div class="mat-card__body">
+                            @if (uses.Count == 0)
+                            {
+                                <div class="mat-empty mv-empty-sm">
+                                    <span class="mat-empty__icon"><icon name="apps" /></span>
+                                    <div class="mat-empty__title">May use no app yet</div>
+                                    <p>Give @p.DisplayName an app, or add them to a group that gives one.</p>
+                                    <a class="mat-btn mat-btn--secondary mat-btn--sm" href="@appsTab"><icon name="plus" /><span>Give an app</span></a>
+                                </div>
+                            }
+                            else
+                            {
+                                <ul class="mat-itemlist mat-itemlist--lines-inset mv-cardlist" aria-labelledby="person-apps-card-title">
+                                    @foreach (var (app, access) in shown)
+                                    {
+                                        var role = PeopleView.RoleOf(app, access);
+                                        <li class="mat-item">
+                                            <a class="mat-item__main" href="/People/Access?person=@Uri.EscapeDataString(p.Subject)&amp;app=@Uri.EscapeDataString(app.ClientId)">
+                                                <span class="mat-item__lead"><app-icon name="@app.Name" icon="@Model.Icons.GetValueOrDefault(app.ClientId)" /></span>
+                                                <span class="mat-item__body"><span class="mat-item__title">@app.Name</span><span class="mat-item__text">@PeopleView.Via(access.Via)</span></span>
+                                                <span class="mat-item__end">@if (role != "–") {<span class="mat-tag">@role</span>}<icon name="chevron-right" class="mat-item__chevron" /></span>
+                                            </a>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                        @if (uses.Count > 0)
+                        {
+                            <div class="mat-card__foot"><a class="mat-btn mat-btn--ghost mat-btn--sm" href="@appsTab"><icon name="apps" /><span>@(uses.Count > shown.Count ? "All " + uses.Count + " apps" : "Every app and what it gives")</span></a></div>
+                        }
+                    </section>
+                </div>
+                break;
+        }
+    </div>
+}

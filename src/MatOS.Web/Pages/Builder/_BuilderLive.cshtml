@@ -1,15 +1,12 @@
 @model MatOS.Web.Pages.Builder.BuilderLiveCard
-@* The AI at work, live (js/builder.js asks /api/builder/{id}/live): the step, its words or the files it writes, Stop; the log of the job below. The page is read
-   again when it is done. *@
+@* The AI at work, live (js/builder.js asks /api/builder/{id}/live): the step, its words as they come or the files it writes, the log of the job below. It is the
+   last turn of the conversation, which follows it while the person is at the bottom; Stop is the send button of the composer meanwhile. The page is read again
+   when it is done. *@
 <div class="mv-live" id="live" data-builder-live="/api/builder/@Model.AppId/live" data-builder-started="@(Model.Started ? "true" : "false")">
     <div class="mv-live__head">
         <span class="mat-spinner mat-spinner--sm" aria-hidden="true"></span>
         <strong data-live-phase aria-live="polite">@(Model.Started ? "Writing" : Model.Waiting)</strong>
-        <span class="mat-muted" data-live-meta></span>
-        <span class="mat-btn-row__spacer"></span>
-        <form method="post" asp-page="/Builder/App" asp-page-handler="Stop" asp-route-id="@Model.AppId" class="mv-inline-form">
-            <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm" data-confirm="Stop the AI? What it wrote so far is dropped; the app stays as it is." data-confirm-ok="Stop"><icon name="stop" /><span>Stop</span></button>
-        </form>
+        <span class="mat-muted mat-small" data-live-meta></span>
     </div>
     <p class="mv-live__summary" data-live-summary hidden></p>
     <div class="mv-live__text" data-live-text hidden></div>

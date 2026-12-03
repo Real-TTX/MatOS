@@ -20,39 +20,44 @@ else if (!Model.HasAi)
     </div>
 }
 
-<section class="mat-stack mat-stack--sm" aria-labelledby="templates-title">
-    <h2 class="mat-itemlist__header" id="templates-title">Start from a template, or from a blank page</h2>
-    <ul class="mv-templates" data-builder-templates>
-        @foreach (var template in BuilderTemplates.All)
-        {
-            var chosen = Model.Template?.Id == template.Id;
-            <li>
-                <a class="mv-template @(chosen ? "is-active" : "")" href="/Builder/New?template=@template.Id" aria-current="@(chosen ? "true" : null)" data-template="@template.Id">
-                    <span class="mv-template__icon" aria-hidden="true"><icon name="@template.Icon" /></span>
-                    <span class="mv-template__text"><strong>@template.Name</strong><span class="mat-muted mat-small">@template.Blurb</span></span>
-                </a>
-            </li>
-        }
-        <li>
-            <a class="mv-template @(Model.Template is null ? "is-active" : "")" href="/Builder/New" data-template="blank">
-                <span class="mv-template__icon" aria-hidden="true"><icon name="edit" /></span>
-                <span class="mv-template__text"><strong>Blank</strong><span class="mat-muted mat-small">Your own words from the start.</span></span>
-            </a>
-        </li>
-    </ul>
-</section>
-
 <form method="post" class="mat-form" novalidate data-builder-new>
     <partial name="_ValidationSummary" />
+
+    <div class="mat-card mv-newprompt">
+        <div class="mat-card__body">
+            <mat-field label="What the app should do" asp-for="Input.Description" required="true" full="true"
+                       hint="For example: “A recipe box for the family: recipes with ingredients, steps, a photo link and tags. Search by name and tag, and a list of what we cooked this week.”">
+                <textarea asp-for="Input.Description" class="mat-textarea mv-builder-prompt" rows="7" required minlength="@BuilderRules.MinDescription" maxlength="@BuilderRules.MaxDescription"
+                          data-msg-required="Describe the app." data-msg-minlength="A few more words, please." data-builder-description="@(Model.Template?.Description ?? string.Empty)"></textarea>
+            </mat-field>
+        </div>
+    </div>
+
+    <section class="mat-stack mat-stack--sm" aria-labelledby="templates-title">
+        <h2 class="mat-itemlist__header" id="templates-title">Start from a template, or from a blank page</h2>
+        <ul class="mv-templates" data-builder-templates>
+            @foreach (var template in BuilderTemplates.All)
+            {
+                var chosen = Model.Template?.Id == template.Id;
+                <li>
+                    <a class="mv-template @(chosen ? "is-active" : "")" href="/Builder/New?template=@template.Id" aria-current="@(chosen ? "true" : null)" data-template="@template.Id" data-template-name="@template.Name">
+                        <span class="mv-template__icon" aria-hidden="true"><icon name="@template.Icon" /></span>
+                        <span class="mv-template__text"><strong>@template.Name</strong><span class="mat-muted mat-small">@template.Blurb</span></span>
+                    </a>
+                </li>
+            }
+            <li>
+                <a class="mv-template @(Model.Template is null ? "is-active" : "")" href="/Builder/New" aria-current="@(Model.Template is null ? "true" : null)" data-template="blank">
+                    <span class="mv-template__icon" aria-hidden="true"><icon name="edit" /></span>
+                    <span class="mv-template__text"><strong>Blank</strong><span class="mat-muted mat-small">Your own words from the start.</span></span>
+                </a>
+            </li>
+        </ul>
+    </section>
 
     <div class="mat-card">
         <div class="mat-card__body">
             <div class="mat-form__grid">
-                <mat-field label="What the app should do" asp-for="Input.Description" required="true" full="true"
-                           hint="For example: “A recipe box for the family: recipes with ingredients, steps, a photo link and tags. Search by name and tag, and a list of what we cooked this week.”">
-                    <textarea asp-for="Input.Description" class="mat-textarea mv-builder-prompt" rows="8" required minlength="@BuilderRules.MinDescription" maxlength="@BuilderRules.MaxDescription"
-                              data-msg-required="Describe the app." data-msg-minlength="A few more words, please."></textarea>
-                </mat-field>
                 <mat-field label="Name" asp-for="Input.Name" hint="Optional: the AI finds one otherwise.">
                     <input asp-for="Input.Name" class="mat-input" maxlength="@BuilderRules.MaxName" autocomplete="off" placeholder="Recipe Box" />
                 </mat-field>
@@ -94,7 +99,8 @@ else if (!Model.HasAi)
     </div>
 
     <div class="mat-btn-row">
-        <button type="submit" class="mat-btn mat-btn--primary"><icon name="sparkles" /><span>Start</span></button>
+        <button type="submit" class="mat-btn mat-btn--primary" data-tip="Start (Ctrl+Enter)"><icon name="sparkles" /><span>Start</span></button>
         <a href="/Builder" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
     </div>
 </form>
+<script src="~/js/builder.js" asp-append-version="true"></script>

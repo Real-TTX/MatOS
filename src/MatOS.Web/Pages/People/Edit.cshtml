@@ -1,18 +1,23 @@
 @page
 @model MatOS.Web.Pages.People.EditModel
+@using MatOS.Web.Pages.People
 @{
-    ViewData["Title"] = Model.IsEdit ? Model.Person!.DisplayName : "New person";
-    ViewData["PageSub"] = Model.IsEdit ? "Who they are, and what they may do in the apps." : "MatIdentity sends an invitation, or the person signs in with a starting password.";
-    ViewData["Crumbs"] = Crumbs.Of(("People", "/People"), (Model.IsEdit ? Model.Person!.DisplayName : "New person", null));
+    var name = Model.Person?.DisplayName;
+    ViewData["Title"] = Model.IsEdit ? "Edit " + name : "New person";
+    ViewData["PageSub"] = Model.IsEdit ? "Who they are and whether they may sign in. Their apps and groups are on their page." : "MatIdentity sends an invitation, or the person signs in with a starting password.";
+    ViewData["Crumbs"] = Model.IsEdit
+        ? Crumbs.Of(("People", "/People"), (name!, PeopleView.PersonHref(Model.Id!)), ("Edit", null))
+        : Crumbs.Of(("People", "/People"), ("New person", null));
     ViewData["Width"] = "narrow";
-    var pwHint = Model.IsEdit ? "Leave blank to keep the password." : "Leave blank to send an invitation to the e-mail address.";
+    var back = Model.IsEdit ? PeopleView.PersonHref(Model.Id!) : "/People";
 }
 
+@* The form of a person (LIST-01): their page is People/Person. *@
 <form method="post" asp-route-id="@Model.Id" class="mat-form" novalidate>
     <partial name="_ValidationSummary" />
 
-    <div class="mat-card">
-        <div class="mat-card__head"><icon name="user" /><span class="mat-card__title">Person</span></div>
+    <section class="mat-card" aria-labelledby="person-form-title">
+        <div class="mat-card__head"><icon name="user" /><h2 class="mat-card__title" id="person-form-title">Person</h2></div>
         <div class="mat-card__body">
             <div class="mat-form__grid">
                 <mat-field label="Name" asp-for="Input.DisplayName" required="true">
@@ -23,23 +28,60 @@
                     <input asp-for="Input.UserName" class="mat-input" autocomplete="off" required data-msg-required="Please enter a user name." />
                 </mat-field>
 
-                <mat-field label="E-mail" asp-for="Input.Email">
-                    <input asp-for="Input.Email" type="email" class="mat-input" autocomplete="off" />
+                <mat-field label="E-mail" asp-for="Input.Email" hint="@(Model.Person is { EmailVerified: false, Email.Length: > 0 } ? "Not confirmed yet." : Model.IsEdit ? null : "Where the invitation goes.")">
+                    <input asp-for="Input.Email" type="email" class="mat-input" autocomplete="off" data-msg-email="This is not an e-mail address." />
                 </mat-field>
+            </div>
+        </div>
+    </section>
 
-                <div class="mat-field">
-                    <span class="mat-label">Account</span>
-                    <label class="mat-check">
-                        <input asp-for="Input.IsActive" type="checkbox" />
-                        <span class="mat-check__text">Active: may sign in</span>
-                    </label>
-                    <label class="mat-check">
-                        <input asp-for="Input.Administrator" type="checkbox" />
-                        <span class="mat-check__text">Administrator of MatIdentity: may use every app, with its first role</span>
-                    </label>
-                </div>
+    <section class="mat-card" aria-labelledby="person-account-title">
+        <div class="mat-card__head"><icon name="key" /><h2 class="mat-card__title" id="person-account-title">Account</h2></div>
+        <div class="mat-card__body mat-stack mat-stack--sm">
+            <label class="mat-switch">
+                <input asp-for="Input.IsActive" type="checkbox" />
+                <span class="mat-switch__track"></span>
+                <span>Active: may sign in</span>
+            </label>
+            <label class="mat-switch">
+                <input asp-for="Input.Administrator" type="checkbox" />
+                <span class="mat-switch__track"></span>
+                <span>Administrator of MatIdentity: may use every app, with its first role</span>
+            </label>
+        </div>
+    </section>
 
-                <mat-field label="Password" asp-for="Input.Password" hint="@pwHint">
+    <section class="mat-card" aria-labelledby="person-password-title">
+        <div class="mat-card__head"><icon name="lock" /><h2 class="mat-card__title" id="person-password-title">Password</h2></div>
+        <div class="mat-card__body mat-stack">
+            @if (Model.IsEdit)
+            {
+                <label class="mat-check">
+                    <input asp-for="Input.SetPassword" type="checkbox" />
+                    <span class="mat-check__text">Set a new password</span>
+                </label>
+                <span class="mat-hint">Leave it off to keep the password. The person can also get a link for a new one (the menu of their page).</span>
+            }
+            else
+            {
+                <fieldset class="mat-field mat-fieldset">
+                    <legend class="mat-legend">The first sign-in</legend>
+                    <div class="mat-choices">
+                        <label class="mat-choice">
+                            <input type="radio" id="password-invite" name="Input.PasswordMode" value="@EditModel.Invite" checked="@(Model.Input.PasswordMode != EditModel.StartPassword)" />
+                            <span class="mat-choice__text"><strong>Send an invitation</strong><small>MatIdentity mails a link to the e-mail address; the person chooses their password and the address counts as confirmed.</small></span>
+                        </label>
+                        <label class="mat-choice">
+                            <input type="radio" id="password-start" name="Input.PasswordMode" value="@EditModel.StartPassword" checked="@(Model.Input.PasswordMode == EditModel.StartPassword)" />
+                            <span class="mat-choice__text"><strong>Set a starting password</strong><small>You tell the person the password; no mail is sent.</small></span>
+                        </label>
+                    </div>
+                </fieldset>
+            }
+
+            <div class="mat-form__grid" data-show-if="@(Model.IsEdit ? "#Input_SetPassword" : "Input.PasswordMode")" data-show-value="@(Model.IsEdit ? "true" : EditModel.StartPassword)"
+                 hidden="@(Model.IsEdit ? !Model.Input.SetPassword : Model.Input.PasswordMode != EditModel.StartPassword)">
+                <mat-field label="@(Model.IsEdit ? "New password" : "Starting password")" asp-for="Input.Password" required="true">
                     <input asp-for="Input.Password" type="password" class="mat-input" autocomplete="new-password" />
                 </mat-field>
 
@@ -47,115 +89,43 @@
                     <input asp-for="Input.ConfirmPassword" type="password" class="mat-input" autocomplete="new-password" />
                 </mat-field>
             </div>
+        </div>
+    </section>
 
-            @if (Model.Groups.Count > 0)
-            {
-                <fieldset class="mat-field mat-fieldset">
-                    <legend class="mat-label">Groups</legend>
-                    <div class="mat-options">
-                        @foreach (var g in Model.Groups)
-                        {
-                            <label class="mat-check">
-                                <input type="checkbox" name="Input.GroupIds" value="@g.Id" checked="@Model.Input.GroupIds.Contains(g.Id)" />
-                                <span class="mat-check__text">@g.Name</span>
-                            </label>
-                        }
+    @if (!Model.IsEdit && Model.Groups.Count > 0)
+    {
+        <section class="mat-card" aria-labelledby="person-groups-title">
+            <div class="mat-card__head"><icon name="layers" /><h2 class="mat-card__title" id="person-groups-title">Groups</h2></div>
+            <div class="mat-card__body">
+                <div class="mat-field">
+                    <label class="mat-label" for="Input_Groups">Groups</label>
+                    <div class="mat-picker" data-picker="select" data-multiple data-search data-placeholder="Choose groups">
+                        <input class="mat-picker__input" id="Input_Groups" name="Input.Groups" value="@Model.Input.Groups" />
+                        <div class="mat-picker__options" hidden>
+                            @foreach (var g in Model.Groups)
+                            {
+                                <button type="button" class="mat-picker__option" data-value="@g.Id"><span class="mat-picker__text"><span class="mat-picker__name">@g.Name</span><span class="mat-picker__desc">@PeopleView.GroupLine(g, Model.AppNames)</span></span></button>
+                            }
+                        </div>
                     </div>
                     <span class="mat-hint">A group gives its apps to all its members.</span>
-                </fieldset>
-            }
-        </div>
-    </div>
+                </div>
+            </div>
+        </section>
+    }
+    else if (Model.IsEdit)
+    {
+        <p class="mat-muted">The groups and apps of @name are on <a href="@PeopleView.PersonHref(Model.Id!, "groups")">their page</a>.</p>
+    }
 
     <div class="mat-btn-row">
         <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
-        <a href="/People" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        <a href="@back" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
         @if (Model.IsEdit)
         {
+            <span class="mat-btn-row__spacer"></span>
             <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" asp-route-id="@Model.Id" formnovalidate
-                    data-confirm="Delete @Model.Person!.DisplayName? They are signed out of every app and can no longer sign in." data-confirm-ok="Delete" data-confirm-danger><icon name="trash" /><span>Delete</span></button>
+                    data-confirm="Delete @name? They are signed out of every app and can no longer sign in." data-confirm-ok="Delete" data-confirm-danger><icon name="trash" /><span>Delete</span></button>
         }
     </div>
 </form>
-
-@if (Model.Person is { } person)
-{
-    <div class="mat-card">
-        <div class="mat-card__head"><icon name="apps" /><span class="mat-card__title">Apps</span></div>
-        <div class="mat-card__body mat-stack">
-            <p class="mat-muted">What @person.DisplayName may use, and with which role, rights and quotas. A change reaches the app at once: the person is signed in again there with the new values.</p>
-            @if (Model.Apps.Count == 0)
-            {
-                <p class="mat-hint">No app signs in through MatIdentity yet.</p>
-            }
-            else
-            {
-                <div class="mat-table-wrap">
-                    <table class="mat-table">
-                        <caption class="mat-sr-only">Apps of @person.DisplayName</caption>
-                        <thead><tr><th scope="col">App</th><th scope="col">Access</th><th scope="col">Role</th><th scope="col" class="mat-hide-sm">Rights and quotas</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
-                        <tbody>
-                            @foreach (var app in Model.Apps)
-                            {
-                                var access = person.Access.FirstOrDefault(a => a.App == app.ClientId);
-                                <tr>
-                                    <td data-label="App"><span class="mat-table__name">@app.Name</span></td>
-                                    <td data-label="Access">
-                                        @if (access is null)
-                                        {
-                                            <span class="mat-pill">No</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="mat-pill mat-pill--ok">Yes</span> <span class="mat-muted">@MatOS.Web.Pages.People.EditModel.HowIn(access)</span>
-                                        }
-                                    </td>
-                                    <td data-label="Role">@(access?.Role is { } role ? app.Roles.FirstOrDefault(r => r.Key == role)?.Label ?? role : app.RolesByIdentity ? "–" : "The app decides")</td>
-                                    <td data-label="Rights and quotas" class="mat-hide-sm">@(access is null ? "–" : MatOS.Web.Pages.People.EditModel.Summary(app, access))</td>
-                                    <td class="mat-table__cell-actions">
-                                        <div class="mat-table__actions">
-                                            <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/People/Access?person=@Uri.EscapeDataString(person.Subject)&amp;app=@Uri.EscapeDataString(app.ClientId)"
-                                               aria-label="@app.Name for @person.DisplayName" data-tip="Change"><icon name="sliders" /></a>
-                                        </div>
-                                    </td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            }
-        </div>
-    </div>
-
-    <div class="mat-card">
-        <div class="mat-card__head"><icon name="wrench" /><span class="mat-card__title">Account</span></div>
-        <div class="mat-card__body">
-            @if (Model.Person is { EmailVerified: false, Email.Length: > 0 } unconfirmed)
-            {
-                <div class="mat-alert mat-alert--info" data-email-unconfirmed>
-                    <icon name="info" />
-                    <div class="mat-alert__body">@unconfirmed.Email is not confirmed yet. Apps that let a person in by the address (Vaultwarden) wait for it: the link of the invitation confirms it, or count it as confirmed here.</div>
-                </div>
-            }
-            <div class="mat-btn-row mat-btn-row--plain">
-                @foreach (var (action, label, icon, confirm) in Model.ShownActions)
-                {
-                    @if (confirm is null)
-                    {
-                        <form method="post" asp-page-handler="Action" asp-route-id="@Model.Id">
-                            <input type="hidden" name="action" value="@action" />
-                            <button type="submit" class="mat-btn mat-btn--secondary"><icon name="@icon" /><span>@label</span></button>
-                        </form>
-                    }
-                    else
-                    {
-                        <form method="post" asp-page-handler="Action" asp-route-id="@Model.Id" data-confirm="@confirm" data-confirm-ok="@label">
-                            <input type="hidden" name="action" value="@action" />
-                            <button type="submit" class="mat-btn mat-btn--secondary"><icon name="@icon" /><span>@label</span></button>
-                        </form>
-                    }
-                }
-            </div>
-        </div>
-    </div>
-}

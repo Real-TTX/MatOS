@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace MatOS.Web.Pages.Users;
 
+/// <summary>The form of an account of MatOS (a tab of People): how it signs in, its name, role and state, a new password; Delete (not one's own account, LIST-08).</summary>
 public class EditModel : PageModel
 {
     private readonly UserService _userService;
@@ -21,6 +22,12 @@ public class EditModel : PageModel
     public InputModel Input { get; set; } = new();
 
     public bool IsEdit => Input.Id is > 0;
+
+    /// <summary>The account as it is stored (how it signs in, its dates); null for a new one.</summary>
+    public User? Account { get; private set; }
+
+    /// <summary>The account is the one signed in now: it cannot delete itself.</summary>
+    public bool IsOwn => IsEdit && User.GetUserId() == Input.Id;
 
     [TempData] public string? StatusMessage { get; set; }
     [TempData] public bool IsError { get; set; }
@@ -66,6 +73,7 @@ public class EditModel : PageModel
                 return NotFound();
             }
 
+            Account = user;
             Input = new InputModel
             {
                 Id = user.Id,
@@ -81,6 +89,11 @@ public class EditModel : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
+        if (IsEdit)
+        {
+            Account = await _userService.GetAsync(Input.Id!.Value, HttpContext.RequestAborted);
+        }
+
         if (!IsEdit && string.IsNullOrEmpty(Input.Password))
         {
             ModelState.AddModelError("Input.Password", "Please set a password.");
@@ -108,7 +121,7 @@ public class EditModel : PageModel
             }
 
             this.Audit("user.change", Input.Username, $"{Input.Role}" + (Input.IsActive ? string.Empty : ", deactivated") + (string.IsNullOrEmpty(Input.Password) ? string.Empty : ", a new password"));
-            StatusMessage = "User saved.";
+            StatusMessage = "Account saved.";
         }
         else
         {
@@ -120,10 +133,31 @@ public class EditModel : PageModel
 
             await _userService.CreateAsync(Input.Username, displayName, Input.Password!, Input.Role, mustChangePassword: false, HttpContext.RequestAborted);
             this.Audit("user.create", Input.Username.Trim(), Input.Role.ToString());
-            StatusMessage = "User created.";
+            StatusMessage = "Account created.";
         }
 
         IsError = false;
+        return RedirectToPage("/Users/Index");
+    }
+
+    public async Task<IActionResult> OnPostDeleteAsync(long id)
+    {
+        if (User.GetUserId() == id)
+        {
+            StatusMessage = "You cannot delete your own account.";
+            IsError = true;
+            return RedirectToPage(new { id });
+        }
+
+        var user = await _userService.GetAsync(id, HttpContext.RequestAborted);
+        var deleted = user is not null && await _userService.DeleteAsync(id, HttpContext.RequestAborted);
+        if (deleted)
+        {
+            this.Audit("user.delete", user!.Username);
+        }
+
+        StatusMessage = deleted ? "Account deleted." : "Account not found.";
+        IsError = !deleted;
         return RedirectToPage("/Users/Index");
     }
 }

@@ -1428,16 +1428,27 @@ diff and its checklist, and any earlier version can be taken back. The pieces an
   Redis 7, pinned images, a volume each, PostgreSQL's password a hidden generated variable `MADE_POSTGRES_PASSWORD`, the app waits for a healthy database) give the app
   `POSTGRES_*`/`DATABASE_URL` or `REDIS_URL`; `healthPath` is asked by the smoke test. What does not fit is left out with a note in the log.
 - **The conversation** (`BuilderConversation`, entity `BuiltMessage`). The page of an app is a conversation: what the person asked and what came of it, in the order
-  of their time — a version (the prompt, the AI's summary, its checklist) or a message (a question and the AI's reply). The message box **builds** (a new version),
+  of their time — a version (the prompt, the AI's summary, its checklist) or a message (a question and the AI's reply). The composer **builds** (a new version),
   **asks** (a reply in words, nothing changes; `reply.md`: a `REPLY`, up to five `QUESTION`s with suggested answers the page shows as choices, and `SUGGEST`ions the
-  page shows as buttons that build them) or, for an installed app, **fixes from its log** (the last lines of its container's log go to the AI with the request,
-  `BuilderTask.Log`). A new app is **planned first** by default (New: *Plan it with the AI first*): the AI answers a short plan and its questions; the person's answers
+  page shows as chips that build them) or, for an installed app, **fixes from its log** (the last lines of its container's log go to the AI with the request,
+  `BuilderTask.Log`; the text in the box goes with it, `?handler=Fix`).
+  **It is a chat** (owner, 2026-12-03: "I must scroll first"): the page fills the height of the window, the turns scroll in an area of their own above the composer,
+  which is **always at the bottom**; the area opens at the newest turn and follows what grows at its end (the AI's words, the files it writes, the keyboard of a
+  phone) while the person is there; reading further up they get *Jump to latest* (*New words below* while the AI writes). Newest-at-the-bottom was chosen over
+  newest-on-top: a turn reads question, answer, version; the AI's words grow downwards; every chat works so; and the thumb and the keyboard are at the bottom.
+  The composer: Build or Ask are two real radios (it works without the script), **Enter sends** (Shift+Enter a new line; on a touch screen Enter is a new line and
+  the button sends; Ctrl or Cmd+Enter everywhere; never in the middle of a word an input method composes), the box grows with the text, the chip of the model opens
+  a menu of the models MatAi lists (`GET /api/builder/{id}/models`, asked after the page has loaded; `?handler=Model`, `BuilderService.SetModelAsync`: only the
+  model, the entry does not name it), and *Fix from its log* sits beside it. The draft and its mode are kept for the tab (`sessionStorage`) until they are sent,
+  and the place in the conversation over the reloads of the live view. A person's turn is a bubble on the right, the AI's plain text on the left under its mark
+  (*Copy the answer*); its questions, a version and the AI at work are cards of their own, and a version folds its checklist into one line while all is well.
+  In a window under 520 px high the page scrolls as any other and the composer stays at the bottom of the screen. The list of built apps is a gallery of cards. A new app is **planned first** by default (New: *Plan it with the AI first*): the AI answers a short plan and its questions; the person's answers
   and the plan go with the description into the first version (`BuilderPrompts.PlanContext`). Every request carries the conversation so far, newest last, at most
   6000 characters (`BuilderConversation.History`), so "like before" means something. Answered questions keep their answers (`BuiltMessage.Answers`) and close.
   A version taken back counts as work on the app too (`BuilderService.Engaged`): nothing else is asked meanwhile. A restart fails what was waiting or being written. `builder.json` in the volume keeps the conversation too.
 - **Live** (`BuilderLive`, a singleton; `GET /api/builder/{id}/live`, `js/builder.js`): while a job of the builder's lane works on an app, the page shows the step
   (Writing, Fixing, Building, Trying, Planning, Answering), the AI's words as they stream in, the summary and the files it writes (`BuilderStream.View` reads the
-  answer while it is written), and the log of the job below. **Stop** cancels the job's work (or takes a waiting one off the queue): the version or the answer ends as
+  answer while it is written; a caret blinks while the words come in), and the log of the job below. **Stop** (the send button of the composer meanwhile) cancels the job's work (or takes a waiting one off the queue): the version or the answer ends as
   *Stopped by you*, the app stays as it was. The page reads itself again when the work starts and when it ends.
 - **Tried before it counts** (`BuilderSmoke`): after `docker build`, the image runs once in a throwaway container `matos-try-<slug>-<n>` on MatOS's shared network,
   with its companions, volumes of its own and the defaults of its options (no bindings: a built app starts without them), and MatOS asks its health path (2xx within 75
@@ -1465,8 +1476,8 @@ diff and its checklist, and any earlier version can be taken back. The pieces an
   `BuiltApp.AppliedVersion` (its entry names that image; an app whose install failed takes every new version at once, so Retry installs the fixed one); with *Apply new versions at once* off (page Settings) a new version waits, the head of every page offers
   *Apply version N*, and the page Entry shows how the entry changes. *Use this version* takes an earlier one back and applies it (its image, or a build from its zip).
   On a machine whose address pools are used up `MatOS__BuilderSubnets` gives each built app a /24 of its own.
-- **The workspace** (`Pages/Builder`, `BuilderPageModel`, `_BuilderHead`): every page of an app has the same head (the icon, the state, Open, Review and install,
-  Back up, Remove, Apply) and five tabs: **Conversation** (`App`), **Files** (the tree of any built version, a file shown, *Ask about this file*, the zip:
+- **The workspace** (`Pages/Builder`, `BuilderPageModel`, `_BuilderHead`): every page of an app has the same compact head (the icon, the name, the state; the one
+  everyday action, Open or Review and install; the menu More with the app's page, Back up, All built apps and, last and apart, Remove; Apply when a version waits) and five tabs: **Conversation** (`App`), **Files** (the tree of any built version, a file shown, *Ask about this file*, the zip:
   `GET /builder/source/{id}/{n}`), **Versions** (each with its prompt, summary and checklist; any two compared on `Version?n=&from=`), **Settings** (name, tagline,
   description, category and colour the person sets — `BuiltApp.LocksJson`, laid over the AI's manifest where it is shown and in the entry, never written into it, so
   an empty field gives the AI's value back —; the model; whether
@@ -1477,7 +1488,7 @@ diff and its checklist, and any earlier version can be taken back. The pieces an
   page, a dashboard of an API, a website): plain data that fills the description, the stack and the switches; the AI writes every app from its words.
 - **Two lanes.** The jobs run one after the other because Docker work on one host must not overlap; the AI may write for minutes, so a build job (and an answer of
   the AI) runs in a lane of its own (`JobLane.Builder`), and what it deploys is queued in the main lane. One thing at a time per app: while the AI works on it, the
-  page offers Stop instead of the message box.
+  composer offers Stop instead of Send and stays, so the person can write the next message meanwhile (Enter sends nothing until the AI is done).
 - **Mattiverse on request**, per app: the look of MatUi (the toolkit's files beside the source, its rulebook in the instructions), the sign-in through MatIdentity
   (`identity.oidc`), MatAi (`ai.openai`), mail through MatSMTP (`mail.smtp`), notifications (`notify`) and the platform contract (`platform: true`: `/api`, launchers and
   widgets on the home screen). Without a switch the app is a plain app that does all of it itself.
@@ -1542,10 +1553,34 @@ MatIdentity; MatOS administers them in its area **People** (below) and MatIdenti
 - **People** (MatDesign docs/ACCESS.md, PLATFORM.md "People, permissions and quotas"). `/People` (administrators) is a front end of MatIdentity, MatOS keeps no people
   of its own there: `Core/Integrations/MatIdentityPeople.cs` speaks SCIM 2.0 with MatIdentity (`/scim/v2`: users, groups, the extension `urn:mat:scim:schemas:extension:access:1.0`
   with the grants and what a person ends up with per app) and `/api/v1` (the apps with their roles, permissions and quotas; the actions on a person), with MatIdentity's key,
-  naming the person who acts (`X-Mat-Actor`). The pages: People (list, a person: details, groups, the section Apps, the actions), Groups, and Access (what a person or group
-  is given in one app: whether at all, the role, the permissions, the quotas, the usage the app reports at `/api/quotas/{subject}`, `PlatformClient.GetQuotasAsync`). Every
-  form is drawn from what MatIdentity keeps of the app, which it read from the app's `/api`: **no page knows an app**. MatOS's own accounts (the local administrator,
-  the way in when MatIdentity is down) are the tab *MatOS accounts* (`/Users`). Without MatIdentity the area says what is missing.
+  naming the person who acts (`X-Mat-Actor`). The pages (the owner, 2026-12-02: "the whole People area is thrown together ... why do I not see which groups he is in?
+  a full rework"; built like the page of an app, LIST-01: a list, a page to look at, a separate form):
+  - *People* (`/People`): the list with its toolbar (search, also by group; the filters Group with "No group", App, Status, Role; sort by name, user name, status,
+    groups, added) and pager. A row: avatar, name and e-mail, the **groups as tags** (also on a phone), how many apps the person uses (an app open to everyone does
+    not count), the role, the state (Active or Disabled, *Not confirmed* beside it); the name opens the person, the pencil the form.
+  - *Person* (`/People/Person?id=`, `PersonModel`): the head of an app (`mv-apphero`) with the avatar, the state and the role, the e-mail, a line with the user name,
+    the **groups as links**, the apps and the day added; *Edit*, *Groups* and a menu with the actions on the account (the invitation, a link for a new password,
+    count the e-mail as confirmed while it is not, unlock, reset the second step, sign out everywhere), *Deactivate*/*Activate* (one PATCH of `active`) and *Delete*.
+    The tabs: *Overview* (the details with the person's MatOS account, `UserService.GetByExternalSubjectAsync`; the groups; the apps), *Apps* (every app: whether,
+    through what, the groups as links, the role, the rights and quotas; each opens Access), *Groups* (the groups with Remove beside each row, and *Add to groups*: a
+    picker of the toolkit). **Joining or leaving a group is one PATCH per group** (`AddMembersAsync`, `RemoveMemberAsync`), the person's form is not sent again.
+  - *Edit* (`/People/Edit[?id=]`): the form only: the person, the account (switches Active and Administrator), the password (a new person: an invitation, the
+    default, or a starting password; a person who is there: only when *Set a new password* is ticked), the groups of a new person (a picker); Save, Back, Delete. A new
+    person lands on their tab Apps.
+  - *Groups* (`/People/Groups`): the list with its toolbar (search, also by member; sort by name, members, apps) and pager: the members as avatars, the apps as tags.
+  - *Group* (`/People/Group?id=`, `GroupModel`): the head (a group tile, what it gives, members, apps), *Add people*, *Rename* and a menu with Delete; the tabs
+    *Members* (each member as a person with avatar and state, Remove beside the row, a search from ten members on, *Add people* with a picker; one PATCH) and *Apps*.
+  - *GroupEdit* (`/People/GroupEdit[?id=]`): the name (a rename is one PATCH of `displayName`, `RenameGroupAsync`) and the first members of a new group; Delete.
+  - *Access* (`/People/Access?person=|group=&app=`): what a person or group is given in one app, *given directly* (whether at all, the role, the permissions, the
+    quotas with their unit and No limit on one line, the usage the app reports at `/api/quotas/{subject}` as a meter, `PlatformClient.GetQuotasAsync`), beside it
+    **what the person ends up with** (through what, the role, the rights, the quotas) or, for a group, the members who get it.
+  - *MatOS accounts* (`/Users`, `/Users/Edit`): MatOS's own accounts (the local administrator, the way in when MatIdentity is down), each saying whether it signs in
+    locally or through MatIdentity (then linked to its person); Delete is on the form.
+  The groups are shown everywhere a person is (the row of the list, the head and the tab of the person, the members of a group). `Pages/People/PeopleView.cs` has
+  what the pages share (the state as a pill, the avatar in one of the twelve hues of the app icons, why a person may use an app with links to the groups, the line
+  of a group, the icons of the apps, the person who acts). Every form is drawn from what MatIdentity keeps of the app, which it read from the app's `/api`: **no page
+  knows an app**. Without MatIdentity the area says what is missing. Later, with MatIdentity's go (its own repository): a read-only `signIn` object in the access
+  extension of a person (last sign-in, locked, invited, the second step), so the menu offers Unlock, the invitation and the second step only where they mean something.
 - **What each person sees.** `PersonAccess` asks MatIdentity (SCIM) which apps a person may use and their role in each, and keeps it a minute (the People pages forget
   it after a change). The home screen and the list of apps show a person only those apps (an app that does not sign in through MatIdentity stays, it has users of its own),
   `/Apps/Open` refuses the others, and the launchers and widgets follow the person's role in the app: `roles` of a contribution decide when the role is known, `admin` is

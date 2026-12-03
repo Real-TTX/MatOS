@@ -488,9 +488,10 @@ public sealed partial class BuilderService
             errors["Accent"] = "A colour as #rrggbb.";
         }
 
-        if (input.Model is { Length: > 120 })
+        var (model, modelError) = BuilderRules.CleanModel(input.Model);
+        if (modelError is not null)
         {
-            errors["Model"] = "At most 120 characters.";
+            errors["Model"] = modelError;
         }
 
         if (errors.Count > 0)
@@ -501,7 +502,7 @@ public sealed partial class BuilderService
         var before = RenderEntry(app);
         app.LocksJson = locks.ToJson();
         app.AutoApply = input.AutoApply;
-        app.Model = string.IsNullOrWhiteSpace(input.Model) ? null : input.Model.Trim();
+        app.Model = model;
         // The manifest stays the AI's; the locks are laid over it where it is shown and in the entry (an empty field gives the AI's back).
         app.Name = locks.Name ?? (BuilderManifest.FromJson(app.ManifestJson)?.Name is { Length: > 0 } theirs ? theirs : app.Name);
 
@@ -519,6 +520,29 @@ public sealed partial class BuilderService
             var text = string.Join(' ', (value ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Replace("'", "’", StringComparison.Ordinal);
             return text.Length == 0 ? null : text.Length > max ? text[..max] : text;
         }
+    }
+
+    /// <summary>
+    /// The model the AI writes and answers with for this app, chosen in the composer of the conversation (empty: the model of the binding). Only the model is saved:
+    /// the entry does not name it, so nothing is written again or deployed.
+    /// </summary>
+    public async Task<BuilderOutcome> SetModelAsync(long id, string? model, CancellationToken ct = default)
+    {
+        var (clean, error) = BuilderRules.CleanModel(model);
+        if (error is not null)
+        {
+            return BuilderOutcome.Refused(error);
+        }
+
+        var app = await TrackedAsync(id, ct);
+        if (app is null)
+        {
+            return BuilderOutcome.Refused("The app does not exist (any more).");
+        }
+
+        app.Model = clean;
+        await _db.SaveChangesAsync(ct);
+        return new BuilderOutcome(null, null);
     }
 
     /// <summary>Switches capabilities of the family on or off: a new version is written for them (the code changes with them).</summary>
