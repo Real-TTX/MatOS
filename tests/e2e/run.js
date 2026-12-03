@@ -214,6 +214,8 @@ const pages = [
       await homeIconMenu(signedIn);
       console.log('The window of a launcher');
       await homeLauncherWindow(signedIn);
+      console.log('A phone: hold and move, nothing selected');
+      await homeTouch(signedIn);
     } else if (process.env.MATOS_E2E_ONLY === 'notifications') {
       console.log('Notifications');
       await notifications(signedIn, modes);
@@ -233,16 +235,20 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   }
 
   console.log('The shell');
-  await check('the theme button cycles through three themes and saves each choice', async () => {
+  await check('the theme is chosen in the menu of the person (not in the status bar): System, Light and Dark, each saved, the menu stays open', async () => {
     await page.goto(BASE + '/');
-    const seen = [await page.evaluate(() => document.documentElement.getAttribute('data-theme'))];
-    for (let i = 0; i < 3; i++) {
-      const [response] = await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/theme')), page.click('[data-theme-toggle]')]);
-      expectEqual(response.status(), 204, 'the choice is saved');
-      await page.waitForTimeout(150);
-      seen.push(await page.evaluate(() => document.documentElement.getAttribute('data-theme')));
+    expectEqual(await page.locator('.os-status [data-theme-toggle], .os-status [data-theme-set]').count(), 0, 'no theme button in the status bar');
+    const before = await page.evaluate(() => document.documentElement.getAttribute('data-theme') || 'system');
+    await page.click('.os-status [data-os-menu="os-user-menu"]');
+    const order = ['light', 'dark', 'system'].filter(t => t !== before).concat([before]);
+    for (const want of order) {
+      const [response] = await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/theme')), page.click('#os-user-menu [data-theme-set="' + want + '"]')]);
+      expectEqual(response.status(), 204, want + ': the choice is saved');
+      expectEqual(await page.evaluate(() => document.documentElement.getAttribute('data-theme') || 'system'), want, want + ': the theme');
+      expectEqual(await page.getAttribute('#os-user-menu [aria-pressed="true"]', 'data-theme-set'), want, want + ': pressed in the menu');
+      expectTrue(await page.isVisible('#os-user-menu'), want + ': the menu stays open');
     }
-    expectTrue(new Set(seen.slice(0, 3)).size === 3 && seen[3] === seen[0], 'system, light and dark, then the first again: ' + seen.join(' > '));
+    await page.keyboard.press('Escape');
   });
   console.log('The Task Manager');
   await check('the Task Manager: the host in five cards, the list in parts, an app opens to its containers', async () => {
@@ -4831,6 +4837,56 @@ async function homeIconMenu(signedIn) {
 // its icon in the dock, the loading screen and the status bar, also on another page of the app and after a reload of the home screen; an app's own icon opens a
 // window with the title of its page, as before. A launcher on the home screen is used; without one (no installed app contributes launchers) the home screen as the
 // server sends it gets one for an installed app, drawn as Index.cshtml draws a launcher (its window /Apps/Open?id=&path=, its own picture); without an installed app it is skipped.
+// A phone like a phone (the owner, 2026-12-03: "the apps cannot be moved", "the texts of the widgets get selected, one sees it is a browser"):
+// a long press opens the menu, and moving the finger on without lifting it closes the menu, begins editing and drags the app; a long press on a widget
+// selects nothing.
+async function homeTouch(signedIn) {
+  await check('a phone: an app held and moved without lifting the finger is dragged (the menu closes, editing begins), and a long press selects no text', async () => {
+    const { ctx, page: p } = await signedIn({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const token = () => p.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+    await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+    expectEqual((await p.request.delete(BASE + '/api/home', { headers: { RequestVerificationToken: await token() } })).status(), 204, 'the home screen as it comes');
+    await p.reload({ waitUntil: 'networkidle' });
+    try {
+      const cdp = await ctx.newCDPSession(p);
+      const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+      // a long press on a widget: its menu, no selection, no callout
+      const w = await p.locator('.os-page:visible > .os-widget').first().boundingBox();
+      await touch('touchStart', w.x + w.width / 2, w.y + w.height / 2);
+      await p.waitForTimeout(700);
+      await touch('touchEnd');
+      expectEqual(await p.evaluate(() => String(getSelection())), '', 'a long press on a widget selects nothing');
+      // the whole home screen, not only its things (the dock, the empty screen, the headings of the drawer), but a field stays text
+      expectEqual(await p.evaluate(() => [document.body, document.querySelector('.os-bottom'), document.querySelector('.os-drawer__title')].map(e => getComputedStyle(e).userSelect)), ['none', 'none', 'none'], 'nothing of the home screen is text to select');
+      expectEqual(await p.evaluate(() => getComputedStyle(document.querySelector('.os input[type=search]')).userSelect), 'text', 'a field stays text');
+      await p.keyboard.press('Escape');
+      await p.waitForFunction(() => !document.querySelector('.os-menu[role=menu]:not([hidden])'));
+      // an app held, then moved onto another: the menu closes, editing begins, the app follows the finger and they make a folder
+      const apps = p.locator('.os-page:visible > a.os-app[data-home-key]');
+      const [one, two] = [await apps.nth(0).getAttribute('data-home-key'), await apps.nth(1).getAttribute('data-home-key')];
+      const a = await apps.nth(0).boundingBox(), t = await apps.nth(1).boundingBox();
+      const ax = a.x + a.width / 2, ay = a.y + a.height / 2 - 10, tx = t.x + t.width / 2, ty = t.y + t.height / 2 - 10;
+      await touch('touchStart', ax, ay);
+      await p.waitForTimeout(700);
+      expectTrue(await p.isVisible('.os-menu[role=menu]:not([hidden])'), 'the long press opens the menu of the app');
+      for (let i = 1; i <= 12; i++) { await touch('touchMove', ax + (tx - ax) * i / 12, ay + (ty - ay) * i / 12); await p.waitForTimeout(30); }
+      const during = await p.evaluate(() => ({ editing: document.body.classList.contains('os-editing'), ghost: !!document.querySelector('.os-ghost'), menu: !!document.querySelector('.os-menu[role=menu]:not([hidden])') }));
+      expectEqual(during, { editing: true, ghost: true, menu: false }, 'moving the finger on: editing, the app follows, the menu closed');
+      const put = p.waitForResponse(r => r.url().endsWith('/api/home') && r.request().method() === 'PUT');
+      await touch('touchEnd');
+      await put;
+      const folder = await p.evaluate(([one, two]) => {
+        const f = document.querySelector('.os-folder[data-folder-key]:not([hidden])');
+        return f ? [...f.querySelectorAll('[data-home-key]')].map(e => e.getAttribute('data-home-key')).sort() : null;
+      }, [one, two]);
+      expectEqual(folder, [one, two].sort(), 'dropped on the other app: a folder of both');
+    } finally {
+      await p.request.delete(BASE + '/api/home', { headers: { RequestVerificationToken: await token() } }).catch(() => {});
+      await ctx.close();
+    }
+  });
+}
+
 async function homeLauncherWindow(signedIn) {
   await check('the window of a launcher keeps the launcher\'s name and picture: the bar, the dock, the loading screen, the status bar, another page of the app, a reload of the home screen; an app\'s own icon as before', async () => {
     const { ctx, page: p } = await signedIn({ viewport: { width: 1360, height: 900 } });
@@ -5353,7 +5409,7 @@ async function homeInstalled(signedIn) {
       const frame = document.querySelector('.os-window.is-active iframe');
       return {
         theme: document.documentElement.getAttribute('data-theme') || 'system',
-        button: document.querySelector('.os-theme').getAttribute('data-theme-state'),
+        button: (document.querySelector('#os-user-menu [data-theme-set][aria-pressed="true"]') || { getAttribute: () => null }).getAttribute('data-theme-set'),
         metas: metas.map(m => (m.getAttribute('media') ? m.getAttribute('media') + ' ' : '') + m.getAttribute('content')),
         bar: getComputedStyle(document.querySelector('.os-status')).color,
         frame: frame ? (frame.contentDocument.documentElement.getAttribute('data-theme') || 'system') : null,
@@ -5361,12 +5417,14 @@ async function homeInstalled(signedIn) {
       };
     });
     const cycleTo = async want => {
-      for (let i = 0; i < 3 && (await look()).button !== want; i++) {
+      if ((await look()).button !== want) {
+        if (await p.isHidden('#os-user-menu')) { await p.click('.os-status [data-os-menu="os-user-menu"]'); }
         const saved = p.waitForResponse(r => r.url().endsWith('/api/theme'));
-        await p.click('.os-theme');
+        await p.click('#os-user-menu [data-theme-set="' + want + '"]');
         await saved;
+        await p.keyboard.press('Escape');
       }
-      expectEqual((await look()).button, want, 'the theme button');
+      expectEqual((await look()).button, want, 'the theme in the menu of the person');
     };
     try {
       await cycleTo('system');
@@ -5419,12 +5477,105 @@ async function homeInstalled(signedIn) {
     if (before === 'system') { expectEqual(await meta(), [CHROME_DARK], 'phone, a dark device: the dark bar'); }
     await ph.page.locator('[data-os-dock] > [data-dock-key="s:store"]').tap();
     await ph.page.waitForFunction(() => location.hash === '#/Store');
-    const windowBg = await ph.page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--os-window-bg').trim());
-    expectEqual(await meta(), [windowBg], 'phone, a window open: the colour of the window');
+    const windowBg = await ph.page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--os-bar-solid').trim());
+    expectEqual(await meta(), [windowBg], 'phone, a window open: the colour of the bar of the window');
     await closeWindow(ph.page, true);
     expectEqual((await meta()).length, 1, 'phone, closed: one theme-color');
     expectTrue((await meta())[0] !== windowBg, 'phone, closed: the colour of the bar again');
     await ph.ctx.close();
+  });
+
+  // The strip under the device's own bar (iOS draws its clock over an installed app): every pixel of it the colour of the title bar, never the wallpaper,
+  // the glass of the status bar or the blur of something open over the home screen (the owner's report of 2026-12-03: no background, sometimes blurred).
+  await check('installed as an app: the strip under the device\'s bar is solid in the colour of the title bar, with nothing open, a folder, All apps, the panel MatOS and a window; light and dark, phone and a larger screen', async () => {
+    const INSET = 32;
+    // the pixels of the strip, read in the page from a screenshot of it: their colours (as #rrggbb) and how many differ from the first
+    const strip = async (p, what) => {
+      const png = await p.screenshot({ clip: { x: 0, y: 0, width: p.viewportSize().width, height: INSET } });
+      return p.evaluate(async b64 => {
+        const img = new Image();
+        img.src = 'data:image/png;base64,' + b64;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, c.width, c.height).data;
+        const hex = i => '#' + [d[i], d[i + 1], d[i + 2]].map(v => v.toString(16).padStart(2, '0')).join('');
+        const seen = new Set();
+        for (let i = 0; i < d.length; i += 4) { seen.add(hex(i)); }
+        return [...seen];
+      }, png.toString('base64'));
+    };
+    const chrome = p => p.evaluate(() => {
+      const c = getComputedStyle(document.body).getPropertyValue('--os-chrome').trim();
+      const e = document.createElement('i'); e.style.color = c; document.body.appendChild(e);
+      const rgb = getComputedStyle(e).color.match(/\d+/g).map(Number); e.remove();
+      return '#' + rgb.slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('');
+    });
+    const solid = async (p, what) => {
+      const colours = await strip(p, what);
+      const want = await chrome(p);
+      expectEqual(colours, [want], what + ': the strip is one colour, the title bar\'s');
+    };
+    for (const [label, options] of [['phone', PHONE], ['larger screen', { viewport: { width: 1360, height: 900 } }]]) {
+      for (const theme of ['light', 'dark']) {
+        const { ctx, page: p } = await withInset(options, INSET);
+        await p.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+        await p.waitForTimeout(400);
+        const what = label + ', ' + theme;
+        await solid(p, what + ', nothing open');
+        await p.evaluate(() => document.querySelector('.os-folderbtn').click());
+        await p.waitForSelector('.os-folder:not([hidden])');
+        await p.waitForTimeout(450);
+        await solid(p, what + ', a folder open');
+        await p.keyboard.press('Escape');
+        await p.waitForFunction(() => ![...document.querySelectorAll('.os-folder')].some(f => !f.hidden));
+        await p.evaluate(() => document.querySelector('[data-os-drawer-open]').click());
+        await p.waitForSelector('#os-drawer:not([hidden])');
+        await p.waitForTimeout(450);
+        await solid(p, what + ', All apps open');
+        await p.keyboard.press('Escape');
+        await p.waitForFunction(() => document.getElementById('os-drawer').hidden);
+        if (label === 'phone') {
+          await p.evaluate(() => document.querySelector('[data-os-dock] [data-os-center]').click());
+          await p.waitForSelector('#os-center:not([hidden])');
+          await p.waitForTimeout(450);
+          await solid(p, what + ', the panel MatOS open');
+          await p.keyboard.press('Escape');
+          await p.waitForFunction(() => document.getElementById('os-center').hidden);
+          await p.locator('[data-os-dock] > [data-dock-key="s:store"]').tap();
+          await p.waitForFunction(() => location.hash === '#/Store');
+          await p.waitForTimeout(450);
+          const windowBg = await p.evaluate(() => getComputedStyle(document.body).getPropertyValue('--os-window-bg').trim());
+          expectTrue(windowBg.length > 0, what + ': the window has a colour');
+          await solid(p, what + ', a window open');
+          expectEqual(await chrome(p), await p.evaluate(() => { const e = document.querySelector('.os-window.is-active .os-window__bar'); const rgb = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return '#' + rgb.slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join(''); }), what + ': the strip is the colour of the window\'s bar');
+          await closeWindow(p, true);
+        } else {
+          // a window that fills the screen: the strip, the status bar and the window's bar read as one bar (no glass over the wallpaper)
+          await p.evaluate(() => document.querySelector('[data-os-dock] > [data-dock-key="s:store"]').click());
+          await p.waitForFunction(() => location.hash === '#/Store');
+          await p.click('.os-window.is-active [data-win-max]');
+          await p.waitForFunction(() => document.body.classList.contains('os-taskbar'));
+          await p.waitForTimeout(500);
+          await solid(p, what + ', a window filling the screen');
+          const look = await p.evaluate(() => {
+            const hex = c => '#' + c.match(/\d+/g).map(Number).slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('');
+            const bar = getComputedStyle(document.querySelector('.os-status'));
+            return { status: hex(bar.backgroundColor), blur: bar.backdropFilter, window: hex(getComputedStyle(document.querySelector('.os-window.is-active .os-window__bar')).backgroundColor), meta: document.querySelector('meta[name="theme-color"]').getAttribute('content') };
+          });
+          const want = await chrome(p);
+          expectEqual([look.status, look.window, look.blur], [want, want, 'none'], what + ', a window filling the screen: the status bar solid in the colour of the window\'s bar');
+          expectEqual(look.meta.toLowerCase(), want, what + ', a window filling the screen: the bar of the browser in that colour');
+          await closeWindow(p, false);
+          await p.waitForFunction(() => !document.body.classList.contains('os-taskbar'));
+          await p.waitForTimeout(400);
+          await solid(p, what + ', the window closed again');
+        }
+        await ctx.close();
+      }
+    }
   });
 }
 
