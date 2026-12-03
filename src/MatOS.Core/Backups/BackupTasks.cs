@@ -70,13 +70,20 @@ public static class BackupTasks
     public const string OtherId = "other";
 
     /// <summary>
-    /// How long it may be from one backup of a run to the next: a backup starts when the one before ends, and one large app can take hours. Runs are told apart
-    /// by an app or a volume that comes a second time (<see cref="Runs"/>), so the gap only ends a run that stopped.
+    /// How long it may be from one backup of a run to the next: a backup starts when the one before ends, and one large app can take a while. Runs are also told
+    /// apart by an app or a volume that comes a second time and by the engine's mark of the last run (<see cref="Runs"/>), so the gap only ends a run that
+    /// stopped, or one of other apps than the run before.
     /// </summary>
-    public static readonly TimeSpan DefaultGap = TimeSpan.FromHours(6);
+    public static readonly TimeSpan DefaultGap = TimeSpan.FromHours(3);
 
     /// <summary>The gap of a plan's runs (the same for every rhythm: see <see cref="DefaultGap"/>).</summary>
     public static TimeSpan GapFor(PlanWhen when) => DefaultGap;
+
+    /// <summary>
+    /// How recent the last backup of a run must be for the run to go on, when the engine has no mark to say which run is the newest: a run whose last backup
+    /// started longer ago is done.
+    /// </summary>
+    public static readonly TimeSpan BetweenBackups = TimeSpan.FromMinutes(45);
 
     /// <summary>The key of an app or a volume: <c>app:&lt;slug&gt;</c> or <c>volume:&lt;name&gt;</c>.</summary>
     public static string SubjectKey(BackupItem item) => item.IsVolume ? "volume:" + item.Volume : "app:" + item.AppSlug;
@@ -96,20 +103,22 @@ public static class BackupTasks
     /// <summary>The backups no plan made (by hand, before an update, of a plan that is gone), newest first.</summary>
     public static List<BackupItem> Unplanned(IEnumerable<BackupItem> all, IReadOnlyCollection<BackupPlan> plans)
         => all.Where(i => !plans.Any(p => Belongs(p, i))).OrderByDescending(i => i.CreatedUtc).ToList();
-
     /// <summary>
     /// The runs of a task, newest first: backups that follow each other within <paramref name="gap"/> are one run, until an app or a volume comes a second
-    /// time (a run backs each up once: Back up now soon after the night, or an expression that runs often, is a run of its own). Backups of the same moment are
-    /// ordered by their id as a number where it is one.
+    /// time (a run backs each up once: Back up now soon after the night, or an expression that runs often, is a run of its own), or the engine's
+    /// <paramref name="mark"/> of the last run lies between two backups (MatDock marks a run when it ends, MatOS's own runner when it queues it: either way the
+    /// mark is a border between two runs; give none while the task runs, when a part of it may have moved the mark). Backups of the same moment are ordered by
+    /// their id as a number where it is one.
     /// </summary>
-    public static List<BackupRunGroup> Runs(IEnumerable<BackupItem> items, TimeSpan gap)
+    public static List<BackupRunGroup> Runs(IEnumerable<BackupItem> items, TimeSpan gap, DateTime? mark = null)
     {
         var runs = new List<BackupRunGroup>();
         var current = new List<BackupItem>();
         var subjects = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in items.OrderBy(i => i.CreatedUtc).ThenBy(i => IdNumber(i.Id)).ThenBy(i => i.Id, StringComparer.Ordinal))
         {
-            if (current.Count > 0 && (item.CreatedUtc - current[^1].CreatedUtc > gap || subjects.Contains(SubjectKey(item))))
+            var border = mark is { } m && current.Count > 0 && current[^1].CreatedUtc <= m && item.CreatedUtc > m;
+            if (current.Count > 0 && (border || item.CreatedUtc - current[^1].CreatedUtc > gap || subjects.Contains(SubjectKey(item))))
             {
                 runs.Add(Group(current));
                 current = [];
@@ -144,8 +153,8 @@ public static class BackupTasks
         => new(items[0].Id, items[0].CreatedUtc, items[^1].CreatedUtc, items.OrderBy(i => i.Subject, StringComparer.OrdinalIgnoreCase).ToList());
 
     /// <summary>
-    /// The newest run that ended, when it is newer than the engine's mark of its last run (the engine marks a run when it ends; a run that started after
-    /// the mark is one the engine has not told of yet). Null when the mark is the newest word.
+    /// The newest run that ended, when it started after the engine's mark of the last run (MatDock marks a run when it ends, so a run after the mark is one it has
+    /// not told of yet; MatOS's own runner marks a run when it queues it, so its run is always after the mark and decides). Null when the mark is the newest word.
     /// </summary>
     private static BackupRunGroup? NewerThanMark(BackupPlan plan, IReadOnlyList<BackupRunGroup> runs)
         => runs.FirstOrDefault(r => !r.Running) is { } newest && (plan.LastRun is null || newest.StartedUtc > plan.LastRun.AtUtc) ? newest : null;
@@ -174,6 +183,34 @@ public static class BackupTasks
         }
 
         return plan.LastRun is not null || newest is not null ? TaskState.Succeeded : TaskState.NeverRun;
+    }
+
+    /// <summary>
+    /// What went wrong, from the same run that made the state Failed (<see cref="StateOf"/>): the errors of a run newer than the engine's mark, the engine's
+    /// word when its mark says the run failed, else the errors of the newest run where a part failed. Null when the state is not Failed.
+    /// </summary>
+    public static string? FailureOf(BackupPlan plan, IReadOnlyList<BackupRunGroup> runs)
+    {
+        if (StateOf(plan, runs) != TaskState.Failed)
+        {
+            return null;
+        }
+
+        if (NewerThanMark(plan, runs) is { } newer)
+        {
+            return ErrorsOf(newer);
+        }
+
+        var newest = runs.FirstOrDefault(r => !r.Running);
+        return plan.LastRun is { Ok: false } last ? last.Message ?? (newest is null ? null : ErrorsOf(newest)) : newest is null ? null : ErrorsOf(newest);
+    }
+
+    /// <summary>The failed parts of a run in words: "matdo: the target did not answer"; how many failed when they say no more.</summary>
+    public static string ErrorsOf(BackupRunGroup run)
+    {
+        var failed = run.Items.Where(i => i.Status == BackupStatus.Failed).ToList();
+        var errors = failed.Where(i => !string.IsNullOrWhiteSpace(i.Error)).Select(i => $"{i.Subject}: {i.Error}").ToList();
+        return errors.Count > 0 ? string.Join("; ", errors) : $"{failed.Count} of {run.Items.Count} failed.";
     }
 
     /// <summary>The state of the task <see cref="OtherId"/>: how its newest backup ended.</summary>
@@ -207,7 +244,9 @@ public static class BackupTasks
     /// <summary>
     /// How far a running plan is. The engine does not say: the backups of the newest run that are done count, out of what the plan backs up, and the one being
     /// made names what is copied now. The newest run is this one when a backup of it is being made, or when it started after the engine's mark of the last run
-    /// (the engine marks a run when it ends, so a run before the mark is done and the new one has made nothing yet). Null when the plan does not run.
+    /// (MatDock marks a run when it ends, so a run before the mark is done and the new one has made nothing yet; the provider gives the mark of the plan itself
+    /// while it runs, not of a copy on a node that ended early), or, with no mark, when its last backup started within <see cref="BetweenBackups"/>. Null when
+    /// the plan does not run.
     /// </summary>
     public static TaskProgress? ProgressOf(BackupPlan plan, IReadOnlyList<BackupRunGroup> runs, IReadOnlyCollection<InstalledRef> installed, DateTime nowUtc)
     {
@@ -221,7 +260,7 @@ public static class BackupTasks
         var current = newest is null ? null
             : newest.Running ? newest
             : plan.LastRun is { } last ? (newest.StartedUtc > last.AtUtc ? newest : null)
-            : nowUtc - newest.EndedUtc < GapFor(plan.When) ? newest : null;
+            : nowUtc - newest.EndedUtc < BetweenBackups ? newest : null;
         var done = current?.Items.Count(i => i.Status != BackupStatus.Running) ?? 0;
         var now = current?.Items.FirstOrDefault(i => i.Status == BackupStatus.Running)?.Subject;
         return new TaskProgress(Math.Min(done, total), total, now);
@@ -243,11 +282,12 @@ public static class BackupTasks
 
     /// <summary>
     /// The strip on top: the installed apps that a plan of their engine backs up by itself (on, not by hand only), the newest backup that worked, the tasks whose
-    /// last run failed and the apps and volumes whose newest backup of all failed outside a plan (a newer one by a task clears it; an app that is gone does not
-    /// count), the space the backups that worked take, how many there are, and on how many targets.
+    /// last run failed and the apps and volumes whose newest backup of all failed outside a plan (a newer one by a task clears it; an app or a volume that is gone
+    /// does not count: <paramref name="volumes"/> the volumes there are, null when they are not known), the space the backups that worked take, how many there
+    /// are, and on how many targets.
     /// </summary>
     public static BackupOverview Overview(IReadOnlyList<BackupPlan> plans, IReadOnlyList<BackupItem> all, IReadOnlyCollection<InstalledRef> installed,
-        Func<BackupPlan, TaskState> stateOf)
+        Func<BackupPlan, TaskState> stateOf, IReadOnlyCollection<string>? volumes = null)
     {
         var protectedApps = plans.Where(p => p.Enabled && p.When.Repeat != PlanRepeat.Manual)
             .SelectMany(p => AppsOf(p, installed))
@@ -259,7 +299,7 @@ public static class BackupTasks
             .GroupBy(SubjectKey)
             .Select(g => g.OrderByDescending(i => i.CreatedUtc).First())
             .Where(newest => newest.Status == BackupStatus.Failed && !plans.Any(p => Belongs(p, newest))
-                             && (newest.IsVolume || installed.Any(a => a.Slug == newest.AppSlug)))
+                             && (newest.IsVolume ? volumes is null || volumes.Contains(newest.Volume!) : installed.Any(a => a.Slug == newest.AppSlug)))
             .Select(newest => newest.Subject));
         var targets = succeeded.Select(i => i.TargetName ?? string.Empty).Distinct(StringComparer.Ordinal).Count();
         return new BackupOverview(protectedApps, installed.Count, succeeded.Select(i => (DateTime?)i.CreatedUtc).Max(), attention, succeeded.Sum(i => i.SizeBytes),

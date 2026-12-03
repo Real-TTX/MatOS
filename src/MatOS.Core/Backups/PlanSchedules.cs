@@ -142,6 +142,13 @@ public static class PlanSchedules
     }
 
     /// <summary>
+    /// The last run of a plan with its copies on the nodes: merged (<see cref="Merge"/>) while nothing runs; while a part of it runs, the plan's own mark, since a
+    /// copy that ended early would put the mark after the start of the run going on (the tasks read the mark as the border of the last run).
+    /// </summary>
+    public static PlanRun? MergeLastRun(PlanRun? own, IEnumerable<PlanRun?> copies, bool running)
+        => running ? own : Merge(copies.Append(own));
+
+    /// <summary>
     /// The body that keeps a schedule as MatDock listed it (for the mark, a pause, a node's copy): its old fields, and the fields of the plans that it has
     /// (a field MatDock did not send is not sent back, so an older MatDock gets the body it knows).
     /// </summary>

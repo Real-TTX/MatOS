@@ -122,6 +122,86 @@ public class BackupTaskTests
     }
 
     [Fact]
+    public void The_engine_s_mark_between_two_backups_is_a_border_of_runs()
+    {
+        // Two runs of other apps within the gap: MatDock's mark (the end of the first) lies between them.
+        var items = new[] { Item("1", "matdo", Night), Item("2", "matdrive", Night.AddHours(1)) };
+        Assert.Single(BackupTasks.Runs(items, BackupTasks.DefaultGap));
+        Assert.Equal(2, BackupTasks.Runs(items, BackupTasks.DefaultGap, Night.AddMinutes(10)).Count);
+
+        // A mark before the first or after the last backup splits nothing.
+        Assert.Single(BackupTasks.Runs(items, BackupTasks.DefaultGap, Night.AddDays(-1)));
+        Assert.Single(BackupTasks.Runs(items, BackupTasks.DefaultGap, Night.AddDays(1)));
+    }
+
+    [Fact]
+    public void MatOS_s_own_runner_marks_a_run_when_it_queues_it_so_the_run_after_the_mark_decides()
+    {
+        // The runner set LastRunAt when it queued the run (03:00); its jobs wrote the word of the app that ended last.
+        var plan = Plan("Own", new PlanWhat(true, [], []), new PlanRun(Night, true, null, "matdrive backed up."), engine: "local");
+        var items = new[]
+        {
+            Item("1", "matdo", Night.AddDays(-1), plan: "Own", engine: "local"),
+            Item("2", "matdo", Night.AddMinutes(1), BackupStatus.Failed, plan: "Own", engine: "local", size: 0, error: "disk full"),
+            Item("3", "matdrive", Night.AddMinutes(4), plan: "Own", engine: "local", size: 300),
+        };
+        var runs = BackupTasks.Runs(items, BackupTasks.DefaultGap, plan.LastRun!.AtUtc);
+
+        Assert.Equal(2, runs.Count);
+        Assert.Equal(TaskState.Failed, BackupTasks.StateOf(plan, runs));
+        Assert.Equal(Night.AddMinutes(1), BackupTasks.LastRunAt(plan, runs));
+        Assert.Equal(300, BackupTasks.LastRunBytes(plan, runs));
+        Assert.Equal("matdo: disk full", BackupTasks.FailureOf(plan, runs));
+    }
+
+    [Fact]
+    public void The_failure_is_told_from_the_same_run_as_the_state()
+    {
+        var partly = BackupTasks.Runs(
+        [
+            Item("1", "matdo", Night, BackupStatus.Failed, size: 0, error: "the target did not answer"),
+            Item("2", "matdrive", Night.AddMinutes(5)),
+        ], BackupTasks.DefaultGap);
+
+        // The engine's last word was good (the app that ended last): the failed part is told, not "matdrive backed up.".
+        Assert.Equal("matdo: the target did not answer", BackupTasks.FailureOf(Plan(last: new PlanRun(Night.AddMinutes(6), true, 10, "matdrive backed up.")), partly));
+
+        // The engine says the run failed and no backup tells more: its word.
+        Assert.Equal("The target was full", BackupTasks.FailureOf(Plan(last: new PlanRun(Night.AddDays(1), false, 0, "The target was full")), partly));
+
+        // A newer run failed without a word of its own: how many.
+        var silent = BackupTasks.Runs([Item("3", "matdo", Night.AddDays(2), BackupStatus.Failed, size: 0)], BackupTasks.DefaultGap);
+        Assert.Equal("1 of 1 failed.", BackupTasks.FailureOf(Plan(last: new PlanRun(Night, true, 10, "fine")), silent));
+
+        // Nothing failed: nothing to tell.
+        Assert.Null(BackupTasks.FailureOf(Plan(last: new PlanRun(Night, true, 10, "fine")), BackupTasks.Runs([Item("4", "matdo", Night)], BackupTasks.DefaultGap)));
+    }
+
+    [Fact]
+    public void While_a_part_of_a_plan_runs_its_own_mark_counts_not_a_copy_s_that_ended_early()
+    {
+        var own = new PlanRun(Night.AddDays(-1), true, 100, null);
+        var copy = new PlanRun(Night.AddMinutes(20), true, 10, null);
+        Assert.Equal(own, PlanSchedules.MergeLastRun(own, [copy], running: true));
+        Assert.Equal(new PlanRun(Night.AddMinutes(20), true, 110, null), PlanSchedules.MergeLastRun(own, [copy], running: false));
+
+        // So the run going on counts between two backups: its start is after the plan's own mark.
+        var plan = Plan(what: new PlanWhat(false, ["matdo", "matdrive"], []), running: true, last: PlanSchedules.MergeLastRun(own, [copy], running: true));
+        var going = BackupTasks.Runs([Item("1", "matdo", Night.AddMinutes(10))], BackupTasks.DefaultGap);
+        Assert.Equal(new TaskProgress(1, 2, null), BackupTasks.ProgressOf(plan, going, OnMatDock("matdo", "matdrive"), Night.AddMinutes(25)));
+        Assert.Equal(Night.AddDays(-1), BackupTasks.LastRunAt(plan with { Running = false }, BackupTasks.Runs([Item("0", "matdo", Night.AddDays(-1).AddMinutes(-5))], BackupTasks.DefaultGap)));
+    }
+
+    [Fact]
+    public void Without_a_mark_a_run_whose_last_backup_is_older_than_a_while_is_done()
+    {
+        var runs = BackupTasks.Runs([Item("1", "matdo", Night)], BackupTasks.DefaultGap);
+        var plan = Plan(running: true);
+        Assert.Equal(1, BackupTasks.ProgressOf(plan, runs, OnMatDock("matdo", "matdrive"), Night.Add(BackupTasks.BetweenBackups).AddMinutes(-1))!.Done);
+        Assert.Equal(0, BackupTasks.ProgressOf(plan, runs, OnMatDock("matdo", "matdrive"), Night.AddHours(2))!.Done);
+    }
+
+    [Fact]
     public void An_app_backed_up_twice_close_together_is_two_runs()
     {
         // Back up now an hour after the night: within the gap, but the app comes a second time.
@@ -309,6 +389,10 @@ public class BackupTaskTests
 
         Assert.Equal(["nextcloud", "shared"], BackupTasks.Overview([nightly], [failedByHand, gone, ofDeletedPlan], installed, _ => TaskState.Succeeded).Attention);
         Assert.Equal(["shared"], BackupTasks.Overview([nightly], [failedByHand, laterByTask, gone, ofDeletedPlan], installed, _ => TaskState.Succeeded).Attention);
+
+        // A volume that is gone does not count; while the volumes are not known, it does.
+        Assert.Empty(BackupTasks.Overview([nightly], [ofDeletedPlan], installed, _ => TaskState.Succeeded, volumes: ["other"]).Attention);
+        Assert.Equal(["shared"], BackupTasks.Overview([nightly], [ofDeletedPlan], installed, _ => TaskState.Succeeded, volumes: ["shared"]).Attention);
     }
 
     [Fact]

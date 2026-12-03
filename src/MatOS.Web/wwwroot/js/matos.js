@@ -74,7 +74,9 @@
   if (live.length) {
     var every = parseInt(live[0].getAttribute('data-live'), 10) || 5000;
     var busy = false;
-    setInterval(function () {
+    // data-live-end on every part: the page stops asking once its parts come back without data-live (what they waited for is over; the backups)
+    var ends = live.every(function (el) { return el.hasAttribute('data-live-end'); });
+    var timer = setInterval(function () {
       // not behind the back of somebody who is answering a question, has a menu open or holds a button of the list
       if (busy || document.hidden || $('dialog[open]') || live.some(function (el) { return el.contains(document.activeElement); })) { return; }
       busy = true;
@@ -88,6 +90,7 @@
             // (the toolkit fills what came new: a meter, a dependent field)
             if (next && next.innerHTML !== el.innerHTML) { el.innerHTML = next.innerHTML; if (window.MatUi && MatUi.refresh) { MatUi.refresh(el); } }
           });
+          if (ends && !live.some(function (el) { var next = fresh.getElementById(el.id); return next && next.hasAttribute('data-live'); })) { clearInterval(timer); }
         })
         .catch(function () { /* the next round asks again */ })
         .then(function () { busy = false; });

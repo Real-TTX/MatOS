@@ -41,6 +41,13 @@
     </ol>
 
     <partial name="_ValidationSummary" />
+    @if (Model.DraftLost)
+    {
+        <div class="mat-alert mat-alert--warning" data-bk-draft-lost>
+            <icon name="alert" />
+            <div class="mat-alert__body">What you chose before adding the target could not be kept: please look through the steps again.</div>
+        </div>
+    }
 
     @* ------------------------------------------------------------ 1 What *@
     <section class="mat-wizard__step" data-label="What" aria-labelledby="step-what">

@@ -128,9 +128,10 @@ public class PlanModel : PageModel
     public async Task<IActionResult> OnGetAsync(string? id, long? target, string? app, bool draft = false)
     {
         await LoadAsync();
-        if (draft && TempData[DraftKey] is string kept && JsonSerializer.Deserialize<InputModel>(kept) is { } restored)
+        var keptForm = draft && TempData[DraftKey] is string kept ? JsonSerializer.Deserialize<InputModel>(kept) : null;
+        if (keptForm is not null)
         {
-            Input = restored;
+            Input = keptForm;
             StartStep = 2;
         }
         else if (!string.IsNullOrEmpty(id))
@@ -157,7 +158,10 @@ public class PlanModel : PageModel
             await FitDefaultsAsync();
         }
 
-        if (IsEdit && draft)
+        // The kept form is gone (read already, or its cookie expired): the wizard says so and starts from the task or the defaults.
+        DraftLost = draft && keptForm is null;
+
+        if (IsEdit && keptForm is not null)
         {
             // a draft of an edited task keeps its id; it must still be one of MatOS's own
             if (await _backups.GetPlanAsync(Input.Id!, HttpContext.RequestAborted) is not { Ours: true })
@@ -199,6 +203,9 @@ public class PlanModel : PageModel
     /// <summary>The step the wizard opens on (0: the toolkit's choice: the first, the summary of an edited task, a step with an error).</summary>
     public int StartStep { get; private set; }
 
+    /// <summary>Back from "Add a target" without the form that was kept: what was chosen before has to be chosen again.</summary>
+    public bool DraftLost { get; private set; }
+
     public async Task<IActionResult> OnPostAsync()
     {
         await LoadAsync();
@@ -215,6 +222,19 @@ public class PlanModel : PageModel
         {
             input.Name = existing.Name;
             Input.Name = existing.Name;
+        }
+        else
+        {
+            // A new task has a name of its own: MatDock replaces a schedule of the same name, and the backups of a task of that name would become its own.
+            var taken = await Support.BackupPlans.TakenNamesAsync(_backups, HttpContext.RequestAborted);
+            if (string.IsNullOrWhiteSpace(Input.Name))
+            {
+                input.Name = Support.BackupPlans.Free(input.Name, taken);
+            }
+            else if (taken.Contains(input.Name))
+            {
+                ModelState.AddModelError("Input.Name", $"A task, or the backups of one, already has the name {input.Name}: please choose another.");
+            }
         }
 
         if (ModelState.IsValid && await _backups.CannotSaveAsync(input, Apps, HttpContext.RequestAborted) is { } problem)

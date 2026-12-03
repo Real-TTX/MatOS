@@ -134,7 +134,8 @@ public sealed class BackupBoard
         foreach (var plan in plans)
         {
             var mine = BackupTasks.Of(plan, items);
-            var runs = BackupTasks.Runs(mine, BackupTasks.GapFor(plan.When));
+            // the mark of the last run is a border between runs, but not while it runs: a copy on a node may have moved it
+            var runs = BackupTasks.Runs(mine, BackupTasks.GapFor(plan.When), plan.Running ? null : plan.LastRun?.AtUtc);
             var state = BackupTasks.StateOf(plan, runs);
             states[plan.Id] = state;
             tasks.Add(new BackupTaskView
@@ -153,7 +154,7 @@ public sealed class BackupBoard
                 When = plan.When.Describe(),
                 Keep = plan.Keep.Describe(),
                 Next = NextOf(plan),
-                Message = state == TaskState.Failed ? plan.LastRun?.Message ?? runs.FirstOrDefault()?.Items.FirstOrDefault(i => i.Error is not null)?.Error : null,
+                Message = BackupTasks.FailureOf(plan, runs),
             });
         }
 
@@ -185,10 +186,33 @@ public sealed class BackupBoard
             Apps = apps,
             Targets = targets,
             Tasks = tasks,
-            Overview = BackupTasks.Overview(plans, items, installed, p => states.GetValueOrDefault(p.Id)),
+            Overview = BackupTasks.Overview(plans, items, installed, p => states.GetValueOrDefault(p.Id), await VolumesAsync(services, items, ct)),
             MatDockSilent = matdockApps && !matdockUp,
             EngineOld = engineOld,
         };
+    }
+
+    /// <summary>
+    /// The volumes there are, for the strip (a failed backup of a volume that is gone needs no attention); asked only when such a backup is there to judge, and
+    /// null when the engine cannot say (the strip then counts it).
+    /// </summary>
+    private static async Task<IReadOnlyCollection<string>?> VolumesAsync(IServiceProvider services, IReadOnlyList<BackupItem> items, CancellationToken ct)
+    {
+        if (!items.Any(i => i.IsVolume && i.Status == BackupStatus.Failed))
+        {
+            return null;
+        }
+
+        var volumes = services.GetRequiredService<MatOS.Core.Volumes.VolumeService>();
+        try
+        {
+            return await volumes.IsAvailableAsync(ct) ? (await volumes.ListAsync(sizes: false, ct, all: true)).Select(v => v.Name).ToHashSet(StringComparer.Ordinal) : null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            services.GetRequiredService<ILogger<BackupBoard>>().LogDebug(ex, "The volumes could not be listed for the backups");
+            return null;
+        }
     }
 
     /// <summary>The next run in the zone of the plan (the one its times are of), else in the time of this computer; or why there is none.</summary>

@@ -2009,10 +2009,14 @@ async function removeBackupsOf(page, name) {
   for (let i = 0; i < 30; i++) {
     await page.goto(BASE + '/Backups/History?plan=' + encodeURIComponent(name), { waitUntil: 'networkidle' });
     const button = page.locator('[data-history] tbody tr form[action*="handler=Delete"] button').first();
-    if (await button.count() === 0) { return; }
+    if (await button.count() === 0) { break; }
     await button.click();
     await Promise.all([page.waitForNavigation(), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
   }
+  // what is left (more than 30, or backups that cannot be deleted now) is said, so a count that fails later is understood
+  await page.goto(BASE + '/Backups/History?plan=' + encodeURIComponent(name), { waitUntil: 'networkidle' });
+  const left = await page.locator('[data-history] tbody tr').count();
+  if (left > 0) { console.log(`        (${left} backup(s) of the task ${name} are left: ${(await page.locator('[data-history] tbody tr').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').slice(0, 80)).join(' | ')})`); }
 }
 
 // The backup tasks for real (docs/ARCHITECTURE.md "Backup tasks"): MATOS_E2E_BACKUP_APP (the slug of an installed app; it is copied live, never stopped) and a
@@ -2214,18 +2218,24 @@ async function backupTasks(signedIn, modes) {
   // A throwaway task by hand, so the page of a task and its tabs are looked at on every stack (removed again at the end).
   const look = 'E2E look';
   const setup = await signedIn(modes[0][1]);
-  await check('backups: a throwaway task by hand, so a task page is always there to look at', async () => {
+  await check('backups: the empty state when there is no task, then a throwaway task (every day, paused) so a task page is always there to look at', async () => {
     const p = setup.page;
     await removeTask(p, look);
+    await p.goto(BASE + '/Backups', { waitUntil: 'networkidle' });
+    if (await p.locator('.mv-bk-task').count() === 0) {
+      expectTrue(await p.locator('[data-bk-empty]').isVisible(), 'no task: the empty state offers one');
+      expectEqual(await p.locator('[data-bk-empty] a[href="/Backups/Plan"]').count() >= 1, true, 'it offers to create one');
+    } else {
+      console.log('        (the stack has tasks: the empty state is not looked at)');
+    }
     await p.goto(BASE + '/Backups/Plan');
-    for (let i = 0; i < 2; i++) { await p.click('[data-wizard-next]'); }
-    await p.check('input[name="Input.Repeat"][value="Manual"]');
-    await p.click('[data-wizard-next]');
+    for (let i = 0; i < 3; i++) { await p.click('[data-wizard-next]'); }
     await p.check('input[name="Input.KeepMode"][value="last"]');
     await p.click('[data-wizard-next]');
     await p.fill('#Input_Name', look);
+    await p.uncheck('#Input_Enabled');
     await Promise.all([p.waitForURL(u => u.pathname === '/Backups'), p.click('[data-wizard-submit]')]);
-    expectEqual(await p.locator(`[data-plans] [data-plan="${look}"]`).count(), 1, 'the task is there');
+    expectEqual(await p.locator(`[data-plans] [data-plan="${look}"]`).count(), 1, 'the task is there: ' + (await p.locator('.mat-toast, .mat-alert').allInnerTexts()).join(' | '));
   });
   for (const [mode, options] of modes) {
     const { ctx, page } = await signedIn(options);

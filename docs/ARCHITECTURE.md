@@ -563,7 +563,9 @@ nothing of it but what MatDock lists.
   of that (`PlanSchedules.FromSchedule`); MatOS's own `BackupSchedule` rows are plans of its own runner (`LocalBackupProvider.ToPlan`); targets are the same.
   Saving such a plan in the form writes it in the new fields.
 - **One click**: *Getting started* (and an empty list of plans) offers *Back up all apps every night* to the default target (else the first) once a target exists:
-  all apps, 03:00 of the browser's zone, daily for 7 days and weekly for 4 weeks (`GettingStarted.NightlyPlan`; the last 7 with an older MatDock).
+  all apps, 03:00 of the browser's zone, daily for 7 days and weekly for 4 weeks (`GettingStarted.NightlyPlan`; the last 7 with an older MatDock). The apps MatOS
+  runs itself (MatDock among them) are not in a plan of MatDock: each that no task holds gets a task of MatOS's own runner, every night on this machine, the
+  last 7 (`BackupPlans.MakeNightlyAsync`), so *all apps* is true.
 - MCP: `list_backup_plans` and `run_backup_plan` (a job).
 
 ### Backup tasks
@@ -574,17 +576,21 @@ above, nothing new is stored. `Core/Backups/BackupTasks.cs` (pure, `BackupTaskTe
 - **A task** is a plan with the backups it made (`Belongs`: a backup names its plan and comes from the plan's engine; MatDock names it, `scheduleName`, and
   MatOS's own runner writes it into the note, `Plan '<name>'` or `Schedule '<name>'` of an older MatOS, read by `LocalBackupProvider.PlanOfNote`). The backups
   no plan made (by hand, before an update, of a deleted plan) are one more task, *Backups by hand* (`BackupTasks.OtherId` = `other`); a new plan takes on none.
-  **A task keeps its name**: the name is what ties its backups to it (MatDock knows a schedule only by its name and has no rename), so the wizard asks for it
-  once and shows it read-only when the task is edited.
+  **A task keeps its name**: the name is what ties its backups to it (MatDock knows a schedule only by its name and has no rename, and replaces a schedule
+  of the same name), so the wizard asks for it once, refuses a name a task or the backups of one already have (a name made from what and when gets a number),
+  and shows it read-only when the task is edited.
 - **A run** (`Runs`): MatDock keeps one backup per app and per volume, not the run, so backups that follow each other are one run until an app or a volume comes
-  a second time (*Back up now* soon after the night is a run of its own) or six hours pass without one (`GapFor`, the same for every rhythm: a backup starts
-  when the one before ends, and one large app can take hours). Its key is the id of its first backup (the lowest number of the same moment).
+  a second time (*Back up now* soon after the night is a run of its own), the plan's mark of the last run lies between two backups (MatDock marks a run when it
+  ends, MatOS's own runner when it queues it: either way a border; not while the plan runs), or three hours pass without one (`GapFor`, the same for every
+  rhythm: a backup starts when the one before ends). Its key is the id of its first backup (the lowest number of the same moment).
 - **The state** in one word (`StateOf`): *Running* (MatDock says so, or a backup of it is being made); else how the newest run ended when it started after
-  MatDock's mark of the last run; else the mark (`lastRunOk`), but a run where one app failed is *Failed* even when the last word was good (MatOS's own runner
-  keeps the word of the app that ended last); else *Never run*. *Paused* is a pill of its own. The last run and its size come from the same run.
+  the plan's mark of the last run (always so for MatOS's own runner, which marks a run when it queues it); else the mark (`lastRunOk`), but a run where one
+  app failed is *Failed* even when the last word was good; else *Never run*. *Paused* is a pill of its own. The last run, its size and what failed
+  (`FailureOf`: the errors of that run, else the engine's word) come from the same run.
 - **Progress** (`ProgressOf`): MatDock reports no percent, so a running task counts the finished backups of its newest run out of what it backs up (the
-  installed apps of its engine) and names the one being made. The newest run is this one while a backup of it is being made, or when it started after
-  MatDock's mark (MatDock sets `lastRunAt` when a run ends; a copy on a node that ended early moves the mark, so between two backups the count may show 0).
+  installed apps of its engine) and names the one being made. The newest run is this one while a backup of it is being made, when it started after the plan's
+  mark, or, with no mark, when its last backup started less than 45 minutes ago (`BetweenBackups`). While a part of a plan runs, the plan's own mark counts,
+  not a copy on a node that ended early (`PlanSchedules.MergeLastRun`).
 - **What a plan protects** (`AppsOf`): a plan only backs up the apps of its own engine (MatDock its stacks; MatOS's own runner the apps MatOS runs itself,
   MatDock among them), so a plan of all apps holds the installed apps of its engine.
 - **The strip on top** (`Overview`): the installed apps a task backs up by itself (on, not by hand only) of all apps, the last backup that worked, what needs
@@ -596,11 +602,11 @@ The pages (`Support/BackupBoard` loads it once per request, the engines one at a
 
 - **`/Backups`**: the strip (`mat-stats`), *Create a task*, *Restore*, *Back up an app now*, then **a card per task** with its state (a tile of a shape and a
   tone, a pill), the last run, the next run, the schedule in words, the target and the size, *Back up now*, *Restore*, *Details*; while one runs the strip and
-  the cards are fetched again (`data-live`: a menu, a question and the focus stay). Cards rather than the list of the CRUD rule: a task is a thing with a state, two times, a rhythm, a place and a size, and buttons of its own, and a
+  the cards are fetched again (`data-live`: a menu, a question and the focus stay; with `data-live-end` the page stops asking once the run is over). Cards rather than the list of the CRUD rule: a task is a thing with a state, two times, a rhythm, a place and a size, and buttons of its own, and a
   person has a handful of them (Hyper Backup's task list). The list of the CRUD rule is **`/Backups/History`**: every backup with the toolbar (search, app or
   volume, task, status, sort), *Restore*, *Download*, *Delete* and the pager. Tabs: Tasks, All backups, Targets.
 - **`/Backups/Task?id=`** (a plan's id, or `other`): the head (state, what, when, where, how long; *Back up now*, *Restore*, *Edit*, a menu with *Pause* /
-  *Resume*, *About the integrity check* and *Delete the task*; while it runs its state, progress and tab are fetched again), then the tabs **Overview** (the last and the next run, the versions, the space; a chart of the newest 24
+  *Resume*, *About the integrity check* and *Delete the task*; while it runs its head, actions, progress, tabs and tab are fetched again, until it is over), then the tabs **Overview** (the last and the next run, the versions, the space; a chart of the newest 24
   runs, the height the size each wrote, the tone how it went; the recent runs), **Versions** (the version browser: an app or a volume on the left, its versions
   on the right with *Restore*, *Download*, *Delete*), **Settings** (what, where, when, how long, and the integrity check) and **Log** (every run as a timeline,
   and the jobs of *Back up now* with their live logs, found by their title: a job keeps no plan id, so an earlier task of the same name shows its jobs too).

@@ -17,11 +17,11 @@
 @* One task of the backups (docs/ARCHITECTURE.md "Backup tasks"): its head on every tab, then Overview, Versions, Settings and Log. *@
 <div class="mat-stack mv-bk">
     <header class="mat-card mv-bk-hero" aria-labelledby="task-name">
-        <span class="mv-bk-live" id="bk-tile" data-live="@live"><span class="mv-bk-tile mv-bk-tile--lg" data-tone="@task.Tone"><icon name="@(task.IsOther ? "save" : task.Icon)" /></span></span>
-        <div class="mv-bk-hero__text">
+        <span class="mv-bk-live" id="bk-tile" data-live="@live" data-live-end><span class="mv-bk-tile mv-bk-tile--lg" data-tone="@task.Tone"><icon name="@(task.IsOther ? "save" : task.Icon)" /></span></span>
+        <div class="mv-bk-hero__text" id="bk-head" data-live="@live" data-live-end>
             <div class="mv-bk-hero__title">
                 <h1 id="task-name">@task.Name</h1>
-                <span class="mv-bk-hero__pills" id="bk-state" data-live="@live">
+                <span class="mv-bk-hero__pills">
                     <span class="mat-pill @task.Pill" data-task-state><span class="mat-sr-only">State: </span>@task.Word</span>
                     @if (task.Paused)
                     {
@@ -39,14 +39,12 @@
                 }
             </ul>
         </div>
-        <div class="mat-actions mv-bk-hero__actions">
+        <div class="mat-actions mv-bk-hero__actions" id="bk-actions" data-live="@live" data-live-end>
             @if (plan is not null)
             {
-                <span class="mv-bk-live" id="bk-run" data-live="@live">
-                    <form method="post" asp-page-handler="Run" asp-route-id="@plan.Id">
-                        <button type="submit" class="mat-btn mat-btn--primary" disabled="@running" data-task-run><icon name="play" /><span>Back up now</span></button>
-                    </form>
-                </span>
+                <form method="post" asp-page-handler="Run" asp-route-id="@plan.Id">
+                    <button type="submit" class="mat-btn mat-btn--primary" disabled="@running" data-task-run><icon name="play" /><span>Back up now</span></button>
+                </form>
             }
             else
             {
@@ -81,7 +79,7 @@
         </div>
     }
 
-    <div class="mv-bk-live" id="bk-progress" data-live="@live">
+    <div class="mv-bk-live" id="bk-progress" data-live="@live" data-live-end>
     @if (task.Progress is { } progress)
     {
         <div class="mat-card mv-bk-running" data-bk-progress>
@@ -107,9 +105,9 @@
     }
     </div>
 
-    <tab-bar model="Model.Tabs" label="@task.Name" />
+    <div class="mv-bk-live" id="bk-tabs" data-live="@live" data-live-end><tab-bar model="Model.Tabs" label="@task.Name" /></div>
 
-    <div class="mat-stack" id="bk-tab" data-live="@live">
+    <div class="mat-stack" id="bk-tab" data-live="@live" data-live-end>
 
     @switch (Model.Tab)
     {
@@ -132,7 +130,7 @@
                             {
                                 var current = subject.Key == Model.Subject?.Key;
                                 <li class="mat-item">
-                                    <a class="mat-item__main" href="@(Model.Here("versions", subject.Key) + "#versions-title")" aria-current="@(current ? "true" : null)" data-bk-subject="@subject.Key">
+                                    <a class="mat-item__main" href="@Model.Here("versions", subject.Key)" aria-current="@(current ? "true" : null)" data-bk-subject="@subject.Key">
                                         <span class="mat-item__lead">
                                             @if (subject.IsVolume)
                                             {

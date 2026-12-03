@@ -24,6 +24,16 @@
     new MutationObserver(function () { sizeBars(document); }).observe(document.body, { childList: true, subtree: true });
   }
 
+  // ------------------------------------------------------------------ the version browser
+  // An app or a volume chosen (?of=, also back from a delete): where the browser is one column (a phone, a narrow window) its versions are under the list, so
+  // the page opens at them; side by side the page stays at the top.
+
+  var browser = $('[data-bk-browser]');
+  var versions = document.getElementById('versions-title');
+  if (browser && versions && /[?&]of=/.test(location.search) && getComputedStyle(browser).gridTemplateColumns.trim().split(/\s+/).length === 1) {
+    versions.scrollIntoView({ block: 'start' });
+  }
+
   // ------------------------------------------------------------------ the summary of the wizard
 
   var form = $('form[data-plan-form]');
