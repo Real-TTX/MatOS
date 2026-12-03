@@ -1241,7 +1241,7 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   - **A phone has no status bar** (the owner, 2026-11-30: "as a PWA I have two clocks on top of each other; take the bar with the clock away on mobile, my iPhone
     has one already; a MatOS app that cannot be removed, where I find everything of that bar"). At the width of a phone (700 px, the same rule as the rest of the
     home screen, also in a standalone app) `.os-status` is not drawn and `--os-status-h` is the inset alone: nothing hides under the notch, a window starts right
-    below it, and the strip above a window has its colour. Instead **the app MatOS** (the planet, `Launcher.MatOSKey`, `s:matos`) is first in the dock as it comes.
+    below it, and the strip above a window has the colour of its bar. Instead **the app MatOS** (the planet, `Launcher.MatOSKey`, `s:matos`) is first in the dock as it comes.
     It cannot leave the home screen (`data-os-fixed`, `fixed()` in `js/os.js`): no minus while editing, no *Remove* in its menus, dragged out of the dock it glides
     back, it never goes into a folder, and the server puts it first into a dock that lacks it unless it is on a page (`HomeLayout.Keeping`, `Launcher.KeepMatOS`;
     taken off the screen by an older version, it waits with what was never placed). It may be moved and put on a page; the drawer lists it. A larger screen does
@@ -1250,18 +1250,24 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     Dark, saved like the button), then the entries of the menu of MatOS, its settings and the account, copied from those menus each time it opens (one place
     where they are written; *About*, *Show the desktop*, *Edit the home screen*, *Sign out* work as there). An entry that opens something closes it; Escape, its
     button, a click beside it and Back close it, the focus stays in it. The menus of the window in front stay behind the menu button of its bar, as before.
+  - **The strip under the device's bar** (iOS draws its clock over an installed app: the owner, 2026-12-03, "no background, sometimes blurred at the top"):
+    `.os::after` is a solid strip of the height of the inset, always `--os-chrome`, above everything of the home screen (the folder, the drawer, the panels and the
+    gallery blur the screen under them, never that strip). Without an inset it has no height. The e2e reads its pixels with a simulated inset.
   - **Fitted again** (`refit()` in `js/os.js`): an installed app does not always know its insets and its height when it paints first (started from the home screen
     of a phone, brought back), and a browser may keep what it measured then until the style of the page changes (that was why opening and closing a window put it
     right). On `pageshow`, a turn, coming back into view, a new size of the visual viewport, a change of `display-mode` and once the fonts are there, the class
     `os-refit` asks for the styles anew, the windows take their places again and the bar of the browser its colour.
   - **The bar of the browser is the colour of the status bar** (the owner's PWA rule: the status bar and the background of the app read as one): `--os-chrome` in
-    `os.css` (light, dark; on a phone the colour of the window that fills the screen), written first by `_Head` (`Ui.Chrome`: one `<meta name="theme-color">` per
+    `os.css` (light, dark; while a window fills the screen, on a phone always, on a larger screen a window of the whole screen, the colour of the window's bar
+    (`--os-bar-solid`), and the status bar is then solid in it: no glass over the wallpaper, the bars read as one; the owner, 2026-12-03: "looks silly with a
+    maximised window"), written first by `_Head` (`Ui.Chrome`: one `<meta name="theme-color">` per
     scheme while the theme is System) and kept current by `paintChrome()` (the theme, the scheme of the device, a window in front); the manifest's `theme_color` is
     the light one, so no accent flashes at the start. A unit test holds `Ui.Chrome`, `os.css` and the manifest together. The home screen has the look `airy` like
     every layout, and under a look `matui.js` writes the colour of the header bar into every theme-color meta; `_Launcher` therefore carries `data-theme-color="own"`
     (MatUi 0.14.0, MatDesign COLOR-12), so the metas stay `paintChrome()`'s (`WebUiTests` holds both attributes). The pages outside the home screen write the accent
     for the first paint, and `matui.js` replaces it with the colour of their header bar (the look).
-  - **The theme changes in place, everywhere in this browser**: the theme button (and a theme chosen in a window or in another tab: `js/matos.js` takes the
+  - **The theme changes in place, everywhere in this browser**: the theme in the menu of the person (System, Light, Dark under the head of the avatar's menu, the owner's
+    choice of 2026-12-03: not a button of the status bar; on a phone the panel MatOS has the same control) (and a theme chosen in a window or in another tab: `js/matos.js` takes the
     `storage` event of `mat-theme` and applies it with `MatUi.theme`) changes `data-theme`; the colours of the shell, the dark wallpaper of Orbit and the widgets
     follow through CSS, the windows of MatOS through `syncTheme()`, the bar of the browser through `paintChrome()`; with the theme System, a device turning dark
     changes all of it through `prefers-color-scheme`. The windows of installed apps (another address) keep their own theme: the platform has no message for it yet.
@@ -1328,6 +1334,8 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     to another page or a new one, off the screen, edit the home screen), the dock, the bar of a window and its icon in the dock (back, reload, a tab, fill the screen, a half, put away, close, close all) and the empty screen
     (edit, add a page, add a widget, All apps, show again what is off it, the wallpaper, the store and the settings for an administrator, reload, reset).
   - **Dragging**: the mouse drags a thing at once (a copy follows the pointer, the others glide out of the way); a finger drags while editing, else it swipes the pages.
+    Like a phone, a long press opens the menu and a finger that then moves on without lifting closes it, begins editing and drags the thing (`held` in `js/os.js`; the
+    page does not scroll under it). Nothing of the home screen is text to select (no selection, no callout of the browser, no grey flash under a finger): only fields are (`.os` in `os.css`).
     Waiting at the edge of the screen or over a dot turns the page and takes the thing along; past the last page a new one begins.
   - **The home screen never scrolls**: it is exactly the window (status bar, pages, dock). A page shows what fits on the screen; the first thing that reaches below it and all
     after it continue on a page of their own right after it (`data-continues`, `flow()` in `js/os.js`; the grid places things in order, so an earlier thing never moves for a

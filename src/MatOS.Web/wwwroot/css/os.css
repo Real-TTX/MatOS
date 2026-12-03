@@ -90,6 +90,10 @@
 .os.os-refit { --os-refit: 1; }
 .os :focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
 .os button { font: inherit; }
+/* An app, not a page: nothing of the home screen is selected by a long press or a double tap, no callout of the browser, no grey flash under a finger;
+   only what is typed into stays a text (the search, the name of a folder, a field of a panel). The pages in the windows are their own documents. */
+.os { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.os :is(input, textarea, select, [contenteditable="true"], [contenteditable=""]) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 /* a button takes the colour around it, but an app that is a button (a folder, MatOS) keeps the colour of the labels (:where keeps .os-app and its places in charge) */
 .os button:where(:not(.os-app)) { color: inherit; }
 
@@ -143,6 +147,13 @@
   border-bottom: 1px solid var(--os-line);
   font-size: 13px; font-weight: 600;
 }
+/* The strip under the device's own bar (an installed app is drawn edge to edge: iOS puts its clock over the page): always solid in the colour of the
+   title bar (--os-chrome, also the window's on a phone), above everything of the home screen, never the wallpaper, the glass of the status bar or the
+   blur of a folder, the drawer, a panel or the gallery. Without an inset (a browser, a desktop) it has no height. */
+.os::after {
+  content: ""; position: fixed; top: 0; left: 0; right: 0; z-index: 95; height: var(--os-safe-top);
+  background: var(--os-chrome); pointer-events: none;
+}
 /* the logo and the name open the menu of MatOS, like the apple on a Mac; a small dot on the logo while an update waits */
 .os-status__brand {
   position: relative; display: flex; align-items: center; gap: 8px; height: 26px; margin-left: -6px; padding: 0 8px;
@@ -174,10 +185,6 @@
 .os-status__clock span + span { margin-left: 8px; }
 .os-avatar { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--os-accent); color: #fff; font-size: 11px; font-weight: 700; }
 /* the theme button: the icon of the state it is in (the toolkit's script sets data-theme-state) */
-.os-theme [data-theme-icon] { display: none; }
-.os-theme[data-theme-state="system"] [data-theme-icon="system"],
-.os-theme[data-theme-state="light"] [data-theme-icon="light"],
-.os-theme[data-theme-state="dark"] [data-theme-icon="dark"] { display: inline-block; }
 
 /* ---- The home screen ----
    The grid has an even number of columns (8 on a large screen, 6 in between, 4 on a phone), so the widgets (two columns, two by two, four by two) line
@@ -502,6 +509,10 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-menu__head .os-avatar { width: 34px; height: 34px; font-size: 13px; flex: none; }
 .os-menu__head .mv-appicon, .os-menu__head .os-ico { width: 34px; height: 34px; border-radius: 22.5%; flex: none; }
 .os-menu__head .os-ico .mat-icon { font-size: 18px; }
+/* the theme in the menu of the person: System, Light, Dark as one control under the head (the same as the panel MatOS) */
+.os-menu--user { width: 280px; }
+.os-menu__theme { margin: 2px 4px 6px; }
+.os-menu__theme button { height: 32px; font-size: 12.5px; color: var(--os-fg); }
 .os-menu__item {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 10px;
   border: 0; border-radius: 9px; background: none; color: inherit; font: 500 14px var(--os-font); text-align: left; text-decoration: none; cursor: pointer;
@@ -541,11 +552,11 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
    device only (--os-status-h is the inset: a notch, the clock of a phone drawn over the page). ---- */
 @media (max-width: 700px) {
   .os { --os-status-h: var(--os-safe-top); }
-  /* a window fills the screen: the bar of the browser takes its colour (stronger than the dark theme's --os-chrome) */
-  :root body.os.os-has-window { --os-chrome: var(--os-window-bg); }
+  /* a window fills the screen: the strip of the device's bar and the bar of the browser take the colour of its bar, so they read as one bar with it
+     (stronger than the dark theme's --os-chrome) */
+  :root body.os.os-has-window { --os-chrome: var(--os-bar-solid); }
   .os-status { display: none; }
-  /* the strip of the device's own bar above a window that fills the screen: the colour of the window */
-  .os-has-window .os-windows::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: var(--os-safe-top); background: var(--os-window-bg); }
+  /* (the strip of the device's own bar is .os::after: with a window it takes the window's colour through --os-chrome) */
   .os-menu--brand { left: 8px; right: 8px; max-width: none; }
   .os-home { padding: calc(14px + var(--os-safe-top)) 18px 0; gap: 18px; }
   .os-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 98px; gap: 14px 10px; --os-cols: 4; }
@@ -1011,6 +1022,10 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
    The glass of the dock is its ::before, so that it can grow to the edges while the icons stay in place; the change is a transition both ways. */
 .os { --os-dock-h: 78px; --os-taskbar-h: 54px; }
 @media (min-width: 701px) {
+  /* while a window fills the screen the status bar is solid in the colour of the window's bar (no glass over the wallpaper): the strip of the device's
+     bar, the bar of the browser (--os-chrome), the status bar and the window's bar read as one, like the menu bar of a Mac over an app in full screen */
+  :root body.os.os-taskbar { --os-chrome: var(--os-bar-solid); }
+  .os-taskbar .os-status { background: var(--os-chrome); -webkit-backdrop-filter: none; backdrop-filter: none; transition: background-color .25s; }
   .os-bottom { transition: padding-bottom .34s var(--os-ease); }
   .os-dock, .os-has-window .os-dock, .os-dock.is-target {
     height: var(--os-dock-h); background: none; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
@@ -1161,12 +1176,12 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-center__tile:hover { background: var(--os-hover); text-decoration: none; }
 .os-center__tile > .mat-icon { font-size: 18px; color: var(--os-accent); }
 .os-center__tile > span:not(.os-bell__count) { flex: 1 1 auto; min-width: 0; }
-.os-center__theme { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--os-tile); }
-.os-center__theme button {
+.os-center__theme, .os-menu__theme { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--os-tile); }
+.os-center__theme button, .os-menu__theme button {
   display: flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border: 0; border-radius: 10px; background: none; cursor: pointer; font-weight: 600; font-size: 13px;
 }
-.os-center__theme button[aria-pressed="true"] { background: var(--os-tint); color: var(--os-accent); }
-.os-center__theme .mat-icon { font-size: 15px; }
+.os-center__theme button[aria-pressed="true"], .os-menu__theme button[aria-pressed="true"] { background: var(--os-tint); color: var(--os-accent); }
+.os-center__theme .mat-icon, .os-menu__theme .mat-icon { font-size: 15px; }
 .os-center__list { display: flex; flex-direction: column; gap: 1px; }
 .os-center__list .os-menu__item { min-height: 44px; font-size: 15px; }
 .os-center__list form { margin: 0; }
