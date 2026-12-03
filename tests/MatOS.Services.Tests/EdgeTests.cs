@@ -129,14 +129,15 @@ public class EdgeTests
     [Fact]
     public async Task The_fallback_gets_the_visitors_address_by_proxy_protocol()
     {
+        const string request = "GET / HTTP/1.1\r\nHost: example.org\r\n\r\n";
         var first = new TaskCompletionSource<byte[]>();
-        await using var silent = LocalServer.Silent(first);
+        // the header and the request may come in two reads: wait for the whole request
+        await using var silent = LocalServer.Silent(first, bytes => Encoding.ASCII.GetString(bytes).EndsWith(request, StringComparison.Ordinal));
         await using var service = await RunningService.StartAsync(
             $"--Services:Edge:FallbackHttp=127.0.0.1:{silent.EndPoint.Port}", "--Services:Edge:FallbackProxyProtocol=true");
 
         using var client = new TcpClient();
         await client.ConnectAsync(service.Http);
-        const string request = "GET / HTTP/1.1\r\nHost: example.org\r\n\r\n";
         await client.GetStream().WriteAsync(Encoding.ASCII.GetBytes(request));
         var bytes = await first.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(PeekResult.Found, ProxyProtocol.TryRead(bytes, out var length, out var source));
