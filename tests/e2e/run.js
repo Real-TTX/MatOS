@@ -201,6 +201,7 @@ const pages = [
     } else if (process.env.MATOS_E2E_ONLY === 'home') {
       console.log('The menu of MatOS, the dock and the folders');
       await homeMenuDockFolders(page, signedIn);
+      await homeFolderColour(page);
       console.log('The menus of the window in front');
       await homeAppMenus(page, signedIn);
       console.log('Installed as an app: the status bar and the theme');
@@ -528,6 +529,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.click('.os-window.is-active .os-lights [data-win-close]');
     await noWindows();
   });
+  await homeFolderColour(page);
   await check('the search above the dock: / focuses it, and what is typed opens All apps searching for it', async () => {
     await page.goto(BASE + '/');
     await page.keyboard.press('/');
@@ -3929,6 +3931,28 @@ async function hostRestart(signedIn) {
 
 // The menu of MatOS behind the logo, the dock the person keeps, the folders of the person (docs/ARCHITECTURE.md "The home screen"). It puts the home screen
 // back as it comes at the end (DELETE /api/home).
+// A folder is a button: the colour of its name must come from the labels of the home screen, never from the button rules (light, dark, a dark wallpaper).
+async function homeFolderColour(page) {
+  await check('a folder is named in the colour of the apps, light, dark and on a dark wallpaper (a folder is a button, the toolkit must not give it its own)', async () => {
+    await page.goto(BASE + '/');
+    const before = await page.evaluate(() => [document.documentElement.getAttribute('data-theme'), document.body.classList.contains('os-desktop--dark-wall')]);
+    try {
+      for (const [theme, darkWall] of [['light', false], ['light', true], ['dark', false]]) {
+        const [app, folder] = await page.evaluate(([t, d]) => {
+          document.documentElement.setAttribute('data-theme', t);
+          document.body.classList.toggle('os-desktop--dark-wall', d);
+          const colour = sel => { const e = document.querySelector(sel); return e ? getComputedStyle(e).color : null; };
+          return [colour('.os-grid > a.os-app'), colour('.os-grid > .os-folderbtn')];
+        }, [theme, darkWall]);
+        expectTrue(app && folder, `an app and a folder on the home screen (${theme}${darkWall ? ', dark wallpaper' : ''})`);
+        expectEqual(folder, app, `the folder's name as the apps' (${theme}${darkWall ? ', dark wallpaper' : ''})`);
+      }
+    } finally {
+      await page.evaluate(([t, d]) => { if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); document.body.classList.toggle('os-desktop--dark-wall', d); }, before);
+    }
+  });
+}
+
 async function homeMenuDockFolders(page, signedIn) {
   const token = () => page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
   const reset = async () => expectEqual((await page.request.delete(BASE + '/api/home', { headers: { RequestVerificationToken: await token() } })).status(), 204, 'the home screen as it comes');
