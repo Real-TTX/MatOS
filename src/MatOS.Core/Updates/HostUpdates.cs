@@ -177,13 +177,18 @@ public sealed class HostUpdateService
     private readonly MatDockClient _matdock;
     private readonly SystemConfigService _config;
     private readonly ILogger<HostUpdateService> _logger;
+    private readonly HostRestartSimulation? _simulation;
 
-    public HostUpdateService(MatDockClient matdock, SystemConfigService config, ILogger<HostUpdateService> logger)
+    public HostUpdateService(MatDockClient matdock, SystemConfigService config, ILogger<HostUpdateService> logger, HostRestartSimulation? simulation = null)
     {
         _matdock = matdock;
         _config = config;
         _logger = logger;
+        _simulation = simulation;
     }
+
+    /// <summary>A restart only pretends here (Development, <see cref="HostRestartSimulation"/>).</summary>
+    public bool Simulated => _simulation?.Enabled == true;
 
     /// <summary>Asks MatDock what its last check found (and how an upgrade MatOS started went) and keeps it; never throws.</summary>
     public async Task<HostUpdateState> ReadAsync(CancellationToken ct = default)
@@ -211,6 +216,8 @@ public sealed class HostUpdateService
             {
                 state.Unreachable(true, null, now);
             }
+
+            _simulation?.Apply(state, now);
         }
         catch (InvalidOperationException ex)
         {
@@ -343,25 +350,46 @@ public sealed class HostUpdateService
         return null;
     }
 
-    /// <summary>Restarts this computer (MatDock waits a few seconds first). Refused while updates are installed.</summary>
+    /// <summary>
+    /// Restarts this computer (MatDock waits a few seconds first). Refused while updates are installed. With <see cref="Simulated"/> MatDock is never asked:
+    /// the restart only pretends (<see cref="HostRestartSimulation"/>).
+    /// </summary>
     public async Task RestartAsync(CancellationToken ct)
     {
         var state = await ReadAsync(ct);
         if (state.Installing(DateTime.UtcNow))
         {
-            throw new InvalidOperationException("Updates are being installed: restart when they are done.");
+            throw new InvalidOperationException(HostRestartRules.InstallingMessage);
         }
 
-        if (state.Reach != HostReach.Ok || !state.Supported)
+        if (!HostRestartRules.Offered(state))
         {
-            throw new InvalidOperationException("MatOS cannot restart this computer.");
+            throw new InvalidOperationException(HostRestartRules.CannotMessage);
         }
 
-        await _matdock.RebootHostAsync(ct);
-        _logger.LogWarning("This computer restarts (asked for in Settings, Updates).");
+        if (_simulation is { Enabled: true } simulation)
+        {
+            simulation.Start(DateTime.UtcNow);
+            _logger.LogWarning("This computer restarts: simulated (Development), MatDock is not asked.");
+        }
+        else
+        {
+            // Once asked, the order is seen through: a page closed in the middle does not leave a restart that nobody waits for.
+            await _matdock.RebootHostAsync(CancellationToken.None);
+            _logger.LogWarning("This computer restarts (asked for over MatOS).");
+        }
+
         state.RestartRequestedAt = DateTime.UtcNow;
         state.RestartPending = true;
-        await SaveAsync(state, ct);
+        try
+        {
+            await SaveAsync(state, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // The computer restarts regardless (the caller still writes the audit log); only the update screen may not lock for it.
+            _logger.LogError(ex, "The restart of this computer could not be noted in the settings; it restarts regardless.");
+        }
     }
 
     private Task SaveAsync(HostUpdateState state, CancellationToken ct) => _config.UpdateAsync(c => c.Updates.Host = state, ct);

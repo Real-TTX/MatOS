@@ -43,6 +43,11 @@
 // The update screen: simulated updates of this computer and of MatOS (Development only) lock the home screen, a window and a second tab, light, dark and on a
 // phone; a failure offers what happened; a MatOS that does not answer for a while is waited for. MATOS_E2E_ONLY=updates runs only that section
 // (MATOS_E2E_SHOTS=<folder> keeps pictures).
+// Cancel on Activity: two tasks that only wait (Development: /api/jobs/simulate), the first runs and says for how long, its last output and what waits behind
+// it; Cancel drops the one that waits (its row) and stops the one that runs (its page). MATOS_E2E_ONLY=jobs runs only that section.
+// Restart this computer…: in Development it only pretends (MatOS__SimulateHostRestart: MatDock is never asked; the checks refuse to click without the mark of
+// the simulation). Settings, Updates offers it in the block of this computer and names a task that runs first; the menu of MatOS asks, names the task, and
+// Restart anyway locks the home screen with the update screen until the computer is back. MATOS_E2E_ONLY=restart runs only that section (updates runs it too).
 // The App Builder: its pages, its tile, and with MATOS_E2E_AI_STUB=aistub (tests/e2e/builder-stub, playing MatAi) an app written, built, installed, changed, taken
 // back, backed up and removed. MATOS_E2E_ONLY=builder runs only that section.
 // Vaultwarden (docs/INTEGRATION.md "Vaultwarden"): MATOS_E2E_VAULTWARDEN=1 installs it from the store (on this PC a catalog copy with a subnet in /data/catalog), checks
@@ -150,8 +155,14 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage', 'people', 'nodes'].includes(process.env.MATOS_E2E_ONLY)) {
-    if (process.env.MATOS_E2E_ONLY === 'nodes') {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage', 'people', 'nodes', 'jobs', 'restart'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'jobs') {
+      console.log('Cancel on Activity');
+      await jobsCancel(page);
+    } else if (process.env.MATOS_E2E_ONLY === 'restart') {
+      console.log('Restart this computer');
+      await hostRestart(signedIn);
+    } else if (process.env.MATOS_E2E_ONLY === 'nodes') {
       console.log('Nodes');
       await nodes(page);
     } else if (process.env.MATOS_E2E_ONLY === 'people') {
@@ -175,6 +186,8 @@ const pages = [
     } else if (process.env.MATOS_E2E_ONLY === 'updates') {
       console.log('The update screen');
       await updateScreen(signedIn, modes);
+      console.log('Restart this computer');
+      await hostRestart(signedIn);
       console.log('The updates of the apps');
       await appUpdates(signedIn, modes);
     } else if (process.env.MATOS_E2E_ONLY === 'backups') {
@@ -1027,6 +1040,10 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
 
   console.log('The update screen');
   await updateScreen(signedIn, modes);
+  console.log('Restart this computer');
+  await hostRestart(signedIn);
+  console.log('Cancel on Activity');
+  await jobsCancel(page);
   console.log('The updates of the apps');
   await appUpdates(signedIn, modes);
 
@@ -3713,6 +3730,199 @@ async function updateScreen(signedIn, modes) {
         expectEqual(await screen(page).count(), 0, 'the new page is free');
       });
     }
+    await ctx.close();
+  }
+}
+
+// A task that only waits (Development: /api/jobs/simulate, it stops when it is cancelled), and Cancel through the page's own form (the clean-up).
+async function waitingTask(page, seconds, title) {
+  if (!(await page.locator('input[name="__RequestVerificationToken"]').count())) { await page.goto(BASE + '/Jobs'); }
+  const token = await page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+  const r = await page.request.post(BASE + `/api/jobs/simulate?seconds=${seconds}&title=${encodeURIComponent(title)}`, { headers: { RequestVerificationToken: token } });
+  expectEqual(r.status(), 200, 'a task that waits is queued (Development only)');
+  return (await r.json()).job;
+}
+
+async function jobState(page, id) {
+  return (await page.request.get(BASE + `/api/jobs/${id}/log`, { headers: { Accept: 'application/json' } })).json();
+}
+
+async function jobUntil(page, id, until, what, ms = 30000) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const job = await jobState(page, id);
+    if (until(job)) { return job; }
+    if (Date.now() > deadline) { throw new Error(`${what}: the task is ${job.status} (${job.error || job.facts || ''})`); }
+    await page.waitForTimeout(500);
+  }
+}
+
+// The newest entry of the audit log (its id), and the entries of an action written after it: a check proves what this run wrote, not an earlier run.
+async function auditNewest(page) {
+  await page.goto(BASE + '/Settings/Logs?view=audit');
+  const ids = await page.locator('[data-audit-entry]').evaluateAll(els => els.map(e => Number(e.getAttribute('data-audit-entry'))));
+  return ids.length ? Math.max(...ids) : 0;
+}
+
+async function auditSince(page, since, action) {
+  await page.goto(BASE + '/Settings/Logs?view=audit');
+  return page.locator(`[data-action="${action}"]`).evaluateAll((els, s) => els.filter(e => Number(e.getAttribute('data-audit-entry')) > s).map(e => e.innerText), since);
+}
+
+async function cancelTask(page, id) {
+  try {
+    const job = await jobState(page, id);
+    if (job.finished) { return; }
+    await page.goto(BASE + '/Jobs');
+    const token = await page.locator('input[name="__RequestVerificationToken"]').first().inputValue();
+    await page.request.post(BASE + `/Jobs?handler=Cancel&id=${id}`, { form: { __RequestVerificationToken: token } });
+  } catch (e) { /* the clean-up does its best */ }
+}
+
+// Cancel on Activity (docs/ARCHITECTURE.md "How a long task runs"): the queue never gets stuck, and a person sees it. MATOS_E2E_ONLY=jobs runs only this section.
+async function jobsCancel(page) {
+  let first = null;
+  let second = null;
+  let auditBefore = 0;
+  try {
+    await check('Activity: a task that runs says for how long, its last output and what waits behind it; Cancel drops the one that waits', async () => {
+      auditBefore = await auditNewest(page);
+      await page.goto(BASE + '/Jobs');
+      first = await waitingTask(page, 300, 'e2e: a task that waits (first)');
+      second = await waitingTask(page, 300, 'e2e: a task that waits (second)');
+      // (behind whatever the dev stack runs right now)
+      await jobUntil(page, first, j => j.status === 'Running', 'the first runs', 180000);
+      await page.waitForTimeout(1500);
+      await page.goto(BASE + '/Jobs');
+      const now = page.locator(`[data-job-now="${first}"]`);
+      await now.waitFor({ timeout: 10000 });
+      const facts = await now.locator('[data-job-facts]').innerText();
+      expectTrue(/^Running for \d+ (s|min)/.test(facts), 'how long it runs: ' + facts);
+      expectTrue(/last output \d+ (s|min) ago/.test(facts), 'its last output: ' + facts);
+      expectTrue(/\d+ waiting behind it/.test(facts), 'what waits behind it: ' + facts);
+      const row = page.locator(`tr:has([data-job-cancel="${second}"])`);
+      expectTrue(/^(Waiting for \d+ tasks? before it|Next in line)$/.test(await row.locator('[data-job-facts]').innerText()), 'where the second is in the line');
+      await row.locator(`[data-job-cancel="${second}"]`).click();
+      expectEqual(await page.locator('dialog.mat-dialog[open]').count(), 1, 'a dialog asks');
+      expectEqual((await jobState(page, second)).status, 'Queued', 'the task in question still waits while the question is open');
+      await Promise.all([page.waitForURL(u => u.pathname === '/Jobs'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      const dropped = await jobUntil(page, second, j => j.finished, 'the second ends');
+      expectEqual(dropped.status, 'Failed', 'it never ran');
+      expectTrue(/^Cancelled by .+ before it started\.$/.test(dropped.error), 'cancelled by the person: ' + dropped.error);
+      expectTrue(!/Waited 1 of/.test(dropped.text), 'its work never ran');
+      // (the page after the redirect: the pill of the row says so once it is there)
+      await page.locator(`tr:has(a[href="/Jobs/Details?id=${second}"]) .mat-pill`).filter({ hasText: 'Cancelled' }).waitFor({ timeout: 10000 });
+    });
+    await check('Activity: Cancel on the page of a task that runs stops it, and the page says so', async () => {
+      expectTrue(first !== null, 'the first task');
+      await page.goto(BASE + `/Jobs/Details?id=${first}`);
+      await page.locator('[data-job-facts]').filter({ hasText: /Running for/ }).waitFor({ timeout: 10000 });
+      await page.locator(`[data-job-cancel="${first}"]`).click();
+      expectEqual(await page.locator('dialog.mat-dialog[open]').count(), 1, 'a dialog asks');
+      await Promise.all([page.waitForURL(u => u.pathname === '/Jobs/Details'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      const stopped = await jobUntil(page, first, j => j.finished, 'it ends', 20000);
+      expectEqual(stopped.status, 'Failed', 'it ended');
+      expectTrue(/^Cancelled by .+\.$/.test(stopped.error), 'cancelled by the person: ' + stopped.error);
+      await page.locator('[data-job-status]').filter({ hasText: 'Cancelled' }).waitFor({ timeout: 10000 });
+      expectTrue(await page.locator('[data-job-active]').isHidden(), 'no Cancel once it ended');
+    });
+    await check('Activity: Cancel is in the audit log', async () => {
+      const entries = await auditSince(page, auditBefore, 'job.cancel');
+      expectTrue(entries.some(t => t.includes('e2e: a task that waits (second)')), 'the waiting task cancelled in this run: ' + entries.join(' | '));
+      expectTrue(entries.some(t => t.includes('e2e: a task that waits (first)')), 'the running task cancelled in this run: ' + entries.join(' | '));
+    });
+  } finally {
+    for (const id of [first, second]) { if (id) { await cancelTask(page, id); } }
+  }
+}
+
+// Restart this computer… (docs/ARCHITECTURE.md "Restart this computer"). Nothing restarts: the dev stack simulates it (Development), and every click on Restart is
+// refused here without the mark of the simulation (data-simulated). MATOS_E2E_ONLY=restart runs only this section.
+async function hostRestart(signedIn) {
+  const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
+  const screen = page.locator('dialog[data-update-screen][open]');
+  let task = null;
+  let auditBefore = 0;
+  try {
+    await check('Restart this computer…: Settings, Updates offers it in the block of this computer and names a task that runs before it restarts', async () => {
+      auditBefore = await auditNewest(page);
+      await page.goto(BASE + '/Settings/Updates');
+      const block = page.locator('[data-host-updates]');
+      if (!(await block.evaluate(d => d.open))) { await block.locator('summary').click(); }
+      const button = block.locator('[data-host-restart]');
+      expectEqual(await button.count(), 1, 'the button is there, not only when a restart is needed');
+      expectEqual((await button.innerText()).trim(), 'Restart this computer…', 'its words');
+      expectEqual(await button.getAttribute('data-simulated'), 'true', 'the dev stack only pretends (never click Restart otherwise)');
+      expectTrue((await button.getAttribute('data-confirm') || '').includes('every app stop'), 'it says what stops');
+      expectTrue((await button.getAttribute('data-confirm') || '').includes('loses what they have not saved'), 'and that unsaved work is lost');
+      task = await waitingTask(page, 300, 'e2e: a task before the restart');
+      await jobUntil(page, task, j => !j.finished, 'the task waits or runs');
+      await button.click();
+      expectEqual(await page.locator('dialog.mat-dialog[open]').count(), 1, 'a dialog asks first');
+      await Promise.all([page.waitForURL(u => u.pathname === '/Settings/Updates'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      const ask = page.locator('[data-restart-ask]');
+      await ask.waitFor({ timeout: 10000 });
+      expectTrue((await ask.innerText()).includes('e2e: a task before the restart'), 'the task that runs is named');
+      expectEqual(await ask.locator('[data-restart-anyway]').count(), 1, 'Restart anyway is offered');
+      expectEqual(await screen.count(), 0, 'nothing restarted');
+    });
+
+    await check('Restart this computer…: the menu of MatOS asks, names the task, and the update screen locks the home screen until the computer is back', async () => {
+      expectTrue(task !== null, 'the task of the check before');
+      await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+      await page.locator('.os-status__brand').click();
+      const item = page.locator('[data-os-restart-open]');
+      await item.waitFor({ timeout: 5000 });
+      expectEqual((await item.innerText()).trim(), 'Restart this computer…', 'the entry of the menu');
+      await item.click();
+      const box = page.locator('#os-restart[open]');
+      await box.waitFor({ timeout: 5000 });
+      expectEqual(await box.getAttribute('data-simulated'), 'true', 'the dev stack only pretends (never click Restart otherwise)');
+      expectTrue((await box.locator('[data-os-restart-text]').innerText()).includes('every app stop'), 'the question says what stops');
+      // Cancel leaves everything as it is
+      await box.locator('[data-os-restart-cancel]').click();
+      expectEqual(await page.locator('#os-restart[open]').count(), 0, 'Cancel closes it');
+      await page.locator('.os-status__brand').click();
+      await item.click();
+      await box.waitFor({ timeout: 5000 });
+      await box.locator('[data-os-restart-go]').click();
+      await box.locator('[data-os-restart-title]').filter({ hasText: 'Restart anyway?' }).waitFor({ timeout: 10000 });
+      expectTrue((await box.locator('[data-os-restart-jobs]').innerText()).includes('e2e: a task before the restart'), 'the task that runs is named');
+      expectEqual((await box.locator('[data-os-restart-go]').innerText()).trim(), 'Restart anyway', 'the button says so');
+      expectEqual(await box.getAttribute('data-simulated'), 'true', 'still only pretending');
+      // Restart anyway; when the dev stack queued another task meanwhile it is named and asked about again (once or twice is fine).
+      for (let round = 1; ; round++) {
+        await box.locator('[data-os-restart-go]').click();
+        const outcome = await Promise.race([
+          screen.waitFor({ timeout: 20000 }).then(() => 'locked', () => 'nothing'),
+          page.waitForFunction(() => {
+            const b = document.querySelector('#os-restart');
+            return b && b.open && b.querySelector('[data-os-restart-go]').getAttribute('aria-disabled') !== 'true';
+          }, null, { timeout: 20000 }).then(() => 'asked', () => 'nothing'),
+        ]);
+        if (outcome === 'locked') { break; }
+        expectTrue(outcome === 'asked', 'Restart anyway neither locked the screen nor asked again');
+        expectTrue(round < 3, 'the restart is asked about again and again');
+        expectEqual(await box.locator('[data-os-restart-title]').innerText(), 'Restart anyway?', 'asked again, naming what started since');
+        console.log('      asked again: ' + (await box.locator('[data-os-restart-jobs]').innerText()).replace(/s+/g, ' '));
+      }
+      expectEqual(await page.locator('[data-us-title]').innerText(), 'Restarting this computer', 'the update screen says what happens');
+      expectEqual(await page.locator('[data-us-steps] li').count(), 2, 'its two steps: Restart, Back');
+      const blocked = await page.locator('.os-status__brand').click({ timeout: 1500, trial: true }).then(() => false, () => true);
+      expectTrue(blocked, 'the home screen underneath cannot be used');
+      await page.locator('[data-us-step]').filter({ hasText: 'Waiting for the computer to come back' }).waitFor({ timeout: 30000 });
+      await page.locator('dialog[data-update-screen][data-state="ok"]').waitFor({ timeout: 40000 });
+      expectEqual(await page.locator('[data-us-title]').innerText(), 'This computer was restarted', 'the end is told');
+      await page.waitForFunction(() => !document.querySelector('dialog[data-update-screen]').open, null, { timeout: 20000 });
+    });
+
+    await check('Restart this computer…: the audit log has it', async () => {
+      await page.goto(BASE + '/Settings/Logs?view=audit');
+      const entries = await auditSince(page, auditBefore, 'host.restart');
+      expectTrue(entries.some(t => t.includes('Restarted this computer') && t.includes('Done')), 'the restart of this run is in the audit log, done: ' + entries.join(' | '));
+    });
+  } finally {
+    if (task) { await cancelTask(page, task); }
     await ctx.close();
   }
 }

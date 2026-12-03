@@ -112,6 +112,8 @@
     var statusEl = $('[data-job-status]', root);
     var doneEls = $$('[data-job-done]', root);
     var errorEl = $('[data-job-error]', root);
+    var factsEl = $('[data-job-facts]', root);
+    var activeEl = $('[data-job-active]', root);
 
     function poll() {
       if (stopped) { return; }
@@ -123,8 +125,12 @@
           offset = d.offset;
           if (atBottom) { pre.scrollTop = pre.scrollHeight; }
           if (statusEl) { var p = pillFor(d.status); statusEl.className = ('mat-pill ' + p[0]).trim(); statusEl.textContent = p[1]; }
+          if (factsEl && d.facts) { factsEl.textContent = d.facts + '.'; }
           if (d.finished) {
             stopped = true;
+            if (activeEl) { activeEl.hidden = true; }
+            // a person cancelled it (JobService.WasCancelled): no error pill
+            if (statusEl && d.error && d.error.indexOf('Cancelled') === 0) { statusEl.className = 'mat-pill'; statusEl.textContent = 'Cancelled'; }
             doneEls.forEach(function (el) { el.hidden = false; });
             if (errorEl && d.error) { errorEl.querySelector('.mat-alert__body').textContent = d.error; errorEl.hidden = false; }
             pre.dispatchEvent(new CustomEvent('job-finished', { bubbles: true, detail: d }));

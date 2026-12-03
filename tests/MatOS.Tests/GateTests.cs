@@ -13,12 +13,19 @@ internal sealed class TestDatabase : IAsyncDisposable
 {
     private readonly string _file = Path.Combine(Path.GetTempPath(), "matos-jobs-" + Guid.NewGuid().ToString("N") + ".db");
 
+    private readonly IInterceptor[] _interceptors;
+
     private TestDatabase(IInterceptor[] interceptors)
     {
-        Db = new MatOSDbContext(new DbContextOptionsBuilder<MatOSDbContext>().UseSqlite("Data Source=" + _file).AddInterceptors(interceptors).Options, new SystemCurrentUserAccessor());
+        _interceptors = interceptors;
+        Db = NewContext();
     }
 
     public MatOSDbContext Db { get; }
+
+    /// <summary>Another context on the same database (a scope of its own, as the worker has one per job), with the same interceptors.</summary>
+    public MatOSDbContext NewContext()
+        => new(new DbContextOptionsBuilder<MatOSDbContext>().UseSqlite("Data Source=" + _file).AddInterceptors(_interceptors).Options, new SystemCurrentUserAccessor());
 
     /// <summary>A migrated database of its own; <paramref name="interceptors"/> see every save (a test makes one fail as SQLite would).</summary>
     public static async Task<TestDatabase> CreateAsync(params IInterceptor[] interceptors)
