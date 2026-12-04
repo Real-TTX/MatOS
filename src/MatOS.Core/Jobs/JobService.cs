@@ -147,7 +147,7 @@ public static class JobLimits
         JobKind.Start or JobKind.Stop or JobKind.Restart => TimeSpan.FromMinutes(30),
 
         // Images are pulled (an install, a redeploy) or a backup comes first (uninstall).
-        JobKind.Install or JobKind.Uninstall or JobKind.Redeploy => TimeSpan.FromHours(2),
+        JobKind.Install or JobKind.Uninstall or JobKind.Redeploy or JobKind.Network => TimeSpan.FromHours(2),
 
         // An image of the App Builder: the AI writes for minutes, Docker builds, the app is tried; and fixed a few times.
         JobKind.Build => TimeSpan.FromHours(3),
@@ -318,6 +318,7 @@ public sealed class JobService
         JobKind.Restart => "app.restart",
         JobKind.Move => "app.move",
         JobKind.Redeploy => "app.folders",
+        JobKind.Network => "app.networks",
         JobKind.Backup => "backup.run",
         JobKind.Restore => "backup.restore",
         JobKind.Volume => "volume.assign",

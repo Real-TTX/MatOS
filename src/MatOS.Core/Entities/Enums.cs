@@ -62,6 +62,9 @@ public enum JobKind
 
     /// <summary>An app source is fetched: its entries and pictures for the store (docs/ARCHITECTURE.md "App sources").</summary>
     Source = 14,
+
+    /// <summary>An app is deployed again on the networks of its choice, the system parts that follow it first (docs/ARCHITECTURE.md "Networks").</summary>
+    Network = 15,
 }
 
 public enum JobStatus

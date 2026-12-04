@@ -38,7 +38,7 @@ x-matos:
     path: /login              # optional: appended when the app is opened
     signIn: /Account/Login    # optional: where its sign-in starts; with MatIdentity the app is opened here, so the person lands in it without a click
     https: false              # optional: true when the app works only over HTTPS; without a domain the store and its page say so ("Apps of other makers")
-  shared: [proxy]             # more services that must be reachable by the reverse proxy (the UI service always is)
+  shared: [proxy]             # more services that must be reachable by the reverse proxy and the other apps (the UI service always is); they join the networks the app is on
   routes:                     # only for the reverse proxy (a provider of web.route): the service that listens for the routes;
     service: caddy            # without a domain MatOS publishes the port of every app here (the apps publish none)
   provision: matcad           # optional: a built-in provisioner to run after the install (matdock | matcad | matddns | matidentity | matsmtp)
@@ -293,7 +293,7 @@ MatOS renders the entry into one compose file (`ComposeRenderer`). For every ser
 |---|---|
 | `container_name` | `matos-<app>-<service>`: a stable name on the shared network |
 | labels | `matos.managed`, `matos.app`, `matos.instance`, `matos.service` |
-| networks | `default` plus the shared `matos` network, for the UI service and the services listed in `shared` |
+| networks | `default` plus the shared `matos` network, for the UI service and the services listed in `shared`. When the person chose other networks for the app (its own, a group: the variable `MATOS_NETWORKS`, docs/ARCHITECTURE.md "Networks"), those instead or as well, each `external: true`; a provider also joins the networks of the apps bound to it. The other services (a database, a worker) stay on `default` only |
 | `ports` | `<host port>:<ui.port>` for the UI service, **only while no reverse proxy routes the app**; with Matcad the app publishes no port: under a domain it is `<app>.<domain>` on 80/443, without one Matcad's route service (`routes.service`) publishes `<host port>:<host port>` for it. The host port is picked by MatOS (`ui.hostPort` first, else a free one of the pool); nobody chooses it |
 | `extra_hosts` | `<name>:host-gateway` when the settings name this machine by a DNS name (not an IP address, not `localhost`) and the service does not map that name itself: the apps reach each other's public addresses by it (an app of another maker asks MatIdentity at `http://<name>:8100/`). None for an app on another node |
 | `x-matdock` | one block for the stack (name, description, category), so MatDock's launchpad shows it as an app |

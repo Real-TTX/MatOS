@@ -112,6 +112,14 @@ public static class AppVariables
             }
         }
 
+        // The networks of its choice (docs/ARCHITECTURE.md "Networks"): kept only when it is not All apps, so an app that never chose has exactly what it had.
+        // Whether its groups exist is checked where the choice is made (the store page, the app's tab Network); a group that is gone is left out when it is rendered.
+        var networks = input.TryGetValue(Networks.AppNetworks.Key, out var typedNetworks) ? typedNetworks : existing?.GetValueOrDefault(Networks.AppNetworks.Key);
+        if (Networks.AppNetworks.Parse(networks) is { IsDefault: false } choice)
+        {
+            result[Networks.AppNetworks.Key] = Networks.AppNetworks.Format(choice);
+        }
+
         return result;
     }
 

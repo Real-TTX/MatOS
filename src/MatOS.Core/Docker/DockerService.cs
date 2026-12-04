@@ -123,6 +123,51 @@ public sealed partial class DockerService
     }
 
     /// <summary>
+    /// Attaches MatOS itself to another network MatOS manages (an app's own, a group's; docs/ARCHITECTURE.md "Networks") when it exists: at the start, and where MatDock
+    /// cannot do it. True when MatOS is on it (or does not run in Docker); never creates the network.
+    /// </summary>
+    public async Task<bool> ConnectSelfAsync(string network, CancellationToken ct = default)
+    {
+        var self = await GetSelfContainerNameAsync(ct);
+        if (self is null)
+        {
+            return true;
+        }
+
+        var connect = await _cli.RunAsync(ConnectArguments(network, self), ct: ct);
+        if (connect.Success || connect.Message.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        _logger.LogDebug("MatOS is not on the network {Network}: {Message}", network, connect.Message);
+        return false;
+    }
+
+    /// <summary>Whether a network of that name exists on this machine (asked of Docker directly: while MatDock does not answer, inside a job).</summary>
+    public async Task<bool> NetworkExistsAsync(string network, CancellationToken ct = default)
+        => (await _cli.RunAsync(["network", "inspect", network, "--format", "{{.Id}}"], ct: ct)).Success;
+
+    /// <summary>Takes MatOS itself off a network (before it is removed). True when it is off it.</summary>
+    public async Task<bool> DisconnectSelfAsync(string network, CancellationToken ct = default)
+    {
+        var self = await GetSelfContainerNameAsync(ct);
+        if (self is null)
+        {
+            return true;
+        }
+
+        var result = await _cli.RunAsync(["network", "disconnect", network, self], ct: ct);
+        if (result.Success || result.Message.Contains("is not connected", StringComparison.OrdinalIgnoreCase) || result.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        _logger.LogWarning("Could not take MatOS off the network {Network}: {Message}", network, result.Message);
+        return false;
+    }
+
+    /// <summary>
     /// The arguments that attach MatOS (<paramref name="self"/>) to the shared network. On the network of an install of Mattiverse it also answers to the name
     /// its container had then (<c>matos</c> was <c>mattiverse</c>, <c>matos-dev</c> was <c>mattiverse-dev</c>): what the engines keep of it (Matcad's route to
     /// <c>http://mattiverse:8030</c>, the back-channel address in MatIdentity) keeps working until the engines learn the new name (<see cref="Configuration.RenameFollowUp"/>).

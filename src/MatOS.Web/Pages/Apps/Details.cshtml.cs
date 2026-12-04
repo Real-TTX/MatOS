@@ -8,6 +8,7 @@ using MatOS.Core.Engines;
 using MatOS.Core.Entities;
 using MatOS.Core.Integrations;
 using MatOS.Core.Jobs;
+using MatOS.Core.Networks;
 using MatOS.Core.Security;
 using MatOS.Web.Controls;
 using MatOS.Web.Support;
@@ -35,6 +36,7 @@ public class DetailsModel : PageModel
     private readonly BindingBroker _broker;
     private readonly AppManifests _manifests;
     private readonly MatOS.Core.Volumes.VolumeService _volumes;
+    private readonly MatOS.Core.Networks.NetworkService _networks;
 
     public DetailsModel(
         AppService apps,
@@ -52,8 +54,10 @@ public class DetailsModel : PageModel
         MatOS.Core.Nodes.NodeService nodes,
         BindingBroker broker,
         AppManifests manifests,
-        MatOS.Core.Volumes.VolumeService volumes)
+        MatOS.Core.Volumes.VolumeService volumes,
+        MatOS.Core.Networks.NetworkService networks)
     {
+        _networks = networks;
         _volumes = volumes;
         _nodes = nodes;
         _broker = broker;
@@ -127,7 +131,7 @@ public class DetailsModel : PageModel
         "logs" => "logs",
         // Updates only for an installed app (its tab is drawn only then; Check now posts to a handler that wants one).
         "updates" when User.IsAdmin() && App.Lifecycle == AppLifecycle.Installed => Tab,
-        "backups" or "files" or "sharing" or "storage" when User.IsAdmin() => Tab,
+        "backups" or "files" or "sharing" or "storage" or "network" when User.IsAdmin() => Tab,
         _ => "overview",
     };
 
@@ -155,6 +159,7 @@ public class DetailsModel : PageModel
 
                 tabs.Add(Item("backups", "Backups", "save"));
                 tabs.Add(Item("storage", "Storage", "hard-drive"));
+                tabs.Add(Item("network", "Network", "network"));
             }
 
             tabs.Add(Item("logs", "Logs", "terminal"));
@@ -246,6 +251,111 @@ public class DetailsModel : PageModel
     /// <summary>Where the app keeps its data (the tab Storage).</summary>
     public List<MatOS.Core.Volumes.AppStorageRow> Storage { get; private set; } = [];
 
+    /// <summary>The tab Network (docs/ARCHITECTURE.md "Networks"): its networks, whom it reaches, its choice; null before the tab is read.</summary>
+    public NetworkTabView? Network { get; private set; }
+
+    /// <summary>The boxes of the choice of networks the tab posts.</summary>
+    [BindProperty]
+    public NetworkInput Net { get; set; } = new();
+
+    /// <summary>
+    /// Saves which networks the app is on and queues the job that applies it (the system parts that follow it first, then the app). A refusal comes back as the
+    /// message of the page.
+    /// </summary>
+    public async Task<IActionResult> OnPostNetworksAsync()
+    {
+        if (!User.IsAdmin())
+        {
+            return Forbid();
+        }
+
+        var ct = HttpContext.RequestAborted;
+        if (await _apps.GetAsync(Id, ct) is not { } app)
+        {
+            return NotFound();
+        }
+
+        if (await _jobs.GetActiveAsync(app.Id, ct) is not null)
+        {
+            TempData["IsError"] = true;
+            StatusMessage = $"A task of {app.Name} is running: change its networks when it is done.";
+            return RedirectToPage(null, null, new { id = app.Id, tab = "network" }, "app-network");
+        }
+
+        var choice = Net.ToChoice();
+        var previous = AppNetworks.Format(AppNetworks.ChoiceOf(app.VariablesJson));
+        var errors = await _apps.SetNetworksAsync(app.Id, choice, ct);
+        if (errors.Count > 0)
+        {
+            TempData["IsError"] = true;
+            StatusMessage = string.Join(" ", errors);
+            this.AuditFailed("app.networks", app.Slug, StatusMessage);
+            return RedirectToPage(null, null, new { id = app.Id, tab = "network" }, "app-network");
+        }
+
+        var jobId = await _jobs.EnqueueAsync(JobKind.Network, $"Networks of {app.Name}: {AppNetworks.Describe(choice, await _networks.GroupsAsync(ct))}", app,
+            AppJobs.Networks(app.Id, previous), ct);
+        return RedirectToPage("/Jobs/Details", new { id = jobId });
+    }
+
+    /// <summary>What the tab Network shows.</summary>
+    private async Task<NetworkTabView> NetworkTabAsync(CancellationToken ct)
+    {
+        var unavailable = await _networks.UnavailableAsync(ct);
+        var groups = await _networks.GroupsAsync(ct);
+        var plan = await _networks.PlanAsync(ct);
+        var apps = await _db.InstalledApps.AsNoTracking().OrderBy(a => a.Name).ToListAsync(ct);
+        var naming = _networks.Naming;
+        var choice = AppNetworks.ChoiceOf(App.VariablesJson);
+        Net = NetworkInput.From(choice);
+
+        var rows = new List<NetworkTabRow>();
+        if (App.NodeId is null)
+        {
+            var chosen = plan.Chosen.GetValueOrDefault(App.Id) ?? [naming.Shared];
+            var bindings = await _db.AppBindings.AsNoTracking().Where(b => b.ProviderAppId == App.Id).Select(b => b.ConsumerAppId).ToListAsync(ct);
+            foreach (var network in plan.Of(App.Id))
+            {
+                // Why it is there: its own choice, else the apps that use it on that network (the hub rule).
+                var because = chosen.Contains(network)
+                    ? null
+                    : apps.Where(a => a.Id != App.Id && (plan.Chosen.GetValueOrDefault(a.Id)?.Contains(network) ?? false)
+                                      && (bindings.Contains(a.Id) || (App.Role == AppRoles.Proxy && a.UiService is not null)))
+                        .Select(a => a.Name).ToList();
+                rows.Add(new NetworkTabRow(network, NetworkService.LabelOf(network, naming, groups, apps), because));
+            }
+        }
+
+        var reaches = App.NodeId is null
+            ? plan.Reaches(App.Id)
+                .Select(r => (App: apps.FirstOrDefault(a => a.Id == r.App), r.Through))
+                .Where(r => r.App is not null)
+                .Select(r => new NetworkReachRow(r.App!, r.Through.Select(n => NetworkService.LabelOf(n, naming, groups, apps)).ToList()))
+                .OrderBy(r => r.App.IsCore ? 0 : 1).ThenBy(r => r.App.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList()
+            : [];
+        // Without MatDock's networks the choice can still go back to All apps (an app that chose before MatDock was put back).
+        return new NetworkTabView(unavailable, groups, rows, reaches, choice,
+            App.NodeId is null && !App.IsCore && Catalog is { Core: false } && (unavailable is null || !choice.IsDefault),
+            await _apps.StackChangedAsync(App, ct), await NotAppliedAsync(plan, groups, apps, ct));
+    }
+
+    /// <summary>
+    /// What the page says when the app is not deployed on the networks of the plan (its choice was saved but never applied, a deploy fell back to All apps): read from
+    /// its stack in the engine, so the tab never shows an isolation that is not there. Null while a task of the app runs, or when it is right or cannot be read.
+    /// </summary>
+    private async Task<string?> NotAppliedAsync(NetworkPlan plan, IReadOnlyCollection<NetworkGroup> groups, IReadOnlyCollection<InstalledApp> apps, CancellationToken ct)
+    {
+        if (App.NodeId is not null || App.Lifecycle != AppLifecycle.Installed || await _jobs.GetActiveAsync(App.Id, ct) is not null
+            || await _apps.DeployedNetworksAsync(App, ct) is not { } deployed || deployed.SetEquals(plan.Of(App.Id)))
+        {
+            return null;
+        }
+
+        var naming = _networks.Naming;
+        return $"Not applied yet: {App.Name} is deployed on {string.Join(", ", deployed.Select(n => NetworkService.LabelOf(n, naming, groups, apps)))} now, not on what is shown below. Save its networks to apply them.";
+    }
+
     /// <summary>The choices of the catalog's home.extras the person ticked (the card "On the home screen").</summary>
     [BindProperty]
     public List<string> HomeExtras { get; set; } = new();
@@ -333,6 +443,10 @@ public class DetailsModel : PageModel
             case "storage" when User.IsAdmin():
                 // docs/ARCHITECTURE.md "The page of an app": where it keeps its data, how big, how much is free; changed on the page Data folders.
                 Storage = Catalog is null ? [] : await _volumes.StorageOfAsync(App, Catalog, ct);
+                break;
+            case "network" when User.IsAdmin():
+                // docs/ARCHITECTURE.md "Networks": its networks, whom it reaches directly, and its choice.
+                Network = await NetworkTabAsync(ct);
                 break;
             case "sharing" when User.IsAdmin():
                 Shares = await _db.ShareLinks.AsNoTracking().Where(s => s.AppId == App.Id).OrderByDescending(s => s.CreateDate).ToListAsync(ct);
@@ -522,3 +636,23 @@ public class DetailsModel : PageModel
         return string.Join('\n', lines);
     }
 }
+
+/// <summary>One network of an app on its tab Network: the Docker name, what it is in words, and the apps it joined it for (null: its own choice).</summary>
+public sealed record NetworkTabRow(string Network, string Label, IReadOnlyList<string>? For);
+
+/// <summary>An app the app reaches directly, and on which networks.</summary>
+public sealed record NetworkReachRow(InstalledApp App, IReadOnlyList<string> Through);
+
+/// <summary>
+/// The tab Network of an app: why networks cannot be chosen (null when they can), the groups, its networks, whom it reaches, its choice, whether the choice can be
+/// changed here (an app on this machine, no engine) and whether its stack was changed by hand in MatDock.
+/// </summary>
+public sealed record NetworkTabView(
+    string? Unavailable,
+    IReadOnlyList<NetworkGroup> Groups,
+    IReadOnlyList<NetworkTabRow> Networks,
+    IReadOnlyList<NetworkReachRow> Reaches,
+    NetworkChoice Choice,
+    bool CanChange,
+    bool StackChanged,
+    string? NotApplied = null);

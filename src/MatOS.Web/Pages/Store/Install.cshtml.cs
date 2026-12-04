@@ -31,10 +31,13 @@ public class InstallModel : PageModel
     private readonly MatOS.Core.Volumes.VolumeService _volumes;
     private readonly AppAddresses _addresses;
     private readonly MatOS.Core.Engines.RuntimeReader _runtime;
+    private readonly MatOS.Core.Networks.NetworkService _networks;
 
     public InstallModel(CatalogService catalog, AppService apps, JobService jobs, PortPlanner ports, MatOSDbContext db, SystemConfigService config,
-        MatOS.Core.Nodes.NodeService nodes, MatOS.Core.Volumes.VolumeService volumes, AppAddresses addresses, MatOS.Core.Engines.RuntimeReader runtime)
+        MatOS.Core.Nodes.NodeService nodes, MatOS.Core.Volumes.VolumeService volumes, AppAddresses addresses, MatOS.Core.Engines.RuntimeReader runtime,
+        MatOS.Core.Networks.NetworkService networks)
     {
+        _networks = networks;
         _runtime = runtime;
         _addresses = addresses;
         _volumes = volumes;
@@ -101,6 +104,16 @@ public class InstallModel : PageModel
     /// <summary>MatDock makes a volume of a folder of this machine (apiVersion 13): "A folder of this machine…" is offered.</summary>
     public bool CanMakeFolders { get; private set; }
 
+    /// <summary>The boxes of the networks (docs/ARCHITECTURE.md "Networks"): All apps ticked unless the person chose otherwise.</summary>
+    [BindProperty]
+    public MatOS.Web.Support.NetworkInput Net { get; set; } = new();
+
+    /// <summary>The choice of networks is offered: an app (no engine) and MatDock makes networks (apiVersion 14).</summary>
+    public bool NetworksOffered { get; private set; }
+
+    /// <summary>The groups an app can join.</summary>
+    public IReadOnlyList<MatOS.Core.Networks.NetworkGroup> NetworkGroups { get; private set; } = [];
+
     /// <summary>The disk of this machine that holds the new volumes (MatDock's reading of the host); null while it has none.</summary>
     public (long Free, long Total)? Disk { get; private set; }
 
@@ -121,6 +134,7 @@ public class InstallModel : PageModel
             return NotFound();
         }
 
+        Net = MatOS.Web.Support.NetworkInput.From(MatOS.Core.Networks.NetworkChoice.Default);
         await LoadAsync();
         return Page();
     }
@@ -142,6 +156,27 @@ public class InstallModel : PageModel
         // A data folder and a further folder go only on a volume MatOS offers (its own, or one of this machine no app owns): docs/ARCHITECTURE.md "Volumes and the file explorer".
         var choices = await _volumes.ChoicesAsync(HttpContext.RequestAborted);
         Errors.AddRange(MatOS.Web.Support.VolumeForm.Check(App, Values, Mounts, choices));
+
+        // The networks of its choice (docs/ARCHITECTURE.md "Networks"): only what the boxes say, only for an app on this machine and only while MatDock makes networks.
+        // A choice that cannot be made now (MatDock stopped answering since the page was drawn) is refused, never dropped: the app would land on All apps unasked.
+        Values.Remove(MatOS.Core.Networks.AppNetworks.Key);
+        if (Net.Shown && Node is not > 0 && !App.Core)
+        {
+            var network = Net.ToChoice();
+            Errors.AddRange(MatOS.Core.Networks.AppNetworks.Validate(network, await _networks.GroupsAsync(HttpContext.RequestAborted)));
+            if (!network.IsDefault)
+            {
+                if (await _networks.UnavailableAsync(HttpContext.RequestAborted) is { } unavailable)
+                {
+                    Errors.Add($"The networks you chose cannot be made now. {unavailable} Install it again to put it on All apps for now; its tab Network changes that later.");
+                }
+                else
+                {
+                    Values[MatOS.Core.Networks.AppNetworks.Key] = MatOS.Core.Networks.AppNetworks.Format(network);
+                }
+            }
+        }
+
         if (Errors.Count > 0)
         {
             await LoadAsync();
@@ -175,6 +210,8 @@ public class InstallModel : PageModel
         Nodes = app.Core ? [] : await _nodes.ChoicesAsync(ct);
         FolderChoices = app.Core ? [] : await _volumes.ChoicesAsync(ct);
         CanMakeFolders = !app.Core && await _volumes.CanMakeFoldersAsync(ct);
+        NetworksOffered = !app.Core && await _networks.CanManageAsync(ct);
+        NetworkGroups = NetworksOffered ? await _networks.GroupsAsync(ct) : [];
         if (!app.Core && app.Folders.Count > 0 && await _runtime.GetHostAsync(ct) is { DiskTotal: { } total and > 0, DiskUsed: { } used })
         {
             Disk = (Math.Max(0, total - used), total);

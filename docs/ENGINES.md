@@ -261,6 +261,22 @@ A folder of this machine and the free space (apiVersion 13, MatDock PR #3 `featu
 | `POST /volumes/test {kind: "folder", folderPath}` | `{ok, message}` as for a share |
 | `PUT /volumes/{name} {managedBy, folderPath, description}` | another folder for a folder volume nothing uses (`409` in use or another mark, `400` another kind or a refused path; the old one comes back when the new folder cannot be mounted). `DELETE` leaves the folder and its files |
 | `GET /volumes/{name}/space` | `{totalBytes, usedBytes, freeBytes}` of the filesystem the volume is on (`df -kP` in a helper that mounts it read-only), every kind; `404` without the volume, `502` when it cannot be mounted |
+
+The networks (apiVersion 14; MatOS's side: docs/ARCHITECTURE.md "Networks", `MatDockClient.NetworksApiVersion`, `Core/Networks/NetworkService.cs`). Every call takes
+`?environment=` as the others; MatOS uses this machine only. MatOS gates every use on apiVersion 14: without it every app is on *All apps* and the pages say MatDock must be
+updated.
+
+| Endpoint | Contract |
+|---|---|
+| `GET /api/v1/networks` | every network: `[{name, id, driver, scope, internal, subnet, gateway, builtIn, inUse, managedBy, description, composeProject, labels, containers: [{name, ipv4}]}]` (`builtIn`: bridge, host, none; `managedBy` and `description` from the labels `matdock.managedBy` / `matdock.description`; `composeProject` from `com.docker.compose.project`) |
+| `GET /api/v1/networks/{name}` | one of them; `404` |
+| `POST /api/v1/networks` | `{name, managedBy, description?, subnet?, gateway?, internal?}`: a bridge network with the marks (`subnet` an IPv4 CIDR, the gateway inside it; without a subnet Docker chooses). `201` with the network; `400 {error}` (a name, subnet or gateway that is not valid, an address pool used up); `409` when the name exists |
+| `DELETE /api/v1/networks/{name}?managedBy=` | `200`; `409` while a container is on it or for another mark; `404` |
+| `POST /api/v1/networks/{name}/connect` | `{container, aliases?}`: the container joins the network (it keeps the others) |
+| `POST /api/v1/networks/{name}/disconnect` | `{container, force?}`: the container leaves it |
+
+MatOS makes only networks `<prefix>-own-<slug>` (an app's own) and `<prefix>-net-<id>` (a group) with `managedBy: matos` and a description, puts its own container on
+them, and removes only those with its mark that no container but its own is on. The shared network (`matos`) stays MatOS's own, made by Docker directly as before.
 `targetId` on `POST /stacks/{name}/backups` and on a bundle schedule chooses the target; `GET /backups` answers `targetId` and `targetName` per bundle.
 A restore reads the bundle from the target it was written to. MatOS only changes and deletes targets with its mark (`managedBy: matos` or `mattiverse`); the others can be chosen.
 

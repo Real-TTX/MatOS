@@ -685,7 +685,8 @@ path would resolve inside that container and not on the host.
 A user file with the same `id` replaces the built-in entry. The three engines carry `core: true` and a `provision` key that names what connects them.
 
 All apps and engines share the Docker network `matos` with MatOS itself (it attaches itself on start), so they reach each other by container name
-(`matos-<app>-<service>`). If Docker's address pools are used up, `MatOS__NetworkSubnet` gives the network an explicit subnet.
+(`matos-<app>-<service>`). If Docker's address pools are used up, `MatOS__NetworkSubnet` gives the network an explicit subnet. An app may be put on a network of its own
+or into groups instead or as well; the system parts follow it ("Networks" below).
 
 ### App sources
 
@@ -894,6 +895,69 @@ and from there through MatDock (apiVersion 11, docs/ENGINES.md "The file manager
   `/` searches, Alt+← and Alt+→ go back and forward.
 - **The rules**: every path is taken apart by `VolumePaths` (no `..`, no control character, no `:`) and never reaches into the bin except through its own calls;
   MatDock checks it again where the files are. Every change carries the anti-forgery token of the page.
+
+## Networks
+
+The owner (2026-12-04): *"networks should be manageable - which app can see which - by default everything in one network - but adjustable"*. Decided with him the same
+day: **groups and an own network** (each app is on *All apps*, the shared network as before and the default, and/or *Only the system*, a network of its own, and/or
+one or more named **groups** like *Media*; the parts of the system join by themselves where they are needed), **MatDock makes the networks** (its networks API,
+apiVersion 14, `managedBy: matos`, docs/ENGINES.md), and the choice is also in the card *Before you install* of the store.
+
+- **What it can and cannot do.** Docker cannot allow or forbid single pairs inside one network: *who sees whom* is *who shares a network*. An app on two networks
+  reaches both. It governs only the **direct** way from container to container: what an app publishes on a port of this machine and its address under the domain stay
+  reachable for every container that can reach the host or the internet (the pages say so plainly). The databases and workers of an app stay on its project's own
+  `default` network as always; only its web service and its `shared` services (docs/CATALOG.md) join the networks of its choice.
+- **The choice** is the hidden variable `MATOS_NETWORKS` of the app (`AppNetworks`: `all`, `own`, `g:<group>`, separated by commas), kept with its variables like
+  `MATOS_MOUNTS`, and only when it is not *All apps*: missing or empty is `all`, so every app installed before keeps exactly its networks and its compose file stays
+  **byte for byte** what it was (`NetworkTests`, a golden file of the renderer of before), and no container is re-created for it. An engine (`core`) is always on
+  *All apps*; an app on another node keeps that node's networks (there is no network of MatOS there, "Nodes" above).
+- **The names:** *All apps* is the shared network of the install (`matos`, `mattiverse` on a renamed one: `MatOSOptions.NetworkName`), an app's own network
+  `<ProjectPrefix>-own-<slug>`, a group's `<ProjectPrefix>-net-<id>` (`NetworkNaming`). The groups are kept in `config/system.json` (`SystemConfig.Networks.Groups`: id
+  = the slug of the name, the name people read, the Docker network, its subnet). Addresses between apps stay the container names `<prefix>-<slug>-<service>`, never bare
+  service names (compose registers those on every network, and `web` would be many apps).
+- **The hub rule** (`AppNetworks.Plan`, pure and tested): an app joins the networks of its choice; a **provider** also joins every network every app on this machine
+  that is bound to it chose (the stored bindings of `BindingBroker`: `identity.oidc`, `mail.smtp`, `ai.openai`, `web.route` to the proxy ...), and a **reverse proxy**
+  (role `proxy`) those of every app with a page. So Matcad's Caddy, MatIdentity (both ways: the app asks it, it calls the app's back-channel logout), MatSMTP (its SMTP
+  port is reached only in Docker) and MatAi follow the apps that use them, and no code names an app. The rule does not ask whether the provider is an engine: a store app
+  that provides something (MatCMS Cloud's `cms.cloud`) joins the own network of an app that uses it too, and the pages say so (*Only the system* names "an app that
+  provides something it uses"). Only the consumer's own choice is followed, not what its providers joined. An engine (`core`) is on *All apps* in the plan whatever its
+  variable says (a choice that reached it through the MCP tools); `PrepareInstallAsync` refuses such a choice anyway, as it checks every choice of an install
+  (an engine, another node, groups that exist, MatDock able to make networks). **MatOS itself** is on every network it manages (`NetworkPlan.Self`: the shared one, the own networks, every group): it reaches every app (its `/api`, the
+  engines, the frame probe) and every app reaches its `notify`, `/mcp` and back-channel addresses. It joins through MatDock (`POST /networks/{name}/connect`), else Docker
+  directly (`DockerService.ConnectSelfAsync`), and again at every start (`DockerStartupService`; the self-update keeps every network of its container anyway).
+- **The compose file** (`ComposeRenderer`, `networks`): with the default the web service and the `shared` services are on `[default, <shared>]` and the file declares
+  the shared network `external: true`, as always. Otherwise they are on `default` plus each network of the plan, each declared `external: true` under its own name.
+  `AppService.BuildSpecAsync` asks `NetworkService.ForDeployAsync`: the networks of the plan, the missing ones made through MatDock first (MatOS's mark, a subnet of the
+  pool) and MatOS attached; without MatDock's networks the app is deployed on *All apps* and the log says why. Every deploy (install, update, redeploy, a move back to this
+  machine) renders it so.
+- **The subnets:** `MatOS__NetworkSubnets` (a range of /16 to /24) gives every network MatOS makes the first free /24 of it that no network of this machine overlaps
+  (`SubnetPool`); without it Docker chooses, which fails on a machine whose default address pools are used up (the development PC: give the dev stack a range).
+- **Applying a change** is a job (`JobKind.Network`, `AppJobs.Networks`, `AppService.RunNetworksAsync`, the log in plain words): the networks that are missing are
+  made and MatOS joins them, the providers and proxies whose networks change are deployed again first (read from their stacks in the engine, `AppNetworks.Deployed`,
+  so nothing is deployed that is right already), then the app, and last an own network nothing uses any more is removed (`CleanUpAsync`: only with MatOS's mark,
+  MatOS leaves it first, never while another container is on it; the removal sends the mark MatDock listed, so a refusal names its real reason). **All or nothing:**
+  a provider the app needs on its networks that cannot follow (`NetworkPlan.NeededBy`) stops the job before the app is moved, an app that did not land on its
+  networks (MatDock stopped answering, the deploy fell back to *All apps*) fails it, and either way the choice of before (`AppJobs.Networks(app, previous)`) is put
+  back and deployed again, so no later deploy applies a choice that never worked. A stack that cannot be read is deployed anyway when the plan puts the app on more
+  than *All apps* (the deploy renders from the plan), with a warning in the log.
+- **The providers follow wherever bindings change**, not only for the app that chose: `RedeployAsync` (behind `ConnectBindingsAsync` after an install or an update,
+  `ConnectAllBindingsAsync`, `ReconnectAsync` after an uninstall) first deploys again every provider whose networks are not those of the plan, then the consumers with
+  their new addresses; so does `RunRedeployAsync` (the data folders), the install (`FollowNetworksAsync`) and a move (`RunMoveAsync`: back on this machine they join the
+  app's networks again, to a node they leave them and its own network goes; the choice rests while it is there). Nothing of it runs while every app is on *All apps*
+  (`NetworkPlan.HasChoices`). When MatDock does not answer it is asked once more after a moment; still not, the log says the parts of the system could not follow.
+  After an uninstall they leave its networks and its own network goes. A stack that was changed by hand in MatDock is overwritten by the redeploy: the tab and the log warn.
+- **What runs, not only what is planned:** the tab Network and Settings, Networks read the stacks of the apps with a choice (`AppService.DeployedNetworksAsync`) and say
+  *Not applied yet* when an app is not deployed on the networks they show. *Before you install* refuses a choice MatDock cannot make at that moment instead of
+  installing the app on *All apps* unasked.
+- **The pages.** *Before you install* has the fieldset *Network* (`_NetworkChoice`: All apps ticked, Only the system, each group; at least one; hidden when another
+  node is chosen; only with MatDock apiVersion 14). The page of an app has the tab **Network** (an administrator's): its networks and why it is on each (its choice, or
+  *for* the apps that use it), *It can reach* (MatOS and the apps that share a network with it), the same boxes and *Save* (the job), the note of an engine, of a node app
+  and of a hand-changed stack. **Settings, Networks** (`Pages/Settings/Networks`, in `_SettingsTabs`, the View menu and the menu) lists *All apps*, the groups and the own
+  networks with their apps and subnets (the toolbar, the pager, *New group*), *Who sees whom*, and says plainly what isolation covers; a group is made, renamed and removed
+  on `Settings/NetworkEdit` (removed only while no app is in it and nothing but MatOS is on its network; the network goes only with MatOS's mark). The audit log names
+  `network.create`, `network.change`, `network.delete` and the job `app.networks`.
+- **Left as it is:** the App Builder's smoke test still runs its throwaway containers on the shared network (`BuilderSmoke`); the network of the dev stack itself and its
+  apps are never changed by the tests.
 
 ## How a long task runs
 
@@ -1152,7 +1216,8 @@ where the tabs are a segmented control.
 - **The tabs**: *Overview* and *Logs* for everyone; for an administrator also *Manage* (an app of the platform contract, `Apps/Manage`), *Updates* (its version,
   the image, the source, what the last look found, *Update*, *Check now*, the choice for the night; Settings, Updates links its apps there), *Backups*, *Storage*
   (owner, 2026-12-04: where it keeps its data, each data folder and further folder with its volume, where that is, its size and the free space of its disk from MatDock
-  (apiVersion 13, `GET /volumes/{name}/space`), *Change where* on *Data folders*; `VolumeService.StorageOfAsync`), *Sharing* and *Compose* (the stack's files, the query `tab=files` as before).
+  (apiVersion 13, `GET /volumes/{name}/space`), *Change where* on *Data folders*; `VolumeService.StorageOfAsync`), *Network* (owner, 2026-12-04: its networks, whom it
+  reaches directly, the choice and *Save*; "Networks" above), *Sharing* and *Compose* (the stack's files, the query `tab=files` as before).
   The Overview of an app whose entry has choices for the home screen has the card *On the home screen* (docs/CATALOG.md "Choices for the home screen").
 - **The Overview**: a strip of figures (`mv-stats`: containers running, CPU and memory of its containers from the Task Manager's reading through MatDock when it
   measured them, the last backup and the updates, both links to their tab), the catalog's notes, then cards in two columns (one in a narrow window or on a phone):
@@ -1589,7 +1654,8 @@ so on the nodes), agents with tools (the AI reads the files it needs instead of 
 - **No `mssql-server` / `pgadmin` service.** The project template names them; with SQLite neither is needed. The release
   stack is the single service `matos`; the dev stack adds a SQLite web viewer.
 - No management of the Docker hosts beyond what an app needs (the nodes are MatDock's environments: "Nodes" above), no terminal (the older matOS desktop / MatDock).
-  The volumes and their files are here since 2026-11-27 ("Volumes and the file explorer"), through MatDock.
+  The volumes and their files are here since 2026-11-27 ("Volumes and the file explorer"), through MatDock; the networks of the apps since 2026-12-04 ("Networks"), only
+  as far as the apps need them (which app sees which), through MatDock.
 - No deep integration of alternatives (Nginx Proxy Manager, Portainer): they are installed as plain apps.
 
 ## MatIdentity, the single sign-on
