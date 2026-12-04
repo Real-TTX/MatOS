@@ -52,6 +52,7 @@ public sealed partial class AppService
     private readonly OwnerHandover _owner;
     private readonly MatOS.Core.Nodes.NodeService _nodes;
     private readonly MatDockClient _matDock;
+    private readonly MatOS.Core.Networks.NetworkService _networks;
     private readonly ILogger<AppService> _logger;
 
     public AppService(
@@ -76,6 +77,7 @@ public sealed partial class AppService
         OwnerHandover owner,
         MatOS.Core.Nodes.NodeService nodes,
         MatDockClient matDock,
+        MatOS.Core.Networks.NetworkService networks,
         ILogger<AppService> logger)
     {
         _db = db;
@@ -99,6 +101,7 @@ public sealed partial class AppService
         _owner = owner;
         _nodes = nodes;
         _matDock = matDock;
+        _networks = networks;
         _logger = logger;
     }
 
@@ -329,6 +332,9 @@ public sealed partial class AppService
             {
                 await _dns.PublishAllAsync(log, null, ct);
             }
+
+            // Networks of its own choice (docs/ARCHITECTURE.md "Networks"): the system parts it is bound to now join them.
+            await FollowNetworksAsync(app, log, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -536,6 +542,12 @@ public sealed partial class AppService
             // The apps that used what it provided: another provider, or their variables go.
             await ReconnectAsync(orphans, log, ct);
 
+            // It had networks of its own choice: the system parts leave them, and its own network goes (docs/ARCHITECTURE.md "Networks").
+            if (!Networks.AppNetworks.ChoiceOf(app.VariablesJson).IsDefault && app.NodeId is null)
+            {
+                await SyncNetworksQuietlyAsync(null, log, ct);
+            }
+
             if (app.Role == AppRoles.Identity)
             {
                 // Without MatIdentity MatOS signs people in itself again (the apps lost their binding above).
@@ -707,7 +719,9 @@ public sealed partial class AppService
         app.VariablesJson = AppVariables.Serialize(catalog, variables, _protector);
         await _db.SaveChangesAsync(ct);
         var shares = await SharesAsync(app, catalog, variables, log, ct);
-        return (_files.Build(app, catalog, variables, config.PublicHost ?? "localhost", injected, ports, shares), variables);
+        // ... and the networks of its choice, a provider also those of the apps that use it (docs/ARCHITECTURE.md "Networks"); null: the shared network, as always.
+        var networks = await _networks.ForDeployAsync(app, log, ct);
+        return (_files.Build(app, catalog, variables, config.PublicHost ?? "localhost", injected, ports, shares, networks), variables);
     }
 
     /// <summary>

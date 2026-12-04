@@ -58,9 +58,15 @@ public sealed partial class ComposeRenderer
     /// The name of this machine in the settings (<see cref="SystemConfig.PublicHost"/>). The apps reach each other's public addresses by it (an app of another maker
     /// asks MatIdentity at its public address), but a container does not know the name: every service gets it as <c>extra_hosts</c> on the host (<see cref="HostAlias"/>).
     /// </param>
+    /// <param name="networks">
+    /// The Docker networks its web service and its <c>shared</c> services join besides the project's own (docs/ARCHITECTURE.md "Networks": its choice and, for a provider,
+    /// those of the apps that use it); each an external network of that name. Null or empty: the shared network only, exactly as before the choice existed.
+    /// </param>
     public string Render(CatalogApp catalog, InstalledApp app, IEnumerable<string>? injected = null, ComposePorts? ports = null,
-        IReadOnlyDictionary<string, string>? folders = null, IReadOnlyList<AppMount>? mounts = null, IReadOnlySet<string>? shares = null, string? thisHost = null)
+        IReadOnlyDictionary<string, string>? folders = null, IReadOnlyList<AppMount>? mounts = null, IReadOnlySet<string>? shares = null, string? thisHost = null,
+        IReadOnlyList<string>? networks = null)
     {
+        IReadOnlyList<string> joined = networks is { Count: > 0 } ? networks.Distinct(StringComparer.Ordinal).ToList() : [_options.NetworkName];
         var names = injected?.ToList() ?? [];
         var alias = app.NodeId is null ? HostAlias(thisHost) : null;
         IReadOnlyList<AppMount> extra = app.NodeId is not null ? [] : mounts ?? [];
@@ -127,7 +133,7 @@ public sealed partial class ComposeRenderer
 
             if (shared)
             {
-                MergeNetworks(service, ["default", _options.NetworkName]);
+                MergeNetworks(service, ["default", .. joined]);
             }
 
             if (isUi && names.Count > 0)
@@ -151,7 +157,10 @@ public sealed partial class ComposeRenderer
 
         if (!remote)
         {
-            AddSharedNetwork(root);
+            foreach (var network in joined)
+            {
+                AddExternalNetwork(root, network);
+            }
         }
 
         foreach (var (volume, external) in folders ?? new Dictionary<string, string>())
@@ -409,13 +418,14 @@ public sealed partial class ComposeRenderer
         }
     }
 
-    private void AddSharedNetwork(YamlMappingNode root)
+    /// <summary>A network MatOS made (the shared one, an app's own, a group's) as an external network of the file, under its own name.</summary>
+    private static void AddExternalNetwork(YamlMappingNode root, string name)
     {
         var key = new YamlScalarNode("networks");
         var networks = root.Children.TryGetValue(key, out var existing) && existing is YamlMappingNode m ? m : new YamlMappingNode();
-        networks.Children[new YamlScalarNode(_options.NetworkName)] = new YamlMappingNode
+        networks.Children[new YamlScalarNode(name)] = new YamlMappingNode
         {
-            { "name", _options.NetworkName },
+            { "name", name },
             { "external", new YamlScalarNode("true") },
         };
         root.Children[key] = networks;

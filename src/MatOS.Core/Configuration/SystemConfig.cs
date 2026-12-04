@@ -121,6 +121,9 @@ public sealed class SystemConfig
     /// </summary>
     public InstallNaming? Naming { get; set; }
 
+    /// <summary>The groups of apps that see each other (Settings, Networks; docs/ARCHITECTURE.md "Networks"). The choice of each app is one of its variables.</summary>
+    public Networks.NetworkSettings Networks { get; set; } = new();
+
     /// <summary>The client id of MatOS itself in MatIdentity: the one it is registered under, else the one of its naming.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string SelfClientId => Identity?.ClientId is { Length: > 0 } registered ? registered : Naming?.IdentityClientId ?? IdentitySignIn.DefaultClientId;

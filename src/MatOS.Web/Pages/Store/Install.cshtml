@@ -203,6 +203,15 @@
                     </fieldset>
                 }
 
+                @if (Model.NetworksOffered)
+                {
+                    @* docs/ARCHITECTURE.md "Networks": which apps it reaches directly. Only for this machine: on another node (More options) it keeps the networks of that node. *@
+                    <fieldset class="mv-storepage__choice" data-networks data-show-if="Node" data-show-value="">
+                        <legend class="mat-label">Network</legend>
+                        <partial name="_NetworkChoice" model="new MatOS.Web.Support.NetworkChoiceView(Model.Net, Model.NetworkGroups)" />
+                    </fieldset>
+                }
+
                 <div class="mat-btn-row mat-btn-row--plain">
                     @{ await InstallButton(another: Model.Installed.Count > 0); }
                 </div>

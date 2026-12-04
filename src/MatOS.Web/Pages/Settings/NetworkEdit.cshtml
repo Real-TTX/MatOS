@@ -1,0 +1,73 @@
+@page
+@model MatOS.Web.Pages.Settings.NetworkEditModel
+@{
+    var group = Model.Group;
+    ViewData["Title"] = group is null ? "New group" : group.Name;
+    ViewData["PageSub"] = group is null ? "A few apps that see each other, apart from the rest." : "A group of apps that see each other.";
+    ViewData["Crumbs"] = Crumbs.Of(("Settings", "/Settings"), ("Networks", "/Settings/Networks"), (group is null ? "New group" : group.Name, null));
+    ViewData["Width"] = "narrow";
+    var blocked = group is null && Model.Unavailable is not null;
+}
+
+@{ ViewData["AppMenu"] = new MatOS.Core.Integrations.AppMenu("Network", [MatOS.Core.Integrations.AppMenuItem.Link("All networks", "/Settings/Networks")]); }
+<partial name="_SettingsTabs" model="@("networks")" />
+
+@* docs/ARCHITECTURE.md "Networks": a group is a network of MatDock with MatOS's mark; its id and network stay when it is renamed. *@
+@if (Model.Unavailable is not null)
+{
+    <div class="mat-alert mat-alert--warning" role="status">
+        <icon name="alert" />
+        <div class="mat-alert__body">@Model.Unavailable</div>
+    </div>
+}
+
+<form method="post" asp-route-id="@Model.Id" class="mat-form" novalidate data-network-group-form>
+    <partial name="_ValidationSummary" />
+
+    <div class="mat-card">
+        <div class="mat-card__body">
+            <div class="mat-form__grid">
+                <mat-field label="Name" asp-for="Name" required="true" full="true" hint="@(group is null ? "Like Media or Office. The apps choose it on their tab Network." : "Only the name changes: the network and its apps stay.")">
+                    <input asp-for="Name" class="mat-input" required maxlength="40" autocomplete="off" placeholder="e.g. Media" data-msg-required="Please enter a name." />
+                </mat-field>
+                @if (group is not null)
+                {
+                    <div class="mat-field">
+                        <span class="mat-label">Docker network</span>
+                        <span class="mat-mono">@group.Network</span>
+                    </div>
+                    <div class="mat-field">
+                        <span class="mat-label">Subnet</span>
+                        <span class="mat-mono">@(group.Subnet ?? "Chosen by Docker")</span>
+                    </div>
+                    <div class="mat-field mat-field--full" data-network-members>
+                        <span class="mat-label">Apps in it</span>
+                        @if (Model.Members.Count == 0)
+                        {
+                            <span class="mat-muted">None yet. Put an app into it on its tab Network.</span>
+                        }
+                        else
+                        {
+                            <span>@for (var i = 0; i < Model.Members.Count; i++) {<a href="/Apps/Details?id=@Model.Members[i].Id&amp;tab=network">@Model.Members[i].Name</a>@(i < Model.Members.Count - 1 ? ", " : string.Empty)}</span>
+                        }
+                    </div>
+                }
+            </div>
+            @if (group is null)
+            {
+                <p class="mat-hint">MatDock makes its network with the mark of MatOS. The apps in a group reach each other directly; MatOS and the parts of the system they use join it by themselves.</p>
+            }
+        </div>
+    </div>
+
+    <div class="mat-btn-row">
+        <button type="submit" class="mat-btn mat-btn--primary" disabled="@blocked"><icon name="save" /><span>Save</span></button>
+        <a href="/Settings/Networks" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        @if (group is not null && Model.Members.Count == 0)
+        {
+            <span class="mat-btn-row__spacer"></span>
+            <button type="submit" asp-page-handler="Delete" asp-route-id="@group.Id" formnovalidate class="mat-btn mat-btn--danger"
+                    data-confirm="Remove the group “@group.Name” and its network?" data-confirm-ok="Remove" data-confirm-danger data-network-delete><icon name="trash" /><span>Remove</span></button>
+        }
+    </div>
+</form>

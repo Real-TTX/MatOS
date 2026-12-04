@@ -33,8 +33,9 @@ public sealed class ComposeFiles
     /// <summary>What an engine deploys for an app: the compose text and the <c>.env</c> text.</summary>
     /// <param name="injected">What the broker gives the app (its bindings, its addresses): into its web service and the <c>.env</c>, after the catalog's variables.</param>
     /// <param name="ports">Who publishes which port (<see cref="ComposePorts"/>); null: the app its own.</param>
+    /// <param name="networks">The networks of its choice and, for a provider, of the apps that use it (docs/ARCHITECTURE.md "Networks"); null: the shared network only.</param>
     public StackSpec Build(InstalledApp app, CatalogApp catalog, IReadOnlyDictionary<string, string> variables, string publicHost, IReadOnlyDictionary<string, string>? injected = null,
-        ComposePorts? ports = null, IReadOnlySet<string>? shares = null)
+        ComposePorts? ports = null, IReadOnlySet<string>? shares = null, IReadOnlyList<string>? networks = null)
     {
         var all = new Dictionary<string, string>(variables, StringComparer.Ordinal);
         var added = new List<string>();
@@ -47,7 +48,7 @@ public sealed class ComposeFiles
             }
         }
 
-        return new(app.ProjectName, app.Slug, _renderer.Render(catalog, app, added, ports, AppVariables.Folders(catalog, variables), AppVariables.Mounts(variables), shares, publicHost), AppVariables.BuildEnvFile(BuiltIns(app, publicHost), all), app.NodeId);
+        return new(app.ProjectName, app.Slug, _renderer.Render(catalog, app, added, ports, AppVariables.Folders(catalog, variables), AppVariables.Mounts(variables), shares, publicHost, networks), AppVariables.BuildEnvFile(BuiltIns(app, publicHost), all), app.NodeId);
     }
 
     public async Task WriteAsync(StackSpec spec, CancellationToken ct = default)

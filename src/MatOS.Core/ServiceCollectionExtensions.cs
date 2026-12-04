@@ -79,6 +79,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<BackupHub>();
         services.AddScoped<BackupTargetService>();
         services.AddScoped<Volumes.VolumeService>();
+        services.AddScoped<Networks.NetworkService>();
         services.AddScoped<Volumes.FileManagerService>();
 
         services.AddScoped<JobService>();

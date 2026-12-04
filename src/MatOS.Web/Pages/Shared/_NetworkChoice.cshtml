@@ -1,0 +1,23 @@
+@model MatOS.Web.Support.NetworkChoiceView
+@* The choice of networks of an app (docs/ARCHITECTURE.md "Networks"): All apps (the default), Only the system (a network of its own) and the groups; several at once.
+   The store page (the card Before you install) and the app's tab Network draw it. The hidden field says the boxes were there: a box not ticked posts nothing. *@
+@{
+    var prefix = Model.Prefix;
+}
+<input type="hidden" name="@(prefix).Shown" value="true" disabled="@Model.Disabled" />
+<label class="mat-check">
+    <input type="checkbox" name="@(prefix).All" value="true" checked="@Model.Input.All" disabled="@Model.Disabled" data-network="all" />
+    <span class="mat-check__text"><strong>All apps</strong><br /><span class="mat-muted">On the network of all apps: it reaches them and they reach it. Every app is, unless you choose otherwise.</span></span>
+</label>
+<label class="mat-check">
+    <input type="checkbox" name="@(prefix).Own" value="true" checked="@Model.Input.Own" disabled="@Model.Disabled" data-network="own" />
+    <span class="mat-check__text"><strong>Only the system</strong><br /><span class="mat-muted">A network of its own: only MatOS and the parts of the system it uses (the reverse proxy, the sign-in, mail, the AI) join it.</span></span>
+</label>
+@foreach (var group in Model.Groups)
+{
+    <label class="mat-check">
+        <input type="checkbox" name="@(prefix).Groups" value="@group.Id" checked="@Model.Input.Groups.Contains(group.Id)" disabled="@Model.Disabled" data-network="g:@group.Id" />
+        <span class="mat-check__text"><strong>@group.Name</strong><br /><span class="mat-muted">With the other apps of this group.</span></span>
+    </label>
+}
+<p class="mat-hint">Choose at least one. This decides only which containers reach each other directly; the ports it publishes and its address under your domain stay reachable as before.@if (Model.Groups.Count == 0) {<text> Groups are made in <a href="/Settings/Networks">Settings, Networks</a>.</text>}</p>

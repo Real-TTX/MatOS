@@ -55,6 +55,8 @@
 // (invited, the link of the invitation read from MatSMTP's spool) who signs in through the single sign-on, sets a master password and unlocks the vault in a second
 // browser; then removes the person and the app with its data. Without a domain the app is http, which Bitwarden's web vault refuses: the browser then sees it over
 // https and the requests go to http (route), as a domain would serve it. MATOS_E2E_ONLY=vaultwarden runs only that section.
+// Networks (docs/ARCHITECTURE.md "Networks"): Settings, Networks and the tab Network of an app, light, dark and on a phone; with MatDock apiVersion 14 a throwaway
+// group is made, offered before an install, renamed and removed. MATOS_E2E_ONLY=networks runs only that section.
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
 
@@ -90,7 +92,7 @@ function expectEqual(actual, expected, what) {
 
 const pages = [
   '/', '/Apps', '/Store', '/Store/Install?id=matfile', '/Backups', '/Backups/History', '/Backups/Restore', '/Backups/Create', '/Backups/Plan', '/Backups/Targets', '/Backups/TargetEdit', '/Volumes', '/Volumes/Edit', '/Jobs', '/Tasks',
-  '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Store', '/Settings/Source', '/Settings/Updates', '/Settings/System', '/Settings/Logs', '/Settings/Logs?view=audit', '/Settings/Logs?view=settings', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
+  '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Networks', '/Settings/NetworkEdit', '/Settings/Store', '/Settings/Source', '/Settings/Updates', '/Settings/System', '/Settings/Logs', '/Settings/Logs?view=audit', '/Settings/Logs?view=settings', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
   '/Notifications', '/Builder', '/Builder/New',
   '/Start',
   // People (docs/ARCHITECTURE.md "People"): the lists and the two forms; a person and a group need an id and are looked at in people()
@@ -155,8 +157,11 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage', 'install', 'people', 'nodes', 'jobs', 'restart'].includes(process.env.MATOS_E2E_ONLY)) {
-    if (process.env.MATOS_E2E_ONLY === 'jobs') {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage', 'install', 'people', 'nodes', 'jobs', 'restart', 'networks'].includes(process.env.MATOS_E2E_ONLY)) {
+    if (process.env.MATOS_E2E_ONLY === 'networks') {
+      console.log('Networks');
+      await networks(signedIn, modes);
+    } else if (process.env.MATOS_E2E_ONLY === 'jobs') {
       console.log('Cancel on Activity');
       await jobsCancel(page);
     } else if (process.env.MATOS_E2E_ONLY === 'restart') {
@@ -1061,6 +1066,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   console.log('The page of an app');
   await appPage(signedIn, modes);
   await installChoices(signedIn, modes);
+  await networks(signedIn, modes);
 
   await check('no script errors on any page', async () => { expectEqual(errors, [], 'errors'); });
 
@@ -3332,6 +3338,122 @@ async function installChoices(signedIn, modes) {
     });
     await ctx.close();
   }
+}
+
+// Networks (docs/ARCHITECTURE.md "Networks", owner 2026-12-04): Settings, Networks (the network of all apps first, the tools, the note that only direct paths
+// are governed, who sees whom) and the tab Network of an app (its networks, whom it reaches, the boxes, or the note of an engine), light, dark and on a phone.
+// With MatDock apiVersion 14 a throwaway group is made, offered on the store page before the install, renamed and removed again; without it the page says
+// MatDock must be updated. The networks of the apps of the dev stack are never changed. MATOS_E2E_ONLY=networks runs only this section.
+async function networks(signedIn, modes) {
+  for (const [mode, options] of modes) {
+    const { ctx, page } = await signedIn(options);
+    await check(`networks (${mode}): Settings, Networks lists All apps first, says what it governs and who sees whom`, async () => {
+      const response = await page.goto(BASE + '/Settings/Networks', { waitUntil: 'networkidle' });
+      expectEqual(response.status(), 200, 'status');
+      expectEqual(await page.locator('h1').count(), 1, 'one h1');
+      const rows = page.locator('[data-network-row]');
+      expectTrue(await rows.count() >= 1, 'a row at least');
+      expectTrue((await rows.first().innerText()).includes('All apps'), 'All apps first');
+      expectEqual(await page.locator('[data-networks] input[name="q"]').count(), 1, 'the search of the toolbar');
+      expectTrue((await page.locator('.mat-alert--info').first().innerText()).includes('directly'), 'only direct paths, said plainly');
+      expectTrue(await page.locator('#networks-sees').isVisible(), 'who sees whom');
+      for (const cell of await page.locator('[data-network-row] td').all()) {
+        expectTrue((await cell.getAttribute('data-label')) !== null || (await cell.getAttribute('class') || '').includes('mat-table__cell-actions'), 'a data-label on every cell');
+      }
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expectTrue(wide <= 1, `it scrolls sideways by ${wide}px`);
+      expectEqual(await page.locator('[style]').count(), 0, 'elements with an inline style');
+    });
+    await check(`networks (${mode}): the tab Network of an app shows its networks, whom it reaches and its choice`, async () => {
+      await page.goto(BASE + '/Apps', { waitUntil: 'networkidle' });
+      const links = [...new Set(await page.locator('a[href^="/Apps/Details?id="]').evaluateAll(a => a.map(x => x.getAttribute('href'))))];
+      expectTrue(links.length > 0, 'an installed app');
+      let seen = false;
+      for (const link of links.slice(0, 6)) {
+        await page.goto(BASE + link + '&tab=network', { waitUntil: 'networkidle' });
+        const tabs = (await page.locator('.mat-tabs .mat-tab').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim());
+        expectTrue(tabs.some(t => t.startsWith('Network')), `the tab Network: ${tabs.join(', ')}`);
+        const tab = page.locator('[data-app-network]');
+        expectTrue(await tab.isVisible(), 'the tab is drawn');
+        if (await tab.locator('[data-network-list]').count()) {
+          expectTrue(await tab.locator('[data-network-list] tbody tr').count() >= 1, 'at least one network');
+          expectTrue((await tab.locator('[data-network-reach]').innerText()).includes('MatOS'), 'MatOS reaches it');
+        }
+        const form = tab.locator('[data-network-form]');
+        if (await form.count()) {
+          expectEqual(await form.locator('[data-network="all"]').count(), 1, 'the box All apps');
+          expectEqual(await form.locator('[data-network="own"]').count(), 1, 'the box Only the system');
+          expectTrue(await form.locator('input[type=checkbox]:checked').count() >= 1, 'a network is chosen');
+          seen = true;
+        } else {
+          expectTrue(await tab.locator('[data-network-core], [data-network-unavailable], .mat-empty').count() >= 1, 'it says why it cannot be changed here');
+        }
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expectTrue(wide <= 1, `${link} scrolls sideways by ${wide}px`);
+        expectEqual(await page.locator('[style]').count(), 0, 'elements with an inline style');
+        if (seen) { break; }
+      }
+    });
+    await ctx.close();
+  }
+
+  const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
+  await page.goto(BASE + '/Settings/Networks', { waitUntil: 'networkidle' });
+  if (await page.locator('[data-networks-unavailable]').count()) {
+    await check('networks: without MatDock apiVersion 14 no group is offered and the page says why', async () => {
+      expectTrue((await page.locator('[data-networks-unavailable]').innerText()).includes('MatDock'), 'it names MatDock');
+      expectEqual(await page.locator('[data-network-new]').count(), 0, 'no New group');
+    });
+    await ctx.close();
+    return;
+  }
+
+  const name = 'E2E ' + Date.now().toString(36);
+  let id = null;
+  try {
+    await check('networks: a throwaway group is made, offered before an install, renamed and removed', async () => {
+      await page.goto(BASE + '/Settings/NetworkEdit', { waitUntil: 'networkidle' });
+      await page.fill('#Name', name);
+      await Promise.all([page.waitForURL(u => u.pathname === '/Settings/Networks'), page.locator('[data-network-group-form] button[type=submit]').first().click()]);
+      const row = page.locator('[data-network-row]', { hasText: name });
+      expectEqual(await row.count(), 1, 'the group in the list');
+      const network = await row.getAttribute('data-network-row');
+      expectTrue(/-net-e2e-/.test(network), 'its network: ' + network);
+      id = network.replace(/^.*-net-/, '');
+      expectTrue((await row.innerText()).includes('None yet'), 'no app in it');
+
+      // The store offers it before the install (nothing is installed).
+      await page.goto(BASE + '/Store/Install?id=matfile', { waitUntil: 'networkidle' });
+      const choice = page.locator('[data-install-choices] [data-networks]');
+      if (await choice.count()) {
+        expectTrue(await choice.locator('[data-network="all"]').isChecked(), 'All apps ticked by default');
+        expectEqual(await choice.locator(`[data-network="g:${id}"]`).count(), 1, 'the group offered');
+      }
+
+      // Renamed: the network stays.
+      await page.goto(BASE + '/Settings/NetworkEdit?id=' + id, { waitUntil: 'networkidle' });
+      await page.fill('#Name', name + ' 2');
+      await Promise.all([page.waitForURL(u => u.pathname === '/Settings/Networks'), page.locator('[data-network-group-form] button[type=submit]').first().click()]);
+      expectEqual(await page.locator(`[data-network-row="${network}"]`, { hasText: name + ' 2' }).count(), 1, 'renamed, the same network');
+
+      // Removed (it is empty), after the question.
+      await page.goto(BASE + '/Settings/NetworkEdit?id=' + id, { waitUntil: 'networkidle' });
+      await page.click('[data-network-delete]');
+      expectEqual(await page.locator('dialog.mat-dialog[open]').count(), 1, 'a dialog asks');
+      await Promise.all([page.waitForURL(u => u.pathname === '/Settings/Networks'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      expectEqual(await page.locator(`[data-network-row="${network}"]`).count(), 0, 'the group is gone');
+      id = null;
+    });
+  } finally {
+    if (id) {
+      // What the check left: removed through the form, without asking.
+      await page.goto(BASE + '/Settings/NetworkEdit?id=' + id).catch(() => {});
+      await page.evaluate(() => { const b = document.querySelector('[data-network-delete]'); if (b) { b.removeAttribute('data-confirm'); b.click(); } }).catch(() => {});
+      await page.waitForTimeout(1500);
+    }
+  }
+
+  await ctx.close();
 }
 
 // MATOS_E2E_ONLY=apppage runs only this section; MATOS_E2E_SHOTS=<folder> keeps pictures.
