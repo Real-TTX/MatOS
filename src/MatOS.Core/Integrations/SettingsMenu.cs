@@ -14,6 +14,7 @@ public static class SettingsMenu
         ("address", "Address", "/Settings/Address"),
         ("engines", "Engines", "/Settings/Engines"),
         ("nodes", "Nodes", "/Settings/Nodes"),
+        ("networks", "Networks", "/Settings/Networks"),
         ("store", "Store", "/Settings/Store"),
         ("updates", "Updates", "/Settings/Updates"),
         ("system", "System", "/Settings/System"),

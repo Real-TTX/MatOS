@@ -556,6 +556,73 @@ public sealed class MatDockClient : EngineClient
     public async Task<JsonObject?> SearchFilesAsync(string volume, string path, string query, CancellationToken ct = default)
         => await SendAsync(HttpMethod.Get, $"{Volume(volume)}/files/search?path={Path(path)}&q={Uri.EscapeDataString(query)}", null, TimeSpan.FromMinutes(2), ct) as JsonObject;
 
+    // ------------------------------------------------------------------ the networks (apiVersion 14, docs/ARCHITECTURE.md "Networks")
+
+    /// <summary>The API version with the networks: their containers, subnets and marks, made and removed with <c>managedBy</c>, a container connected or disconnected.</summary>
+    public const int NetworksApiVersion = 14;
+
+    private static string Network(string name) => "networks/" + Uri.EscapeDataString(name);
+
+    /// <summary>Every network of this machine: <c>[{name, id, driver, subnet, builtIn, inUse, managedBy, description, composeProject, containers: [{name, ipv4}]}]</c>.</summary>
+    public async Task<JsonArray> ListNetworksAsync(CancellationToken ct = default)
+        => await SendAsync(HttpMethod.Get, "networks", null, TimeSpan.FromSeconds(20), ct) as JsonArray ?? [];
+
+    /// <summary>One network, or null when there is none of that name.</summary>
+    public async Task<JsonObject?> GetNetworkAsync(string name, CancellationToken ct = default)
+    {
+        try
+        {
+            return await SendAsync(HttpMethod.Get, Network(name), null, TimeSpan.FromSeconds(20), ct) as JsonObject;
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
+        {
+            Logger.LogDebug(ex, "MatDock has no network {Network}", name);
+            return null;
+        }
+    }
+
+    /// <summary>Makes a bridge network with the mark of MatOS; <paramref name="subnet"/> null lets Docker choose. MatDock answers 409 when the name exists.</summary>
+    public async Task<JsonObject?> CreateNetworkAsync(string name, string? description, string? subnet, CancellationToken ct = default)
+    {
+        var body = new JsonObject { ["name"] = name, ["managedBy"] = Owner.Name };
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            body["description"] = description;
+        }
+
+        if (!string.IsNullOrWhiteSpace(subnet))
+        {
+            body["subnet"] = subnet;
+        }
+
+        return await SendAsync(HttpMethod.Post, "networks", body, TimeSpan.FromSeconds(60), ct) as JsonObject;
+    }
+
+    /// <summary>
+    /// Removes a network of MatOS that no container is on (MatDock refuses another, HTTP 409 with the reason). With the mark MatDock listed for it
+    /// (<paramref name="managedBy"/>) only that mark is sent, so a refusal names its real reason (a container still on it), not "carries another mark".
+    /// </summary>
+    public Task DeleteNetworkAsync(string name, string? managedBy = null, CancellationToken ct = default)
+        => Owner.All.FirstOrDefault(o => string.Equals(o, managedBy, StringComparison.OrdinalIgnoreCase)) is { } mark
+            ? SendAsync(HttpMethod.Delete, $"{Network(name)}?managedBy={mark}", null, null, ct)
+            : DeleteOwnedAsync(Network(name), ct);
+
+    /// <summary>Puts a container on a network (it keeps the others).</summary>
+    public Task ConnectNetworkAsync(string name, string container, IReadOnlyList<string>? aliases = null, CancellationToken ct = default)
+    {
+        var body = new JsonObject { ["container"] = container };
+        if (aliases is { Count: > 0 })
+        {
+            body["aliases"] = new JsonArray(aliases.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray());
+        }
+
+        return SendAsync(HttpMethod.Post, Network(name) + "/connect", body, TimeSpan.FromSeconds(60), ct);
+    }
+
+    /// <summary>Takes a container off a network.</summary>
+    public Task DisconnectNetworkAsync(string name, string container, bool force = false, CancellationToken ct = default)
+        => SendAsync(HttpMethod.Post, Network(name) + "/disconnect", new JsonObject { ["container"] = container, ["force"] = force }, TimeSpan.FromSeconds(60), ct);
+
     // ------------------------------------------------------------------ the operating system of this computer (apiVersion 7)
 
     // ------------------------------------------------------------------ the updates of the stacks (docs/ENGINES.md "MatDock", the update overview)

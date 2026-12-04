@@ -1,0 +1,171 @@
+@page
+@model MatOS.Web.Pages.Settings.NetworksModel
+@{
+    ViewData["Title"] = "Networks";
+    ViewData["PageSub"] = "Which apps reach each other directly: all on one network, unless you put an app on its own or into groups.";
+    ViewData["Crumbs"] = Crumbs.Of(("Settings", "/Settings"), ("Networks", null));
+    var canMake = Model.Unavailable is null && Model.Problem is null;
+}
+
+@{ ViewData["AppMenu"] = canMake ? new MatOS.Core.Integrations.AppMenu("Network", [MatOS.Core.Integrations.AppMenuItem.Link("New group…", "/Settings/NetworkEdit")]) : null; }
+<partial name="_SettingsTabs" model="@("networks")" />
+
+@* docs/ARCHITECTURE.md "Networks": the network of all apps (the default), the groups and the own networks of apps, from the choices of the apps and MatDock's networks. *@
+@if (Model.Unavailable is not null)
+{
+    <div class="mat-alert mat-alert--warning" role="status" data-networks-unavailable>
+        <icon name="alert" />
+        <div class="mat-alert__body">@Model.Unavailable</div>
+    </div>
+}
+@if (Model.Problem is not null)
+{
+    <div class="mat-alert mat-alert--danger" role="alert">
+        <icon name="x-circle" />
+        <div class="mat-alert__body">The networks could not be read: @Model.Problem</div>
+    </div>
+}
+
+@if (Model.NotApplied.Count > 0)
+{
+    <div class="mat-alert mat-alert--warning" role="status" data-networks-not-applied>
+        <icon name="alert" />
+        <div class="mat-alert__body">Not applied yet: @string.Join(", ", Model.NotApplied.Select(a => a.Name)) @(Model.NotApplied.Count == 1 ? "is" : "are") not deployed on the networks shown here. The tab Network of @(Model.NotApplied.Count == 1 ? "the app" : "each app") says where it is now and applies them.</div>
+    </div>
+}
+
+<div class="mat-alert mat-alert--info" role="note">
+    <icon name="info" />
+    <div class="mat-alert__body">A network decides only which containers reach each other <strong>directly</strong>. What an app publishes on a port of this machine and its address under your domain stay reachable for every app, as for everyone in your home network. MatOS, the parts of the system an app uses (the reverse proxy, the sign-in, mail, the AI) and every app that provides something it uses always join its networks.</div>
+</div>
+
+@if (Model.List is { } list)
+{
+    <div class="mat-list" data-networks>
+        <partial name="_Toolbar" model="list.Toolbar" />
+
+        @if (list.Items.Count == 0)
+        {
+            <div class="mat-empty">
+                <span class="mat-empty__icon"><icon name="network" /></span>
+                @if (list.Filtered)
+                {
+                    <div class="mat-empty__title">Nothing matches</div>
+                    <p>Change the search or the filter.</p>
+                    <a class="mat-btn mat-btn--secondary" href="/Settings/Networks">Reset the tools</a>
+                }
+                else
+                {
+                    <div class="mat-empty__title">No networks yet</div>
+                    <p>Every app is on the network of all apps. Make a group to let a few apps see each other apart from the rest.</p>
+                    @if (canMake)
+                    {
+                        <a class="mat-btn mat-btn--primary" href="/Settings/NetworkEdit"><icon name="plus" /><span>New group</span></a>
+                    }
+                }
+            </div>
+        }
+        else
+        {
+            <div class="mat-table-wrap">
+                <table class="mat-table">
+                    <caption class="mat-sr-only">Networks</caption>
+                    <thead><tr><th scope="col">Network</th><th scope="col">Apps</th><th scope="col" class="mat-hide-sm">Subnet</th><th scope="col"><span class="mat-sr-only">Actions</span></th></tr></thead>
+                    <tbody>
+                        @foreach (var row in list.Items)
+                        {
+                            <tr data-network-row="@row.Network">
+                                <td data-label="Network">
+                                    <div class="mat-table__name">
+                                        <span>
+                                            @if (row.Group is { } group)
+                                            {
+                                                <a href="/Settings/NetworkEdit?id=@group.Id">@row.Label</a>
+                                            }
+                                            else
+                                            {
+                                                <strong>@row.Label</strong>
+                                            }
+                                            <span class="mat-pill @(row.Kind == "all" ? "mat-pill--info" : string.Empty)">@row.KindLabel</span>
+                                            @if (!row.Exists)
+                                            {
+                                                <span class="mat-pill mat-pill--warn">Not made yet</span>
+                                            }
+                                            <small class="mat-mono">@row.Network</small>
+                                        </span>
+                                    </div>
+                                </td>
+                                <td data-label="Apps">
+                                    @if (row.Members.Count == 0)
+                                    {
+                                        <span class="mat-muted">None yet</span>
+                                    }
+                                    else
+                                    {
+                                        @for (var i = 0; i < row.Members.Count; i++)
+                                        {
+                                            var member = row.Members[i];
+                                            <a href="/Apps/Details?id=@member.Id&amp;tab=network">@member.Name</a>@(i < row.Members.Count - 1 ? ", " : string.Empty)
+                                        }
+                                    }
+                                </td>
+                                <td data-label="Subnet" class="mat-hide-sm mat-mono">@(row.Subnet ?? "–")</td>
+                                <td class="mat-table__cell-actions">
+                                    <div class="mat-table__actions">
+                                        @if (row.Group is { } editable)
+                                        {
+                                            <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Settings/NetworkEdit?id=@editable.Id" aria-label="Edit the group @row.Label" data-tip="Edit"><icon name="edit" /></a>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        <partial name="_Pager" model="list.Pager" />
+
+        @if (canMake)
+        {
+            <div class="mat-actions">
+                <a href="/Settings/NetworkEdit" class="mat-btn mat-btn--primary" data-network-new><icon name="plus" /><span>New group</span></a>
+            </div>
+        }
+    </div>
+}
+
+<section class="mat-section" aria-labelledby="networks-sees">
+    <div class="mat-section__head">
+        <h2 id="networks-sees">Who sees whom</h2>
+        <p class="mat-section__lead">Each app on this machine and the apps it reaches directly. MatOS itself reaches every app.</p>
+    </div>
+    @if (Model.Sees.Count == 0)
+    {
+        <div class="mat-empty">
+            <span class="mat-empty__icon"><icon name="apps" /></span>
+            <div class="mat-empty__title">No apps on this machine yet</div>
+            <p>Install an app from the store: it joins the network of all apps unless you choose otherwise.</p>
+            <a class="mat-btn mat-btn--secondary" href="/Store"><icon name="store" /><span>Store</span></a>
+        </div>
+    }
+    else
+    {
+        <div class="mat-table-wrap">
+            <table class="mat-table" data-network-sees>
+                <caption class="mat-sr-only">Who sees whom</caption>
+                <thead><tr><th scope="col">App</th><th scope="col">Reaches directly</th></tr></thead>
+                <tbody>
+                    @foreach (var row in Model.Sees)
+                    {
+                        <tr>
+                            <td data-label="App"><a href="/Apps/Details?id=@row.App.Id&amp;tab=network">@row.App.Name</a>@if (row.App.IsCore) {<text> <span class="mat-pill mat-pill--info">System</span></text>}</td>
+                            <td data-label="Reaches directly">@(row.Sees.Count == 0 ? "Only MatOS" : string.Join(", ", row.Sees.Select(s => s.Name)))</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

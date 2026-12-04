@@ -30,6 +30,12 @@ public sealed class MatOSOptions
     /// </summary>
     public string? BuilderSubnets { get; set; }
 
+    /// <summary>
+    /// Optional range (CIDR, /16 to /24) of the networks MatOS makes for the choice of an app (its own network, a group; docs/ARCHITECTURE.md "Networks"), one /24 each
+    /// (<c>10.253.128.0/20</c>). Empty lets Docker choose; set it on a machine whose default address pools are used up.
+    /// </summary>
+    public string? NetworkSubnets { get; set; }
+
     /// <summary>Prefix of every compose project and container MatOS creates (<c>matos-&lt;app&gt;</c>).</summary>
     public string ProjectPrefix { get; set; } = "matos";
 

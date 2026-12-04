@@ -450,6 +450,114 @@
             </div>
             break;
 
+        case "network" when Model.Network is { } net:
+            @* docs/ARCHITECTURE.md "Networks": its networks and why it is on each, whom it reaches directly, and its choice (an app on this machine, no engine). *@
+            <div class="mat-stack" id="app-network" data-app-network>
+                @if (net.Unavailable is not null)
+                {
+                    <div class="mat-alert mat-alert--info" role="status" data-network-unavailable>
+                        <icon name="info" />
+                        <div class="mat-alert__body">@net.Unavailable</div>
+                    </div>
+                }
+                @if (app.NodeId is not null)
+                {
+                    <div class="mat-card">
+                        <div class="mat-empty">
+                            <span class="mat-empty__icon"><icon name="server" /></span>
+                            <div class="mat-empty__title">It keeps the networks of its node</div>
+                            <p>@app.Name runs on @(Model.RunsOn ?? "another node"). The networks of MatOS are on this machine: there it is reached at the address of its node and its port.</p>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    @if (net.StackChanged)
+                    {
+                        <div class="mat-alert mat-alert--warning" role="status" data-network-changed>
+                            <icon name="alert" />
+                            <div class="mat-alert__body">The stack of @app.Name was changed by hand in MatDock. Saving its networks deploys it again with MatOS's version, which writes over that change.</div>
+                        </div>
+                    }
+                    @if (net.NotApplied is { } notApplied)
+                    {
+                        <div class="mat-alert mat-alert--warning" role="status" data-network-not-applied>
+                            <icon name="alert" />
+                            <div class="mat-alert__body">@notApplied</div>
+                        </div>
+                    }
+                    <section class="mat-card" aria-labelledby="network-its">
+                        <div class="mat-card__head"><icon name="network" /><h2 class="mat-card__title" id="network-its">Its networks</h2></div>
+                        <div class="mat-table-wrap">
+                            <table class="mat-table" data-network-list>
+                                <caption class="mat-sr-only">The networks of @app.Name</caption>
+                                <thead><tr><th scope="col">Network</th><th scope="col">Why</th></tr></thead>
+                                <tbody>
+                                    @foreach (var row in net.Networks)
+                                    {
+                                        <tr>
+                                            <td data-label="Network"><strong>@row.Label</strong><div class="mat-muted mat-mono">@row.Network</div></td>
+                                            <td data-label="Why">@(row.For is null ? "Its own choice" : row.For.Count == 0 ? "For the apps that use it" : "For " + string.Join(", ", row.For) + ", which use" + (row.For.Count == 1 ? "s" : "") + " it")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                    <section class="mat-card" aria-labelledby="network-reach">
+                        <div class="mat-card__head"><icon name="link" /><h2 class="mat-card__title" id="network-reach">It can reach</h2></div>
+                        <div class="mat-card__body mat-stack">
+                            <p class="mat-muted">Directly, container to container: MatOS itself and the apps that share a network with it. They reach it the same way.</p>
+                            <div class="mat-table-wrap">
+                                <table class="mat-table" data-network-reach>
+                                    <caption class="mat-sr-only">What @app.Name reaches directly</caption>
+                                    <thead><tr><th scope="col">App</th><th scope="col" class="mat-hide-sm">Through</th></tr></thead>
+                                    <tbody>
+                                        <tr>
+                                            <td data-label="App"><strong>@Ui.App.Name</strong> <span class="mat-pill mat-pill--info">System</span></td>
+                                            <td data-label="Through" class="mat-hide-sm">Every network</td>
+                                        </tr>
+                                        @foreach (var row in net.Reaches)
+                                        {
+                                            <tr>
+                                                <td data-label="App"><a href="/Apps/Details?id=@row.App.Id&amp;tab=network">@row.App.Name</a>@if (row.App.IsCore) {<text> <span class="mat-pill mat-pill--info">System</span></text>}</td>
+                                                <td data-label="Through" class="mat-hide-sm">@string.Join(", ", row.Through)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </section>
+
+                    @if (net.CanChange)
+                    {
+                        <form method="post" asp-page-handler="Networks" asp-route-id="@app.Id" class="mat-form" novalidate data-network-form>
+                            <section class="mat-card" aria-labelledby="network-choice">
+                                <div class="mat-card__head"><icon name="sliders" /><h2 class="mat-card__title" id="network-choice">Which networks</h2></div>
+                                <div class="mat-card__body mat-stack">
+                                    <fieldset class="mat-stack">
+                                        <legend class="mat-sr-only">The networks of @app.Name</legend>
+                                        <partial name="_NetworkChoice" model="new MatOS.Web.Support.NetworkChoiceView(Model.Net, net.Groups, Disabled: busy)" />
+                                    </fieldset>
+                                </div>
+                            </section>
+                            <div class="mat-btn-row">
+                                <button type="submit" class="mat-btn mat-btn--primary" disabled="@busy" data-confirm="Deploy @app.Name again on these networks? The parts of the system that follow it are deployed again first." data-confirm-ok="Save"><icon name="save" /><span>Save and restart the app</span></button>
+                                <a href="/Settings/Networks" class="mat-btn mat-btn--ghost"><icon name="network" /><span>All networks</span></a>
+                            </div>
+                        </form>
+                    }
+                    else if (app.IsCore)
+                    {
+                        <p class="mat-muted" data-network-core>@app.Name is a part of the system: it stays on All apps and joins the networks of the apps that use it by itself.</p>
+                    }
+                    <p class="mat-hint">Networks decide only which containers reach each other directly. The ports an app publishes on this machine and its address under your domain stay reachable for every app, as for everyone in your network.</p>
+                }
+            </div>
+            break;
+
         case "sharing":
             @if (Model.Shares.Count == 0)
             {

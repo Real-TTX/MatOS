@@ -28,6 +28,8 @@ services:
       MatOS__NetworkSubnet: ${MATOS_NETWORK_SUBNET:-}
       # The networks of the apps of the App Builder, a /24 each from this range (empty = Docker chooses): MATOS_BUILDER_SUBNETS=10.253.240.0/20 on such a machine.
       MatOS__BuilderSubnets: ${MATOS_BUILDER_SUBNETS:-}
+      # The own networks and groups of Settings, Networks, a /24 each from this range (empty = Docker chooses): MATOS_NETWORK_SUBNETS=10.253.224.0/20 on such a machine.
+      MatOS__NetworkSubnets: ${MATOS_NETWORK_SUBNETS:-}
     volumes:
       - matos-data:/data
       - /var/run/docker.sock:/var/run/docker.sock

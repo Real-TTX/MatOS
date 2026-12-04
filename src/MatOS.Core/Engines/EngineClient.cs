@@ -222,11 +222,12 @@ public abstract class EngineClient
 
     /// <summary>
     /// Deletes what MatOS made (<c>DELETE path?managedBy=&lt;mark&gt;</c>). The engine refuses (<c>409</c>) a mark that is not the one of the object, and an
-    /// install of Mattiverse marked it <c>mattiverse</c>: the marks of <see cref="Owner.All"/> are tried in turn; the refusal of the last one is thrown.
+    /// install of Mattiverse marked it <c>mattiverse</c>: the marks of <see cref="Owner.All"/> are tried in turn. The refusal of the last one is thrown, unless it is only
+    /// about the mark (MatDock's "carries another mark"): then the one of an earlier mark that names another reason (in use, for example).
     /// </summary>
     protected async Task DeleteOwnedAsync(string path, CancellationToken ct)
     {
-        InvalidOperationException? refused = null;
+        var refusals = new List<InvalidOperationException>();
         foreach (var owner in Owner.All)
         {
             try
@@ -236,12 +237,16 @@ public abstract class EngineClient
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 409", StringComparison.Ordinal))
             {
-                refused = ex;
+                refusals.Add(ex);
             }
         }
 
-        throw refused!;
+        throw IsMarkRefusal(refusals[^1]) ? refusals.FirstOrDefault(r => !IsMarkRefusal(r)) ?? refusals[^1] : refusals[^1];
     }
+
+    /// <summary>The engine refused because the object carries another mark (MatDock: <c>carries another mark (…)</c>), not for another reason.</summary>
+    public static bool IsMarkRefusal(InvalidOperationException ex)
+        => ex.Message.Contains("another mark", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Streams the body of a GET (a backup download) into <paramref name="destination"/> without holding it in memory.</summary>
     protected async Task CopyToAsync(string path, Stream destination, CancellationToken ct)

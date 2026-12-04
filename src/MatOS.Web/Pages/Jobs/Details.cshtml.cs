@@ -84,6 +84,7 @@ public class DetailsModel : PageModel
                 JobKind.Restore => $"{name} is restored from the backup.",
                 JobKind.Move => $"{name} runs on its new node.",
                 JobKind.Redeploy => $"{name} runs with its new settings.",
+                JobKind.Network => $"{name} runs on the networks of its choice.",
                 JobKind.Provision => $"{name} is set up.",
                 JobKind.Files => "The files are done.",
                 JobKind.Volume => "The volume is copied.",

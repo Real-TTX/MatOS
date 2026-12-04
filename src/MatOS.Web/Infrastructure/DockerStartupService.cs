@@ -40,6 +40,17 @@ public sealed class DockerStartupService : BackgroundService
 
         try
         {
+            // The other networks MatOS manages (an app's own, the groups: docs/ARCHITECTURE.md "Networks"): MatOS joins each that exists, so it reaches every app.
+            using var scope = _scopes.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<MatOS.Core.Networks.NetworkService>().ConnectSelfToAllAsync(stoppingToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "MatOS could not join the networks of the apps; the next deploy of an app tries again.");
+        }
+
+        try
+        {
             using var scope = _scopes.CreateScope();
             if (await RenameFollowUp.QueueIfPendingAsync(scope.ServiceProvider, stoppingToken) is { } job)
             {
