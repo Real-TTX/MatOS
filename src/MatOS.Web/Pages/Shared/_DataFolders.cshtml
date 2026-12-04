@@ -44,6 +44,10 @@
 
         if (!Model.Remote)
         {
+            if (Model.CanMakeFolders)
+            {
+                <option value="@DataFoldersView.NewFolder">A folder of this machine…</option>
+            }
             <option value="@DataFoldersView.NewShare">A new network share…</option>
         }
     }

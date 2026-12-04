@@ -130,8 +130,59 @@ public static partial class CatalogParser
         }
 
         ReadFolders(app, yaml, source);
+        ReadHome(app, source);
         AddManagedVariables(app);
         return app;
+    }
+
+    /// <summary>
+    /// The choices for the home screen (docs/CATALOG.md "Choices for the home screen"): each with an id, words and at least one launcher, an id once, and only for
+    /// an app of the platform contract (the launchers come from its <c>/api</c>). Each gets a hidden variable (<see cref="CatalogHomeExtra.Key"/>) with its default,
+    /// so the choice is kept like every value of the app.
+    /// </summary>
+    private static void ReadHome(CatalogApp app, string source)
+    {
+        if (app.Home is not { } home)
+        {
+            return;
+        }
+
+        home.Extras ??= new();
+        if (home.Extras.Count > 0 && !app.Platform)
+        {
+            throw new FormatException($"{source}: home.extras needs 'platform: true': the launchers come from the app's /api.");
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var extra in home.Extras)
+        {
+            extra.Id ??= string.Empty;
+            if (!IdRegex().IsMatch(extra.Id))
+            {
+                throw new FormatException($"{source}: home.extras: the id must be lowercase letters, digits and dashes (got '{extra.Id}').");
+            }
+
+            if (!seen.Add(extra.Id))
+            {
+                throw new FormatException($"{source}: home.extras: '{extra.Id}' is named twice.");
+            }
+
+            if (string.IsNullOrWhiteSpace(extra.Label))
+            {
+                throw new FormatException($"{source}: home.extras: '{extra.Id}' needs a label (the words of its checkbox).");
+            }
+
+            extra.Launchers = (extra.Launchers ?? []).Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim()).Distinct(StringComparer.Ordinal).ToList();
+            if (extra.Launchers.Count == 0)
+            {
+                throw new FormatException($"{source}: home.extras: '{extra.Id}' names no launcher.");
+            }
+
+            if (app.Variables.All(v => v.Key != extra.Key))
+            {
+                app.Variables.Add(new CatalogVariable { Key = extra.Key, Label = extra.Label, Default = extra.Default ? "true" : "false", Hidden = true });
+            }
+        }
     }
 
     /// <summary>

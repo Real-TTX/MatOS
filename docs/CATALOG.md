@@ -110,8 +110,8 @@ volumes:
 ## Data folders
 
 Some apps keep files the person wants elsewhere: the photos of a photo app on the NAS, the documents of a file app on a bigger disk. **Every** named volume of the
-compose file that a service mounts (not an `external` one) is a data folder that the store page (*Storage*) and the app's page *Data folders* offer to put on a
-**volume of MatOS** (made under *Volumes*: on this machine, an SMB share or an NFS share), on a volume an app of MatOS left behind, or on a new share made right there
+compose file that a service mounts (not an `external` one) is a data folder that the store page (*Before you install*, *Where it keeps its data*) and the app's page *Data folders* offer to put on a
+**volume of MatOS** (made under *Volumes*: on this machine, a folder of this machine, an SMB share or an NFS share), on a volume an app of MatOS left behind, or on a new share or folder made right there
 (docs/ARCHITECTURE.md "Volumes and the file explorer"). Without `folders` MatOS names such a volume after its key (`db-data` is *Db data*) and guesses what it holds from where it is mounted
 (*The database of db.*); `folders` gives it the words of the entry (an engine, `core: true`, offers only the folders it names):
 
@@ -127,6 +127,31 @@ compose file that a service mounts (not an `external` one) is a data folder that
 - In use: **MatPhoto** (`matphoto-photos` at `/storage/photos`, the *Photo library*, which MatPhoto reads as a local storage).
 - A volume chosen that is a **network share** is mounted with `nocopy`: Docker does not copy the files of the image onto it (it cannot keep their times and owners
   there). **Further folders** the person adds (a volume at a path of a service, `MATOS_MOUNTS`) are not part of the entry either: MatOS adds them to the compose file.
+
+## Choices for the home screen
+
+An app of the platform contract may put several launchers on the home screen (its `/api`, `contributes.launchers`): Matgate puts Matgate itself and its quick connect
+apps there. `home.extras` makes a group of them a **choice of the install** (owner, 2026-12-04: *"the icons as an install option"*):
+
+```yaml
+x-matos:
+  platform: true
+  home:
+    extras:
+      - id: quick-connect                  # lowercase letters, digits and dashes, once
+        label: Quick connect apps          # the words of the checkbox
+        text: Terminal (a shell of this machine), SSH, Remote Desktop and VNC as apps of their own.
+        launchers: [terminal, ssh, rdp, vnc]   # ids of the app's launchers
+        default: true                      # ticked unless the person says otherwise
+```
+
+- The store page shows each as a checkbox under *Before you install*, *On the home screen*; the app's page has the card *On the home screen* to change it later
+  (nothing is deployed again: only MatOS reads it).
+- The choice is the hidden variable `MATOS_HOME_<ID>` (`MATOS_HOME_QUICK_CONNECT`, `true`/`false`), which the entry neither declares nor uses (`HomeExtras`). An app
+  installed before the entry had the choice has the `default`.
+- A launcher left out **starts off the screen** (`IndexModel.ArrangeAsync`, `offScreen`): it waits in *All apps*, where the person can still drag it onto a page. One the
+  person already placed stays where it is.
+- The parser refuses an extra without `platform: true`, without a label or a launcher, or with an id twice.
 
 ## The store
 

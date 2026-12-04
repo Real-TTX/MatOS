@@ -18,9 +18,9 @@ public static class VolumeForm
         foreach (var folder in app.Folders)
         {
             var chosen = values.GetValueOrDefault(folder.Key);
-            if (chosen == DataFoldersView.NewShare)
+            if (DataFoldersView.IsNew(chosen))
             {
-                errors.Add($"{folder.Name}: make the new network share first (on the page Volumes), then choose it.");
+                errors.Add($"{folder.Name}: make the new {(chosen == DataFoldersView.NewFolder ? "folder" : "network share")} first (on the page Volumes), then choose it.");
                 values[folder.Key] = string.Empty;
             }
             else if (!string.IsNullOrEmpty(chosen) && choices.All(v => v.Name != chosen))

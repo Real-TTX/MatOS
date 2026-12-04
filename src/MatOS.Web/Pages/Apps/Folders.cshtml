@@ -33,7 +33,7 @@ else if (Model.Choices.Count == 0)
     <div class="mat-card">
         <div class="mat-card__body">
             <div class="mat-form__grid">
-                <partial name="_DataFolders" model="new MatOS.Web.Support.DataFoldersView(Model.Catalog, Model.Values, Model.Choices, Model.Mounts, Model.App.NodeId is not null)" />
+                <partial name="_DataFolders" model="new MatOS.Web.Support.DataFoldersView(Model.Catalog, Model.Values, Model.Choices, Model.Mounts, Model.App.NodeId is not null, Model.CanMakeFolders)" />
             </div>
         </div>
     </div>
@@ -43,7 +43,7 @@ else if (Model.Choices.Count == 0)
     </div>
 </form>
 
-<partial name="_NewShareDialog" />
+<partial name="_NewShareDialog" model="Model.CanMakeFolders" />
 
 @section Scripts {
     <script src="~/js/volumes.js" asp-append-version="true"></script>

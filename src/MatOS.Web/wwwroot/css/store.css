@@ -151,6 +151,12 @@
 .mv-storepage__section p { margin: 0; }
 .mv-storepage__notes { display: flex; flex-direction: column; gap: var(--mat-space-2); margin: 0; padding-left: var(--mat-space-5); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
 
+/* Before you install: the answers, the home screen and the storage, each a group with its word on top, a line between them. */
+.mv-storepage__choice { display: flex; flex-direction: column; gap: var(--mat-space-3); min-width: 0; margin: 0; padding: var(--mat-space-4) 0 0; border: 0; border-top: 1px solid var(--mat-border); }
+.mv-storepage__choice:first-child { padding-top: 0; border-top: 0; }
+.mv-storepage__choice > legend { float: left; width: 100%; padding: 0; margin: 0; }
+.mv-storepage__choice > legend + * { clear: both; }
+
 /* The technical notes and the options: folded, with what is in there named beside the word, so nobody has to open it to know. */
 .mv-storepage__folds { display: flex; flex-direction: column; gap: var(--mat-space-1); }
 .mv-storepage__fold > summary { flex-wrap: wrap; row-gap: 0; }

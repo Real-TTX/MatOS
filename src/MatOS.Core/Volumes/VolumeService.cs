@@ -11,13 +11,17 @@ using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Volumes;
 
-/// <summary>What a volume is: a folder of Docker on this machine, a network share, or something else (another driver).</summary>
+/// <summary>
+/// What a volume is: a folder of Docker on this machine, a network share, a folder of this machine the person names (<see cref="Folder"/>: MatDock's kind
+/// <c>folder</c>, a bind of the local driver, apiVersion 13), or something else (another driver).
+/// </summary>
 public enum VolumeKind
 {
     Local,
     Smb,
     Nfs,
     Other,
+    Folder,
 }
 
 /// <summary>
@@ -53,6 +57,7 @@ public sealed record VolumeView(
     {
         VolumeKind.Smb => $@"\\{Host}\{Share}{(string.IsNullOrEmpty(Path) ? "" : "\\" + Path.Replace('/', '\\'))}",
         VolumeKind.Nfs => $"{Host}:/{Path}",
+        VolumeKind.Folder => $"{Path} on this machine",
         VolumeKind.Local => "This machine",
         _ => "Another driver",
     };
@@ -64,11 +69,15 @@ public sealed record VolumeView(
         VolumeKind.Local => "On this machine",
         VolumeKind.Smb => "Network share (SMB)",
         VolumeKind.Nfs => "Network share (NFS)",
+        VolumeKind.Folder => "A folder of this machine",
         _ => "Other",
     };
 
     /// <summary>A network share: its settings can change (MatDock makes it again), its files live elsewhere.</summary>
     public bool IsShare => Kind is VolumeKind.Smb or VolumeKind.Nfs;
+
+    /// <summary>A folder of this machine the person named: its files are where they were, a volume only points there.</summary>
+    public bool IsFolder => Kind == VolumeKind.Folder;
 }
 
 /// <summary>What the form of a volume saves. A blank <see cref="Password"/> keeps the stored one.</summary>
@@ -150,6 +159,31 @@ public sealed class VolumeService
         return available;
     }
 
+    /// <summary>Whether MatDock makes a volume of a folder of this machine (apiVersion 13): only then is "A folder of this machine" offered.</summary>
+    public async Task<bool> CanMakeFoldersAsync(CancellationToken ct = default)
+    {
+        if (_cache.TryGetValue("volumes:folders", out bool known))
+        {
+            return known;
+        }
+
+        var can = false;
+        if (await IsAvailableAsync(ct))
+        {
+            try
+            {
+                can = await _client.GetStatusAsync(ct) is { ApiVersion: >= MatDockClient.FolderVolumesApiVersion };
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogDebug(ex, "MatDock did not say whether it makes folder volumes");
+            }
+        }
+
+        _cache.Set("volumes:folders", can, TimeSpan.FromSeconds(can ? 60 : 10));
+        return can;
+    }
+
     /// <summary>
     /// The volumes of this machine that concern MatOS: its own, those of its apps, and those its apps use. <paramref name="sizes"/> asks for the sizes (MatDock reads
     /// the disk); <paramref name="all"/> lists every other volume of the host too.
@@ -210,6 +244,49 @@ public sealed class VolumeService
             .OrderBy(v => v.Ours ? 0 : 1)
             .ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    /// <summary>
+    /// Where <paramref name="app"/> keeps its data (the tab Storage of its page): every data folder on its own volume (<c>&lt;project&gt;_&lt;volume&gt;</c>) or the
+    /// one chosen, then the further folders; each with its size and, when MatDock tells it (apiVersion 13), the free space of its disk.
+    /// </summary>
+    public async Task<List<AppStorageRow>> StorageOfAsync(InstalledApp app, CatalogApp catalog, CancellationToken ct = default)
+    {
+        var values = AppVariables.Deserialize(catalog, app.VariablesJson, _protector);
+        var space = await CanMakeFoldersAsync(ct);
+        var rows = new List<AppStorageRow>();
+        async Task Add(CatalogFolder? folder, AppMount? mount, string name, bool own)
+        {
+            VolumeView? volume = null;
+            (long Total, long Free)? disk = null;
+            try
+            {
+                volume = await GetAsync(name, size: true, ct);
+                if (volume is not null && space)
+                {
+                    disk = await _client.GetVolumeSpaceAsync(name, ct, app.NodeId);
+                }
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogDebug(ex, "The volume {Volume} of {App} could not be read", name, app.Slug);
+            }
+
+            rows.Add(new AppStorageRow(folder, mount, name, own, volume, disk?.Free, disk?.Total));
+        }
+
+        foreach (var folder in catalog.Folders)
+        {
+            var chosen = values.GetValueOrDefault(folder.Key);
+            await Add(folder, null, string.IsNullOrEmpty(chosen) ? $"{app.ProjectName}_{folder.Volume}" : chosen, string.IsNullOrEmpty(chosen));
+        }
+
+        foreach (var mount in AppVariables.Mounts(values))
+        {
+            await Add(null, mount, mount.Volume, own: false);
+        }
+
+        return rows;
+    }
 
     /// <summary>Whether a volume can be given to an app as it is (<see cref="Choices"/>); another one is copied first.</summary>
     public bool CanChoose(VolumeView volume) => Choices([volume], _prefix).Count == 1;
@@ -299,10 +376,64 @@ public sealed class VolumeService
                 }
 
                 break;
+            case VolumeKind.Folder:
+                if (FolderProblem(input.Path) is { } folderProblem)
+                {
+                    return folderProblem;
+                }
+
+                if (input.ReadOnly)
+                {
+                    return "A folder of this machine is not read-only itself: say read-only where an app uses it.";
+                }
+
+                break;
             case VolumeKind.Local:
                 break;
             default:
-                return "Choose a volume on this machine, an SMB share or an NFS share.";
+                return "Choose a volume on this machine, a folder of this machine, an SMB share or an NFS share.";
+        }
+
+        return null;
+    }
+
+    /// <summary>The places of this machine an app never gets as a folder: the system and Docker's own (MatDock refuses them too).</summary>
+    public static readonly IReadOnlyList<string> SystemFolders =
+        ["/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/libx32", "/proc", "/root", "/run", "/sbin", "/snap", "/sys", "/usr", "/var/lib/containerd", "/var/lib/docker", "/var/run", "/var/snap/docker"];
+
+    /// <summary>
+    /// What is wrong with <paramref name="path"/> as a folder of this machine, or null: an absolute path without <c>..</c>, a comma, a quote or a control character,
+    /// not <c>/</c> and not in a place of the system (<see cref="SystemFolders"/>). MatDock checks it again and tries it before it keeps the volume.
+    /// </summary>
+    public static string? FolderProblem(string? path)
+    {
+        var p = path?.Trim() ?? string.Empty;
+        if (p.Length == 0)
+        {
+            return "Say which folder of this machine it is (/srv/photos, for example).";
+        }
+
+        if (!p.StartsWith('/') || p.Length > 255 || p.Any(c => char.IsControl(c) || c is ',' or '"' or '\'' or '\\') || p.Contains("//", StringComparison.Ordinal)
+            || p.Split('/').Any(part => part is "." or ".."))
+        {
+            return "A folder of this machine is a path like /srv/photos: it starts with /, without .., a comma or a quote.";
+        }
+
+        var clean = p.TrimEnd('/');
+        if (clean.Length == 0)
+        {
+            return "The whole disk of this machine cannot be a volume: choose a folder in it.";
+        }
+
+        if (SystemFolders.FirstOrDefault(f => clean == f || clean.StartsWith(f + "/", StringComparison.Ordinal)) is { } system)
+        {
+            return $"{system} belongs to the system of this machine: choose a folder of your own (/srv, /mnt, /home, /data …).";
+        }
+
+        // A folder that holds a place of the system (/var holds /var/lib/docker) would give the app that place too.
+        if (SystemFolders.FirstOrDefault(f => f.StartsWith(clean + "/", StringComparison.Ordinal)) is { } inside)
+        {
+            return $"{clean} holds {inside}, a place of the system: choose a folder of your own (/srv, /mnt, /home, /data …).";
         }
 
         return null;
@@ -340,9 +471,9 @@ public sealed class VolumeService
             return "The volume does not exist any more.";
         }
 
-        if (!stored.Ours || !stored.IsShare)
+        if (!stored.Ours || !(stored.IsShare || stored.IsFolder))
         {
-            return "Only a network share of MatOS is changed; a volume on this machine keeps its settings.";
+            return "Only a network share or a folder of MatOS is changed; a volume on this machine keeps its settings.";
         }
 
         if (stored.InUse)
@@ -525,6 +656,7 @@ public sealed class VolumeService
         {
             "smb" => VolumeKind.Smb,
             "nfs" => VolumeKind.Nfs,
+            "folder" => VolumeKind.Folder,
             "local" => VolumeKind.Local,
             _ => VolumeKind.Other,
         };
@@ -550,7 +682,7 @@ public sealed class VolumeService
             Text("createdAt"),
             kind == VolumeKind.Nfs ? Text("nfsServer") : Text("smbHost"),
             Text("smbShare"),
-            kind == VolumeKind.Nfs ? Text("nfsPath") : Text("smbPath"),
+            kind switch { VolumeKind.Nfs => Text("nfsPath"), VolumeKind.Folder => Text("folderPath"), _ => Text("smbPath") },
             Text("smbUsername"),
             Text("smbDomain"),
             kind == VolumeKind.Nfs ? Text("nfsVersion") : Text("smbVersion"),
@@ -585,6 +717,10 @@ public sealed class VolumeService
             body["smbDomain"] = string.IsNullOrWhiteSpace(input.Domain) ? null : input.Domain.Trim();
             body["smbVersion"] = string.IsNullOrWhiteSpace(input.Version) ? null : input.Version.Trim();
         }
+        else if (input.Kind == VolumeKind.Folder)
+        {
+            body["folderPath"] = input.Path?.Trim().TrimEnd('/');
+        }
         else if (input.Kind == VolumeKind.Nfs)
         {
             body["nfsServer"] = input.Host?.Trim();
@@ -602,6 +738,15 @@ public sealed class VolumeService
         var colon = message.IndexOf("HTTP ", StringComparison.Ordinal) is var i && i >= 0 ? message.IndexOf(": ", i, StringComparison.Ordinal) : -1;
         return colon > 0 ? message[(colon + 2)..] : message;
     }
+}
+
+/// <summary>
+/// One place of an app's data for the tab Storage of its page: a data folder (<see cref="Folder"/>) on its own volume or a chosen one, or a further folder
+/// (<see cref="Mount"/>); the volume as MatDock knows it (null when it is not there yet), and the disk it is on (MatDock apiVersion 13).
+/// </summary>
+public sealed record AppStorageRow(CatalogFolder? Folder, AppMount? Mount, string VolumeName, bool Own, VolumeView? Volume, long? FreeBytes, long? TotalBytes)
+{
+    public string Title => Folder?.Name ?? $"Further folder {Mount?.Path}";
 }
 
 /// <summary>What an app keeps on a volume of its choice: a data folder (<see cref="Folder"/>, the compose volume) or an extra mount (<see cref="Mount"/>).</summary>

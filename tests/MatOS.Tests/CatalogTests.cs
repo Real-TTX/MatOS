@@ -46,7 +46,8 @@ public class CatalogTests
                 Assert.DoesNotContain(app.FixedPorts, p => p.HostPort == ui.HostPort && ui.HostPort is not null && p.Raw.EndsWith($":{ui.Port}", StringComparison.Ordinal));
             }
 
-            foreach (var variable in app.Variables)
+            // The choices for the home screen (home.extras) are read by MatOS alone, never by the app.
+            foreach (var variable in app.Variables.Where(v => !v.Key.StartsWith(HomeExtras.Prefix, StringComparison.Ordinal)))
             {
                 Assert.False(string.IsNullOrWhiteSpace(variable.Key), $"{app.Id}: variable key");
                 Assert.True(app.ComposeYaml.Contains("${" + variable.Key, StringComparison.Ordinal), $"{app.Id}: variable {variable.Key} is not used in the compose file");

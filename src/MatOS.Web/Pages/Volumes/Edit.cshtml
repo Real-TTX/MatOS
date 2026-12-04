@@ -17,7 +17,7 @@
 {
     <div class="mat-alert @(Model.TestOk ? "mat-alert--success" : "mat-alert--danger")" role="status" data-volume-test>
         <icon name="@(Model.TestOk ? "check-circle" : "x-circle")" />
-        <div class="mat-alert__body">@(Model.TestOk ? "The share works. " : "The share does not work: ")@Model.TestMessage</div>
+        <div class="mat-alert__body">@(kind == VolumeKind.Folder ? (Model.TestOk ? "The folder works. " : "The folder cannot be used: ") : Model.TestOk ? "The share works. " : "The share does not work: ")@Model.TestMessage</div>
     </div>
 }
 
@@ -38,6 +38,14 @@
                         <span class="mat-label">Kind</span>
                         <span>@VolumeView.LabelOf(kind)</span>
                     </div>
+                    @if (stored is { IsFolder: true })
+                    {
+                        <div class="mat-field mat-field--full">
+                            <span class="mat-label">Folder of this machine</span>
+                            <span class="mat-mono">@stored.Path</span>
+                            <span class="mat-hint">The files are in this folder; the volume only points there.</span>
+                        </div>
+                    }
                 }
                 else
                 {
@@ -50,6 +58,10 @@
                             <option value="Local">On this machine</option>
                             <option value="Smb">Network share (SMB: a NAS, Windows)</option>
                             <option value="Nfs">Network share (NFS: a NAS, Linux)</option>
+                            @if (Model.CanMakeFolders)
+                            {
+                                <option value="Folder">A folder of this machine</option>
+                            }
                         </select>
                     </mat-field>
                 }
@@ -99,6 +111,16 @@
                         <option value="2.0">2.0</option>
                         <option value="1.0">1.0</option>
                     </select>
+                </mat-field>
+            </div>
+            }
+
+            @* A folder of this machine (MatDock apiVersion 13): a volume that points to it; the folder must be there already. *@
+            @if (!Model.IsEdit && Model.CanMakeFolders)
+            {
+            <div class="mat-form__grid" data-show-if="#Input_Kind" data-show-value="Folder" hidden="@(kind != VolumeKind.Folder)">
+                <mat-field label="Folder of this machine" asp-for="Input.Path" required="true" for-id="Input_FolderPath" full="true" hint="Where it is on this machine, like /srv/photos or /mnt/disk2/media. It must be there already; the files stay in it.">
+                    <input asp-for="Input.Path" id="Input_FolderPath" class="mat-input mat-mono" autocomplete="off" spellcheck="false" placeholder="/srv/photos" required data-msg-required="Please enter the folder." />
                 </mat-field>
             </div>
             }
