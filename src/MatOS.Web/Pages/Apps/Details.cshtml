@@ -396,6 +396,60 @@
             }
             break;
 
+        case "storage":
+            @* docs/ARCHITECTURE.md "The page of an app": where the app keeps its data, each place with its size and the free space of its disk; changed on Data folders. *@
+            @if (Model.Storage.Count == 0)
+            {
+                <div class="mat-card">
+                    <div class="mat-empty">
+                        <span class="mat-empty__icon"><icon name="hard-drive" /></span>
+                        <div class="mat-empty__title">It keeps no data of its own</div>
+                        <p>You can show it a volume of yours as a further folder, a share of your NAS for example.</p>
+                        <a href="/Apps/Folders?id=@app.Id" class="mat-btn mat-btn--primary"><icon name="plus" /><span>Add a folder</span></a>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="mat-table-wrap" data-app-storage>
+                    <table class="mat-table">
+                        <caption class="mat-sr-only">Where @app.Name keeps its data</caption>
+                        <thead>
+                            <tr><th scope="col">What</th><th scope="col">Where</th><th scope="col">Size</th><th scope="col" class="mat-hide-sm">Free</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in Model.Storage)
+                            {
+                                var where = row.Volume is null ? "Not made yet" : row.Own ? "Its own volume, on this machine" : row.Volume.IsShare || row.Volume.IsFolder ? row.Volume.Address : "A volume of yours, on this machine";
+                                <tr>
+                                    <td data-label="What">
+                                        <strong>@row.Title</strong>
+                                        <div class="mat-muted mat-mono">@row.VolumeName@(row.Mount is { ReadOnly: true } || row.Folder is { ReadOnly: true } ? " · read-only" : string.Empty)</div>
+                                    </td>
+                                    <td data-label="Where">
+                                        @if (row.Volume is not null && !row.Own)
+                                        {
+                                            <a href="/Volumes/Details?name=@Uri.EscapeDataString(row.VolumeName)">@where</a>
+                                        }
+                                        else
+                                        {
+                                            @where
+                                        }
+                                    </td>
+                                    <td data-label="Size">@(row.Volume?.SizeBytes is { } size ? Format.Size(size) : "–")</td>
+                                    <td data-label="Free" class="mat-hide-sm">@(row.FreeBytes is { } free && row.TotalBytes is { } total ? $"{Format.Size(free)} of {Format.Size(total)}" : "–")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            <div class="mat-actions" data-app-storage-actions>
+                <a href="/Apps/Folders?id=@app.Id" class="mat-btn mat-btn--secondary"><icon name="edit" /><span>Change where</span></a>
+                <a href="/Files" class="mat-btn mat-btn--ghost"><icon name="folder" /><span>Open Files</span></a>
+            </div>
+            break;
+
         case "sharing":
             @if (Model.Shares.Count == 0)
             {
@@ -525,6 +579,27 @@
                                 }
                             </dl>
                         </div>
+                    </section>
+                }
+
+                @if (isAdmin && Model.HomeChoices.Count > 0)
+                {
+                    @* docs/CATALOG.md "Choices for the home screen": the launchers of the catalog's home.extras, taken onto the home screen or left in All apps. *@
+                    <section class="mat-card" aria-labelledby="app-home-title" id="app-home" data-app-home>
+                        <div class="mat-card__head"><icon name="grid" /><h2 class="mat-card__title" id="app-home-title">On the home screen</h2></div>
+                        <form method="post" asp-page-handler="HomeExtras" asp-route-id="@app.Id" class="mat-card__body mat-stack">
+                            @foreach (var (extra, on) in Model.HomeChoices)
+                            {
+                                <label class="mat-check">
+                                    <input type="checkbox" name="HomeExtras" value="@extra.Id" checked="@on" />
+                                    <span class="mat-check__text"><strong>@extra.Label</strong>@if (extra.Text is not null) {<br /><span class="mat-muted">@extra.Text</span>}</span>
+                                </label>
+                            }
+                            <p class="mat-hint">Left out, they wait in All apps. An icon already on a page stays there until you take it off.</p>
+                            <div class="mat-btn-row mat-btn-row--plain">
+                                <button type="submit" class="mat-btn mat-btn--secondary mat-btn--sm"><icon name="save" /><span>Save</span></button>
+                            </div>
+                        </form>
                     </section>
                 }
 

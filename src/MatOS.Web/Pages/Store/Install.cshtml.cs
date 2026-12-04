@@ -30,10 +30,12 @@ public class InstallModel : PageModel
 
     private readonly MatOS.Core.Volumes.VolumeService _volumes;
     private readonly AppAddresses _addresses;
+    private readonly MatOS.Core.Engines.RuntimeReader _runtime;
 
     public InstallModel(CatalogService catalog, AppService apps, JobService jobs, PortPlanner ports, MatOSDbContext db, SystemConfigService config,
-        MatOS.Core.Nodes.NodeService nodes, MatOS.Core.Volumes.VolumeService volumes, AppAddresses addresses)
+        MatOS.Core.Nodes.NodeService nodes, MatOS.Core.Volumes.VolumeService volumes, AppAddresses addresses, MatOS.Core.Engines.RuntimeReader runtime)
     {
+        _runtime = runtime;
         _addresses = addresses;
         _volumes = volumes;
         _nodes = nodes;
@@ -89,6 +91,19 @@ public class InstallModel : PageModel
     [BindProperty]
     public List<MatOS.Web.Support.MountInput> Mounts { get; set; } = new();
 
+    /// <summary>The choices of the catalog's home.extras the person ticked (docs/CATALOG.md "Choices for the home screen").</summary>
+    [BindProperty]
+    public List<string> HomeExtras { get; set; } = new();
+
+    /// <summary>Whether <paramref name="extra"/> is ticked: its default, or what was posted.</summary>
+    public bool HomeOn(CatalogHomeExtra extra) => MatOS.Core.Catalog.HomeExtras.Chosen(extra, Values.Where(v => v.Value is not null).ToDictionary(v => v.Key, v => v.Value!));
+
+    /// <summary>MatDock makes a volume of a folder of this machine (apiVersion 13): "A folder of this machine…" is offered.</summary>
+    public bool CanMakeFolders { get; private set; }
+
+    /// <summary>The disk of this machine that holds the new volumes (MatDock's reading of the host); null while it has none.</summary>
+    public (long Free, long Total)? Disk { get; private set; }
+
     /// <summary>What the app gets from MatOS, in plain words.</summary>
     public List<StoreConnection> Connections { get; private set; } = new();
 
@@ -116,6 +131,12 @@ public class InstallModel : PageModel
         if (App is null)
         {
             return NotFound();
+        }
+
+        // The choices for the home screen: every one of the entry is saved, ticked or not, so the home screen need not guess.
+        foreach (var extra in App.Home?.Extras ?? [])
+        {
+            Values[extra.Key] = HomeExtras.Contains(extra.Id) ? "true" : "false";
         }
 
         // A data folder and a further folder go only on a volume MatOS offers (its own, or one of this machine no app owns): docs/ARCHITECTURE.md "Volumes and the file explorer".
@@ -153,6 +174,12 @@ public class InstallModel : PageModel
         Installed = await _db.InstalledApps.Where(a => a.CatalogId == app.Id).OrderBy(a => a.Id).ToListAsync(ct);
         Nodes = app.Core ? [] : await _nodes.ChoicesAsync(ct);
         FolderChoices = app.Core ? [] : await _volumes.ChoicesAsync(ct);
+        CanMakeFolders = !app.Core && await _volumes.CanMakeFoldersAsync(ct);
+        if (!app.Core && app.Folders.Count > 0 && await _runtime.GetHostAsync(ct) is { DiskTotal: { } total and > 0, DiskUsed: { } used })
+        {
+            Disk = (Math.Max(0, total - used), total);
+        }
+
         if (Nodes.Count(n => !n.IsLocal) == 0)
         {
             Nodes = [];

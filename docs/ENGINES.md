@@ -251,6 +251,16 @@ The file manager (apiVersion 11, MatDock branch `feature/file-manager`; MatOS's 
 | `GET .../files/archive?path=a&path=b` | a zip of entries of one folder (`400` for entries of several folders), made as it streams: the helper sends a tar, MatDock writes it out as a zip. Folders keep their structure and times; links and devices are left out |
 | `GET .../files/search?path=&q=` | `{path, more, entries: [{path, isDirectory, size, modified}]}`: the entries below the folder whose name holds `q` (case does not matter; `* ? [ ] \` are dropped), at most 500, `more: true` when there are more. Links are not followed |
 
+A folder of this machine and the free space (apiVersion 13, MatDock PR #3 `feature/folder-volumes`; MatOS's side: docs/ARCHITECTURE.md "Volumes and the file explorer",
+`MatDockClient.FolderVolumesApiVersion`, `VolumeService.CanMakeFoldersAsync`, `FolderProblem`, `StorageOfAsync`). Additive.
+
+| Endpoint | Contract |
+|---|---|
+| `POST /api/v1/volumes {name, kind: "folder", folderPath, description?, managedBy}` | `docker volume create --driver local --opt type=none --opt o=bind --opt device=<folderPath>` with the marks, then mounted once in a helper: `201` with the volume; `400` with a plain reason for a path that is not absolute, has `..`, `//`, a trailing slash, a comma, quote, backtick, backslash or control character, is `/`, a place of the system or below one (`/bin /boot /dev /etc /lib* /proc /root /run /sbin /snap /sys /usr /var/lib/docker /var/lib/containerd /var/run /var/snap/docker`), a folder that holds one (`/var`), MatDock's own data, for `readOnly: true` and extra `options`; `400 The folder X does not exist on this machine or cannot be used: …` when the mount fails (the volume is removed again); `409` for a name that exists. MatDock never makes the host folder. Docker Desktop's `/run/desktop/mnt/host/<drive>/…` is allowed (slow) |
+| `GET /volumes`, `GET /volumes/{name}` | a local volume with `type=none`, `bind`/`rbind` in `o` and a `device` is `kind: "folder"` with `folderPath` (also one made by hand; `ro` is `readOnly`); `folderPath` is null for the other kinds |
+| `POST /volumes/test {kind: "folder", folderPath}` | `{ok, message}` as for a share |
+| `PUT /volumes/{name} {managedBy, folderPath, description}` | another folder for a folder volume nothing uses (`409` in use or another mark, `400` another kind or a refused path; the old one comes back when the new folder cannot be mounted). `DELETE` leaves the folder and its files |
+| `GET /volumes/{name}/space` | `{totalBytes, usedBytes, freeBytes}` of the filesystem the volume is on (`df -kP` in a helper that mounts it read-only), every kind; `404` without the volume, `502` when it cannot be mounted |
 `targetId` on `POST /stacks/{name}/backups` and on a bundle schedule chooses the target; `GET /backups` answers `targetId` and `targetName` per bundle.
 A restore reads the bundle from the target it was written to. MatOS only changes and deletes targets with its mark (`managedBy: matos` or `mattiverse`); the others can be chosen.
 

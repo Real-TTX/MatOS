@@ -168,6 +168,12 @@ public sealed class CatalogApp
     /// </summary>
     public List<CatalogFolder> Folders { get; set; } = new();
 
+    /// <summary>
+    /// What the app may add to the home screen besides itself, each a choice of the install (docs/CATALOG.md "Choices for the home screen"): a few launchers of its
+    /// <c>/api</c> that the person takes or leaves (Matgate's Terminal, SSH, Remote Desktop and VNC). Left out, they wait in All apps.
+    /// </summary>
+    public CatalogHome? Home { get; set; }
+
     /// <summary>The app speaks the platform contract (MatDesign docs/PLATFORM.md): MatOS gives it a key (<c>MAT_API_KEY</c>) and shows its <c>/api</c> on the page of the app.</summary>
     public bool Platform { get; set; }
 
@@ -500,6 +506,77 @@ public sealed class CatalogMail
 {
     /// <summary>The part of the sender address before the <c>@</c>; default: the slug of the app (<c>matsplit@example.com</c>).</summary>
     public string? Sender { get; set; }
+}
+
+/// <summary>The choices of an entry for the home screen (the catalog's <c>home</c>).</summary>
+public sealed class CatalogHome
+{
+    public List<CatalogHomeExtra> Extras { get; set; } = new();
+}
+
+/// <summary>
+/// A group of launchers of the app's <c>/api</c> the person takes onto the home screen or leaves in All apps: a checkbox of the install, kept as the variable
+/// <see cref="Key"/> (<c>true</c> or <c>false</c>; an app installed before it was there has <see cref="Default"/>).
+/// </summary>
+public sealed class CatalogHomeExtra
+{
+    /// <summary>Lowercase letters, digits and dashes: <c>quick-connect</c>.</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>The words of the checkbox: <c>Quick connect apps</c>.</summary>
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>One sentence under it: what they are.</summary>
+    public string? Text { get; set; }
+
+    /// <summary>The ids of the launchers of the app's <c>/api</c> (its <c>contributes.launchers</c>).</summary>
+    public List<string> Launchers { get; set; } = new();
+
+    /// <summary>Ticked unless the person says otherwise.</summary>
+    public bool Default { get; set; } = true;
+
+    /// <summary>The variable that keeps the choice: <c>MATOS_HOME_QUICK_CONNECT</c>.</summary>
+    [YamlIgnore]
+    public string Key => HomeExtras.KeyOf(Id);
+}
+
+/// <summary>The choices for the home screen of the installed apps (<see cref="CatalogHomeExtra"/>).</summary>
+public static class HomeExtras
+{
+    public const string Prefix = "MATOS_HOME_";
+
+    public static string KeyOf(string id) => Prefix + id.ToUpperInvariant().Replace('-', '_');
+
+    /// <summary>Whether <paramref name="extra"/> is on the home screen with the values of an app: <c>false</c> leaves it out, anything else is its default.</summary>
+    public static bool Chosen(CatalogHomeExtra extra, IReadOnlyDictionary<string, string> values)
+        => values.TryGetValue(extra.Key, out var value) && !string.IsNullOrWhiteSpace(value)
+            ? !string.Equals(value.Trim(), "false", StringComparison.OrdinalIgnoreCase)
+            : extra.Default;
+
+    /// <summary>The launchers of <paramref name="app"/> the person left out of the home screen: they start in All apps.</summary>
+    public static IReadOnlySet<string> LeftOut(CatalogApp? app, IReadOnlyDictionary<string, string> values)
+        => (app?.Home?.Extras ?? []).Where(extra => !Chosen(extra, values)).SelectMany(extra => extra.Launchers).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The plain values of an app's stored variables (<c>InstalledApp.VariablesJson</c>) without unprotecting anything: enough for the choices, which are never
+    /// secret. Unreadable is none.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> Read(string? variablesJson)
+    {
+        if (string.IsNullOrWhiteSpace(variablesJson))
+        {
+            return new Dictionary<string, string>();
+        }
+
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(variablesJson) ?? new Dictionary<string, string>();
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return new Dictionary<string, string>();
+        }
+    }
 }
 
 /// <summary>The names of the variables MatOS fills itself (MatDesign docs/PLATFORM.md): the same in every app of the family.</summary>

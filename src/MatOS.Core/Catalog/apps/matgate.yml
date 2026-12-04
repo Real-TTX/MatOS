@@ -1,8 +1,9 @@
 # Matgate – remote desktops, terminals, files, databases and websites behind one login (https://github.com/Real-TTX/Matgate; the entry is kept in step with
 # its docs/matos/matgate.yml).
 # Matgate alone, with its own engine for RDP, VNC and SSH (no Guacamole, as docker-compose.simple.yml): one service, three volumes.
-# Its /api (platform contract 2) puts four apps on the home screen: Matgate, and its focused views Terminal (/view/ssh),
-# Remote Desktop (/view/rdp) and VNC (/view/vnc) - the same connections, engine, credentials and rights, one kind each.
+# Its /api (platform contract 2) puts five apps on the home screen: Matgate, and the quick connect apps Terminal (a shell of this machine over SSH,
+# MATGATE_TERMINAL_HOST), SSH, Remote Desktop and VNC (each opens Matgate's quick connect of its kind: a host, Enter) - the same engine, credentials
+# and rights. The quick connect apps are a choice of the install (home.extras); left out, they wait in All apps.
 x-matos:
   id: matgate
   name: Matgate
@@ -10,7 +11,7 @@ x-matos:
   description: >-
     One login for your whole network. Remote desktops (RDP, VNC) and terminals (SSH) through Matgate's own engine, files over SFTP,
     SMB, FTP and WebDAV, databases and the web pages of your devices - every machine a tile, every session a tab, every credential
-    stored encrypted in one place. On the home screen it brings three apps of its own: Terminal, Remote Desktop and VNC.
+    stored encrypted in one place. On the home screen it brings quick connect apps of its own: Terminal (this machine), SSH, Remote Desktop and VNC.
   category: Tools
   role: app
   state: beta
@@ -23,6 +24,14 @@ x-matos:
       caption: A remote desktop in a tab
   # The platform contract (/api): MatOS fills MAT_API_KEY and MAT_FRAME_ANCESTORS.
   platform: true
+  # docs/CATALOG.md "Choices for the home screen": the launchers of Matgate's /api besides Matgate itself, taken or left at the install.
+  home:
+    extras:
+      - id: quick-connect
+        label: Quick connect apps
+        text: Terminal (a shell of this machine), SSH, Remote Desktop and VNC as apps of their own. One click, a host, Enter.
+        launchers: [terminal, ssh, rdp, vnc]
+        default: true
   consumes:
     # The sign-in through MatIdentity (MATIDENTITY_*): with it the sign-in page goes straight on to MatIdentity, and MatIdentity's role
     # (admin or user, Matgate's /api names them) decides who administers Matgate. The default paths: /signin-oidc, /signout-callback-oidc
@@ -66,6 +75,8 @@ services:
       MATGATE_GUACAMOLE: "off"
       MATGATE_ADMIN_USER: admin
       MATGATE_ADMIN_PASSWORD: ${MATGATE_ADMIN_PASSWORD}
+      # The app Terminal: a shell of this machine, over SSH to the Docker host (host-gateway below); it asks for the user and the password.
+      MATGATE_TERMINAL_HOST: host.docker.internal
       TZ: ${TZ:-Europe/Berlin}
       MAT_API_KEY: ${MAT_API_KEY}
       # The addresses of MatOS, which shows Matgate and its three views in the window of its home screen.

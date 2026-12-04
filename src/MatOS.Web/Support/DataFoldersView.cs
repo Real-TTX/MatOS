@@ -14,10 +14,17 @@ public sealed record DataFoldersView(
     IReadOnlyDictionary<string, string?> Values,
     IReadOnlyList<VolumeView> Choices,
     IReadOnlyList<MountInput> Mounts,
-    bool Remote = false)
+    bool Remote = false,
+    bool CanMakeFolders = false)
 {
     /// <summary>The value of a choice that opens the form of a new network share (the page's script; without it the server says to make the share first).</summary>
     public const string NewShare = "+new-share";
+
+    /// <summary>The value of a choice that opens the same form for a folder of this machine (MatDock apiVersion 13).</summary>
+    public const string NewFolder = "+new-folder";
+
+    /// <summary>A choice that is a form to fill first, not a volume.</summary>
+    public static bool IsNew(string? value) => value is NewShare or NewFolder;
 
     public IReadOnlyList<CatalogFolder> Folders => App.Folders;
 
@@ -38,7 +45,7 @@ public sealed record DataFoldersView(
 
     /// <summary>One line on a volume for the list of choices.</summary>
     public static string Label(VolumeView volume)
-        => volume.Name + (volume.IsShare ? $" – {volume.Address}" : " – on this machine") + (volume.ReadOnly ? ", read-only" : string.Empty)
+        => volume.Name + (volume.IsShare || volume.IsFolder ? $" – {volume.Address}" : " – on this machine") + (volume.ReadOnly ? ", read-only" : string.Empty)
            + (string.IsNullOrEmpty(volume.Description) ? string.Empty : $" ({volume.Description})");
 
     /// <summary>The hint under a folder: what it is for, where it is inside the app, and a word on a database.</summary>
@@ -77,7 +84,7 @@ public sealed class MountInput
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(row.Volume) || row.Volume == DataFoldersView.NewShare)
+            if (string.IsNullOrWhiteSpace(row.Volume) || DataFoldersView.IsNew(row.Volume))
             {
                 errors.Add($"Further folder {row.Path}: choose the volume it shows.");
                 continue;

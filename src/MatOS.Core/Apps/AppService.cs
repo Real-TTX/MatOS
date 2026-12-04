@@ -111,6 +111,29 @@ public sealed partial class AppService
         => _db.InstalledApps.FirstOrDefaultAsync(a => a.Id == id, ct);
 
     /// <summary>
+    /// Keeps which of the catalog's home.extras start on the home screen (<paramref name="chosen"/>: their ids; every other is left out), in the app's variables.
+    /// Only MatOS reads them, so nothing is deployed again. Returns the choices in words (<c>Quick connect apps on</c>), or null without the app or its entry.
+    /// </summary>
+    public async Task<string?> SetHomeExtrasAsync(long id, IReadOnlyCollection<string> chosen, CancellationToken ct = default)
+    {
+        if (await GetAsync(id, ct) is not { } app || _catalog.Get(app.CatalogId) is not { Home.Extras.Count: > 0 } catalog)
+        {
+            return null;
+        }
+
+        var values = AppVariables.Deserialize(catalog, app.VariablesJson, _protector);
+        foreach (var extra in catalog.Home!.Extras)
+        {
+            values[extra.Key] = chosen.Contains(extra.Id) ? "true" : "false";
+        }
+
+        app.VariablesJson = AppVariables.Serialize(catalog, values, _protector);
+        await _db.SaveChangesAsync(ct);
+        _logger.LogInformation("The home screen choices of {App}: {Chosen}", app.Slug, string.Join(", ", chosen));
+        return string.Join(", ", catalog.Home.Extras.Select(e => $"{e.Label} {(chosen.Contains(e.Id) ? "on" : "off")}"));
+    }
+
+    /// <summary>
     /// Where an app is opened when nobody asks for one of its pages: its sign-in (the catalog's <c>ui.signIn</c>) while it signs people in through MatIdentity
     /// (it is bound to <c>identity.oidc</c>), so the person who is signed in to MatOS lands in the app directly. <c>null</c>: its start page.
     /// </summary>

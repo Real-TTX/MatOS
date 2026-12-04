@@ -400,6 +400,9 @@ public sealed class MatDockClient : EngineClient
     /// <summary>The API version that has the volumes of MatOS (kinds, users, sizes, shares, the files of a volume).</summary>
     public const int VolumesApiVersion = 9;
 
+    /// <summary>The API version that makes a volume of a folder of this machine (kind <c>folder</c>, <c>folderPath</c>) and tells the free space of a volume.</summary>
+    public const int FolderVolumesApiVersion = 13;
+
     private static string Volume(string name) => "volumes/" + Uri.EscapeDataString(name);
 
     private static string Path(string? path) => Uri.EscapeDataString(path ?? string.Empty);
@@ -420,6 +423,26 @@ public sealed class MatDockClient : EngineClient
             Logger.LogDebug(ex, "MatDock has no volume {Volume}", name);
             return null;
         }
+    }
+
+    /// <summary>The disk a volume lives on (apiVersion 13): its size and what is free, in bytes; null without the volume or an answer.</summary>
+    public async Task<(long Total, long Free)?> GetVolumeSpaceAsync(string name, CancellationToken ct = default, long? node = null)
+    {
+        try
+        {
+            if (await SendAsync(HttpMethod.Get, At(Volume(name) + "/space", node), null, TimeSpan.FromSeconds(30), ct) is JsonObject space
+                && space["totalBytes"] is JsonValue t && t.TryGetValue<long>(out var total)
+                && space["freeBytes"] is JsonValue f && f.TryGetValue<long>(out var free))
+            {
+                return (total, free);
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            Logger.LogDebug(ex, "MatDock did not say the space of the volume {Volume}", name);
+        }
+
+        return null;
     }
 
     /// <summary>Makes a volume with the mark of MatOS (a local one, or a share by the body).</summary>
