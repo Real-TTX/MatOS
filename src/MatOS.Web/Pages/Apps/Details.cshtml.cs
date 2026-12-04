@@ -34,6 +34,7 @@ public class DetailsModel : PageModel
     private readonly MatOS.Core.Nodes.NodeService _nodes;
     private readonly BindingBroker _broker;
     private readonly AppManifests _manifests;
+    private readonly MatOS.Core.Volumes.VolumeService _volumes;
 
     public DetailsModel(
         AppService apps,
@@ -50,8 +51,10 @@ public class DetailsModel : PageModel
         FrameProbe frames,
         MatOS.Core.Nodes.NodeService nodes,
         BindingBroker broker,
-        AppManifests manifests)
+        AppManifests manifests,
+        MatOS.Core.Volumes.VolumeService volumes)
     {
+        _volumes = volumes;
         _nodes = nodes;
         _broker = broker;
         _manifests = manifests;
@@ -124,7 +127,7 @@ public class DetailsModel : PageModel
         "logs" => "logs",
         // Updates only for an installed app (its tab is drawn only then; Check now posts to a handler that wants one).
         "updates" when User.IsAdmin() && App.Lifecycle == AppLifecycle.Installed => Tab,
-        "backups" or "files" or "sharing" when User.IsAdmin() => Tab,
+        "backups" or "files" or "sharing" or "storage" when User.IsAdmin() => Tab,
         _ => "overview",
     };
 
@@ -151,6 +154,7 @@ public class DetailsModel : PageModel
                 }
 
                 tabs.Add(Item("backups", "Backups", "save"));
+                tabs.Add(Item("storage", "Storage", "hard-drive"));
             }
 
             tabs.Add(Item("logs", "Logs", "terminal"));
@@ -239,6 +243,46 @@ public class DetailsModel : PageModel
         return RedirectToPage(null, null, new { id = app.Id, tab = "updates" }, "app-updates");
     }
 
+    /// <summary>Where the app keeps its data (the tab Storage).</summary>
+    public List<MatOS.Core.Volumes.AppStorageRow> Storage { get; private set; } = [];
+
+    /// <summary>The choices of the catalog's home.extras the person ticked (the card "On the home screen").</summary>
+    [BindProperty]
+    public List<string> HomeExtras { get; set; } = new();
+
+    /// <summary>
+    /// Saves which launchers of the catalog's home.extras start on the home screen (docs/CATALOG.md "Choices for the home screen"). Only MatOS reads it: nothing is
+    /// deployed again. An icon the person already put on a page stays there.
+    /// </summary>
+    public async Task<IActionResult> OnPostHomeExtrasAsync()
+    {
+        if (!User.IsAdmin())
+        {
+            return Forbid();
+        }
+
+        if (await _apps.GetAsync(Id, HttpContext.RequestAborted) is not { } app)
+        {
+            return NotFound();
+        }
+
+        var changed = await _apps.SetHomeExtrasAsync(app.Id, HomeExtras, HttpContext.RequestAborted);
+        if (changed is null)
+        {
+            return NotFound();
+        }
+
+        this.Audit("app.home", app.Slug, changed);
+        StatusMessage = $"{app.Name} on the home screen: {changed}.";
+        return RedirectToPage(null, null, new { id = app.Id }, "app-home");
+    }
+
+    /// <summary>The choices of the catalog's home.extras and whether each is on now.</summary>
+    public IReadOnlyList<(CatalogHomeExtra Extra, bool On)> HomeChoices
+        => Catalog?.Home?.Extras is { Count: > 0 } extras
+            ? extras.Select(e => (e, MatOS.Core.Catalog.HomeExtras.Chosen(e, MatOS.Core.Catalog.HomeExtras.Read(App.VariablesJson)))).ToList()
+            : [];
+
     public bool IsBusy => App.Lifecycle is AppLifecycle.Installing or AppLifecycle.Removing || ActiveJob is not null;
 
     public async Task<IActionResult> OnGetAsync()
@@ -285,6 +329,10 @@ public class DetailsModel : PageModel
             case "files" when User.IsAdmin():
                 var stack = await _apps.ReadStackAsync(App, ct);
                 Files = stack is null ? (string.Empty, string.Empty) : (stack.Compose, MaskSecrets(stack.Env));
+                break;
+            case "storage" when User.IsAdmin():
+                // docs/ARCHITECTURE.md "The page of an app": where it keeps its data, how big, how much is free; changed on the page Data folders.
+                Storage = Catalog is null ? [] : await _volumes.StorageOfAsync(App, Catalog, ct);
                 break;
             case "sharing" when User.IsAdmin():
                 Shares = await _db.ShareLinks.AsNoTracking().Where(s => s.AppId == App.Id).OrderByDescending(s => s.CreateDate).ToListAsync(ct);

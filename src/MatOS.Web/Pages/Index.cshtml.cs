@@ -371,11 +371,23 @@ public class IndexModel : PageModel
 
         // Then the apps as a row of icons (beside Today, under the small widgets) and People, then the widgets of the apps, which js/os.js starts on a row of
         // their own under the icons. So the first page is calm: no icon wedged into a hole between widgets, and on a phone the apps are on the first page.
+        // The launchers the person left out at the install (the catalog's home.extras, docs/CATALOG.md "Choices for the home screen") start off the screen like the
+        // parts of MatOS below: in All apps, until the person puts one on a page.
+        var offScreen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var tile in Tiles)
         {
             if (Additions.Launchers.TryGetValue(tile.App.Id, out var launchers))
             {
-                items.AddRange(launchers.Select(l => new HomeItem($"a:{tile.App.Slug}/{l.LauncherId}", HomeKind.Launcher, l.Label, (tile, l))));
+                var leftOut = HomeExtras.LeftOut(_catalog.Get(tile.App.CatalogId), HomeExtras.Read(tile.App.VariablesJson));
+                foreach (var l in launchers)
+                {
+                    var key = $"a:{tile.App.Slug}/{l.LauncherId}";
+                    items.Add(new HomeItem(key, HomeKind.Launcher, l.Label, (tile, l)));
+                    if (leftOut.Contains(l.LauncherId))
+                    {
+                        offScreen.Add(key);
+                    }
+                }
             }
             else
             {
@@ -387,7 +399,6 @@ public class IndexModel : PageModel
 
         // What the drawer All apps has besides: the parts of MatOS of the dock and the engines (the folder System has them too). They start off the screen
         // (HomeLayout.Arrange, offScreen) until the person puts them on a page.
-        var offScreen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var app in DockAsItComes)
         {
             items.Add(new HomeItem(app.Key, HomeKind.SystemApp, app.Name, app));

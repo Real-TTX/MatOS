@@ -794,9 +794,12 @@ list of its own, it asks `/api/v1/volumes` (MatDock apiVersion 9, branch `featur
   example"*). Every named volume of an entry's compose file that a service mounts and that is not external is a **data folder** (`CatalogParser.ReadFolders`): the
   ones the entry names in `folders` keep its words (docs/CATALOG.md "Data folders"), every other one is found by MatOS, named after its volume (`db-data` is *Db data*) and described by where it
   is mounted (`CatalogFolder.Guess`: a database, settings, logs, backups, media, files, a cache, data; *The database of db.*). An engine (`core`) keeps only the folders
-  it names. The store page of an app has a fold **Storage** (`_DataFolders`): each volume with what it is for and where it is inside the app, on **a new volume of its
-  own** (the default), **a volume of MatOS** (on this machine or a share), **another volume of this machine no app owns** (left over from an app that was removed), or
-  **a new network share made right there** (`_NewShareDialog`, js/volumes.js: tested, then made with the mark of MatOS, `Volumes/Edit?handler=Quick`). A database is
+  it names. The store page of an app has them **in sight before the Install button** (owner, 2026-12-04: *"assigning volumes is missing when I install an app"*; the
+  fold *Storage* was overlooked): the card *Before you install* holds the answers the app cannot do without, the choices for the home screen (docs/CATALOG.md "Choices
+  for the home screen") and *Where it keeps its data* (`_DataFolders`, with the free space of this machine from MatDock's reading of the host): each volume with what it is
+  for and where it is inside the app, on **a new volume of its own** (the default), **a volume of MatOS** (on this machine, a folder of this machine or a share),
+  **another volume of this machine no app owns** (left over from an app that was removed), **a folder of this machine** or **a new network share** made right there
+  (`_NewShareDialog`, js/volumes.js: tested, then made with the mark of MatOS, `Volumes/Edit?handler=Quick`). A database is
   said to want this machine (on a share it is slow or breaks). The volume of another app is not offered: removing that app would take it along (copy it first, below).
 - **Further folders** (`AppMounts`): a volume at a path of the person's choosing in one of the app's services, read-only or not (an SMB drive at `/mnt/photos`). They
   are the variable `MATOS_MOUNTS` (`service|volume|/path|ro;...`, kept with the app's variables and in its `.env` like the folders); `ComposeRenderer` adds each as an
@@ -818,7 +821,12 @@ list of its own, it asks `/api/v1/volumes` (MatDock apiVersion 9, branch `featur
 - **Give to an app, copy** (`Volumes/Assign`, `VolumeJobs`): the volume becomes one of an app's data folders or a further folder at a path; the app is deployed again
   (job). A volume of another app is **copied first** into a new volume of MatOS (MatDock copies what it holds, `POST /volumes/transfer` with the root; job `Volume`) and
   the copy is given; a volume can also only be copied.
-- **A volume of MatOS** (`Volumes/Edit`): on this machine (a plain local volume) or a network share, **SMB/CIFS** (server, share, a folder in it, user, password, domain,
+- **A folder of this machine** (owner, 2026-12-04; MatDock apiVersion 13, kind `folder`): a volume that points to a folder the person names (`/srv/photos`,
+  `/mnt/disk2/media`), a bind of Docker's local driver (`type=none`, `o=bind`, `device=<path>`), so the file manager, the backups and the tests treat it like any volume
+  and the files stay in the folder. The folder must be there already; MatDock tries it in a helper before it keeps the volume. A path of the system is refused by MatOS
+  (`VolumeService.FolderProblem`: not `/`, `/etc`, `/usr`, `/proc`, `/var/lib/docker` …, no `..`, comma or quote) and again by MatDock. It is not read-only itself
+  (say read-only where an app uses it). Offered only when MatDock has apiVersion 13 (`VolumeService.CanMakeFoldersAsync`).
+- **A volume of MatOS** (`Volumes/Edit`): on this machine (a plain local volume), a folder of this machine, or a network share, **SMB/CIFS** (server, share, a folder in it, user, password, domain,
   version) or **NFS** (server, exported path, version), read-only or not, more mount options. MatDock makes it with Docker's local driver (`type=cifs`/`nfs`, `addr=` so
   Docker resolves the name, `file_mode/dir_mode=0777` so every container user can write) and the labels `matdock.managedBy` and `matdock.description`.
   A share is **tested before it is saved** (MatDock mounts a throwaway volume with these options in a helper, lists it and writes a file) and can be tested from the list.
@@ -1142,8 +1150,10 @@ where the tabs are a segmented control.
   behind the button with the three dots (`#app-more`, the toolkit's `data-menu-toggle`): *Back up now*, *Update*, *Share a link*, *Data folders*, *Move to another
   node*, and *Uninstall* last, apart, in red; while a job runs only *Share a link* is there. A failed install offers *Try again* and *Remove* in the head itself.
 - **The tabs**: *Overview* and *Logs* for everyone; for an administrator also *Manage* (an app of the platform contract, `Apps/Manage`), *Updates* (its version,
-  the image, the source, what the last look found, *Update*, *Check now*, the choice for the night; Settings, Updates links its apps there), *Backups*, *Sharing*
-  and *Compose* (the stack's files, the query `tab=files` as before).
+  the image, the source, what the last look found, *Update*, *Check now*, the choice for the night; Settings, Updates links its apps there), *Backups*, *Storage*
+  (owner, 2026-12-04: where it keeps its data, each data folder and further folder with its volume, where that is, its size and the free space of its disk from MatDock
+  (apiVersion 13, `GET /volumes/{name}/space`), *Change where* on *Data folders*; `VolumeService.StorageOfAsync`), *Sharing* and *Compose* (the stack's files, the query `tab=files` as before).
+  The Overview of an app whose entry has choices for the home screen has the card *On the home screen* (docs/CATALOG.md "Choices for the home screen").
 - **The Overview**: a strip of figures (`mv-stats`: containers running, CPU and memory of its containers from the Task Manager's reading through MatDock when it
   measured them, the last backup and the updates, both links to their tab), the catalog's notes, then cards in two columns (one in a narrow window or on a phone):
   *Addresses* (the address, whether it opens in the window, the address for other apps), *Signing in the first time*, *Connections* (its bindings as a consumer in

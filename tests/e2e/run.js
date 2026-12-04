@@ -155,7 +155,7 @@ const pages = [
   }
 
   const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
-  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage', 'people', 'nodes', 'jobs', 'restart'].includes(process.env.MATOS_E2E_ONLY)) {
+  if (['volumes', 'mcp', 'notifications', 'home', 'backups', 'cloud', 'updates', 'builder', 'vaultwarden', 'sources', 'logs', 'apppage', 'install', 'people', 'nodes', 'jobs', 'restart'].includes(process.env.MATOS_E2E_ONLY)) {
     if (process.env.MATOS_E2E_ONLY === 'jobs') {
       console.log('Cancel on Activity');
       await jobsCancel(page);
@@ -171,6 +171,9 @@ const pages = [
     } else if (process.env.MATOS_E2E_ONLY === 'apppage') {
       console.log('The page of an app');
       await appPage(signedIn, modes);
+    } else if (process.env.MATOS_E2E_ONLY === 'install') {
+      console.log('Before you install');
+      await installChoices(signedIn, modes);
     } else if (process.env.MATOS_E2E_ONLY === 'logs') {
       console.log('The log and the audit log');
       await logs(browser, page, signedIn, modes);
@@ -1057,6 +1060,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
 
   console.log('The page of an app');
   await appPage(signedIn, modes);
+  await installChoices(signedIn, modes);
 
   await check('no script errors on any page', async () => { expectEqual(errors, [], 'errors'); });
 
@@ -1997,10 +2001,11 @@ async function volumes(page) {
       await check(`volumes: ${appId} at install: its volumes shown, one on the share, one on a share made right there, a further folder read-only`, async () => {
         await page.goto(`${BASE}/Store/Install?id=${appId}`);
         const appName = (await page.locator('h1').first().innerText()).trim();
-        await page.locator('details[data-storage] > summary').click();
+        // in sight before the Install button (owner 2026-12-04), no fold to open
+        expectTrue(await page.locator('[data-install-choices] [data-storage]').isVisible(), 'where it keeps its data is in sight');
         const folders = page.locator('select[data-folder]');
         expectTrue(await folders.count() >= 1, 'the volumes of the app are shown');
-        expectTrue((await page.locator('details[data-storage]').innerText()).includes('Inside the app:'), 'with where they are inside the app');
+        expectTrue((await page.locator('[data-storage]').innerText()).includes('Inside the app:'), 'with where they are inside the app');
         await folders.first().selectOption(share);
         let second = null;
         if (await folders.count() > 1) {
@@ -3304,6 +3309,31 @@ async function notifications(signedIn, modes) {
 // updates and keeps its own choice (put back as it was).
 // The page of an app (docs/ARCHITECTURE.md "The page of an app"): its head (icon, name, state, the everyday buttons, the menu with Uninstall last), the
 // figures and cards of the Overview, every tab of an administrator, light, dark, on a phone and in a window of the home screen. It changes nothing.
+// Before you install (owner 2026-12-04): the questions, the choices for the home screen (home.extras: Matgate's quick connect apps) and where the app keeps its
+// data are in sight before the Install button, not folded; light, dark and on a phone. Nothing is installed. MATOS_E2E_ONLY=install runs only this section.
+async function installChoices(signedIn, modes) {
+  for (const [mode, options] of modes) {
+    const { ctx, page } = await signedIn(options);
+    await check(`before you install (${mode}): Matgate's quick connect apps and its volumes in sight`, async () => {
+      await page.goto(BASE + '/Store/Install?id=matgate', { waitUntil: 'networkidle' });
+      const card = page.locator('[data-install-choices]');
+      expectTrue(await card.isVisible(), 'the card Before you install');
+      const extra = card.locator('[data-home-extras] input[name="HomeExtras"][value="quick-connect"]');
+      expectEqual(await extra.count(), 1, 'the choice of the quick connect apps');
+      expectTrue(await extra.isChecked(), 'ticked by default');
+      expectTrue((await card.locator('[data-home-extras]').innerText()).includes('Terminal'), 'it says what they are');
+      expectTrue(await card.locator('[data-storage]').isVisible(), 'where it keeps its data, not folded');
+      expectTrue(await card.locator('select[data-folder]').count() >= 1, 'every volume of the app with its choice');
+      expectEqual(await page.locator('details[data-storage]').count(), 0, 'no fold Storage any more');
+      expectTrue(await card.locator('button[type=submit]').last().isVisible(), 'the Install button below the choices');
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expectTrue(wide <= 1, `it scrolls sideways by ${wide}px`);
+      expectEqual(await page.locator('[style]').count(), 0, 'elements with an inline style');
+    });
+    await ctx.close();
+  }
+}
+
 // MATOS_E2E_ONLY=apppage runs only this section; MATOS_E2E_SHOTS=<folder> keeps pictures.
 async function appPage(signedIn, modes) {
   const shots = process.env.MATOS_E2E_SHOTS || '';
@@ -3326,7 +3356,7 @@ async function appPage(signedIn, modes) {
       expectTrue(await page.locator('.mv-apphero h1').isVisible(), 'the name in the head');
       expectEqual(await page.locator('.mv-apphero .mat-pill').count(), 1, 'its state in the head');
       const tabs = (await page.locator('.mat-tabs .mat-tab').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim());
-      for (const tab of ['Overview', 'Backups', 'Logs', 'Sharing', 'Compose']) { expectTrue(tabs.some(t => t.startsWith(tab)), `the tab ${tab}: ${tabs.join(', ')}`); }
+      for (const tab of ['Overview', 'Backups', 'Storage', 'Logs', 'Sharing', 'Compose']) { expectTrue(tabs.some(t => t.startsWith(tab)), `the tab ${tab}: ${tabs.join(', ')}`); }
       expectTrue(await page.locator('[data-app-glance] .mv-stat').count() >= 2, 'the figures at a glance');
       expectTrue(await page.locator('#app-about').isVisible(), 'the card About this app');
       expectTrue(await page.locator('#app-containers').isVisible(), 'the card Containers');
@@ -3349,7 +3379,7 @@ async function appPage(signedIn, modes) {
     });
     if (!href) { await ctx.close(); continue; }
     await check(`the page of an app (${mode}): every tab opens as itself`, async () => {
-      const wanted = { updates: '#app-updates', backups: 'main .mat-table, main .mat-empty', logs: '[data-app-logs] pre.mv-log', sharing: 'main .mat-table, main .mat-empty', files: 'main .mat-card' };
+      const wanted = { updates: '#app-updates', backups: 'main .mat-table, main .mat-empty', storage: '[data-app-storage], main .mat-empty', logs: '[data-app-logs] pre.mv-log', sharing: 'main .mat-table, main .mat-empty', files: 'main .mat-card' };
       for (const [tab, selector] of Object.entries(wanted)) {
         const response = await page.goto(BASE + href + '&tab=' + tab, { waitUntil: 'networkidle' });
         expectEqual(response.status(), 200, tab + ' status');
@@ -3360,6 +3390,13 @@ async function appPage(signedIn, modes) {
         expectTrue(wide <= 1, `${tab} scrolls sideways by ${wide}px`);
         await shot(page, `app-page-${tab}-${mode}`);
       }
+      // the tab Storage: every place of its data with the volume and its size, and the way to change it (owner 2026-12-04)
+      await page.goto(BASE + href + '&tab=storage', { waitUntil: 'networkidle' });
+      if (await page.locator('[data-app-storage]').count()) {
+        const cells = await page.locator('[data-app-storage] tbody tr').first().locator('td').evaluateAll(t => t.map(c => c.getAttribute('data-label')));
+        expectEqual(cells.join(','), 'What,Where,Size,Free', 'a row names what, where, its size and the free space');
+      }
+      expectTrue(await page.locator('[data-app-storage-actions] a[href^="/Apps/Folders?id="]').isVisible(), 'Change where leads to Data folders');
       // the figure of the updates leads to its tab
       await page.goto(BASE + href, { waitUntil: 'networkidle' });
       await Promise.all([page.waitForURL(/tab=updates/), page.click('[data-app-glance-updates]')]);

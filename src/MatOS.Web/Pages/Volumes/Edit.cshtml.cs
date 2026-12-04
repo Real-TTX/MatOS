@@ -33,6 +33,9 @@ public class EditModel : PageModel
     /// <summary>The saved volume on an edit: whether a password is stored, who uses it, how big it is.</summary>
     public VolumeView? Stored { get; private set; }
 
+    /// <summary>MatDock makes a volume of a folder of this machine (apiVersion 13): the kind is offered.</summary>
+    public bool CanMakeFolders { get; private set; }
+
     /// <summary>The apps that keep a data folder on it.</summary>
     public List<InstalledApp> Choosing { get; private set; } = [];
 
@@ -82,6 +85,7 @@ public class EditModel : PageModel
             return RedirectToPage("/Volumes/Index");
         }
 
+        CanMakeFolders = await _volumes.CanMakeFoldersAsync(HttpContext.RequestAborted);
         if (IsEdit)
         {
             if (!await LoadAsync())
@@ -186,9 +190,21 @@ public class EditModel : PageModel
         }
 
         ns.Name = ns.Name?.Trim() ?? string.Empty;
-        if (ns.Kind is not (VolumeKind.Smb or VolumeKind.Nfs))
+        if (ns.Kind is not (VolumeKind.Smb or VolumeKind.Nfs or VolumeKind.Folder))
         {
-            return new JsonResult(new { ok = false, message = "Choose SMB or NFS." });
+            return new JsonResult(new { ok = false, message = "Choose SMB, NFS or a folder of this machine." });
+        }
+
+        if (ns.Kind == VolumeKind.Folder && !await _volumes.CanMakeFoldersAsync(ct))
+        {
+            return new JsonResult(new { ok = false, message = "MatDock cannot make a volume of a folder yet: update MatDock first (Settings, Updates)." });
+        }
+
+        if (ns.Kind == VolumeKind.Folder)
+        {
+            ns.Host = null;
+            ns.Share = null;
+            ns.ReadOnly = false;
         }
 
         if (ns.Kind == VolumeKind.Nfs && string.IsNullOrWhiteSpace(ns.Share) is false)
@@ -199,7 +215,7 @@ public class EditModel : PageModel
         var (ok, message) = await _volumes.TestAsync(ns, isEdit: false, ct);
         if (!ok)
         {
-            return new JsonResult(new { ok = false, message = "The share does not work: " + message });
+            return new JsonResult(new { ok = false, message = (ns.Kind == VolumeKind.Folder ? "The folder cannot be used: " : "The share does not work: ") + message });
         }
 
         if (await _volumes.CreateAsync(ns, ct) is { } refused)
@@ -277,9 +293,10 @@ public class EditModel : PageModel
             ModelState.AddModelError("Input.Name", "Please enter a name.");
         }
 
-        if (!Enum.IsDefined(Input.Kind) || Input.Kind == VolumeKind.Other)
+        CanMakeFolders = await _volumes.CanMakeFoldersAsync(HttpContext.RequestAborted);
+        if (!Enum.IsDefined(Input.Kind) || Input.Kind == VolumeKind.Other || (Input.Kind == VolumeKind.Folder && !IsEdit && !CanMakeFolders))
         {
-            ModelState.AddModelError("Input.Kind", "Choose this machine, an SMB share or an NFS share.");
+            ModelState.AddModelError("Input.Kind", "Choose this machine, a folder of this machine, an SMB share or an NFS share.");
         }
 
         if (ModelState.IsValid && VolumeService.Validate(ToInput(), IsEdit) is { } problem)

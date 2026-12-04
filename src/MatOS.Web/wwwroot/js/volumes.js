@@ -7,6 +7,8 @@
   'use strict';
 
   var NEW_SHARE = '+new-share';
+  var NEW_FOLDER = '+new-folder';
+  var isNew = function (value) { return value === NEW_SHARE || value === NEW_FOLDER; };
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
@@ -15,7 +17,7 @@
   var asking = null; // the list that asked for a new share
   var previous = new WeakMap();
 
-  function remember(select) { previous.set(select, select.value === NEW_SHARE ? '' : select.value); }
+  function remember(select) { previous.set(select, isNew(select.value) ? '' : select.value); }
 
   $$('[data-volume-select]').forEach(remember);
 
@@ -26,12 +28,21 @@
   document.addEventListener('change', function (e) {
     var select = e.target;
     if (!select.matches || !select.matches('[data-volume-select]')) { return; }
-    if (select.value !== NEW_SHARE) { remember(select); return; }
+    if (!isNew(select.value)) { remember(select); return; }
+    var folder = select.value === NEW_FOLDER;
     select.value = previous.get(select) || '';
     if (!dialog) { return; }
     asking = select;
     var form = $('[data-new-share-form]', dialog);
     form.reset();
+    // One form for both: a share (SMB or NFS) or a folder of this machine, whichever was asked for, the other kinds still a choice in it.
+    var kind = $('#ns-kind', dialog);
+    kind.value = folder ? 'Folder' : 'Smb';
+    kind.dispatchEvent(new Event('change', { bubbles: true }));
+    $('[data-new-share-title]', dialog).textContent = folder ? 'A folder of this machine' : 'A new network share';
+    $('#ns-host', dialog).required = !folder;
+    $('#ns-path', dialog).required = folder;
+    $('#ns-path', dialog).placeholder = folder ? '/srv/photos' : 'family/2026 (SMB) or /srv/photos (NFS)';
     showError(null);
     dialog.showModal();
     var first = $('#ns-name', dialog);

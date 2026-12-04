@@ -29,6 +29,9 @@
     var noteIcon = warn ? "alert" : app.State == AppStates.Preview ? "clock" : "info";
     // A first copy, or another one of an app (an engine is one part of MatOS and is installed once).
     var installable = canInstall && (Model.Installed.Count == 0 || Model.CanInstallAnother);
+    var homeExtras = app.Home?.Extras ?? [];
+    // Where it keeps its data: in sight for every app (an engine keeps its own, on this machine).
+    var storage = !app.Core;
     var optionNames = (Model.Nodes.Count > 0 ? new[] { "Where it runs", "Name on the home screen" } : new[] { "Name on the home screen" }).Concat(Model.Optional.Select(v => string.IsNullOrEmpty(v.Label) ? v.Key : v.Label)).ToList();
 
     async Task InstallButton(bool another)
@@ -156,17 +159,50 @@
         </div>
     }
 
-    @if (Model.Ask.Count > 0 && installable)
+    @if (installable && (Model.Ask.Count > 0 || homeExtras.Count > 0 || storage))
     {
-        <section class="mat-card" aria-labelledby="install-ask">
-            <div class="mat-card__head"><icon name="edit" /><h2 class="mat-card__title" id="install-ask">Before you install</h2></div>
+        @* What the install asks, in sight before the button (docs/ARCHITECTURE.md "Volumes and the file explorer"): the answers the app cannot do without, which of its
+           launchers go on the home screen (the catalog's home.extras), and where it keeps its data (every volume it makes: a new one of its own on this machine,
+           a volume of yours, a folder of this machine or a share of your NAS). *@
+        <section class="mat-card" aria-labelledby="install-ask" data-install-choices>
+            <div class="mat-card__head"><icon name="sliders" /><h2 class="mat-card__title" id="install-ask">Before you install</h2></div>
             <div class="mat-card__body mat-stack">
-                <div class="mat-form__grid">
-                    @foreach (var variable in Model.Ask)
-                    {
-                        await Field(variable, needed: true);
-                    }
-                </div>
+                @if (Model.Ask.Count > 0)
+                {
+                    <div class="mat-form__grid">
+                        @foreach (var variable in Model.Ask)
+                        {
+                            await Field(variable, needed: true);
+                        }
+                    </div>
+                }
+
+                @if (homeExtras.Count > 0)
+                {
+                    <fieldset class="mv-storepage__choice" data-home-extras>
+                        <legend class="mat-label">On the home screen</legend>
+                        @foreach (var extra in homeExtras)
+                        {
+                            <label class="mat-check">
+                                <input type="checkbox" name="HomeExtras" value="@extra.Id" checked="@Model.HomeOn(extra)" />
+                                <span class="mat-check__text"><strong>@extra.Label</strong>@if (extra.Text is not null) {<br /><span class="mat-muted">@extra.Text</span>}</span>
+                            </label>
+                        }
+                        <p class="mat-hint">Left out, they wait in All apps. You can change it later on the app's page.</p>
+                    </fieldset>
+                }
+
+                @if (storage)
+                {
+                    <fieldset class="mv-storepage__choice" data-storage>
+                        <legend class="mat-label">Where it keeps its data</legend>
+                        <p class="mat-hint" data-storage-summary>
+                            @(app.Folders.Count == 0 ? "It keeps no data of its own. Below you can show it a volume of yours as a further folder." : (app.Folders.Count == 1 ? "1 volume" : $"{app.Folders.Count} volumes") + ", each new and on this machine unless you choose another place: a volume of yours, " + (Model.CanMakeFolders ? "a folder of this machine, " : string.Empty) + "a share of your NAS.")@if (Model.Disk is { } disk) {<text> Free on this machine: <strong>@Format.Size(disk.Free)</strong> of @Format.Size(disk.Total).</text>}
+                        </p>
+                        <partial name="_DataFolders" model="new MatOS.Web.Support.DataFoldersView(app, Model.Values, Model.FolderChoices, Model.Mounts, CanMakeFolders: Model.CanMakeFolders)" />
+                    </fieldset>
+                }
+
                 <div class="mat-btn-row mat-btn-row--plain">
                     @{ await InstallButton(another: Model.Installed.Count > 0); }
                 </div>
@@ -273,18 +309,6 @@
 
         @if (installable)
         {
-            @* docs/ARCHITECTURE.md "Volumes and the file explorer": every volume the app makes, what it holds and where; each on a new one (the default), a volume of yours or a new share. *@
-            <details class="mat-collapse mv-storepage__fold mv-storepage__options" open="@(Model.Errors.Count > 0 || Model.Mounts.Count > 0)" data-storage>
-                <summary>
-                    <span>Storage</span>
-                    <span class="mv-storepage__optnames"><span aria-hidden="true">· </span>@(app.Folders.Count == 0 ? "no volume of its own" : app.Folders.Count == 1 ? "1 volume" : $"{app.Folders.Count} volumes")@(app.Folders.Count > 0 ? ": " + string.Join(", ", app.Folders.Select(f => f.Name)) : string.Empty)</span>
-                    <icon name="chevron-down" class="mat-accordion__chev" />
-                </summary>
-                <div class="mat-accordion__body">
-                    <p class="mat-muted">Each volume is new and on this machine unless you choose another place: a volume of yours, a share of your NAS. You can change it later on the app's page.</p>
-                    <partial name="_DataFolders" model="new MatOS.Web.Support.DataFoldersView(app, Model.Values, Model.FolderChoices, Model.Mounts)" />
-                </div>
-            </details>
             <details class="mat-collapse mv-storepage__fold mv-storepage__options" open="@(Model.Errors.Count > 0)">
                 <summary>
                     <span>More options</span>
@@ -344,7 +368,7 @@
 
 @if (Model.App!.Core is false)
 {
-    <partial name="_NewShareDialog" />
+    <partial name="_NewShareDialog" model="Model.CanMakeFolders" />
 }
 
 @section Scripts {

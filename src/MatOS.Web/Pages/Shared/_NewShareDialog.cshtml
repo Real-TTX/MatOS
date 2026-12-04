@@ -1,14 +1,16 @@
 @*
-    A new network share made right where a volume is chosen (the install form, Data folders, Give to an app): js/volumes.js opens it when "A new network share…" is
-    chosen, posts it to /Volumes/Edit?handler=Quick (MatOS tests it, then MatDock makes it with the mark of MatOS) and puts the new share into every list of
+    A new network share, or a folder of this machine (MatDock apiVersion 13), made right where a volume is chosen (the install form, Data folders, Give to an app):
+    js/volumes.js opens it when "A new network share…" or "A folder of this machine…" is chosen (the kind preset), posts it to /Volumes/Edit?handler=Quick (MatOS tests it, then MatDock makes it with the mark of MatOS) and puts the new share into every list of
     volumes on the page, chosen in the list that asked. Without the script the choice says to make the share on the page Volumes first.
 *@
+@model bool
+@* The model: whether MatDock makes a volume of a folder of this machine (VolumeService.CanMakeFoldersAsync); without it the kind is not offered. *@
 <dialog class="mat-dialog" id="new-share" aria-labelledby="new-share-title" data-new-share>
     <form class="mat-dialog__form mat-form" method="post" action="/Volumes/Edit?handler=Quick" novalidate data-new-share-form>
         @Html.AntiForgeryToken()
         <div class="mat-dialog__head">
             @Ui.Icon("server")
-            <h2 class="mat-dialog__title" id="new-share-title">A new network share</h2>
+            <h2 class="mat-dialog__title" id="new-share-title" data-new-share-title>A new network share</h2>
             <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-dialog__close" data-dialog-close aria-label="Close">@Ui.Icon("x")</button>
         </div>
         <div class="mat-dialog__body">
@@ -28,9 +30,13 @@
                     <select class="mat-select" id="ns-kind" name="ns.Kind">
                         <option value="Smb">SMB (a NAS, Windows)</option>
                         <option value="Nfs">NFS (a NAS, Linux)</option>
+                        @if (Model)
+                        {
+                            <option value="Folder">A folder of this machine</option>
+                        }
                     </select>
                 </div>
-                <div class="mat-field">
+                <div class="mat-field" data-show-if="#ns-kind" data-show-value="Smb,Nfs">
                     <label class="mat-label" for="ns-host">Server <span class="mat-req" aria-hidden="true">*</span></label>
                     <input class="mat-input" id="ns-host" name="ns.Host" required autocomplete="off" spellcheck="false" placeholder="nas.local or 192.168.1.20" data-msg-required="Please enter the server." />
                 </div>
@@ -41,7 +47,7 @@
                 <div class="mat-field mat-field--full">
                     <label class="mat-label" for="ns-path">Folder</label>
                     <input class="mat-input mat-mono" id="ns-path" name="ns.Path" autocomplete="off" spellcheck="false" placeholder="family/2026 (SMB) or /srv/photos (NFS)" />
-                    <span class="mat-hint">SMB: optional, a folder in the share. NFS: the exported path.</span>
+                    <span class="mat-hint">SMB: optional, a folder in the share. NFS: the exported path. A folder of this machine: where it is (/srv/photos); it must be there already.</span>
                 </div>
                 <div class="mat-field" data-show-if="#ns-kind" data-show-value="Smb">
                     <label class="mat-label" for="ns-user">User</label>
@@ -52,7 +58,7 @@
                     <input class="mat-input" id="ns-password" name="ns.Password" type="password" autocomplete="new-password" />
                     <span class="mat-hint">Empty for a share open to guests. Kept by Docker, never shown again.</span>
                 </div>
-                <div class="mat-field mat-field--full">
+                <div class="mat-field mat-field--full" data-show-if="#ns-kind" data-show-value="Smb,Nfs">
                     <label class="mat-check">
                         <input type="checkbox" name="ns.ReadOnly" value="true" />
                         <span class="mat-check__text">Read-only: no app can change or delete the files on the share</span>

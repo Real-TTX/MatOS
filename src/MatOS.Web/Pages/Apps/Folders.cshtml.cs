@@ -38,6 +38,9 @@ public class FoldersModel : PageModel
     /// <summary>The volumes a folder can be put on.</summary>
     public List<VolumeView> Choices { get; private set; } = [];
 
+    /// <summary>MatDock makes a volume of a folder of this machine (apiVersion 13): "A folder of this machine…" is offered.</summary>
+    public bool CanMakeFolders { get; private set; }
+
     /// <summary>What is chosen now, by the key of the folder (empty: the app's own volume).</summary>
     [BindProperty]
     public Dictionary<string, string?> Values { get; set; } = new();
@@ -104,6 +107,7 @@ public class FoldersModel : PageModel
         Catalog = catalog;
         Available = await _volumes.IsAvailableAsync(ct);
         Choices = Available ? await _volumes.ChoicesAsync(ct) : [];
+        CanMakeFolders = Available && await _volumes.CanMakeFoldersAsync(ct);
         return true;
     }
 }
