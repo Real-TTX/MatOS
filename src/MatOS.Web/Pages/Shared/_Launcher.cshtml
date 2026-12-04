@@ -54,11 +54,6 @@
                 }
                 @* The bell: the notification center, a panel below the status bar (#os-notify, js/os-notify.js); the number counts the unread ones and stays current. *@
                 <button type="button" class="os-status__btn os-bell" data-os-notify data-os-bell aria-haspopup="dialog" aria-controls="os-notify" aria-expanded="false" aria-label="@bellLabel" title="@bellLabel">@Ui.Icon("bell")<span class="os-bell__count" data-os-bell-count hidden="@(unread == 0)">@(unread > 99 ? "99+" : unread.ToString())</span></button>
-                <button type="button" class="os-status__btn os-theme" data-theme-toggle data-theme-save-url="/api/theme" data-theme-state="system" aria-label="Theme: System. Click for Light." title="Theme: System. Click for Light.">
-                    <svg class="mat-icon" data-theme-icon="system" aria-hidden="true" focusable="false"><use href="#mat-i-monitor"></use></svg>
-                    <svg class="mat-icon" data-theme-icon="light" aria-hidden="true" focusable="false"><use href="#mat-i-sun"></use></svg>
-                    <svg class="mat-icon" data-theme-icon="dark" aria-hidden="true" focusable="false"><use href="#mat-i-moon"></use></svg>
-                </button>
                 <button type="button" class="os-status__btn" data-os-menu="os-user-menu" aria-haspopup="menu" aria-expanded="false" aria-label="@displayName, @role" title="@displayName">
                     <span class="os-avatar" aria-hidden="true">@Ui.Initials(displayName)</span>
                 </button>
@@ -228,6 +223,12 @@
         <div class="os-menu__head">
             <span class="os-avatar" aria-hidden="true">@Ui.Initials(displayName)</span>
             <div><strong>@displayName</strong><small>@User.GetUsername() · @role</small></div>
+        </div>
+        @* The theme lives with the person (the owner, 2026-12-03: not in the status bar): System, Light, Dark as one control, the menu stays open (matui.js: data-theme-set). *@
+        <div class="os-menu__theme" role="group" aria-label="Theme">
+            <button type="button" data-theme-set="system" data-theme-save-url="/api/theme" aria-pressed="false">@Ui.Icon("monitor")<span>System</span></button>
+            <button type="button" data-theme-set="light" data-theme-save-url="/api/theme" aria-pressed="false">@Ui.Icon("sun")<span>Light</span></button>
+            <button type="button" data-theme-set="dark" data-theme-save-url="/api/theme" aria-pressed="false">@Ui.Icon("moon")<span>Dark</span></button>
         </div>
         <a class="os-menu__item" role="menuitem" href="/Account/Profile" data-window="/Account/Profile" data-title="Account">@Ui.Icon("user")<span>Account</span></a>
         <a class="os-menu__item" role="menuitem" href="/Account/Profile?tab=home" data-window="/Account/Profile?tab=home" data-title="Wallpaper">@Ui.Icon("image")<span>Wallpaper</span></a>

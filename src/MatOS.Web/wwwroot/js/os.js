@@ -353,6 +353,8 @@
     var on = !phone.matches && wins.some(function (w) { return w.mode === 'max' && !w.min && !w.leaving; });
     if (body.classList.contains('os-taskbar') === on) { return; }
     body.classList.toggle('os-taskbar', on);
+    // the status bar and the bar of the browser take the colour of the window's bar while one fills the screen (css/os.css)
+    paintChrome();
     // a window on a half takes the new bottom too: with the bar staying for a window behind it, a half beside or over it reaches down to the bar
     var settle = function () { wins.forEach(function (w) { if ((w.mode === 'max' || w.mode === 'left' || w.mode === 'right') && !w.leaving) { place(w, !w.min && !restoring); } }); };
     clearTimeout(taskbarTimer);
@@ -2834,25 +2836,48 @@
   var press = null;
   document.addEventListener('pointerdown', function (e) {
     if (e.pointerType === 'mouse') { return; }
+    // a second finger is no long press (a pinch, a tap with two): nothing waits, nothing is held
+    cancelPress();
+    if (!e.isPrimary) { return; }
     var t = e.target;
     if (!t.closest || t.closest('input, textarea, select, .os-menu, .os-window__frame, .os-editbar, .os-gallery, .os-drawer, dialog')) { return; }
     if (editing && t.closest(thing + ', ' + folderThing + ', ' + dockThing)) { return; }
     if (!t.closest('.os-desktop, .os-bottom, .os-window__bar, .os-folder, .os-status')) { return; }
     var x = e.clientX, y = e.clientY;
-    press = {
-      x: x, y: y, timer: setTimeout(function () {
+    var mine = press = {
+      x: x, y: y, lx: x, ly: y, timer: setTimeout(function () {
+        if (press !== mine) { return; }
         press = null;
         suppressClick = true;
         var el = t.closest(thing) || t.closest(appSelector);
         var r = el ? el.getBoundingClientRect() : null;
         openMenuFor(t, r ? r.left : x, r ? r.bottom + 8 : y);
+        // Still held, it can be moved like on a phone: the finger moves on, the menu closes, editing begins and the thing follows (pointermove below).
+        var movable = pagesEl ? t.closest(thing) || t.closest(folderThing) || t.closest(dockThing) : null;
+        // (measured from where the finger is now, not where it first touched: a finger that drifted a little must not drag at once)
+        if (movable) { held = { el: movable, id: e.pointerId, x: mine.lx, y: mine.ly, where: movable.matches(dockThing) ? 'dock' : movable.matches(folderThing) ? 'folder' : 'page' }; }
       }, 480)
     };
   });
-  function cancelPress() { if (press) { clearTimeout(press.timer); press = null; } }
+  // a thing held after a long press (its menu open): moving the finger drags it
+  var held = null;
+  function cancelPress() { if (press) { clearTimeout(press.timer); press = null; } held = null; }
   document.addEventListener('pointerup', cancelPress);
   document.addEventListener('pointercancel', cancelPress);
-  document.addEventListener('pointermove', function (e) { if (press && Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y) > 12) { cancelPress(); } });
+  document.addEventListener('pointermove', function (e) {
+    if (press) { press.lx = e.clientX; press.ly = e.clientY; }
+    if (press && Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y) > 12) { cancelPress(); }
+    if (held && e.pointerId === held.id && !drag && Math.abs(e.clientX - held.x) + Math.abs(e.clientY - held.y) > 14) {
+      var h = held;
+      held = null;
+      setEditing(true);
+      drag = { el: h.el, id: h.id, x0: h.x, y0: h.y, started: false, where: h.where };
+      startDrag(e);
+      moveDrag(e.clientX, e.clientY);
+    }
+  });
+  // while a thing is held or dragged by a finger the page does not scroll or swipe under it (a touch the browser took for itself would end the drag)
+  document.addEventListener('touchmove', function (e) { if (held || (drag && drag.id !== undefined && editing)) { e.preventDefault(); } }, { passive: false });
 
   // ------------------------------------------------------------------ the keyboard: menus, pages, editing
 
@@ -2869,7 +2894,7 @@
       return;
     }
     if (inMenu && /^(ArrowDown|ArrowUp|Home|End)$/.test(e.key)) {
-      var entries = $$('.os-menu__item', inMenu).filter(function (b) { return b.offsetParent !== null; });
+      var entries = $$('.os-menu__item, .os-menu__theme [data-theme-set]', inMenu).filter(function (b) { return b.offsetParent !== null; });
       var i = entries.indexOf(t);
       var next = e.key === 'Home' ? 0 : e.key === 'End' ? entries.length - 1 : e.key === 'ArrowDown' ? (i + 1) % entries.length : (i - 1 + entries.length) % entries.length;
       if (entries[next]) { e.preventDefault(); entries[next].focus(); }
@@ -3340,7 +3365,8 @@
     var out = [];
     if (!menu) { return out; }
     Array.prototype.slice.call(menu.children).forEach(function (n) {
-      if (n.matches('.os-menu__head, .os-menu__foot') || (skip && skip(n))) { return; }
+      // (the theme of the person's menu: the panel has its own control)
+      if (n.matches('.os-menu__head, .os-menu__foot, .os-menu__theme') || (skip && skip(n))) { return; }
       var sub = n.matches('[data-os-sub]') ? document.getElementById(n.getAttribute('data-os-sub')) : null;
       if (sub) {
         var head = document.createElement('div');
