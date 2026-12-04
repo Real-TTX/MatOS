@@ -44,6 +44,9 @@ public class NetworksModel : PageModel
     /// <summary>Who sees whom: the apps on this machine, each with the apps it reaches directly.</summary>
     public List<SeesRow> Sees { get; private set; } = [];
 
+    /// <summary>The apps with networks of their own choice that are not deployed on them (read from their stacks): the list shows what is planned, not what runs.</summary>
+    public List<InstalledApp> NotApplied { get; private set; } = [];
+
     /// <summary>Why networks cannot be made now (MatDock missing, not answering or too old), or null.</summary>
     public string? Unavailable { get; private set; }
 
@@ -151,5 +154,15 @@ public class NetworksModel : PageModel
             .Select(a => new SeesRow(a, plan.Reaches(a.Id).Select(r => local.FirstOrDefault(o => o.Id == r.App)).OfType<InstalledApp>()
                 .OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase).ToList()))
             .ToList();
+
+        // Only the apps the plan puts on more than All apps are read (one call to the engine each, never in parallel): those are the ones that could look isolated
+        // here while they still are on All apps (a choice that was never applied).
+        foreach (var app in local.Where(a => a.Lifecycle == AppLifecycle.Installed && !plan.IsDefault(a.Id)).OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            if (await _apps.DeployedNetworksAsync(app, ct) is { } deployed && !deployed.SetEquals(plan.Of(app.Id)))
+            {
+                NotApplied.Add(app);
+            }
+        }
     }
 }

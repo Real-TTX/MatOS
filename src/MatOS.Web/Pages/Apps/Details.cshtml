@@ -479,6 +479,13 @@
                             <div class="mat-alert__body">The stack of @app.Name was changed by hand in MatDock. Saving its networks deploys it again with MatOS's version, which writes over that change.</div>
                         </div>
                     }
+                    @if (net.NotApplied is { } notApplied)
+                    {
+                        <div class="mat-alert mat-alert--warning" role="status" data-network-not-applied>
+                            <icon name="alert" />
+                            <div class="mat-alert__body">@notApplied</div>
+                        </div>
+                    }
                     <section class="mat-card" aria-labelledby="network-its">
                         <div class="mat-card__head"><icon name="network" /><h2 class="mat-card__title" id="network-its">Its networks</h2></div>
                         <div class="mat-table-wrap">

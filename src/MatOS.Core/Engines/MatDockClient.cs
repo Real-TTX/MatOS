@@ -598,8 +598,14 @@ public sealed class MatDockClient : EngineClient
         return await SendAsync(HttpMethod.Post, "networks", body, TimeSpan.FromSeconds(60), ct) as JsonObject;
     }
 
-    /// <summary>Removes a network of MatOS that no container is on (MatDock refuses another, HTTP 409 with the reason).</summary>
-    public Task DeleteNetworkAsync(string name, CancellationToken ct = default) => DeleteOwnedAsync(Network(name), ct);
+    /// <summary>
+    /// Removes a network of MatOS that no container is on (MatDock refuses another, HTTP 409 with the reason). With the mark MatDock listed for it
+    /// (<paramref name="managedBy"/>) only that mark is sent, so a refusal names its real reason (a container still on it), not "carries another mark".
+    /// </summary>
+    public Task DeleteNetworkAsync(string name, string? managedBy = null, CancellationToken ct = default)
+        => Owner.All.FirstOrDefault(o => string.Equals(o, managedBy, StringComparison.OrdinalIgnoreCase)) is { } mark
+            ? SendAsync(HttpMethod.Delete, $"{Network(name)}?managedBy={mark}", null, null, ct)
+            : DeleteOwnedAsync(Network(name), ct);
 
     /// <summary>Puts a container on a network (it keeps the others).</summary>
     public Task ConnectNetworkAsync(string name, string container, IReadOnlyList<string>? aliases = null, CancellationToken ct = default)

@@ -202,6 +202,34 @@ public class NetworkTests
     }
 
     [Fact]
+    public void A_provider_that_came_after_the_app_follows_it_once_it_is_bound()
+    {
+        // A store app (not an engine) that provides something: installed after the app with its own network, it is on All apps until the binding is stored, then it
+        // is on the app's own network too, and the app needs it there.
+        var before = AppNetworks.Plan([Member(1, "matcms", "own"), Member(2, "matcmscloud")], [], Naming, []);
+        Assert.True(before.IsDefault(2));
+        Assert.True(before.HasChoices);
+
+        var after = AppNetworks.Plan([Member(1, "matcms", "own"), Member(2, "matcmscloud")], [(1, 2)], Naming, []);
+        Assert.Equal(["matos", "matos-own-matcms"], after.Of(2));
+        Assert.Equal([2L], after.NeededBy(1, [2, 3]));
+
+        // Back on All apps the app needs nobody on a network of its own.
+        var back = AppNetworks.Plan([Member(1, "matcms"), Member(2, "matcmscloud")], [(1, 2)], Naming, []);
+        Assert.Empty(back.NeededBy(1, [2]));
+        Assert.False(back.HasChoices);
+    }
+
+    [Fact]
+    public void An_engine_stays_on_All_apps_whatever_its_variable_says()
+    {
+        // A choice that reached an engine another way than the pages (the MCP tools): it is on All apps and still follows the apps that use it.
+        var plan = AppNetworks.Plan([Member(1, "matcad", "own", proxy: true, system: true), Member(2, "paperless", "own")], [(2, 1)], Naming, []);
+        Assert.Equal(["matos", "matos-own-paperless"], plan.Of(1));
+        Assert.DoesNotContain("matos-own-matcad", plan.Networks);
+    }
+
+    [Fact]
     public void An_empty_group_is_a_network_of_MatOS_too()
     {
         var plan = AppNetworks.Plan([Member(1, "app")], [], Naming, [Media]);
@@ -521,6 +549,37 @@ public class NetworkTests
         Assert.Equal("POST networks/matos-own-x/disconnect", handler.Requests[4].Line);
 
         Assert.Null(await client.GetNetworkAsync("matos-missing"));
+    }
+
+    [Fact]
+    public async Task A_network_is_removed_with_the_mark_MatDock_listed_for_it()
+    {
+        var handler = new Recorder();
+        var client = new MatDockClient(new Locator(), new Factory(handler));
+
+        // The mark of the list alone: an install of Mattiverse made it.
+        await client.DeleteNetworkAsync("mattiverse-own-x", "mattiverse");
+        Assert.Equal(["DELETE networks/mattiverse-own-x?managedBy=mattiverse"], handler.Requests.Select(r => r.Line));
+    }
+
+    [Fact]
+    public async Task A_refused_removal_names_its_real_reason_not_the_other_mark()
+    {
+        // A container is still on it: the mark of MatOS gets "is used", the old mark only "carries another mark". The first is the reason.
+        var handler = new Recorder()
+            .Answer("DELETE networks/matos-own-x?managedBy=matos", """{"error":"Network \"matos-own-x\" is used by matos-x-web."}""", HttpStatusCode.Conflict)
+            .Answer("DELETE networks/matos-own-x?managedBy=mattiverse", """{"error":"Network \"matos-own-x\" carries another mark (matos)."}""", HttpStatusCode.Conflict);
+        var client = new MatDockClient(new Locator(), new Factory(handler));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.DeleteNetworkAsync("matos-own-x"));
+        Assert.Contains("is used by", ex.Message);
+        Assert.DoesNotContain("another mark", ex.Message);
+
+        // With the mark of the list only that one is asked, and its refusal is what the page shows.
+        handler.Requests.Clear();
+        ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.DeleteNetworkAsync("matos-own-x", "matos"));
+        Assert.Contains("is used by", ex.Message);
+        Assert.Single(handler.Requests);
     }
 
     private sealed record Seen(string Line, JsonNode? Body);

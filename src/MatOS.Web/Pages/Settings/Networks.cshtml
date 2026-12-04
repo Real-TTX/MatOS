@@ -26,9 +26,17 @@
     </div>
 }
 
+@if (Model.NotApplied.Count > 0)
+{
+    <div class="mat-alert mat-alert--warning" role="status" data-networks-not-applied>
+        <icon name="alert" />
+        <div class="mat-alert__body">Not applied yet: @string.Join(", ", Model.NotApplied.Select(a => a.Name)) @(Model.NotApplied.Count == 1 ? "is" : "are") not deployed on the networks shown here. The tab Network of @(Model.NotApplied.Count == 1 ? "the app" : "each app") says where it is now and applies them.</div>
+    </div>
+}
+
 <div class="mat-alert mat-alert--info" role="note">
     <icon name="info" />
-    <div class="mat-alert__body">A network decides only which containers reach each other <strong>directly</strong>. What an app publishes on a port of this machine and its address under your domain stay reachable for every app, as for everyone in your home network. MatOS and the parts of the system an app uses (the reverse proxy, the sign-in, mail, the AI) always join its networks.</div>
+    <div class="mat-alert__body">A network decides only which containers reach each other <strong>directly</strong>. What an app publishes on a port of this machine and its address under your domain stay reachable for every app, as for everyone in your home network. MatOS, the parts of the system an app uses (the reverse proxy, the sign-in, mail, the AI) and every app that provides something it uses always join its networks.</div>
 </div>
 
 @if (Model.List is { } list)

@@ -218,6 +218,27 @@ public sealed partial class AppService
             errors.Add("On another node the data folders stay the app's own volumes (the volumes of MatOS are on this machine).");
         }
 
+        // The networks of its choice (docs/ARCHITECTURE.md "Networks"), checked as on the app's tab Network, whoever sends them (the store, the MCP tools, the App Builder).
+        if (variables.TryGetValue(Networks.AppNetworks.Key, out var networkValue) && Networks.AppNetworks.Parse(networkValue) is { IsDefault: false } networkChoice)
+        {
+            if (catalog.Core)
+            {
+                errors.Add($"{catalog.Name} is a part of MatOS: it stays on All apps and joins the networks of the apps that use it by itself.");
+            }
+            else if (node is not null)
+            {
+                errors.Add("On another node the app keeps the networks of that node (the networks of MatOS are on this machine).");
+            }
+            else
+            {
+                errors.AddRange(Networks.AppNetworks.Validate(networkChoice, await _networks.GroupsAsync(ct)));
+                if (await _networks.UnavailableAsync(ct) is { } reason)
+                {
+                    errors.Add(reason);
+                }
+            }
+        }
+
         if (errors.Count > 0)
         {
             return new PrepareResult(null, errors, []);
@@ -452,6 +473,18 @@ public sealed partial class AppService
     /// <summary>Deploys the app again with what MatOS has for it now (its data folders, its bindings), keeping its images; waits until it runs.</summary>
     public async Task RunRedeployAsync(long appId, Action<string> log, CancellationToken ct = default)
     {
+        // A choice of networks that was never applied (its job did not run) is applied by this deploy: the system parts follow it first (docs/ARCHITECTURE.md "Networks").
+        if ((await RequireAsync(appId, ct)).NodeId is null)
+        {
+            await SyncNetworksQuietlyAsync(new HashSet<long> { appId }, force: false, log, ct);
+        }
+
+        await RedeployOneAsync(appId, log, ct);
+    }
+
+    /// <summary>The app deployed again with what MatOS has for it now (no newer images); returns what was sent to the engine.</summary>
+    private async Task<StackSpec> RedeployOneAsync(long appId, Action<string> log, CancellationToken ct)
+    {
         var app = await RequireAsync(appId, ct);
         var catalog = _catalog.Get(app.CatalogId) ?? throw new InvalidOperationException($"The catalog entry '{app.CatalogId}' no longer exists.");
         await _docker.EnsureNetworkAsync(ct);
@@ -477,6 +510,7 @@ public sealed partial class AppService
         await _db.SaveChangesAsync(ct);
         log($"{app.Name} runs with its new settings.");
         _logger.LogInformation("{App} is deployed again with its new settings", app.Slug);
+        return spec;
     }
 
     // ------------------------------------------------------------------ uninstall
@@ -545,7 +579,7 @@ public sealed partial class AppService
             // It had networks of its own choice: the system parts leave them, and its own network goes (docs/ARCHITECTURE.md "Networks").
             if (!Networks.AppNetworks.ChoiceOf(app.VariablesJson).IsDefault && app.NodeId is null)
             {
-                await SyncNetworksQuietlyAsync(null, log, ct);
+                await SyncNetworksQuietlyAsync(new HashSet<long>(), force: true, log, ct);
             }
 
             if (app.Role == AppRoles.Identity)
@@ -983,6 +1017,10 @@ public sealed partial class AppService
                 order.Add(proxy.Id);
             }
         }
+
+        // A binding that came or went moves the providers between the networks of the apps that use them (the hub rule, docs/ARCHITECTURE.md "Networks"): they
+        // follow first, so a provider is on an app's own or group network before the app is deployed with its address. Nothing while every app is on All apps.
+        await SyncNetworksQuietlyAsync(order.ToHashSet(), force: false, log, ct);
 
         foreach (var id in order)
         {

@@ -158,14 +158,22 @@ public class InstallModel : PageModel
         Errors.AddRange(MatOS.Web.Support.VolumeForm.Check(App, Values, Mounts, choices));
 
         // The networks of its choice (docs/ARCHITECTURE.md "Networks"): only what the boxes say, only for an app on this machine and only while MatDock makes networks.
+        // A choice that cannot be made now (MatDock stopped answering since the page was drawn) is refused, never dropped: the app would land on All apps unasked.
         Values.Remove(MatOS.Core.Networks.AppNetworks.Key);
-        if (Net.Shown && Node is not > 0 && !App.Core && await _networks.CanManageAsync(HttpContext.RequestAborted))
+        if (Net.Shown && Node is not > 0 && !App.Core)
         {
             var network = Net.ToChoice();
             Errors.AddRange(MatOS.Core.Networks.AppNetworks.Validate(network, await _networks.GroupsAsync(HttpContext.RequestAborted)));
             if (!network.IsDefault)
             {
-                Values[MatOS.Core.Networks.AppNetworks.Key] = MatOS.Core.Networks.AppNetworks.Format(network);
+                if (await _networks.UnavailableAsync(HttpContext.RequestAborted) is { } unavailable)
+                {
+                    Errors.Add($"The networks you chose cannot be made now. {unavailable} Install it again to put it on All apps for now; its tab Network changes that later.");
+                }
+                else
+                {
+                    Values[MatOS.Core.Networks.AppNetworks.Key] = MatOS.Core.Networks.AppNetworks.Format(network);
+                }
             }
         }
 

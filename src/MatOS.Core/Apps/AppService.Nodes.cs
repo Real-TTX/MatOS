@@ -134,6 +134,13 @@ public sealed partial class AppService
         // 3. Its connections follow the new address (the route of the proxy, the sign-in), then the old stack goes.
         log($"{app.Name} runs on {to.DisplayName}.");
         await ConnectBindingsAsync(app, log, ct);
+
+        // Networks of its own choice (docs/ARCHITECTURE.md "Networks"): back on this machine the system parts join them again; on a node the choice rests (that node
+        // has its own networks), so they leave them and its own network goes.
+        if (!Networks.AppNetworks.ChoiceOf(app.VariablesJson).IsDefault)
+        {
+            await SyncNetworksQuietlyAsync(new HashSet<long>(), force: true, log, ct);
+        }
         try
         {
             await _backups.SyncNodeSchedulesAsync(log, ct);

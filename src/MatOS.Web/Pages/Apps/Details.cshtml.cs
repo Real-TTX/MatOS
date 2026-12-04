@@ -283,6 +283,7 @@ public class DetailsModel : PageModel
         }
 
         var choice = Net.ToChoice();
+        var previous = AppNetworks.Format(AppNetworks.ChoiceOf(app.VariablesJson));
         var errors = await _apps.SetNetworksAsync(app.Id, choice, ct);
         if (errors.Count > 0)
         {
@@ -293,7 +294,7 @@ public class DetailsModel : PageModel
         }
 
         var jobId = await _jobs.EnqueueAsync(JobKind.Network, $"Networks of {app.Name}: {AppNetworks.Describe(choice, await _networks.GroupsAsync(ct))}", app,
-            AppJobs.Networks(app.Id), ct);
+            AppJobs.Networks(app.Id, previous), ct);
         return RedirectToPage("/Jobs/Details", new { id = jobId });
     }
 
@@ -336,7 +337,23 @@ public class DetailsModel : PageModel
         // Without MatDock's networks the choice can still go back to All apps (an app that chose before MatDock was put back).
         return new NetworkTabView(unavailable, groups, rows, reaches, choice,
             App.NodeId is null && !App.IsCore && Catalog is { Core: false } && (unavailable is null || !choice.IsDefault),
-            await _apps.StackChangedAsync(App, ct));
+            await _apps.StackChangedAsync(App, ct), await NotAppliedAsync(plan, groups, apps, ct));
+    }
+
+    /// <summary>
+    /// What the page says when the app is not deployed on the networks of the plan (its choice was saved but never applied, a deploy fell back to All apps): read from
+    /// its stack in the engine, so the tab never shows an isolation that is not there. Null while a task of the app runs, or when it is right or cannot be read.
+    /// </summary>
+    private async Task<string?> NotAppliedAsync(NetworkPlan plan, IReadOnlyCollection<NetworkGroup> groups, IReadOnlyCollection<InstalledApp> apps, CancellationToken ct)
+    {
+        if (App.NodeId is not null || App.Lifecycle != AppLifecycle.Installed || await _jobs.GetActiveAsync(App.Id, ct) is not null
+            || await _apps.DeployedNetworksAsync(App, ct) is not { } deployed || deployed.SetEquals(plan.Of(App.Id)))
+        {
+            return null;
+        }
+
+        var naming = _networks.Naming;
+        return $"Not applied yet: {App.Name} is deployed on {string.Join(", ", deployed.Select(n => NetworkService.LabelOf(n, naming, groups, apps)))} now, not on what is shown below. Save its networks to apply them.";
     }
 
     /// <summary>The choices of the catalog's home.extras the person ticked (the card "On the home screen").</summary>
@@ -637,4 +654,5 @@ public sealed record NetworkTabView(
     IReadOnlyList<NetworkReachRow> Reaches,
     NetworkChoice Choice,
     bool CanChange,
-    bool StackChanged);
+    bool StackChanged,
+    string? NotApplied = null);

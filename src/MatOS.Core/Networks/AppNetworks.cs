@@ -99,6 +99,19 @@ public sealed record NetworkPlan(
 
     /// <summary>Every network of the plan (the shared one first).</summary>
     public IReadOnlyList<string> Networks => Apps.Values.SelectMany(n => n).Prepend(Shared).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>Some app is on more than All apps: the system parts may have to follow when a binding comes or goes.</summary>
+    public bool HasChoices => Networks.Count > 1;
+
+    /// <summary>
+    /// The apps among <paramref name="others"/> the plan puts on a network of this app other than the shared one: the app reaches them only there, so it needs them
+    /// on it (a provider that could not follow the app's own network).
+    /// </summary>
+    public IReadOnlyList<long> NeededBy(long id, IEnumerable<long> others)
+    {
+        var mine = Of(id).Where(n => n != Shared).ToHashSet(StringComparer.Ordinal);
+        return others.Where(o => o != id && Of(o).Any(mine.Contains)).Distinct().ToList();
+    }
 }
 
 /// <summary>
@@ -293,7 +306,9 @@ public static partial class AppNetworks
     public static NetworkPlan Plan(IEnumerable<NetworkMember> members, IEnumerable<(long Consumer, long Provider)> bindings, NetworkNaming naming, IReadOnlyCollection<NetworkGroup> groups)
     {
         var local = members.Where(m => m.Local).ToList();
-        var chosen = local.ToDictionary(m => m.Id, m => NetworksOf(m.Choice, m.Slug, naming, groups));
+
+        // An engine is always on All apps, whatever its variable says (a choice that reached it another way than the pages, the MCP tools for example).
+        var chosen = local.ToDictionary(m => m.Id, m => m.System ? [naming.Shared] : NetworksOf(m.Choice, m.Slug, naming, groups));
         var extra = local.ToDictionary(m => m.Id, _ => new HashSet<string>(StringComparer.Ordinal));
         foreach (var (consumer, provider) in bindings)
         {

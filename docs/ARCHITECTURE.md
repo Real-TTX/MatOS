@@ -918,8 +918,11 @@ apiVersion 14, `managedBy: matos`, docs/ENGINES.md), and the choice is also in t
 - **The hub rule** (`AppNetworks.Plan`, pure and tested): an app joins the networks of its choice; a **provider** also joins every network every app on this machine
   that is bound to it chose (the stored bindings of `BindingBroker`: `identity.oidc`, `mail.smtp`, `ai.openai`, `web.route` to the proxy ...), and a **reverse proxy**
   (role `proxy`) those of every app with a page. So Matcad's Caddy, MatIdentity (both ways: the app asks it, it calls the app's back-channel logout), MatSMTP (its SMTP
-  port is reached only in Docker) and MatAi follow the apps that use them, and no code names an app. Only the consumer's own choice is followed, not what its providers
-  joined. **MatOS itself** is on every network it manages (`NetworkPlan.Self`: the shared one, the own networks, every group): it reaches every app (its `/api`, the
+  port is reached only in Docker) and MatAi follow the apps that use them, and no code names an app. The rule does not ask whether the provider is an engine: a store app
+  that provides something (MatCMS Cloud's `cms.cloud`) joins the own network of an app that uses it too, and the pages say so (*Only the system* names "an app that
+  provides something it uses"). Only the consumer's own choice is followed, not what its providers joined. An engine (`core`) is on *All apps* in the plan whatever its
+  variable says (a choice that reached it through the MCP tools); `PrepareInstallAsync` refuses such a choice anyway, as it checks every choice of an install
+  (an engine, another node, groups that exist, MatDock able to make networks). **MatOS itself** is on every network it manages (`NetworkPlan.Self`: the shared one, the own networks, every group): it reaches every app (its `/api`, the
   engines, the frame probe) and every app reaches its `notify`, `/mcp` and back-channel addresses. It joins through MatDock (`POST /networks/{name}/connect`), else Docker
   directly (`DockerService.ConnectSelfAsync`), and again at every start (`DockerStartupService`; the self-update keeps every network of its container anyway).
 - **The compose file** (`ComposeRenderer`, `networks`): with the default the web service and the `shared` services are on `[default, <shared>]` and the file declares
@@ -932,8 +935,20 @@ apiVersion 14, `managedBy: matos`, docs/ENGINES.md), and the choice is also in t
 - **Applying a change** is a job (`JobKind.Network`, `AppJobs.Networks`, `AppService.RunNetworksAsync`, the log in plain words): the networks that are missing are
   made and MatOS joins them, the providers and proxies whose networks change are deployed again first (read from their stacks in the engine, `AppNetworks.Deployed`,
   so nothing is deployed that is right already), then the app, and last an own network nothing uses any more is removed (`CleanUpAsync`: only with MatOS's mark,
-  MatOS leaves it first, never while another container is on it). After an install with a choice of its own the providers follow once the bindings are made; after an
-  uninstall they leave its networks and its own network goes. A stack that was changed by hand in MatDock is overwritten by the redeploy: the tab and the log warn.
+  MatOS leaves it first, never while another container is on it; the removal sends the mark MatDock listed, so a refusal names its real reason). **All or nothing:**
+  a provider the app needs on its networks that cannot follow (`NetworkPlan.NeededBy`) stops the job before the app is moved, an app that did not land on its
+  networks (MatDock stopped answering, the deploy fell back to *All apps*) fails it, and either way the choice of before (`AppJobs.Networks(app, previous)`) is put
+  back and deployed again, so no later deploy applies a choice that never worked. A stack that cannot be read is deployed anyway when the plan puts the app on more
+  than *All apps* (the deploy renders from the plan), with a warning in the log.
+- **The providers follow wherever bindings change**, not only for the app that chose: `RedeployAsync` (behind `ConnectBindingsAsync` after an install or an update,
+  `ConnectAllBindingsAsync`, `ReconnectAsync` after an uninstall) first deploys again every provider whose networks are not those of the plan, then the consumers with
+  their new addresses; so does `RunRedeployAsync` (the data folders), the install (`FollowNetworksAsync`) and a move (`RunMoveAsync`: back on this machine they join the
+  app's networks again, to a node they leave them and its own network goes; the choice rests while it is there). Nothing of it runs while every app is on *All apps*
+  (`NetworkPlan.HasChoices`). When MatDock does not answer it is asked once more after a moment; still not, the log says the parts of the system could not follow.
+  After an uninstall they leave its networks and its own network goes. A stack that was changed by hand in MatDock is overwritten by the redeploy: the tab and the log warn.
+- **What runs, not only what is planned:** the tab Network and Settings, Networks read the stacks of the apps with a choice (`AppService.DeployedNetworksAsync`) and say
+  *Not applied yet* when an app is not deployed on the networks they show. *Before you install* refuses a choice MatDock cannot make at that moment instead of
+  installing the app on *All apps* unasked.
 - **The pages.** *Before you install* has the fieldset *Network* (`_NetworkChoice`: All apps ticked, Only the system, each group; at least one; hidden when another
   node is chosen; only with MatDock apiVersion 14). The page of an app has the tab **Network** (an administrator's): its networks and why it is on each (its choice, or
   *for* the apps that use it), *It can reach* (MatOS and the apps that share a network with it), the same boxes and *Save* (the job), the note of an engine, of a node app

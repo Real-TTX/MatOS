@@ -11,7 +11,7 @@
 </label>
 <label class="mat-check">
     <input type="checkbox" name="@(prefix).Own" value="true" checked="@Model.Input.Own" disabled="@Model.Disabled" data-network="own" />
-    <span class="mat-check__text"><strong>Only the system</strong><br /><span class="mat-muted">A network of its own: only MatOS and the parts of the system it uses (the reverse proxy, the sign-in, mail, the AI) join it.</span></span>
+    <span class="mat-check__text"><strong>Only the system</strong><br /><span class="mat-muted">A network of its own: only MatOS, the parts of the system it uses (the reverse proxy, the sign-in, mail, the AI) and an app that provides something it uses join it.</span></span>
 </label>
 @foreach (var group in Model.Groups)
 {

@@ -47,6 +47,9 @@ public sealed class NetworkService
     /// <summary>Whether networks can be chosen now: MatDock answers with the networks of its API (apiVersion 14).</summary>
     public async Task<bool> CanManageAsync(CancellationToken ct = default) => await UnavailableAsync(ct) is null;
 
+    /// <summary>Forgets what MatDock answered, so the next question asks it again (a job that tries once more after a moment).</summary>
+    public void ForgetAvailability() => _cache.Remove(CacheKey);
+
     /// <summary>Why networks cannot be chosen now (MatDock missing, not answering or too old), or null. Kept a minute (ten seconds when not).</summary>
     public async Task<string?> UnavailableAsync(CancellationToken ct = default)
     {
@@ -198,7 +201,7 @@ public sealed class NetworkService
             try
             {
                 await DisconnectSelfAsync(info, ct);
-                await _client.DeleteNetworkAsync(info.Name, ct);
+                await _client.DeleteNetworkAsync(info.Name, info.ManagedBy, ct);
                 log($"Removed the network {info.Name}: no app uses it any more.");
                 _logger.LogInformation("Removed the network {Network}", info.Name);
             }
@@ -357,7 +360,7 @@ public sealed class NetworkService
                 if (info.Ours)
                 {
                     await DisconnectSelfAsync(info, ct);
-                    await _client.DeleteNetworkAsync(network, ct);
+                    await _client.DeleteNetworkAsync(network, info.ManagedBy, ct);
                 }
             }
 
@@ -427,7 +430,7 @@ public sealed class NetworkService
         }
     }
 
-    /// <summary>MatOS off a network (MatDock, else Docker directly).</summary>
+    /// <summary>MatOS off a network (MatDock, else Docker directly). Throws with the reason when it stays on it: the network could not be removed anyway.</summary>
     private async Task DisconnectSelfAsync(NetworkInfo info, CancellationToken ct)
     {
         var self = await _docker.GetSelfContainerNameAsync(ct);
@@ -443,7 +446,10 @@ public sealed class NetworkService
         catch (InvalidOperationException ex)
         {
             _logger.LogDebug(ex, "MatDock did not take MatOS off the network {Network}; Docker directly", info.Name);
-            await _docker.DisconnectSelfAsync(info.Name, ct);
+            if (!await _docker.DisconnectSelfAsync(info.Name, ct))
+            {
+                throw new InvalidOperationException($"MatOS could not leave the network {info.Name}: {Reason(ex)}", ex);
+            }
         }
     }
 }
