@@ -44,7 +44,7 @@ x-matos:
       type: number
       default: "7022"
       advanced: true
-      help: The port of the host for git over SSH (when another container holds it, MatOS gives MatGit the next free one and the install log says which). When it is not 7022, set the same port in MatGit under Administration → System (SSH port in clone addresses), so its clone addresses name it.
+      help: The port of the host for git over SSH (when another container holds it, MatOS gives MatGit the next free one and the install log says which); MatGit's clone addresses name it by themselves.
     - key: TIMEZONE
       label: Time zone
       default: Europe/Berlin
@@ -86,6 +86,8 @@ services:
       TZ: ${TIMEZONE:-Europe/Berlin}
       MAT_API_KEY: ${MAT_API_KEY}
       MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
+      # The port of the host above, also when MatOS moved it: MatGit's SSH clone addresses name it (fixed under Administration → System while set).
+      Ssh__PublicPort: ${SSH_PORT:-7022}
     volumes:
       - matgit-data:/data
 

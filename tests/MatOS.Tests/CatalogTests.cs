@@ -218,10 +218,11 @@ public class CatalogTests
         Assert.Equal((7022, "tcp", "${SSH_PORT:-7022}:7022"), (ssh.HostPort, ssh.Protocol, ssh.Raw));
         Assert.Equal(("web", 7084, 7084), (matgit.Ui!.Service, matgit.Ui.Port, matgit.Ui.HostPort));
 
-        // Another port of the host is a choice of the install; MatGit has no variable for it, so the help says where to set the port of its clone addresses.
+        // Another port of the host is a choice of the install (or MatOS moves it); the entry passes it to MatGit, whose clone addresses then name it by themselves.
         var port = Assert.Single(matgit.Variables, v => v.Key == "SSH_PORT");
         Assert.Equal(("number", "7022"), (port.Type, port.Default));
-        Assert.Contains("Administration", port.Help);
+        Assert.Contains("Ssh__PublicPort: ${SSH_PORT:-7022}", matgit.ComposeYaml);
+        Assert.DoesNotContain("Administration", port.Help);
 
         // The contract: MAT_API_KEY, the one sign-in, its mail, and MAT_FRAME_ANCESTORS (it sends frame-ancestors 'self' of its own, so the window needs it).
         Assert.True(matgit.Platform);
