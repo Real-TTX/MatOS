@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="MatRoom">
+  <!-- MatRoom: a floor plan seen from above – the walls, an inner wall and a door with its swing – on walnut -->
+  <rect width="512" height="512" rx="112" fill="#8B5E3C"/>
+  <rect x="135" y="135" width="242" height="242" rx="10" fill="#9E6F4A"/>
+  <rect x="289" y="135" width="88" height="101" fill="#A97B55"/>
+  <g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M226 394H138a20 20 0 0 1-20-20V138a20 20 0 0 1 20-20h236a20 20 0 0 1 20 20v236a20 20 0 0 1-20 20h-48" stroke-width="34"/>
+    <path d="M272 118v118h122" stroke-width="24"/>
+    <path d="M326 394v-100" stroke-width="14"/>
+    <path d="M326 294a100 100 0 0 0-100 100" stroke-width="8" stroke-dasharray="1 15"/>
+    <path d="M118 210v60" stroke="#F6E6D3" stroke-width="10"/>
+  </g>
+</svg>
