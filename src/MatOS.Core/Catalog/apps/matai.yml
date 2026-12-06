@@ -9,7 +9,7 @@ x-matos:
   category: System
   role: ai
   state: beta
-  stateNote: Tested end to end through MatOS on 2026-11-29 (the published image, one sign-in, the reports through MatSMTP, its agents with MatOS's tools); no app consumes ai.openai yet.
+  stateNote: Tested end to end through MatOS on 2026-11-29 (the published image, one sign-in, the reports through MatSMTP, its agents with MatOS's tools); MatRoom is the first app that consumes ai.openai (since 2026-12-06), not yet tested through MatOS.
   icon: matai.svg
   homepage: https://github.com/Real-TTX/MatAi
   recommended: true

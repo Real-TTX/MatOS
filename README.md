@@ -67,7 +67,7 @@ you can edit it there, and MatOS keeps your change when it updates the app.
   with See all, a search, filters and sorting; every app a card with its icon, its line, marks for **the one sign-in** and **mail through MatOS**, and Get or Open
 - The page of an app: its **pictures**, what it gets from MatOS, its facts, Open and **Update** when it is installed, and more apps of its category
 - Catalog of the Mat apps (MatAi, MatBoard, MatBu, MatCloud, MatCMS with MatCMS Cloud, MatContactHub, MatDo, MatDown, MatDrive, MatFile, MatGame, MatGit, MatMail, MatOffice, MatPaper, MatPhoto,
-  MatPlay, MatRegistry, MatShape, MatSplit, MatTrakr, MatVote, and as first versions MatBill, MatCan, Matmon, MatNotes, MatPhone, MatTicket; announced: MatBiz),
+  MatPlay, MatRegistry, MatRoom, MatShape, MatSplit, MatTrakr, MatVote, and as first versions MatBill, MatCan, Matmon, MatNotes, MatPhone, MatTicket; announced: MatBiz),
   [MatDesign](https://github.com/Real-TTX/MatDesign) (the design and identity of all of them), a few infrastructure apps, and **well-known apps**: Nextcloud,
   Immich, Jellyfin, Vaultwarden, Paperless-ngx, Uptime Kuma and Home Assistant (Nextcloud, Vaultwarden and Paperless-ngx sign in with your MatOS account, Nextcloud only under https, and mail through MatOS)
 - Every app has a **state** (Integrated, Beta, Alpha, Preview, Third-party; see [Apps and their state](#apps-and-their-state)); the store shows it where it tells something
@@ -486,7 +486,7 @@ before you install it, and a preview cannot be installed yet. Your own apps in `
 | [MatDock](https://github.com/Real-TTX/MatDock) | Integrated | Runs and backs up the apps; platform contract 1, no home-screen contributions yet. |
 | [MatIdentity](https://github.com/Real-TTX/MatIdentity) | Integrated | One sign-in for all apps. |
 | [MatSMTP](https://github.com/Real-TTX/MatSMTP) | Integrated | Sends the mail of the apps. |
-| [MatAi](https://github.com/Real-TTX/MatAi) | Beta | Tested end to end through MatOS on 2026-11-29 (the published image, one sign-in, the reports through MatSMTP, its agents with MatOS's tools); no app consumes ai.openai yet. |
+| [MatAi](https://github.com/Real-TTX/MatAi) | Beta | Tested end to end through MatOS on 2026-11-29 (the published image, one sign-in, the reports through MatSMTP, its agents with MatOS's tools); MatRoom is the first app that consumes ai.openai (since 2026-12-06), not yet tested through MatOS. |
 | [MatBoard](https://github.com/Real-TTX/MatBoard) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatBu](https://github.com/Real-TTX/MatBu) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatCloud](https://github.com/Real-TTX/MatCloud) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
@@ -507,6 +507,7 @@ before you install it, and a preview cannot be installed yet. Your own apps in `
 | [MatPhoto](https://github.com/Real-TTX/MatPhoto) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatPlay](https://github.com/Real-TTX/MatPlay) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatRegistry](https://github.com/Real-TTX/MatRegistry) | Beta | Works with one sign-in; not yet tested end to end through MatOS (docker push through Matcad). |
+| [MatRoom](https://github.com/Real-TTX/MatRoom) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatShape](https://github.com/Real-TTX/MatShape) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatSplit](https://github.com/Real-TTX/MatSplit) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |
 | [MatTrakr](https://github.com/Real-TTX/MatTrakr) | Beta | Works with one sign-in; not yet tested end to end through MatOS. |

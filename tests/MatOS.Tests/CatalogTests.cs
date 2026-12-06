@@ -136,7 +136,7 @@ public class CatalogTests
         Assert.All(new[] { "matdo", "matdrive", "matoffice", "matboard", "matshape", "matcloud" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
         // MatFile opens its sign-in by itself (its start page sends a stranger there): it needs none.
         Assert.Null(catalog.Get("matfile")!.Ui!.SignIn);
-        Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper", "matgit", "matvote" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
+        Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper", "matgit", "matvote", "matroom" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
     }
 
     [Fact]
@@ -180,6 +180,7 @@ public class CatalogTests
     [InlineData("matcloud", "MATCLOUD_ADMIN_PASSWORD")]
     [InlineData("matcmscloud", "MATCMSCLOUD_ADMIN_PASSWORD")]
     [InlineData("matvote", "MATVOTE_ADMIN_PASSWORD")]
+    [InlineData("matroom", "MATROOM_ADMIN_PASSWORD")]
     public void The_administrator_of_an_app_is_seeded_from_a_generated_password_nobody_is_asked_for(string id, string variable)
     {
         var app = CreateCatalog().Get(id)!;
@@ -249,6 +250,25 @@ public class CatalogTests
         Assert.Contains(matvote.Consumes, c => c.Capability == Capabilities.MailSmtp);
         Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", matvote.ComposeYaml);
         Assert.Contains(matvote.Credentials, c => c.Value == "admin@matvote.local");
+    }
+
+    [Fact]
+    public void MatRoom_signs_in_through_MatIdentity_mails_through_MatSMTP_and_plans_with_the_AI_of_MatAi()
+    {
+        var matroom = CreateCatalog().Get("matroom")!;
+
+        // Everything is HTTP on 7081, so Matcad routes all of it, the anonymous link of a shared project (/s/<token>) included: nothing is published beside it.
+        Assert.Empty(matroom.FixedPorts);
+        Assert.Equal(("web", 7081, 7081, "/Account/Login"), (matroom.Ui!.Service, matroom.Ui.Port, matroom.Ui.HostPort, matroom.Ui.SignIn));
+        Assert.Equal(["db", "web"], matroom.ServiceNames.Order());
+
+        // The contract: MAT_API_KEY, the one sign-in, a project by mail through MatSMTP, the AI through MatAi (the first app that consumes ai.openai), and MAT_FRAME_ANCESTORS for the window.
+        Assert.True(matroom.Platform);
+        Assert.Contains(matroom.Variables, v => v.Key == "MAT_API_KEY" && v.Generate && v.Hidden);
+        Assert.Equal([Capabilities.IdentityOidc, Capabilities.MailSmtp, Capabilities.AiOpenAi], matroom.Consumes.Select(c => c.Capability));
+        Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", matroom.ComposeYaml);
+        Assert.Contains(matroom.Credentials, c => c.Value == "admin@matroom.local");
+        Assert.Equal(5, matroom.Screenshots.Count);
     }
 
     private static string WebRoot()

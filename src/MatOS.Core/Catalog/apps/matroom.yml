@@ -1,0 +1,101 @@
+# MatRoom – a room planner in 2D and 3D with AI: floor plans, furniture, wall finishes and floorings, a dollhouse and a walk-through, a sketch turned into a plan.
+x-matos:
+  id: matroom
+  name: MatRoom
+  tagline: Plan rooms in 2D and 3D, with AI
+  description: Draw the walls, doors and windows of your home floor by floor, furnish it from a catalog of about fifty pieces, choose floorings and wall finishes from paint to wallpaper and brick, and look at it in 3D as a dollhouse or walk through it. The AI turns a sketch or a photo of a plan into a floor plan, furnishes a room in a style or changes the plan as you ask - every change can be undone. Share a project by a link, print an exposé with its room schedule, and keep pictures of the 3D view.
+  category: Productivity
+  role: app
+  state: beta
+  stateNote: Works with one sign-in; not yet tested end to end through MatOS.
+  icon: matroom.svg
+  homepage: https://github.com/Real-TTX/MatRoom
+  # Pictures for its page in the store: files below wwwroot/img/store (taken from the app's repository).
+  screenshots:
+    - src: matroom/dollhouse.webp
+      caption: The flat in 3D
+    - src: matroom/plan.webp
+      caption: The floor plan in 2D
+    - src: matroom/furnish.webp
+      caption: A room furnished by the AI
+    - src: matroom/walk.webp
+      caption: A walk through the rooms
+    - src: matroom/expose.webp
+      caption: A project at a glance
+  # The platform contract (/api): MatOS fills MAT_API_KEY.
+  platform: true
+  # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds each when its engine is installed and passes the variables
+  # of the binding to the web service by itself. MatRoom on MatPlatform 2.5 says the same in its /api (all three optional).
+  consumes:
+    - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*)
+    - capability: mail.smtp       # a project sent by mail through MatSMTP (MATSMTP_*)
+    - capability: ai.openai       # the AI through MatAi (MATAI_URL, MATAI_KEY, MATAI_MODEL) while no profile of its own is active
+  ui:
+    service: web
+    port: 7081
+    hostPort: 7081
+    # With MatIdentity the app is opened here: its sign-in goes straight on to MatIdentity and back into the app.
+    # The read-only link of a shared project (/s/<token>) is anonymous by design: MatRoom serves it without a sign-in, and the route of MatOS puts none in front.
+    signIn: /Account/Login
+  variables:
+    # Seeds the administrator, so nothing is set up after the install: with MatIdentity nobody needs it, without it is the first sign-in.
+    - key: MATROOM_ADMIN_PASSWORD
+      label: Administrator password
+      type: secret
+      generate: true
+      hidden: true
+    - key: DB_PASSWORD
+      label: Database password
+      type: secret
+      generate: true
+      hidden: true
+    - key: TIMEZONE
+      label: Time zone
+      default: Europe/Berlin
+      advanced: true
+  notes:
+    - The AI uses MatAi by itself (sketches need a model that reads pictures). A profile of its own (OpenAI, Anthropic, Gemini, Mistral, Ollama or a ChatGPT account) can be set up in MatRoom under Administration, AI; it wins over MatAi.
+    - The link of a shared project names MatRoom's public address. For people outside your network give MatRoom a public address (your own domain, or the free address of MatOS).
+    - The PostgreSQL database is only reachable inside the stack; back up the volume matroom-db together with matroom-data (the pictures are in the database, the encrypted AI keys in matroom-data).
+  credentials:
+    - label: E-mail (without MatIdentity)
+      value: admin@matroom.local
+    - label: Password
+      value: ${MATROOM_ADMIN_PASSWORD}
+      secret: true
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: matroom
+      POSTGRES_USER: matroom
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: ${TIMEZONE:-Europe/Berlin}
+    volumes:
+      - matroom-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U matroom -d matroom"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    image: ghcr.io/real-ttx/matroom:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=matroom;Username=matroom;Password=${DB_PASSWORD}"
+      TZ: ${TIMEZONE:-Europe/Berlin}
+      MAT_API_KEY: ${MAT_API_KEY}
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
+      MATROOM_ADMIN_PASSWORD: ${MATROOM_ADMIN_PASSWORD}
+    volumes:
+      - matroom-data:/data
+
+volumes:
+  matroom-db:
+  matroom-data:
