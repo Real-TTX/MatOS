@@ -1,0 +1,194 @@
+@using MatOS.Core.Updates
+@model MatOS.Web.Support.HostBlock
+@{
+    // The operating system of one computer (docs/ARCHITECTURE.md "The updates of this computer"): this computer (id upd-host, data-host-updates: the browser
+    // checks hold on to them) or a node (upd-node-<id>, data-node-updates). Its forms post to the page that shows it (Settings, Updates; the page of a node),
+    // with node=<id> for a node. A node never locks the update screen: MatOS stays while it updates or restarts.
+    var b = Model;
+    var host = b.State;
+    var local = b.IsLocal;
+    var name = b.Target.Title;
+    var words = b.Target.Words;
+}
+<details class="mat-accordion__item" id="@b.ElementId" open="@(b.AlwaysOpen || b.Badge.Opens)" data-live="@b.Live" data-upd-block="@(local ? "host" : "node")"
+         data-host-updates="@(local ? "" : null)" data-node-updates="@(local ? null : b.Node)" data-node-name="@(local ? null : name)">
+    <summary>
+        <span class="mat-item__tile mat-item__tile--info" aria-hidden="true"><icon name="server" /></span>
+        @* Folded, a computer MatOS cannot update says why (not its system, offline, an old "checked"), so the pill and the line never disagree. *@
+        <span class="mv-upd-sum"><span class="mv-upd-sum__title">@name</span><span class="mv-upd-sum__sub" data-host-sub>@(b.Badge.Key is UpdateBadges.Unavailable or UpdateBadges.Offline && b.Reason is { } why ? why
+            : $"{host.Os ?? "Its system"}{(host.CheckedAt is { } hostAt ? $", checked {Format.Ago(hostAt)}" : string.Empty)}")</span></span>
+        <span class="mat-pill @(b.Badge.Tone.Length > 0 ? "mat-pill--" + b.Badge.Tone : string.Empty)" data-upd-state="@b.Badge.Key">@b.Badge.Label</span>
+        <icon name="chevron-down" class="mat-accordion__chev" />
+    </summary>
+    <div class="mat-accordion__body mat-stack mat-stack--sm">
+        @if (!local && b.Restarting)
+        {
+            @* This computer's restart locks the screen (the update screen); a node's only says so here. *@
+            <div class="mat-alert mat-alert--info" role="status" data-node-restarting>
+                <span class="mat-spinner mat-spinner--sm" aria-hidden="true"></span>
+                <div class="mat-alert__body">
+                    <strong>@name restarts.</strong>
+                    <p class="mat-small">Its apps are away for a few minutes and come back by themselves. MatOS goes on.</p>
+                </div>
+            </div>
+        }
+        else if (b.Installing && !b.Restarting)
+        {
+            <div class="mat-alert mat-alert--info" role="status">
+                <icon name="download" />
+                <div class="mat-alert__body">
+                    <strong>Updates are being installed on @words.</strong>
+                    <p class="mat-small">@(local ? "If Docker is among them, every app restarts for a moment, MatOS too." : "If Docker is among them, its apps restart for a moment.") The updates go on regardless.</p>
+                    @if (b.Job is { } installJob)
+                    {
+                        <p class="mat-small"><a href="/Jobs/Details?id=@installJob.Id">Show the log</a></p>
+                    }
+                </div>
+            </div>
+        }
+        else if (b.InLine)
+        {
+            <p class="mat-small mat-muted" data-host-in-line>The update that runs now installs the updates of @words after the apps; this page follows it.</p>
+        }
+        else if (b.Job is { } checkJob)
+        {
+            <div class="mat-alert mat-alert--info" role="status">
+                <span class="mat-spinner mat-spinner--sm" aria-hidden="true"></span>
+                <div class="mat-alert__body">
+                    <strong>Looking for updates of @words ...</strong>
+                    <p class="mat-small">This can take a minute. <a href="/Jobs/Details?id=@checkJob.Id">Show the log</a></p>
+                </div>
+            </div>
+        }
+
+        @if (host.Reach == HostReach.Offline)
+        {
+            <p class="mat-small mat-muted" data-host-state="offline">@name is offline: MatOS does not ask it until it is reached again@(host.CheckedAt is null ? "." : ". The last answer is shown.") <a href="/Settings/Node?id=@b.Node">The node</a></p>
+        }
+        else if (host.Reach == HostReach.Outdated)
+        {
+            <p class="mat-small mat-muted" data-host-state="outdated">The updates of @words show here once the engines are up to date: update them under Apps below, or let the automatic updates do it tonight.</p>
+        }
+        else if (host.Reach != HostReach.Ok)
+        {
+            <p class="mat-small mat-muted" data-host-state="unavailable">@(local ? "MatOS cannot reach this computer's updates right now" : $"MatOS cannot reach the updates of {name} right now"); the engines may be starting@(host.CheckedAt is null ? "." : ". The last answer is shown.")</p>
+        }
+        else if (!host.Supported)
+        {
+            <p class="mat-small mat-muted" data-host-state="unsupported">@(local ? "This computer's system is looked after by another MatDock." : $"The system of {name} cannot be looked at from here.")</p>
+        }
+        else if (host.CheckedAt is null)
+        {
+            <p class="mat-small mat-muted" data-host-state="unchecked">Not checked yet. Check now looks for updates; it may take a minute.</p>
+        }
+        else if (!host.Apt)
+        {
+            <p class="mat-small mat-muted" data-host-state="noapt">@(host.Os ?? "This system") is not updated by MatOS: MatOS installs updates of Debian and Ubuntu. Update it the way its maker says.</p>
+        }
+
+        @if (host.CheckedAt is not null && host.Supported)
+        {
+            <ul class="mat-itemlist mat-itemlist--inset mv-facts" aria-label="@name">
+                <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">System</span></span><span class="mat-item__end"><span>@(host.Os ?? "Unknown")</span></span></div></li>
+                @if (host.Apt)
+                {
+                    <li class="mat-item mat-item--wrap" data-host-row="updates">
+                        <div class="mat-item__main">
+                            <span class="mat-item__body">
+                                <span class="mat-item__title">Updates</span>
+                                <span class="mat-item__text">@host.Summary@(host.DockerTarget is { } docker ? $"; Docker {(host.DockerVersion is { } now ? $"{now} → " : "")}{docker}" : "").</span>
+                            </span>
+                            <span class="mat-item__end">
+                                @if (host.Error is not null)
+                                {
+                                    <span class="mat-pill mat-pill--warn">Could not check</span>
+                                }
+                                else if (host.Security > 0)
+                                {
+                                    <span class="mat-pill mat-pill--warn">@host.Security for security</span>
+                                }
+                                else if (host.Pending > 0)
+                                {
+                                    <span class="mat-pill mat-pill--accent">@host.Pending available</span>
+                                }
+                                else
+                                {
+                                    <span class="mat-pill mat-pill--ok">Up to date</span>
+                                }
+                            </span>
+                        </div>
+                    </li>
+                    <li class="mat-item mat-item--wrap">
+                        <div class="mat-item__main">
+                            <span class="mat-item__body">
+                                <span class="mat-item__title">Last check</span>
+                                <span class="mat-item__text">@Format.Ago(host.CheckedAt.Value)@(host.ListsStale ? "; the list of updates is old, check now to be sure" : "").</span>
+                            </span>
+                        </div>
+                    </li>
+                    @if (host.RebootRequired)
+                    {
+                        <li class="mat-item mat-item--wrap" data-host-row="restart">
+                            <div class="mat-item__main">
+                                <span class="mat-item__body">
+                                    <span class="mat-item__title">Restart</span>
+                                    <span class="mat-item__text">An update is finished only after a restart of @words.</span>
+                                </span>
+                                <span class="mat-item__end"><span class="mat-pill mat-pill--warn">Needed</span></span>
+                            </div>
+                        </li>
+                    }
+                    @if (host.LastRunFailed)
+                    {
+                        <li class="mat-item mat-item--wrap">
+                            <div class="mat-item__main">
+                                <span class="mat-item__body">
+                                    <span class="mat-item__title">Last install</span>
+                                    <span class="mat-item__text">@(host.RunStartedAt is { } started ? Format.Ago(started) + ": " : "")it failed@(host.RunExitCode is { } code ? $" (code {code})" : "").@if (b.LastInstall is { } lastJob) { <text> </text><a href="/Jobs/Details?id=@lastJob.Id">Show the log</a> }</span>
+                                </span>
+                                <span class="mat-item__end"><span class="mat-pill mat-pill--error">Failed</span></span>
+                            </div>
+                        </li>
+                    }
+                }
+            </ul>
+            @if (host.Error is { } hostError)
+            {
+                <p class="mat-small mat-muted">@hostError</p>
+            }
+        }
+
+        @* Install the updates when there are some; Check now for a node (this computer's is the one on top); Restart whenever MatOS can (Core/Updates/HostRestart.cs),
+           a danger when an update waits for it. *@
+        @{
+            var canCheck = !local && host.Reach == HostReach.Ok && host.Supported;
+        }
+        @if ((host.Manageable && host.Pending > 0) || canCheck || b.RestartOffered)
+        {
+            <div class="mat-actions">
+                @if (host.Manageable && host.Pending > 0)
+                {
+                    <form method="post" asp-page-handler="HostInstall" asp-route-node="@b.Node">
+                        <button type="submit" class="mat-btn mat-btn--secondary" disabled="@b.Busy" data-host-install data-confirm="Install @(host.Pending == 1 ? "1 update" : $"{host.Pending} updates") on @words now? @(local ? "If Docker is among them, every app restarts for a moment, MatOS too." : "If Docker is among them, its apps restart for a moment; MatOS goes on.")" data-confirm-ok="Install"><icon name="download" /><span>Install updates</span></button>
+                    </form>
+                }
+                @if (canCheck)
+                {
+                    <form method="post" asp-page-handler="HostCheck" asp-route-node="@b.Node">
+                        <button type="submit" class="mat-btn mat-btn--ghost" disabled="@b.Busy" data-host-check><icon name="refresh" /><span>Check now</span></button>
+                    </form>
+                }
+                @if (b.RestartOffered)
+                {
+                    <form method="post" asp-page-handler="HostRestart" asp-route-node="@b.Node">
+                        <button type="submit" class="mat-btn @(host.RebootRequired ? "mat-btn--danger" : "mat-btn--secondary")" disabled="@(b.Installing || b.Restarting)" data-host-restart data-node-restart="@b.Node" data-simulated="@(b.Simulated ? "true" : null)" data-confirm-title="Restart @words?" data-confirm="@b.Confirm" data-confirm-ok="Restart" data-confirm-danger><icon name="power" /><span>Restart @words…</span></button>
+                    </form>
+                }
+            </div>
+            @if (b.RestartOffered && b.Simulated)
+            {
+                <p class="mat-small mat-muted">Development: a restart is simulated, nothing restarts.</p>
+            }
+        }
+    </div>
+</details>

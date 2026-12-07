@@ -3570,7 +3570,7 @@ async function appUpdates(signedIn, modes) {
         await idle(page);
         await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
         const headline = await page.locator('[data-upd-headline]').innerText();
-        expectTrue(/^(Everything is up to date|MatOS and your apps are up to date|\d+ updates? available|An update did not work|Not everything could be checked|This computer needs a restart|Not checked yet)$/.test(headline), 'the headline: ' + headline);
+        expectTrue(/^(Everything is up to date|MatOS and your apps are up to date|\d+ updates? available|An update did not work|Not everything could be checked|This computer needs a restart|.+ needs a restart|\d+ computers need a restart|Not checked yet)$/.test(headline), 'the headline: ' + headline);
         // the summary never says "up to date" over a block that says otherwise
         const blockStates = await page.locator('.mv-upd-blocks [data-upd-state]').evaluateAll(s => s.map(e => e.getAttribute('data-upd-state')));
         if (blockStates.some(s => /^(failed|unsure)$/.test(s))) { expectTrue(!/up to date/.test(headline), 'a failed or unchecked block is not called up to date: ' + headline); }
@@ -3584,7 +3584,21 @@ async function appUpdates(signedIn, modes) {
         }
         expectEqual(await page.locator('[data-app-command="check-updates"]').count(), 1, 'one Check now');
         expectEqual(await page.locator('.mat-btn--primary:visible').count(), await all.count(), 'no other primary button');
-        for (const id of ['upd-matos', 'upd-host', 'upd-apps', 'upd-auto']) {
+        // a block per node after this computer's (docs/ARCHITECTURE.md "The updates of this computer"): its name, its state; none without a node
+        const nodeBlocks = await page.locator('[data-node-updates]').evaluateAll(els => els.map(e => ({ id: e.id, node: e.getAttribute('data-node-updates'), name: e.getAttribute('data-node-name') })));
+        const nodesListed = await page.request.get(BASE + '/Settings/Nodes').then(r => r.text()).then(t => (t.match(/href="\/Settings\/Node\?id=\d+"/g) || []).length);
+        expectTrue(nodeBlocks.length <= nodesListed, `a block per node, no more (${nodeBlocks.length} blocks, ${nodesListed} on Settings, Nodes with this machine)`);
+        for (const node of nodeBlocks) {
+          expectEqual(node.id, 'upd-node-' + node.node, 'the id of the block of ' + node.name);
+          expectEqual((await page.locator('#' + node.id + ' .mv-upd-sum__title').innerText()).trim(), node.name, 'the block names the node');
+          expectEqual(await page.locator('#' + node.id + '[data-host-updates]').count(), 0, 'only this computer is data-host-updates');
+          console.log(`      node ${node.name}: ${await page.locator('#' + node.id + ' > summary [data-upd-state]').getAttribute('data-upd-state')}`);
+        }
+        if (nodeBlocks.length) {
+          const order = await page.locator('.mv-upd-blocks > details').evaluateAll(els => els.map(e => e.id));
+          expectTrue(order.indexOf('upd-host') < order.indexOf(nodeBlocks[0].id) && order.indexOf(nodeBlocks[nodeBlocks.length - 1].id) < order.indexOf('upd-apps'), 'this computer first, then the nodes, then the apps: ' + order.join(', '));
+        }
+        for (const id of ['upd-matos', 'upd-host', ...nodeBlocks.map(n => n.id), 'upd-apps', 'upd-auto']) {
           const block = page.locator('#' + id);
           expectEqual(await block.count(), 1, 'the block ' + id);
           const state = await block.locator(':scope > summary [data-upd-state]').getAttribute('data-upd-state').catch(() => null);
@@ -3704,11 +3718,12 @@ async function appUpdates(signedIn, modes) {
       for (let i = 0; i < 60 && !seen.has('matos'); i++) {
         const text = await page.locator('[data-apps-progress]').innerText().catch(() => '');
         if (/Updating \d apps/.test(text)) { seen.add('apps'); }
+        if (/Updating Simulated node/.test(text)) { seen.add('nodes'); }
         if (/Updating this computer/.test(text)) { seen.add('host'); if (mode === 'phone') { await shot(page, 'update-all-phone'); } }
         if (/Updating MatOS/.test(text)) { seen.add('matos'); }
         await page.waitForTimeout(700);
       }
-      expectTrue(seen.has('host') && seen.has('matos'), 'the parts in turn: ' + [...seen].join(', '));
+      expectTrue(seen.has('nodes') && seen.has('host') && seen.has('matos'), 'the parts in turn (a node before this computer): ' + [...seen].join(', '));
       expectEqual(await page.locator('dialog[data-update-screen][open]').count(), 0, 'a simulation without a download locks nothing');
       await page.locator('[data-apps-progress]').waitFor({ state: 'detached', timeout: 30000 });
     });
@@ -4087,6 +4102,47 @@ async function hostRestart(signedIn) {
       await page.goto(BASE + '/Settings/Logs?view=audit');
       const entries = await auditSince(page, auditBefore, 'host.restart');
       expectTrue(entries.some(t => t.includes('Restarted this computer') && t.includes('Done')), 'the restart of this run is in the audit log, done: ' + entries.join(' | '));
+    });
+
+    // Restart <node>… (a node of Settings, Nodes; none: nothing to check). Simulated as this computer's, it never locks the update screen: MatOS stays.
+    await check('Restart <node>…: the block of a node offers it, names its apps, and a simulated restart never locks the screen', async () => {
+      await page.goto(BASE + '/Settings/Updates');
+      const blocks = await page.locator('[data-node-updates]').evaluateAll(els => els.map(e => ({ node: e.getAttribute('data-node-updates'), name: e.getAttribute('data-node-name'), restart: !!e.querySelector('[data-node-restart]') })));
+      if (!blocks.length) { console.log('      (no node: add one under Settings, Nodes to check its block and its restart)'); return; }
+      // the page of a node has the same block, open
+      await page.goto(BASE + '/Settings/Node?id=' + blocks[0].node);
+      expectEqual(await page.locator(`[data-node-updates="${blocks[0].node}"][open]`).count(), 1, 'the page of the node shows the updates of its system');
+      const pick = blocks.find(b => b.restart);
+      if (!pick) { console.log('      (no node MatOS can restart now, offline or not looked at: ' + blocks.map(b => b.name).join(', ') + ')'); return; }
+      const before = await auditNewest(page);
+      await page.goto(BASE + '/Settings/Updates');
+      const block = page.locator(`[data-node-updates="${pick.node}"]`);
+      if (!(await block.evaluate(d => d.open))) { await block.locator(':scope > summary').click(); }
+      const button = block.locator('[data-node-restart]');
+      expectEqual((await button.innerText()).trim(), `Restart ${pick.name}…`, 'its words name the node');
+      expectEqual(await button.getAttribute('data-simulated'), 'true', 'the dev stack only pretends (never click Restart otherwise)');
+      expectTrue((await button.getAttribute('data-confirm') || '').includes('MatOS goes on'), 'the question says MatOS goes on');
+      expectTrue((await button.getAttribute('data-confirm') || '').includes('loses what they have not saved'), 'and that unsaved work is lost');
+      await button.click();
+      await Promise.all([page.waitForURL(u => u.pathname === '/Settings/Updates'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      // a task that waits or runs (no app: it may reach the node) is named first; Restart anyway goes on
+      for (let round = 0; round < 3 && await page.locator(`[data-node-restart-ask="${pick.node}"]`).count(); round++) {
+        const anyway = page.locator(`[data-node-restart-ask="${pick.node}"] [data-restart-anyway]`);
+        expectEqual(await anyway.getAttribute('data-simulated'), 'true', 'still only pretending');
+        await anyway.click();
+        await Promise.all([page.waitForURL(u => u.pathname === '/Settings/Updates'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      }
+      const said = (await page.locator('.mat-toast, .mat-alert').allInnerTexts()).join(' | ');
+      expectTrue(said.includes(`${pick.name} restarts.`), 'it says so: ' + said);
+      await page.locator(`[data-node-updates="${pick.node}"] [data-node-restarting]`).waitFor({ timeout: 10000 });
+      expectEqual(await page.locator(`[data-node-updates="${pick.node}"] > summary [data-upd-state]`).getAttribute('data-upd-state'), 'updating', 'its block says it restarts');
+      expectEqual(await page.locator('dialog[data-update-screen][open]').count(), 0, 'the update screen stays unlocked');
+      expectEqual(await page.locator('[data-await-restart]').count(), 0, 'the page does not wait for MatOS');
+      // the page reads itself again until the node is back (simulated: a few seconds pending, a few away)
+      await page.locator(`[data-node-updates="${pick.node}"] [data-node-restarting]`).waitFor({ state: 'detached', timeout: 60000 });
+      expectEqual(await page.locator('dialog[data-update-screen][open]').count(), 0, 'nothing locked meanwhile');
+      const entries = await auditSince(page, before, 'node.restart');
+      expectTrue(entries.some(t => t.includes('Restarted a node') && t.includes(pick.name)), 'the audit log names the node: ' + entries.join(' | '));
     });
   } finally {
     if (task) { await cancelTask(page, task); }

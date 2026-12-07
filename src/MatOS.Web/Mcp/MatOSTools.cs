@@ -411,21 +411,44 @@ public sealed class MatOSTools
     }
 
     [McpServerTool(Name = "get_update_state", Title = "The update state", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("The version of MatOS, the last check for a newer one, the automatic updates (mode and night window) and the updates of this computer, as MatOS last saw them.")]
-    public async Task<string> GetUpdateState()
+    [Description("The version of MatOS, the last check for a newer one, the automatic updates (mode and night window) and the updates of the operating system of this computer and of each node, as MatOS last saw them. With node (an id from nodes of the answer) only that node's.")]
+    public async Task<string> GetUpdateState([Description("A node's id: only the updates of its operating system. Left out: everything.")] long? node = null)
     {
         Refuse(McpRules.AdminProblem(Caller));
         var updates = (await Service<SystemConfigService>().GetAsync(Ct)).Updates;
+        if (node is { } id)
+        {
+            var state = updates.Nodes.GetValueOrDefault(UpdateSettings.NodeKey(id)) ?? throw new McpException($"MatOS has not read node {id} yet; the nodes are in get_update_state.");
+            return Write(HostView(id, state));
+        }
+
         return Write(new
         {
             version = AppVersion.Current,
             check = updates.Check,
             restarting = updates.Pending is not null,
             last = updates.Last,
-            automatic = new { mode = updates.EffectiveMode, label = UpdateMode.Label(updates.Mode), window = updates.WindowStart.ToString("HH:mm"), backupFirst = updates.BackupFirst, lastRunAt = updates.LastRunAt, lastStatus = updates.LastStatus, thisComputer = updates.HostUpdates, restartComputer = updates.HostRestart },
+            automatic = new { mode = updates.EffectiveMode, label = UpdateMode.Label(updates.Mode), window = updates.WindowStart.ToString("HH:mm"), backupFirst = updates.BackupFirst, lastRunAt = updates.LastRunAt, lastStatus = updates.LastStatus, thisComputer = updates.HostUpdates, restartComputer = updates.HostRestart, nodes = updates.HostUpdates },
             thisComputer = new { reach = updates.Host.Reach, supported = updates.Host.Supported, os = updates.Host.Os, checkedAt = updates.Host.CheckedAt, pending = updates.Host.Pending, readAt = updates.Host.ReadAt },
+            nodes = updates.Nodes.Select(n => HostView(long.Parse(n.Key, System.Globalization.CultureInfo.InvariantCulture), n.Value)).ToList(),
         });
     }
+
+    /// <summary>A node's operating system as get_update_state says it.</summary>
+    private static object HostView(long node, HostUpdateState state) => new
+    {
+        node,
+        name = state.Name,
+        reach = state.Reach,
+        supported = state.Supported,
+        os = state.Os,
+        checkedAt = state.CheckedAt,
+        pending = state.Pending,
+        security = state.Security,
+        rebootRequired = state.RebootRequired,
+        lastRunFailed = state.LastRunFailed,
+        readAt = state.ReadAt,
+    };
 
     // ------------------------------------------------------------------ write
 
@@ -538,19 +561,31 @@ public sealed class MatOSTools
     }
 
     [McpServerTool(Name = "check_for_updates", Title = "Check for updates", Destructive = false, Idempotent = true, OpenWorld = true)]
-    [Description("Asks the registry now whether a newer MatOS is there, and with thisComputer also queues the check of the updates of this computer (through MatDock; its job id is returned).")]
-    public async Task<string> CheckForUpdates([Description("Also check the updates of the operating system of this computer.")] bool thisComputer = false)
+    [Description("Asks the registry now whether a newer MatOS is there, with thisComputer also queues the check of the updates of this computer, and with node the check of that node's operating system (through MatDock; their job ids are returned). A node that is offline is not asked.")]
+    public async Task<string> CheckForUpdates(
+        [Description("Also check the updates of the operating system of this computer.")] bool thisComputer = false,
+        [Description("Also check the updates of the operating system of this node (its id, from get_update_state).")] long? node = null)
     {
         Refuse(McpRules.AdminProblem(Caller));
         var check = await Service<SelfUpdateService>().CheckAsync(Ct);
         long? hostJob = null;
         if (thisComputer)
         {
-            var busy = await _db.Jobs.AnyAsync(j => (j.Title == HostUpdateService.InstallJobTitle || j.Title == HostUpdateService.CheckJobTitle)
-                && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running), Ct);
-            if (!busy)
+            hostJob = await QueueHostCheckAsync(HostTarget.Local);
+        }
+
+        long? nodeJob = null;
+        string? nodeMessage = null;
+        if (node is not null)
+        {
+            var target = await Service<HostUpdateService>().TargetAsync(node, Ct) ?? throw new McpException($"MatDock does not know the node {node}.");
+            if (!target.Online)
             {
-                hostJob = await _jobs.EnqueueAsync(JobKind.Update, HostUpdateService.CheckJobTitle, null, HostUpdateService.CheckJob(), Ct);
+                nodeMessage = $"{target.Name} is offline: it is not asked.";
+            }
+            else
+            {
+                nodeJob = await QueueHostCheckAsync(target);
             }
         }
 
@@ -561,9 +596,20 @@ public sealed class MatOSTools
             downloaded = check.Downloaded,
             image = check.Image,
             error = check.Error,
-            message = check.Error is { } error ? $"MatOS could not check for a newer version: {error}" : check.Available ? "A newer MatOS is there (Settings, Updates installs it)." : "MatOS is up to date.",
+            message = (check.Error is { } error ? $"MatOS could not check for a newer version: {error}" : check.Available ? "A newer MatOS is there (Settings, Updates installs it)." : "MatOS is up to date.")
+                      + (nodeMessage is null ? string.Empty : " " + nodeMessage),
             thisComputerJobId = hostJob,
+            nodeJobId = nodeJob,
         });
+    }
+
+    /// <summary>Queues the check of a computer's operating system unless one of it waits or runs (its install or its check); the job id, or null.</summary>
+    private async Task<long?> QueueHostCheckAsync(HostTarget target)
+    {
+        var install = HostUpdateService.InstallTitleOf(target);
+        var title = HostUpdateService.CheckTitleOf(target);
+        var busy = await _db.Jobs.AnyAsync(j => (j.Title == install || j.Title == title) && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running), Ct);
+        return busy ? null : await _jobs.EnqueueAsync(JobKind.Update, title, null, HostUpdateService.CheckJob(target.Node), Ct);
     }
 
     // ------------------------------------------------------------------ helpers

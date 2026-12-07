@@ -55,7 +55,11 @@ public static class UpdateEndpoints
             }
 
             var seen = http.Request.HasFormContentType && http.Request.Form.TryGetValue("seen", out var value) ? HostRestartRules.ParseSeen(value.ToString()) : null;
-            var answer = await restart.RestartAsync(seen, ct);
+            // node=<id> restarts that node instead (it never locks the update screen); without it, this computer.
+            long? node = http.Request.HasFormContentType && http.Request.Form.TryGetValue("node", out var named)
+                         && long.TryParse(named.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+                ? id : null;
+            var answer = await restart.RestartAsync(seen, ct, node);
             return Results.Json(new
             {
                 outcome = answer.Outcome switch
@@ -159,12 +163,16 @@ public static class UpdateEndpoints
     };
 
     /// <summary>
-    /// *Update all* with its parts (the apps, this computer, MatOS) as the real one logs them, but neither the screen lock's lines (no download of MatOS, no
-    /// upgrade on the host) nor any change: Settings, Updates follows it from part to part.
+    /// *Update all* with its parts (the apps, a node, this computer, MatOS) as the real one logs them, but neither the screen lock's lines (no download of MatOS,
+    /// no upgrade on the host) nor any change: Settings, Updates follows it from part to part.
     /// </summary>
     private static Func<JobContext, Task> SimulateAll(TimeSpan pause, bool fail) => async ctx =>
     {
         await SimulateApps(pause, fail: false)(ctx);
+        ctx.Log(AutoUpdate.NodeSection("Simulated node"));
+        ctx.Log("Simulated (Development): nothing is installed on the node.");
+        await Task.Delay(Part(pause), ctx.Cancellation);
+        ctx.Log("Simulated node: up to date (simulated).");
         ctx.Log(AutoUpdate.HostSection);
         ctx.Log("Simulated (Development): nothing is installed on this computer.");
         await Task.Delay(Part(pause), ctx.Cancellation);

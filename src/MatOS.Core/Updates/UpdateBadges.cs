@@ -28,6 +28,9 @@ public static class UpdateBadges
     public const string Restart = "restart";
     public const string Unavailable = "unavailable";
 
+    /// <summary>A node MatDock does not reach now: it is not asked, and Update all leaves it out.</summary>
+    public const string Offline = "offline";
+
     /// <summary>
     /// One app: what runs for it first (its update, in line in a job of several, a look of it), then how its last update ended when that failed, then what the
     /// last look found, whatever the app's choice for the night (an app set to off is not looked for by itself, but *Check this app* looks, and what it found
@@ -125,15 +128,27 @@ public static class UpdateBadges
     }
 
     /// <summary>
-    /// Why MatOS cannot update this computer, in plain words, or null when it can: the engines are too old, MatDock does not answer, another MatDock looks after
-    /// it, or it is not Debian or Ubuntu.
+    /// Why MatOS cannot update this computer or a node (<see cref="HostUpdateState.Name"/>), in plain words, or null when it can: the node is offline, the
+    /// engines are too old, MatDock does not answer, another MatDock looks after it, or it is not Debian or Ubuntu.
     /// </summary>
     public static string? HostReason(HostUpdateState host)
-        => host.Reach == HostReach.Outdated ? "This computer's updates show once the engines are up to date: update MatDock under Apps."
-            : host.Reach != HostReach.Ok ? "MatDock does not answer right now, so this computer's updates cannot be read."
-            : !host.Supported ? "This computer's system is looked after by another MatDock."
-            : host.CheckedAt is not null && !host.Apt ? $"{host.Os ?? "This system"} is not updated by MatOS (it updates Debian and Ubuntu)."
+    {
+        if (host.Name is not { } node)
+        {
+            return host.Reach == HostReach.Outdated ? "This computer's updates show once the engines are up to date: update MatDock under Apps."
+                : host.Reach != HostReach.Ok ? "MatDock does not answer right now, so this computer's updates cannot be read."
+                : !host.Supported ? "This computer's system is looked after by another MatDock."
+                : host.CheckedAt is not null && !host.Apt ? $"{host.Os ?? "This system"} is not updated by MatOS (it updates Debian and Ubuntu)."
+                : null;
+        }
+
+        return host.Reach == HostReach.Offline ? $"{node} is offline: MatOS asks it again once MatDock reaches it."
+            : host.Reach == HostReach.Outdated ? $"The updates of {node} show once the engines are up to date: update MatDock under Apps."
+            : host.Reach != HostReach.Ok ? $"MatDock does not answer right now, so the updates of {node} cannot be read."
+            : !host.Supported ? $"MatDock cannot look at the system of {node}."
+            : host.CheckedAt is not null && !host.Apt ? $"{host.Os ?? "The system"} of {node} is not updated by MatOS (it updates Debian and Ubuntu)."
             : null;
+    }
 
     /// <summary>MatOS: updating itself, a newer version, the last update failed or was put back (until a newer look), could not check, up to date.</summary>
     public static UpdateBadge ForSelf(UpdateSettings settings, bool updating, bool queued = false)
@@ -168,8 +183,8 @@ public static class UpdateBadges
     }
 
     /// <summary>
-    /// This computer: restarting or installing, a look that runs, the updates that wait (for security first), a failed install, a restart that is needed, or
-    /// why MatOS cannot say (the engines, another MatDock, no apt).
+    /// This computer or a node: restarting or installing, a look that runs, offline (a node MatDock does not reach: not asked), the updates that wait (for
+    /// security first), a failed install, a restart that is needed, or why MatOS cannot say (the engines, another MatDock, no apt).
     /// </summary>
     public static UpdateBadge ForHost(HostUpdateState host, DateTime nowUtc, bool installing, bool checking, bool queued = false)
     {
@@ -193,9 +208,15 @@ public static class UpdateBadges
             return new(Checking, "Checking", "busy");
         }
 
+        if (host.Reach == HostReach.Offline)
+        {
+            return new(Offline, "Offline", "warn");
+        }
+
         if (host.Reach != HostReach.Ok || !host.Supported)
         {
-            return new(Unavailable, host.Reach == HostReach.Outdated ? "Engines too old" : host.Reach != HostReach.Ok ? "No answer" : "Another MatDock", string.Empty);
+            return new(Unavailable, host.Reach == HostReach.Outdated ? "Engines too old" : host.Reach != HostReach.Ok ? "No answer"
+                : host.Name is null ? "Another MatDock" : "Not supported", string.Empty);
         }
 
         if (host.CheckedAt is null)

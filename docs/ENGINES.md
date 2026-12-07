@@ -157,7 +157,8 @@ through the mounted socket) unless `?environment=<name or id>` says otherwise.
 | `GET /api/v1/operations/{id}?offset=` | the operation, see the common rules |
 
 The operating system of this computer (`apiVersion` 7, MatDock branch `feature/host-updates-api`; MatOS's side: docs/ARCHITECTURE.md "The updates of this computer",
-`MatDockClient`, `Core/Updates/HostUpdates.cs`). An older MatDock answers `404`: MatOS then asks for an update of the engines.
+`MatDockClient`, `Core/Updates/HostUpdates.cs`). An older MatDock answers `404`: MatOS then asks for an update of the engines. Every endpoint takes
+`?environment=<id>` as the others: MatOS calls it for each node with its id (this machine without), never for a node MatDock lists as offline.
 
 | Method and path | |
 |---|---|

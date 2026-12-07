@@ -131,6 +131,7 @@ public static class AuditActions
         ["node.add"] = "Added a node",
         ["node.key"] = "Gave a node a new key",
         ["node.remove"] = "Removed a node",
+        ["node.restart"] = "Restarted a node",
         ["source.add"] = "Added an app source",
         ["source.change"] = "Changed an app source",
         ["source.remove"] = "Removed an app source",
