@@ -80,12 +80,12 @@ public sealed class FileManagerService
     }
 
     /// <summary>The volumes at the left: MatOS's own first (the shares among them), then those of the apps.</summary>
-    public async Task<List<FileRoot>> RootsAsync(CancellationToken ct = default)
-        => (await _volumes.ListAsync(sizes: false, ct)).Where(v => v.Kind != VolumeKind.Other || v.Ours).Select(Root).ToList();
+    public async Task<List<FileRoot>> RootsAsync(CancellationToken ct = default, long? node = null)
+        => (await _volumes.ListAsync(sizes: false, ct, node: node)).Where(v => v.Kind != VolumeKind.Other || v.Ours).Select(Root).ToList();
 
     /// <summary>One volume of the file manager, or null.</summary>
-    public async Task<FileRoot?> RootAsync(string volume, CancellationToken ct = default)
-        => await _volumes.GetAsync(volume, size: false, ct) is { } v ? Root(v) : null;
+    public async Task<FileRoot?> RootAsync(string volume, CancellationToken ct = default, long? node = null)
+        => await _volumes.GetAsync(volume, size: false, ct, node) is { } v ? Root(v) : null;
 
     public static FileRoot Root(VolumeView v)
     {
@@ -107,16 +107,16 @@ public sealed class FileManagerService
     }
 
     /// <summary>The entries of a folder (the bin of the volume is not among them); null when there is no such folder.</summary>
-    public async Task<List<VolumeEntry>?> ListAsync(string volume, string path, CancellationToken ct = default)
+    public async Task<List<VolumeEntry>?> ListAsync(string volume, string path, CancellationToken ct = default, long? node = null)
     {
-        var entries = await _volumes.ListFilesAsync(volume, path, ct);
+        var entries = await _volumes.ListFilesAsync(volume, path, ct, node);
         return path.Length == 0 ? entries?.Where(e => e.Name != FileBin.Folder).ToList() : entries;
     }
 
     /// <summary>The entries below a folder whose names hold <paramref name="query"/> (never those in the bin), and whether there are more.</summary>
-    public async Task<(List<VolumeEntry> Entries, bool More)> SearchAsync(string volume, string path, string query, CancellationToken ct = default)
+    public async Task<(List<VolumeEntry> Entries, bool More)> SearchAsync(string volume, string path, string query, CancellationToken ct = default, long? node = null)
     {
-        var answer = await _client.SearchFilesAsync(volume, path, query, ct);
+        var answer = await _client.SearchFilesAsync(volume, path, query, ct, node);
         var entries = (answer?["entries"] as JsonArray ?? [])
             .OfType<JsonObject>()
             .Select(e => e["path"]?.GetValue<string>() is { Length: > 0 } p && VolumePaths.Normalize(p) is { Length: > 0 } safe && !FileBin.IsInBin(safe)
@@ -127,11 +127,11 @@ public sealed class FileManagerService
         return (entries, answer?["more"]?.GetValue<bool>() == true);
     }
 
-    public Task<string?> MakeFolderAsync(string volume, string folder, string name, CancellationToken ct = default)
-        => VolumePaths.Name(name) is { } clean ? _volumes.MakeFolderAsync(volume, VolumePaths.Combine(folder, clean), ct) : Task.FromResult<string?>(NameRule);
+    public Task<string?> MakeFolderAsync(string volume, string folder, string name, CancellationToken ct = default, long? node = null)
+        => VolumePaths.Name(name) is { } clean ? _volumes.MakeFolderAsync(volume, VolumePaths.Combine(folder, clean), ct, node) : Task.FromResult<string?>(NameRule);
 
     /// <summary>Renames in its folder; never over a name that is there.</summary>
-    public async Task<string?> RenameAsync(string volume, string path, string name, CancellationToken ct = default)
+    public async Task<string?> RenameAsync(string volume, string path, string name, CancellationToken ct = default, long? node = null)
     {
         if (VolumePaths.Name(name) is not { } clean)
         {
@@ -139,17 +139,17 @@ public sealed class FileManagerService
         }
 
         var target = VolumePaths.Combine(VolumePaths.Parent(path), clean);
-        return target == path ? null : await _volumes.MoveAsync(volume, path, target, ct);
+        return target == path ? null : await _volumes.MoveAsync(volume, path, target, ct, node);
     }
 
     /// <summary>
     /// Moves or copies things of one volume into a folder of the same volume, at once (MatDock renames, or copies a file). A name that is taken in the folder gets a
     /// number (<c>photo (2).jpg</c>). Folders to copy and anything between volumes go to <see cref="RunTransferAsync"/> instead (<see cref="NeedsJob"/>).
     /// </summary>
-    public async Task<List<string>> MoveOrCopyAsync(string volume, IReadOnlyList<string> paths, string toFolder, bool move, CancellationToken ct = default)
+    public async Task<List<string>> MoveOrCopyAsync(string volume, IReadOnlyList<string> paths, string toFolder, bool move, CancellationToken ct = default, long? node = null)
     {
         var problems = new List<string>();
-        var taken = (await ListAsync(volume, toFolder, ct) ?? []).Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+        var taken = (await ListAsync(volume, toFolder, ct, node) ?? []).Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var path in paths)
         {
             var name = VolumePaths.Leaf(path);
@@ -166,7 +166,7 @@ public sealed class FileManagerService
 
             var target = VolumePaths.Combine(toFolder, FileBin.FreeName(name, taken));
             taken.Add(VolumePaths.Leaf(target));
-            var error = move ? await _volumes.MoveAsync(volume, path, target, ct) : await Try(() => _client.CopyFileAsync(volume, path, target, ct));
+            var error = move ? await _volumes.MoveAsync(volume, path, target, ct, node) : await Try(() => _client.CopyFileAsync(volume, path, target, ct, node));
             if (error is not null)
             {
                 problems.Add($"{name}: {error}");
@@ -180,10 +180,13 @@ public sealed class FileManagerService
     public static bool NeedsJob(IReadOnlyList<FileItem> items, string toVolume, bool move, Func<FileItem, bool> isFolder)
         => items.Any(i => i.Volume != toVolume) || (!move && items.Any(isFolder));
 
-    /// <summary>Copies or moves things (of any volume) into a folder of <paramref name="toVolume"/>; for a job. A name that is taken gets a number.</summary>
-    public async Task RunTransferAsync(IReadOnlyList<FileItem> items, string toVolume, string toFolder, bool move, Action<string> log, CancellationToken ct = default)
+    /// <summary>
+    /// Copies or moves things (of any volume of one computer, <paramref name="node"/>) into a folder of <paramref name="toVolume"/> there; for a job. A name that is
+    /// taken gets a number. Volumes of two computers never meet: the page offers only the volumes of the computer it shows.
+    /// </summary>
+    public async Task RunTransferAsync(IReadOnlyList<FileItem> items, string toVolume, string toFolder, bool move, Action<string> log, CancellationToken ct = default, long? node = null)
     {
-        var taken = (await ListAsync(toVolume, toFolder, ct) ?? throw new InvalidOperationException("The target folder does not exist (any more)."))
+        var taken = (await ListAsync(toVolume, toFolder, ct, node) ?? throw new InvalidOperationException("The target folder does not exist (any more)."))
             .Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
         var failed = 0;
         for (var i = 0; i < items.Count; i++)
@@ -194,8 +197,8 @@ public sealed class FileManagerService
             taken.Add(VolumePaths.Leaf(target));
             log($"({i + 1}/{items.Count}) {(move ? "Moving" : "Copying")} {item.Volume}/{item.Path} to {toVolume}/{target} ...");
             var error = item.Volume == toVolume && move
-                ? await _volumes.MoveAsync(toVolume, item.Path, target, ct)
-                : await Try(() => _client.TransferAsync(item.Volume, item.Path, toVolume, target, move, ct));
+                ? await _volumes.MoveAsync(toVolume, item.Path, target, ct, node)
+                : await Try(() => _client.TransferAsync(item.Volume, item.Path, toVolume, target, move, ct, node));
             if (error is null)
             {
                 log("  done.");
@@ -222,7 +225,7 @@ public sealed class FileManagerService
     /// added to its end, and the last one puts it in its place. A file that fits in one part is written in its place at once. A file of that name is replaced only when
     /// <paramref name="overwrite"/>; a part out of step (the file is not as long as <paramref name="offset"/>) is refused and the page starts again.
     /// </summary>
-    public async Task<UploadPart> UploadPartAsync(string volume, string path, long offset, long total, bool overwrite, Stream content, long length, CancellationToken ct = default)
+    public async Task<UploadPart> UploadPartAsync(string volume, string path, long offset, long total, bool overwrite, Stream content, long length, CancellationToken ct = default, long? node = null)
     {
         if (total < 0 || total > MaxFileBytes)
         {
@@ -239,7 +242,7 @@ public sealed class FileManagerService
         {
             if (offset == 0)
             {
-                if (await _volumes.StatAsync(volume, path, ct) is { } existing)
+                if (await _volumes.StatAsync(volume, path, ct, node) is { } existing)
                 {
                     if (existing.IsFolder)
                     {
@@ -254,18 +257,18 @@ public sealed class FileManagerService
 
                 if (length == total)
                 {
-                    var error = await _volumes.UploadAsync(volume, path, content, length, overwrite: true, ct);
+                    var error = await _volumes.UploadAsync(volume, path, content, length, overwrite: true, ct, node);
                     return error is null ? new UploadPart(true, length, null) : new UploadPart(false, 0, error);
                 }
 
-                var started = await _volumes.UploadAsync(volume, partial, content, length, overwrite: true, ct);
+                var started = await _volumes.UploadAsync(volume, partial, content, length, overwrite: true, ct, node);
                 return started is null ? new UploadPart(false, length, null) : new UploadPart(false, 0, started);
             }
 
-            var size = await _client.AppendFileAsync(volume, partial, content, length, ct);
+            var size = await _client.AppendFileAsync(volume, partial, content, length, ct, node);
             if (size != offset + length)
             {
-                await _volumes.DeleteFileAsync(volume, partial, ct);
+                await _volumes.DeleteFileAsync(volume, partial, ct, node);
                 return new UploadPart(false, 0, "The upload got out of step: start it again.");
             }
 
@@ -274,12 +277,12 @@ public sealed class FileManagerService
                 return new UploadPart(false, size.Value, null);
             }
 
-            if (overwrite && await _volumes.StatAsync(volume, path, ct) is { IsFolder: false })
+            if (overwrite && await _volumes.StatAsync(volume, path, ct, node) is { IsFolder: false })
             {
-                await _volumes.DeleteFileAsync(volume, path, ct);
+                await _volumes.DeleteFileAsync(volume, path, ct, node);
             }
 
-            var placed = await _volumes.MoveAsync(volume, partial, path, ct);
+            var placed = await _volumes.MoveAsync(volume, partial, path, ct, node);
             return placed is null ? new UploadPart(true, size.Value, null) : new UploadPart(false, 0, placed);
         }
         catch (InvalidOperationException ex)
@@ -295,9 +298,9 @@ public sealed class FileManagerService
     // ---------------------------------------------------------------- the bin
 
     /// <summary>What is in the bin of a volume, the newest first.</summary>
-    public async Task<List<BinItem>> BinAsync(string volume, CancellationToken ct = default)
+    public async Task<List<BinItem>> BinAsync(string volume, CancellationToken ct = default, long? node = null)
     {
-        var folders = await _volumes.ListFilesAsync(volume, FileBin.Folder, ct) ?? [];
+        var folders = await _volumes.ListFilesAsync(volume, FileBin.Folder, ct, node) ?? [];
         var result = new List<BinItem>();
         foreach (var folder in folders.Where(f => f.IsFolder))
         {
@@ -306,7 +309,7 @@ public sealed class FileManagerService
                 continue;
             }
 
-            var inside = await _volumes.ListFilesAsync(volume, folder.Path, ct) ?? [];
+            var inside = await _volumes.ListFilesAsync(volume, folder.Path, ct, node) ?? [];
             if (inside.FirstOrDefault() is { } thing)
             {
                 result.Add(new BinItem(folder.Name, thing.Name, thing.IsFolder, thing.Size, id.DeletedAt, id.Parent));
@@ -317,18 +320,18 @@ public sealed class FileManagerService
     }
 
     /// <summary>Puts things of a volume of MatOS into its bin (a rename, quick). Returns the reasons of those that were not.</summary>
-    public async Task<List<string>> ToBinAsync(string volume, IReadOnlyList<string> paths, CancellationToken ct = default)
+    public async Task<List<string>> ToBinAsync(string volume, IReadOnlyList<string> paths, CancellationToken ct = default, long? node = null)
     {
         var problems = new List<string>();
         foreach (var path in paths)
         {
             var id = FileBin.NewId(DateTime.UtcNow, VolumePaths.Parent(path));
             // The folder of the thing in the bin first (and the bin with it): a move makes no folder.
-            var error = await _volumes.MakeFolderAsync(volume, FileBin.ItemFolder(id), ct)
-                ?? await _volumes.MoveAsync(volume, path, FileBin.ItemPath(id, VolumePaths.Leaf(path)), ct);
+            var error = await _volumes.MakeFolderAsync(volume, FileBin.ItemFolder(id), ct, node)
+                ?? await _volumes.MoveAsync(volume, path, FileBin.ItemPath(id, VolumePaths.Leaf(path)), ct, node);
             if (error is not null)
             {
-                await _volumes.DeleteFileAsync(volume, FileBin.ItemFolder(id), ct);
+                await _volumes.DeleteFileAsync(volume, FileBin.ItemFolder(id), ct, node);
             }
 
             if (error is not null)
@@ -341,26 +344,26 @@ public sealed class FileManagerService
     }
 
     /// <summary>Puts things of the bin back where they came from (a name that is taken there gets a number; a folder that is gone is made again).</summary>
-    public async Task<List<string>> RestoreAsync(string volume, IReadOnlyList<string> ids, CancellationToken ct = default)
+    public async Task<List<string>> RestoreAsync(string volume, IReadOnlyList<string> ids, CancellationToken ct = default, long? node = null)
     {
         var problems = new List<string>();
-        var items = (await BinAsync(volume, ct)).Where(i => ids.Contains(i.Id, StringComparer.Ordinal)).ToList();
+        var items = (await BinAsync(volume, ct, node)).Where(i => ids.Contains(i.Id, StringComparer.Ordinal)).ToList();
         foreach (var item in items)
         {
             var parent = item.Parent ?? string.Empty;
-            var taken = (await ListAsync(volume, parent, ct))?.Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+            var taken = (await ListAsync(volume, parent, ct, node))?.Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
             if (taken is null && parent.Length > 0)
             {
                 // The folder it came from is gone: make it again.
-                await Try(() => _client.MakeFolderAsync(volume, parent, ct));
+                await Try(() => _client.MakeFolderAsync(volume, parent, ct, node));
                 taken = [];
             }
 
             var target = VolumePaths.Combine(parent, FileBin.FreeName(item.Name, taken ?? []));
-            var error = await _volumes.MoveAsync(volume, item.Path, target, ct);
+            var error = await _volumes.MoveAsync(volume, item.Path, target, ct, node);
             if (error is null)
             {
-                await _volumes.DeleteFileAsync(volume, FileBin.ItemFolder(item.Id), ct);
+                await _volumes.DeleteFileAsync(volume, FileBin.ItemFolder(item.Id), ct, node);
             }
             else
             {
@@ -372,13 +375,13 @@ public sealed class FileManagerService
     }
 
     /// <summary>Deletes things for good (a job when a folder is among them): files and folders of a volume, or things of the bin.</summary>
-    public async Task RunDeleteAsync(string volume, IReadOnlyList<string> paths, Action<string> log, CancellationToken ct = default)
+    public async Task RunDeleteAsync(string volume, IReadOnlyList<string> paths, Action<string> log, CancellationToken ct = default, long? node = null)
     {
         var failed = 0;
         foreach (var path in paths)
         {
             log($"Deleting {volume}/{path} ...");
-            if (await _volumes.DeleteFileAsync(volume, path, ct) is { } error)
+            if (await _volumes.DeleteFileAsync(volume, path, ct, node) is { } error)
             {
                 failed++;
                 log($"  not deleted: {error}");
@@ -394,19 +397,19 @@ public sealed class FileManagerService
     }
 
     /// <summary>Empties the bin of a volume (or only the things named).</summary>
-    public async Task RunEmptyBinAsync(string volume, IReadOnlyList<string>? ids, Action<string> log, CancellationToken ct = default)
+    public async Task RunEmptyBinAsync(string volume, IReadOnlyList<string>? ids, Action<string> log, CancellationToken ct = default, long? node = null)
     {
-        var items = await BinAsync(volume, ct);
+        var items = await BinAsync(volume, ct, node);
         var chosen = ids is null ? items : items.Where(i => ids.Contains(i.Id, StringComparer.Ordinal)).ToList();
         log(chosen.Count == 0 ? "The bin is empty." : $"Deleting {chosen.Count} thing{(chosen.Count == 1 ? string.Empty : "s")} of the bin of {volume} for good ...");
-        await RunDeleteAsync(volume, chosen.Select(i => FileBin.ItemFolder(i.Id)).ToList(), log, ct);
+        await RunDeleteAsync(volume, chosen.Select(i => FileBin.ItemFolder(i.Id)).ToList(), log, ct, node);
     }
 
     // ---------------------------------------------------------------- reading
 
-    public Task<EngineDownload> DownloadAsync(string volume, string path, string? range, CancellationToken ct = default) => _client.DownloadFileAsync(volume, path, range, ct);
+    public Task<EngineDownload> DownloadAsync(string volume, string path, string? range, CancellationToken ct = default, long? node = null) => _client.DownloadFileAsync(volume, path, range, ct, node);
 
-    public Task<EngineDownload> ZipAsync(string volume, IReadOnlyList<string> paths, CancellationToken ct = default) => _client.ArchiveAsync(volume, paths, ct);
+    public Task<EngineDownload> ZipAsync(string volume, IReadOnlyList<string> paths, CancellationToken ct = default, long? node = null) => _client.ArchiveAsync(volume, paths, ct, node);
 
     private const string NameRule = "A name is one word or more, without / \\ or :.";
 
@@ -425,15 +428,15 @@ public sealed class FileManagerService
     }
 }
 
-/// <summary>The jobs of the file manager: what may take long runs in the background, its progress in the log.</summary>
+/// <summary>The jobs of the file manager: what may take long runs in the background, its progress in the log. Each on the computer of its volumes (<c>node</c>).</summary>
 public static class FileJobs
 {
-    public static Func<JobContext, Task> Transfer(IReadOnlyList<FileItem> items, string toVolume, string toFolder, bool move)
-        => ctx => ctx.Services.GetRequiredService<FileManagerService>().RunTransferAsync(items, toVolume, toFolder, move, ctx.Log, ctx.Cancellation);
+    public static Func<JobContext, Task> Transfer(IReadOnlyList<FileItem> items, string toVolume, string toFolder, bool move, long? node = null)
+        => ctx => ctx.Services.GetRequiredService<FileManagerService>().RunTransferAsync(items, toVolume, toFolder, move, ctx.Log, ctx.Cancellation, node);
 
-    public static Func<JobContext, Task> Delete(string volume, IReadOnlyList<string> paths)
-        => ctx => ctx.Services.GetRequiredService<FileManagerService>().RunDeleteAsync(volume, paths, ctx.Log, ctx.Cancellation);
+    public static Func<JobContext, Task> Delete(string volume, IReadOnlyList<string> paths, long? node = null)
+        => ctx => ctx.Services.GetRequiredService<FileManagerService>().RunDeleteAsync(volume, paths, ctx.Log, ctx.Cancellation, node);
 
-    public static Func<JobContext, Task> EmptyBin(string volume, IReadOnlyList<string>? ids)
-        => ctx => ctx.Services.GetRequiredService<FileManagerService>().RunEmptyBinAsync(volume, ids, ctx.Log, ctx.Cancellation);
+    public static Func<JobContext, Task> EmptyBin(string volume, IReadOnlyList<string>? ids, long? node = null)
+        => ctx => ctx.Services.GetRequiredService<FileManagerService>().RunEmptyBinAsync(volume, ids, ctx.Log, ctx.Cancellation, node);
 }

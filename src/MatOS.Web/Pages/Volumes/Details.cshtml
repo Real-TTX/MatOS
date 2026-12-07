@@ -5,7 +5,7 @@
     var v = Model.Volume;
     ViewData["Title"] = v.Name;
     ViewData["PageSub"] = v.Description ?? v.KindLabel;
-    ViewData["Crumbs"] = Crumbs.Of(("Files", "/Files"), ("Volumes", "/Volumes"), (v.Name, null));
+    ViewData["Crumbs"] = Crumbs.Of(("Files", Model.WithNode("/Files")), ("Volumes", Model.WithNode("/Volumes")), (v.Name, null));
     ViewData["ActiveHref"] = "/Files";
     ViewData["Width"] = "narrow";
 }
@@ -90,23 +90,23 @@
 </section>
 
 <div class="mat-btn-row">
-    <a href="/Files?volume=@Uri.EscapeDataString(v.Name)" class="mat-btn mat-btn--primary"><icon name="folder-open" /><span>Files</span></a>
-    <a href="/Volumes/Assign?name=@Uri.EscapeDataString(v.Name)" class="mat-btn mat-btn--secondary"><icon name="link" /><span>@(Model.Assignable ? "Give to an app" : "Copy for another app")</span></a>
+    <a href="@Model.WithNode("/Files?volume=" + Uri.EscapeDataString(v.Name))" class="mat-btn mat-btn--primary"><icon name="folder-open" /><span>Files</span></a>
+    <a href="@Model.WithNode("/Volumes/Assign?name=" + Uri.EscapeDataString(v.Name))" class="mat-btn mat-btn--secondary"><icon name="link" /><span>@(Model.Assignable ? "Give to an app" : "Copy for another app")</span></a>
     @if (v.IsShare)
     {
-        <form method="post" asp-page-handler="Test" asp-route-name="@v.Name">
+        <form method="post" asp-page-handler="Test" asp-route-name="@v.Name" asp-route-node="@Model.Node">
             <button type="submit" class="mat-btn mat-btn--secondary"><icon name="plug" /><span>Test</span></button>
         </form>
     }
     @if (v.Ours && v.IsShare)
     {
-        <a href="/Volumes/Edit?name=@Uri.EscapeDataString(v.Name)" class="mat-btn mat-btn--secondary"><icon name="edit" /><span>Change</span></a>
+        <a href="@Model.WithNode("/Volumes/Edit?name=" + Uri.EscapeDataString(v.Name))" class="mat-btn mat-btn--secondary"><icon name="edit" /><span>Change</span></a>
     }
-    <a href="/Volumes" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+    <a href="@Model.WithNode("/Volumes")" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
     @if (Model.Removable)
     {
         <span class="mat-btn-row__spacer"></span>
-        <form method="post" asp-page-handler="Delete" asp-route-name="@v.Name">
+        <form method="post" asp-page-handler="Delete" asp-route-name="@v.Name" asp-route-node="@Model.Node">
             <button type="submit" class="mat-btn mat-btn--danger"
                     data-confirm="@(v.IsShare ? $"Remove the volume “{v.Name}”? The files stay on the share; MatOS only forgets the connection." : $"Remove the volume “{v.Name}” with all its files? This cannot be undone.")"
                     data-confirm-ok="Remove" data-confirm-danger><icon name="trash" /><span>Remove</span></button>

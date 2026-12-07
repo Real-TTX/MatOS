@@ -10,7 +10,8 @@
 // (--host-resolver-rules="MAP *.<name>.my.mattiverse.de:443 127.0.0.1:18443"), MATOS_INSECURE=1 accepts a certificate of a test CA.
 // Nodes (docs/ARCHITECTURE.md "Nodes"): without more a node at an address that does not answer is added, tested and removed again. MATOS_E2E_NODE="<host>:<port>:<user>"
 // adds a real one; MATOS_E2E_NODE_CONTAINER names the container of that test node, where the key is put (docker exec), and MATOS_E2E_NODE_APP the catalog id
-// of a small app that is installed there, moved to this machine and uninstalled again (the e2e of CLAUDE.md: a docker:dind container with sshd in the shared network).
+// of a small app that is installed there (Files shows the node and the app's volume there, a file goes up and comes back, the tab Storage has its size), moved to
+// this machine and uninstalled again (the e2e of CLAUDE.md: a docker:dind container with sshd in the shared network).
 // Volumes and the file manager (docs/ARCHITECTURE.md "Volumes and the file explorer", "The file manager"): a volume on this machine and its files in the file manager, always (it needs MatDock with apiVersion 11 and Docker here to
 // plant a link). MATOS_E2E_SMB="<host>:<share>:<user>:<password>" adds an SMB share (a dperson/samba container), MATOS_E2E_FOLDER_APP the catalog id of a small app
 // with a data folder (`folders`) that is installed with it on the share and uninstalled again. MATOS_E2E_ONLY=volumes runs only that section.
@@ -1550,6 +1551,66 @@ async function nodes(page) {
       await page.waitForSelector('[data-group]', { timeout: 30000 });
       const live = await page.evaluate(async n => (await fetch('/Tasks?handler=Live&node=' + n)).status, nodeId);
       expectEqual(live, 200, 'the live answer of the node');
+    });
+
+    // docs/ARCHITECTURE.md "Nodes", "The file manager": Files has a place per computer; on the node it shows the app's volume there, a file goes up and comes back
+    // (and lies on the node, not here), and the tab Storage of the app asks the node for its volume and its size.
+    await check('nodes: Files shows the node and the volume of the app there, a file is uploaded and read back, and the tab Storage has its size', async () => {
+      expectTrue(!!app, 'the app was installed');
+      await page.goto(BASE + '/Files');
+      if (await page.locator('[data-fm]').count() === 0) {
+        throw new Error('Files is not drawn (MatDock without the file manager?): ' + (await page.locator('main').innerText()).slice(0, 200));
+      }
+      const place = page.locator(`[data-fm-computers] a[data-fm-computer="${nodeId}"]`);
+      expectEqual(await place.count(), 1, 'Files has a place for the node');
+      expectTrue((await place.innerText()).includes(name), 'named after the node');
+      expectEqual(await page.locator('[data-fm-computers] a[data-fm-computer=""][aria-current="page"]').count(), 1, 'this machine is first and shown');
+
+      await Promise.all([page.waitForURL(u => u.searchParams.get('node') === nodeId), place.click()]);
+      expectEqual(await page.locator(`[data-fm][data-node="${nodeId}"]`).count(), 1, 'the page shows the node');
+      const volume = await page.locator('[data-fm-by="apps"] [data-fm-place]').evaluateAll((b, id) => b.map(x => x.getAttribute('data-fm-open-volume')).find(v => v.includes('-' + id + '_')), appId);
+      expectTrue(!!volume, 'the volume of the app on the node is a place');
+
+      const text = 'on the node ' + Date.now();
+      const answer = await page.evaluate(async ({ v, n, t }) => {
+        const token = document.querySelector('[data-fm-token] input[name="__RequestVerificationToken"]').value;
+        const body = new TextEncoder().encode(t);
+        const put = await fetch(`/api/files/upload?volume=${encodeURIComponent(v)}&path=e2e-node.txt&offset=0&total=${body.length}&overwrite=true&node=${n}`,
+          { method: 'PUT', headers: { RequestVerificationToken: token }, body });
+        const back = await fetch(`/api/files/file?volume=${encodeURIComponent(v)}&path=e2e-node.txt&node=${n}`);
+        const list = await (await fetch(`/api/files/list?volume=${encodeURIComponent(v)}&path=&node=${n}`)).json();
+        const here = await fetch(`/api/files/file?volume=${encodeURIComponent(v)}&path=e2e-node.txt`);
+        return { put: put.status, back: await back.text(), listed: list.entries.some(e => e.name === 'e2e-node.txt'), here: here.status };
+      }, { v: volume, n: nodeId, t: text });
+      expectEqual(answer.put, 200, 'the upload is taken');
+      expectEqual(answer.back, text, 'the file is read back from the node');
+      expectTrue(answer.listed, 'the folder of the node lists it');
+      expectTrue(answer.here !== 200, 'this machine has no such file: ' + answer.here);
+      const onNode = execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'docker', 'run', '--rm', '-v', volume + ':/d', 'alpine', 'cat', '/d/e2e-node.txt']).toString();
+      expectEqual(onNode, text, 'the file lies in the volume on the node');
+
+      // the folder in the page itself, through its address
+      await page.goto(BASE + `/Files?volume=${encodeURIComponent(volume)}&node=${nodeId}`);
+      await page.waitForSelector('[data-fm-item]', { timeout: 30000 });
+      expectTrue(await page.locator('[data-fm-item]', { hasText: 'e2e-node.txt' }).count() > 0, 'the explorer shows the file');
+      expectTrue((await page.locator('[data-fm-crumbs]').innerText()).includes(name), 'the path starts with the node');
+
+      await page.goto(BASE + app + '&tab=storage');
+      const row = page.locator('[data-app-storage] tbody tr').first();
+      expectEqual(await row.count(), 1, 'the tab Storage lists its volume');
+      expectTrue(!(await row.innerText()).includes('Not made yet'), 'its volume is found on the node: ' + await row.innerText());
+      const size = (await row.locator('td[data-label="Size"]').innerText()).trim();
+      expectTrue(size !== '–' && /\d/.test(size), 'it has a size: ' + size);
+      expectTrue((await row.locator('td[data-label="Where"] a').getAttribute('href')).includes('node=' + nodeId), 'its page is on the node');
+
+      const removed = await page.evaluate(async ({ v, n }) => {
+        // the page of the app has no token of Files: Files gives one
+        const html = await (await fetch('/Files?node=' + n)).text();
+        const token = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-fm-token] input[name="__RequestVerificationToken"]').value;
+        return (await fetch(`/api/files/delete?node=${n}`, { method: 'POST', headers: { RequestVerificationToken: token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ volume: v, paths: ['e2e-node.txt'], forever: true }) })).status;
+      }, { v: volume, n: nodeId });
+      expectEqual(removed, 200, 'the file is deleted again');
     });
 
     await check('nodes: the app moves to this machine with its data and the copy on the node goes', async () => {

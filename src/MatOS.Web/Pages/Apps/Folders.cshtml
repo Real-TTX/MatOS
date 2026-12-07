@@ -12,20 +12,20 @@
 {
     <div class="mat-alert mat-alert--warn" role="status">
         <icon name="alert" />
-        <div class="mat-alert__body">The volumes cannot be read right now (MatDock does not answer or is not up to date): only the app's own volumes can be chosen.</div>
+        <div class="mat-alert__body">@(Model.NodeProblem ?? "The volumes cannot be read right now (MatDock does not answer or is not up to date).") Only the app's own volumes can be chosen.</div>
     </div>
 }
 else if (Model.Choices.Count == 0)
 {
     <div class="mat-alert mat-alert--info" role="status">
         <icon name="info" />
-        <div class="mat-alert__body">You have no volumes of your own yet. <a href="/Volumes/Edit">Make one</a> (on this machine or a network share), then choose it here.</div>
+        <div class="mat-alert__body">You have no volumes of your own @(Model.NodeName is null ? string.Empty : $"on {Model.NodeName} ")yet. <a href="@MatOS.Web.Support.NodeQuery.With("/Volumes/Edit", Model.App.NodeId)">Make one</a> (a local one or a network share), then choose it here.</div>
     </div>
 }
 
 <p>
     A change starts @Model.App.Name again with its folders in their new places. The files of an old place stay there: copy them over in
-    <a href="/Files">Files</a> if the app should keep them.
+    <a href="@MatOS.Web.Support.NodeQuery.With("/Files", Model.App.NodeId)">Files</a> if the app should keep them.
 </p>
 
 <form method="post" asp-route-id="@Model.App.Id" class="mat-form" novalidate>
@@ -33,7 +33,7 @@ else if (Model.Choices.Count == 0)
     <div class="mat-card">
         <div class="mat-card__body">
             <div class="mat-form__grid">
-                <partial name="_DataFolders" model="new MatOS.Web.Support.DataFoldersView(Model.Catalog, Model.Values, Model.Choices, Model.Mounts, Model.App.NodeId is not null, Model.CanMakeFolders)" />
+                <partial name="_DataFolders" model="new MatOS.Web.Support.DataFoldersView(Model.Catalog, Model.Values, Model.Choices, Model.Mounts, Model.NodeName, Model.CanMakeFolders)" />
             </div>
         </div>
     </div>
@@ -43,7 +43,7 @@ else if (Model.Choices.Count == 0)
     </div>
 </form>
 
-<partial name="_NewShareDialog" model="Model.CanMakeFolders" />
+<partial name="_NewShareDialog" model="new MatOS.Web.Support.NewShareDialogView(Model.CanMakeFolders, Model.App.NodeId, Model.NodeName)" />
 
 @section Scripts {
     <script src="~/js/volumes.js" asp-append-version="true"></script>

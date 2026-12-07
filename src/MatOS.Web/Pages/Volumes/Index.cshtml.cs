@@ -18,10 +18,37 @@ public class IndexModel : PageModel
     private static readonly string[] Sorts = ["name", "kind", "size", "app"];
 
     private readonly VolumeService _volumes;
+    private readonly MatOS.Core.Nodes.NodeService _nodes;
 
-    public IndexModel(VolumeService volumes)
+    public IndexModel(VolumeService volumes, MatOS.Core.Nodes.NodeService nodes)
     {
         _volumes = volumes;
+        _nodes = nodes;
+    }
+
+    /// <summary>The computer whose volumes the list shows (<c>?node=</c>, docs/ARCHITECTURE.md "Nodes"); null is this machine.</summary>
+    [BindProperty(SupportsGet = true)]
+    public long? Node { get; set; }
+
+    /// <summary>The name of that computer in a sentence (<c>this machine</c> or the node's name).</summary>
+    public string Here { get; private set; } = "this machine";
+
+    /// <summary>A tab per computer when there are nodes; null otherwise.</summary>
+    public TabBarModel? ComputerTabs { get; private set; }
+
+    /// <summary>A link with the computer of this page.</summary>
+    public string WithNode(string path) => MatOS.Web.Support.NodeQuery.With(path, Node);
+
+    /// <summary>
+    /// The computer of the page: a node MatDock knows (another number is this machine), the tabs of the computers, and why a node cannot be asked now.
+    /// </summary>
+    private async Task<string?> ComputerAsync(CancellationToken ct)
+    {
+        var computers = FileGroups.Computers(await _nodes.ChoicesAsync(ct), Node);
+        Node = computers.FirstOrDefault(c => c.Current)?.Node;
+        Here = VolumeView.Computer(Node is null ? null : computers.First(c => c.Current).Name);
+        ComputerTabs = MatOS.Web.Support.NodeQuery.Tabs(computers, "/Volumes");
+        return await _volumes.NodeProblemAsync(Node, ct);
     }
 
     public ListView<VolumeView>? List { get; private set; }
@@ -50,13 +77,17 @@ public class IndexModel : PageModel
         Unavailable = !await _volumes.IsAvailableAsync(ct);
         var belongs = ListQuery.Text(Request, "belongs");
         List<VolumeView> all = [];
-        if (!Unavailable)
+        if (!Unavailable && await ComputerAsync(ct) is { } offline)
+        {
+            Problem = offline;
+        }
+        else if (!Unavailable)
         {
             try
             {
                 // Those of MatOS and its apps; "Everything on this machine" lists the others of the host too.
-                all = await _volumes.ListAsync(sizes: true, ct, all: belongs == "host");
-                Uses = await _volumes.ChoicesByVolumeAsync(ct);
+                all = await _volumes.ListAsync(sizes: true, ct, all: belongs == "host", Node);
+                Uses = await _volumes.ChoicesByVolumeAsync(ct, Node);
             }
             catch (InvalidOperationException ex)
             {
@@ -121,6 +152,7 @@ public class IndexModel : PageModel
         {
             Id = "volumes",
             Action = "/Volumes",
+            Keep = new Dictionary<string, string?> { ["node"] = Node?.ToString(System.Globalization.CultureInfo.InvariantCulture) },
             Label = "Volumes",
             Search = q,
             SearchPlaceholder = "Search volumes",
@@ -129,7 +161,7 @@ public class IndexModel : PageModel
             [
                 new FilterField("kind", "Kind", all.Select(v => v.Kind).Distinct().Order()
                     .Select(k => new FilterOption(k.ToString(), VolumeView.LabelOf(k))).ToList(), kindText),
-                new FilterField("belongs", "Belongs to", [new FilterOption("own", "MatOS (your own)"), new FilterOption("apps", "An app"), new FilterOption("host", "Everything on this machine")], belongs),
+                new FilterField("belongs", "Belongs to", [new FilterOption("own", "MatOS (your own)"), new FilterOption("apps", "An app"), new FilterOption("host", $"Everything on {Here}")], belongs),
                 new FilterField("use", "In use", [new FilterOption("used", "In use"), new FilterOption("unused", "Not used by anything")], use),
             ],
             SortOptions = [new("name", "Name"), new("kind", "Kind"), new("app", "App"), new("size", "Size")],
@@ -156,7 +188,7 @@ public class IndexModel : PageModel
         var problems = new List<string>();
         foreach (var name in names.Where(VolumePaths.IsVolumeName).Distinct(StringComparer.Ordinal))
         {
-            if (await _volumes.DeleteAsync(name, ct) is { } problem)
+            if ((await ComputerAsync(ct) ?? await _volumes.DeleteAsync(name, ct, Node)) is { } problem)
             {
                 problems.Add($"{name}: {problem}");
                 this.AuditFailed("volume.delete", name, problem);
@@ -171,15 +203,15 @@ public class IndexModel : PageModel
         StatusMessage = (removed.Count == 0 ? "Nothing was removed." : removed.Count == 1 ? $"{removed[0]} was removed." : $"{removed.Count} volumes were removed.")
                         + (problems.Count == 0 ? string.Empty : " " + string.Join(" ", problems));
         IsError = problems.Count > 0;
-        return RedirectToPage();
+        return RedirectToPage(new { node = Node });
     }
 
     /// <summary>Tests a volume from the list: mounted in a helper, listed and written to.</summary>
     public async Task<IActionResult> OnPostTestAsync(string name)
     {
-        var (ok, message) = await _volumes.TestAsync(name, HttpContext.RequestAborted);
+        var (ok, message) = await ComputerAsync(HttpContext.RequestAborted) is { } offline ? (false, offline) : await _volumes.TestAsync(name, HttpContext.RequestAborted, Node);
         StatusMessage = ok ? $"{name}: {message}" : $"{name} does not work: {message}";
         IsError = !ok;
-        return RedirectToPage();
+        return RedirectToPage(new { node = Node });
     }
 }

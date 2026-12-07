@@ -6,19 +6,19 @@
     ViewData["PageSub"] = Model.Assignable
         ? "The app gets it as one of its data folders or as a further folder, and starts again with it."
         : "It belongs to another app: removing that app would take it along. MatOS copies it into a new volume of yours first and gives the copy to the app.";
-    ViewData["Crumbs"] = Crumbs.Of(("Files", "/Files"), ("Volumes", "/Volumes"), (v.Name, $"/Volumes/Details?name={Uri.EscapeDataString(v.Name)}"), (Model.Assignable ? "Give to an app" : "Copy", null));
+    ViewData["Crumbs"] = Crumbs.Of(("Files", Model.WithNode("/Files")), ("Volumes", Model.WithNode("/Volumes")), (v.Name, Model.WithNode($"/Volumes/Details?name={Uri.EscapeDataString(v.Name)}")), (Model.Assignable ? "Give to an app" : "Copy", null));
     ViewData["ActiveHref"] = "/Files";
     ViewData["Width"] = "narrow";
     var ids = string.Join(",", Model.Apps.Select(a => a.App.Id));
 }
 
 @* docs/ARCHITECTURE.md "Volumes and the file explorer": a volume given to an app, copied first when it belongs to another one. *@
-<form method="post" asp-route-name="@v.Name" class="mat-form" novalidate>
+<form method="post" asp-route-name="@v.Name" asp-route-node="@Model.Node" class="mat-form" novalidate>
     <partial name="_ValidationSummary" />
     <div class="mat-card">
         <div class="mat-card__body">
             <div class="mat-form__grid">
-                <mat-field label="App" for-id="assign-app" full="true" hint="An app of this machine. Only copy it: a new volume of yours with the same files.">
+                <mat-field label="App" for-id="assign-app" full="true" hint="@($"An app on {Model.Here} (an app gets only a volume of its own computer). Only copy it: a new volume of yours with the same files.")">
                     <select id="assign-app" name="AppId" class="mat-select">
                         <option value="0" selected="@(Model.AppId == 0)">No app: only copy it</option>
                         @foreach (var (app, _) in Model.Apps)
@@ -86,7 +86,7 @@
                         </label>
                     </div>
                 }
-                <mat-field label="Name of the copy" for-id="assign-copy-name" data-show-if="@(Model.Assignable ? "#assign-copy" : null)" data-show-value="@(Model.Assignable ? "true" : null)" hint="A new volume of yours on this machine; the files are copied into it (a job, it takes as long as they are large).">
+                <mat-field label="Name of the copy" for-id="assign-copy-name" data-show-if="@(Model.Assignable ? "#assign-copy" : null)" data-show-value="@(Model.Assignable ? "true" : null)" hint="@($"A new volume of yours on {Model.Here}; the files are copied into it (a job, it takes as long as they are large).")">
                     <input id="assign-copy-name" name="CopyName" value="@Model.CopyName" class="mat-input mat-mono" maxlength="63" autocomplete="off" spellcheck="false" />
                 </mat-field>
             </div>
@@ -94,6 +94,6 @@
     </div>
     <div class="mat-btn-row">
         <button type="submit" class="mat-btn mat-btn--primary"><icon name="check" /><span>Go ahead</span></button>
-        <a href="/Volumes/Details?name=@Uri.EscapeDataString(v.Name)" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        <a href="@Model.WithNode("/Volumes/Details?name=" + Uri.EscapeDataString(v.Name))" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
     </div>
 </form>

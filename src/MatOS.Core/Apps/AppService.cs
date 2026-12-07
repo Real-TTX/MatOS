@@ -204,6 +204,10 @@ public sealed partial class AppService
             {
                 errors.Add($"{catalog.Name} is a part of MatOS and runs on this machine only.");
             }
+            else if (LocalOnly(catalog) is { } localOnly)
+            {
+                errors.Add(localOnly);
+            }
         }
 
         var slug = await UniqueSlugAsync(string.IsNullOrWhiteSpace(request.Slug) ? catalog.Id : request.Slug, ct);
@@ -446,12 +450,8 @@ public sealed partial class AppService
             return ["The catalog entry of this app no longer exists."];
         }
 
+        // An app on another node chooses among the volumes of its node (the page offers only those; docs/ARCHITECTURE.md "Nodes"): the volume names are of that computer.
         var errors = new List<string>();
-        if (app.NodeId is not null && (catalog.Folders.Any(f => !string.IsNullOrEmpty(choices.GetValueOrDefault(f.Key))) || !string.IsNullOrEmpty(choices.GetValueOrDefault(AppMounts.Key))))
-        {
-            errors.Add("The app runs on another node: its data folders stay its own volumes there (the volumes of MatOS are on this machine).");
-        }
-
         var existing = AppVariables.Deserialize(catalog, app.VariablesJson, _protector);
         var input = catalog.Folders.ToDictionary(f => f.Key, f => (string?)(choices.GetValueOrDefault(f.Key) ?? string.Empty));
         if (choices.TryGetValue(AppMounts.Key, out var mounts))
@@ -760,12 +760,12 @@ public sealed partial class AppService
 
     /// <summary>
     /// The volumes of its choice that are network shares (MatDock says the kind): they are mounted with <c>nocopy</c>, since Docker cannot copy the files of an image
-    /// onto a share. A volume MatDock does not answer for counts as one of this machine.
+    /// onto a share. A volume MatDock does not answer for counts as a local one. The volumes are asked on the app's node: an app there chooses among its volumes.
     /// </summary>
     private async Task<IReadOnlySet<string>?> SharesAsync(InstalledApp app, CatalogApp catalog, IReadOnlyDictionary<string, string> variables, Action<string> log, CancellationToken ct)
     {
-        var chosen = AppVariables.Folders(catalog, variables).Values.Concat(AppMounts.Volumes(AppVariables.Mounts(variables))).Distinct(StringComparer.Ordinal).ToList();
-        if (chosen.Count == 0 || app.NodeId is not null)
+        var chosen = ChosenVolumes(catalog, variables);
+        if (chosen.Count == 0)
         {
             return null;
         }
@@ -775,7 +775,7 @@ public sealed partial class AppService
         {
             try
             {
-                if (await _matDock.GetVolumeAsync(name, size: false, ct) is { } volume && volume["kind"]?.GetValue<string>() is "smb" or "nfs")
+                if (await _matDock.GetVolumeAsync(name, size: false, ct, app.NodeId) is { } volume && volume["kind"]?.GetValue<string>() is "smb" or "nfs")
                 {
                     shares.Add(name);
                 }
@@ -783,7 +783,7 @@ public sealed partial class AppService
             catch (InvalidOperationException ex)
             {
                 _logger.LogWarning(ex, "MatDock does not say what the volume {Volume} of {App} is: it is mounted as a volume of this machine", name, app.Slug);
-                log($"MatDock does not say what {name} is ({ex.Message}): it is mounted as a volume of this machine.");
+                log($"MatDock does not say what {name} is ({ex.Message}): it is mounted as a local volume.");
             }
         }
 

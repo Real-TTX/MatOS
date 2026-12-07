@@ -61,8 +61,11 @@ public class InstallModel : PageModel
     [BindProperty]
     public long? Node { get; set; }
 
-    /// <summary>Where it can run: more than one only when there are other nodes and the app is no engine.</summary>
+    /// <summary>Where it can run: more than one only when there are other nodes and the app is no engine and its images are in a registry.</summary>
     public IReadOnlyList<MatOS.Core.Nodes.NodeInfo> Nodes { get; private set; } = [];
+
+    /// <summary>Why it runs on this machine only although there are other nodes (an image only this machine has, <see cref="AppService.LocalOnly"/>); null otherwise.</summary>
+    public string? OnlyHere { get; private set; }
 
     /// <summary>The answers to the variable questions, keyed by variable.</summary>
     [BindProperty]
@@ -154,6 +157,14 @@ public class InstallModel : PageModel
         }
 
         // A data folder and a further folder go only on a volume MatOS offers (its own, or one of this machine no app owns): docs/ARCHITECTURE.md "Volumes and the file explorer".
+        // On another node the volumes offered here (of this machine) are not there: it starts on volumes of its own and chooses others of its node on its page Data folders.
+        var node = Node is > 0 ? Node : null;
+        if (node is not null && (App.Folders.Any(f => !string.IsNullOrEmpty(Values.GetValueOrDefault(f.Key))) || Mounts.Any(m => !m.IsEmpty)))
+        {
+            Errors.Add("Where it keeps its data: the volumes offered here are of this machine. "
+                + $"On {await _nodes.NameOfAsync(node, HttpContext.RequestAborted)} it starts on volumes of its own: choose other volumes there on its page Data folders after the install.");
+        }
+
         var choices = await _volumes.ChoicesAsync(HttpContext.RequestAborted);
         Errors.AddRange(MatOS.Web.Support.VolumeForm.Check(App, Values, Mounts, choices));
 
@@ -220,6 +231,12 @@ public class InstallModel : PageModel
         if (Nodes.Count(n => !n.IsLocal) == 0)
         {
             Nodes = [];
+        }
+        else if (AppService.LocalOnly(app) is { } onlyHere)
+        {
+            // docs/ARCHITECTURE.md "Nodes": an image only this machine has cannot be pulled by another node, so no node is offered.
+            Nodes = [];
+            OnlyHere = onlyHere;
         }
 
         // The defaults are enough to find the fixed ports (80/443, the mail ports ...).

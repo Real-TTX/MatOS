@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MatOS.Core.Entities;
+using MatOS.Core.Nodes;
 
 namespace MatOS.Core.Mcp;
 
@@ -55,4 +56,33 @@ public static class McpRules
 
     /// <summary>The size of a page of a list: <paramref name="limit"/> between 1 and <paramref name="max"/>, <paramref name="fallback"/> when not given.</summary>
     public static int Limit(int? limit, int fallback, int max) => Math.Clamp(limit ?? fallback, 1, max);
+
+    /// <summary>
+    /// The node a tool names (docs/ARCHITECTURE.md "Nodes"): its id or its name as Settings, Nodes and <c>list_nodes</c> show them (case does not matter), and
+    /// <c>This machine</c> (or <c>local</c>) for this machine. Null when there is none of that.
+    /// </summary>
+    public static NodeInfo? FindNode(IReadOnlyList<NodeInfo> nodes, string? key)
+    {
+        var k = key?.Trim() ?? string.Empty;
+        if (k.Length == 0)
+        {
+            return null;
+        }
+
+        if (k.Equals(NodeService.ThisMachine, StringComparison.OrdinalIgnoreCase) || k.Equals("local", StringComparison.OrdinalIgnoreCase))
+        {
+            return nodes.FirstOrDefault(n => n.IsLocal);
+        }
+
+        return (long.TryParse(k, out var id) ? nodes.FirstOrDefault(n => n.Id == id) : null)
+            ?? nodes.FirstOrDefault(n => n.Name.Equals(k, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Why an app cannot go to <paramref name="node"/> now (the tool named <paramref name="key"/>), or null: no such node, switched off, or not online.</summary>
+    public static string? NodeProblem(NodeInfo? node, string? key)
+        => node is null ? $"There is no node '{key?.Trim()}'. list_nodes names them (or say \"{NodeService.ThisMachine}\")."
+            : node.IsLocal ? null
+            : !node.Enabled ? $"{node.Name} is switched off in MatDock."
+            : !node.IsOnline ? $"{node.Name} is not online ({node.StatusText}). Test its connection under Settings, Nodes, then try again."
+            : null;
 }

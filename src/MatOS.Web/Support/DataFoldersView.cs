@@ -7,16 +7,20 @@ namespace MatOS.Web.Support;
 /// <summary>
 /// Where an app keeps its data (docs/ARCHITECTURE.md "Volumes and the file explorer") for <c>_DataFolders</c>: every volume the app makes (the data folders of its
 /// entry and every other volume of its compose file), what is chosen now (by its key; empty is the app's own new volume), the volumes each can go on, and the
-/// extra mounts the person added. Used by the install form and by the app's page Data folders.
+/// extra mounts the person added. Used by the install form and by the app's page Data folders. An app on another node (<see cref="NodeName"/>) chooses among the
+/// volumes of its node (docs/ARCHITECTURE.md "Nodes"): the choices are of that node, a new share or folder is made there.
 /// </summary>
 public sealed record DataFoldersView(
     CatalogApp App,
     IReadOnlyDictionary<string, string?> Values,
     IReadOnlyList<VolumeView> Choices,
     IReadOnlyList<MountInput> Mounts,
-    bool Remote = false,
+    string? NodeName = null,
     bool CanMakeFolders = false)
 {
+    /// <summary>The computer the volumes are on, in a sentence: <c>this machine</c> or the node's name.</summary>
+    public string Here => VolumeView.Computer(NodeName);
+
     /// <summary>The value of a choice that opens the form of a new network share (the page's script; without it the server says to make the share first).</summary>
     public const string NewShare = "+new-share";
 
@@ -45,7 +49,7 @@ public sealed record DataFoldersView(
 
     /// <summary>One line on a volume for the list of choices.</summary>
     public static string Label(VolumeView volume)
-        => volume.Name + (volume.IsShare || volume.IsFolder ? $" – {volume.Address}" : " – on this machine") + (volume.ReadOnly ? ", read-only" : string.Empty)
+        => volume.Name + (volume.IsShare || volume.IsFolder ? $" – {volume.Address}" : $" – on {VolumeView.Computer(volume.NodeName)}") + (volume.ReadOnly ? ", read-only" : string.Empty)
            + (string.IsNullOrEmpty(volume.Description) ? string.Empty : $" ({volume.Description})");
 
     /// <summary>The hint under a folder: what it is for, where it is inside the app, and a word on a database.</summary>
@@ -55,6 +59,15 @@ public sealed record DataFoldersView(
 
     /// <summary>The rows of the further folders: the ones there are, and one empty row to add another.</summary>
     public IReadOnlyList<MountInput> Rows => Mounts.Append(new MountInput { Service = Services.FirstOrDefault() }).ToList();
+}
+
+/// <summary>
+/// The dialog of a new share or folder (_NewShareDialog): whether MatDock makes folder volumes, and the computer it is made on (<see cref="Node"/>, null: this machine).
+/// </summary>
+public sealed record NewShareDialogView(bool CanMakeFolders, long? Node = null, string? NodeName = null)
+{
+    /// <summary>That computer in a sentence: <c>this machine</c> or the node's name.</summary>
+    public string Here => VolumeView.Computer(NodeName);
 }
 
 /// <summary>One row of the further folders of the form: a volume at a path of a service, read-only or not. An empty row is no mount.</summary>

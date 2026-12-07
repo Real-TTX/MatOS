@@ -105,9 +105,18 @@ public class FoldersModel : PageModel
 
         App = app;
         Catalog = catalog;
-        Available = await _volumes.IsAvailableAsync(ct);
-        Choices = Available ? await _volumes.ChoicesAsync(ct) : [];
+        // docs/ARCHITECTURE.md "Nodes": an app on another node chooses among the volumes of its node; a node that is not online offers none.
+        NodeProblem = await _volumes.NodeProblemAsync(app.NodeId, ct);
+        NodeName = await _volumes.NodeNameAsync(app.NodeId, ct);
+        Available = NodeProblem is null && await _volumes.IsAvailableAsync(ct);
+        Choices = Available ? await _volumes.ChoicesAsync(ct, app.NodeId) : [];
         CanMakeFolders = Available && await _volumes.CanMakeFoldersAsync(ct);
         return true;
     }
+
+    /// <summary>Why the volumes of the app's node cannot be asked for now, or null.</summary>
+    public string? NodeProblem { get; private set; }
+
+    /// <summary>The name of the app's node; null on this machine.</summary>
+    public string? NodeName { get; private set; }
 }

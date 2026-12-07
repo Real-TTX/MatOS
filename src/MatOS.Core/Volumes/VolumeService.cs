@@ -4,6 +4,7 @@ using MatOS.Core.Catalog;
 using MatOS.Core.Data;
 using MatOS.Core.Engines;
 using MatOS.Core.Entities;
+using MatOS.Core.Nodes;
 using MatOS.Core.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -52,26 +53,38 @@ public sealed record VolumeView(
 {
     public bool InUse => Containers.Count > 0;
 
+    /// <summary>The node the volume is on (MatDock's environment, docs/ARCHITECTURE.md "Nodes"); null is this machine.</summary>
+    public long? Node { get; init; }
+
+    /// <summary>The name of the node the volume is on, for the pages; null on this machine.</summary>
+    public string? NodeName { get; init; }
+
     /// <summary>Where the files are, in one line (no secret in it).</summary>
     public string Address => Kind switch
     {
         VolumeKind.Smb => $@"\\{Host}\{Share}{(string.IsNullOrEmpty(Path) ? "" : "\\" + Path.Replace('/', '\\'))}",
         VolumeKind.Nfs => $"{Host}:/{Path}",
-        VolumeKind.Folder => $"{Path} on this machine",
-        VolumeKind.Local => "This machine",
+        VolumeKind.Folder => $"{Path} on {Computer(NodeName)}",
+        VolumeKind.Local => Node is null ? "This machine" : NodeName ?? $"Node {Node}",
         _ => "Another driver",
     };
 
-    public string KindLabel => LabelOf(Kind);
+    public string KindLabel => LabelOf(Kind, NodeName);
 
-    public static string LabelOf(VolumeKind kind) => kind switch
+    public static string LabelOf(VolumeKind kind) => LabelOf(kind, null);
+
+    /// <summary>The kind in words; <paramref name="nodeName"/> names the computer of a local volume or a folder (null: this machine).</summary>
+    public static string LabelOf(VolumeKind kind, string? nodeName) => kind switch
     {
-        VolumeKind.Local => "On this machine",
+        VolumeKind.Local => $"On {Computer(nodeName)}",
         VolumeKind.Smb => "Network share (SMB)",
         VolumeKind.Nfs => "Network share (NFS)",
-        VolumeKind.Folder => "A folder of this machine",
+        VolumeKind.Folder => $"A folder of {Computer(nodeName)}",
         _ => "Other",
     };
+
+    /// <summary>The computer in a sentence: <c>this machine</c>, or the name of a node.</summary>
+    public static string Computer(string? nodeName) => string.IsNullOrEmpty(nodeName) ? "this machine" : nodeName;
 
     /// <summary>A network share: its settings can change (MatDock makes it again), its files live elsewhere.</summary>
     public bool IsShare => Kind is VolumeKind.Smb or VolumeKind.Nfs;
@@ -118,12 +131,14 @@ public sealed class VolumeService
     private readonly ISecretProtector _protector;
     private readonly IMemoryCache _cache;
     private readonly string _prefix;
+    private readonly NodeService _nodes;
     private readonly ILogger<VolumeService> _logger;
 
     public VolumeService(MatDockClient client, MatDockEngine engine, MatOSDbContext db, CatalogService catalog, ISecretProtector protector, IMemoryCache cache,
-        Microsoft.Extensions.Options.IOptions<Configuration.MatOSOptions> options, ILogger<VolumeService> logger)
+        Microsoft.Extensions.Options.IOptions<Configuration.MatOSOptions> options, NodeService nodes, ILogger<VolumeService> logger)
     {
         _logger = logger;
+        _nodes = nodes;
         _prefix = options.Value.ProjectPrefix;
         _client = client;
         _engine = engine;
@@ -185,13 +200,42 @@ public sealed class VolumeService
     }
 
     /// <summary>
-    /// The volumes of this machine that concern MatOS: its own, those of its apps, and those its apps use. <paramref name="sizes"/> asks for the sizes (MatDock reads
-    /// the disk); <paramref name="all"/> lists every other volume of the host too.
+    /// Why the volumes of <paramref name="node"/> cannot be asked for now, or null (this machine always can): MatDock does not know the node, or it is not online,
+    /// so a VM that is down never slows a page (MatDock would wait for SSH). docs/ARCHITECTURE.md "Nodes".
     /// </summary>
-    public async Task<List<VolumeView>> ListAsync(bool sizes, CancellationToken ct = default, bool all = false)
+    public async Task<string?> NodeProblemAsync(long? node, CancellationToken ct = default)
     {
-        var apps = await _db.InstalledApps.AsNoTracking().ToListAsync(ct);
-        var volumes = (await _client.ListVolumesAsync(sizes, ct)).OfType<JsonObject>().Select(v => Parse(v, apps)).ToList();
+        if (node is null)
+        {
+            return null;
+        }
+
+        var found = await _nodes.FindAsync(node, ct);
+        return found is null ? "MatDock does not know this node (any more)."
+            : !found.IsOnline ? OfflineReason(found.Name, found.StatusText)
+            : null;
+    }
+
+    /// <summary>What the pages say of a node that is not online: its volumes and files are not asked for.</summary>
+    public static string OfflineReason(string node, string status)
+        => $"{node} is not online ({status}): its volumes and files cannot be reached now. Settings, Nodes tests its connection.";
+
+    /// <summary>The name of a node for the pages (null for this machine).</summary>
+    public async Task<string?> NodeNameAsync(long? node, CancellationToken ct = default)
+        => node is null ? null : await _nodes.NameOfAsync(node, ct);
+
+    /// <summary>The installed apps on <paramref name="node"/> (null: this machine): the only ones a volume there can belong to or be chosen by.</summary>
+    public static List<InstalledApp> AppsOn(IEnumerable<InstalledApp> apps, long? node) => apps.Where(a => a.NodeId == node).ToList();
+
+    /// <summary>
+    /// The volumes of this machine (or of <paramref name="node"/>) that concern MatOS: its own, those of its apps, and those its apps use. <paramref name="sizes"/>
+    /// asks for the sizes (MatDock reads the disk); <paramref name="all"/> lists every other volume of the host too. Only the apps on that computer own a volume there.
+    /// </summary>
+    public async Task<List<VolumeView>> ListAsync(bool sizes, CancellationToken ct = default, bool all = false, long? node = null)
+    {
+        var apps = AppsOn(await _db.InstalledApps.AsNoTracking().ToListAsync(ct), node);
+        var nodeName = await NodeNameAsync(node, ct);
+        var volumes = (await _client.ListVolumesAsync(sizes, ct, node)).OfType<JsonObject>().Select(v => Parse(v, apps) with { Node = node, NodeName = nodeName }).ToList();
         return volumes
             .Where(v => all || v.Ours || v.Owner is not null || v.Containers.Any(c => AppOf(c, apps) is not null))
             .OrderBy(v => v.Owner is null ? 0 : 1)
@@ -199,33 +243,34 @@ public sealed class VolumeService
             .ToList();
     }
 
-    /// <summary>One volume, or null.</summary>
-    public async Task<VolumeView?> GetAsync(string name, bool size, CancellationToken ct = default)
+    /// <summary>One volume (of this machine or of <paramref name="node"/>), or null.</summary>
+    public async Task<VolumeView?> GetAsync(string name, bool size, CancellationToken ct = default, long? node = null)
     {
         if (!VolumePaths.IsVolumeName(name))
         {
             return null;
         }
 
-        var json = await _client.GetVolumeAsync(name, size, ct);
-        return json is null ? null : Parse(json, await _db.InstalledApps.AsNoTracking().ToListAsync(ct));
+        var json = await _client.GetVolumeAsync(name, size, ct, node);
+        return json is null ? null : Parse(json, AppsOn(await _db.InstalledApps.AsNoTracking().ToListAsync(ct), node)) with { Node = node, NodeName = await NodeNameAsync(node, ct) };
     }
 
     /// <summary>
     /// The volumes a data folder or an extra mount of an app may be put on: MatOS's own volumes (local or a share) first, then the volumes of this machine that no
     /// installed app owns (left over from an app that was removed, or made outside MatOS). The volumes of other apps are not offered: removing that app would
-    /// take them along (copy one into a volume of MatOS first, on the page of the volume). The app's own volume is the default and not in this list.
+    /// take them along (copy one into a volume of MatOS first, on the page of the volume). The app's own volume is the default and not in this list. An app on
+    /// another node chooses among the volumes of its node only (<paramref name="node"/>); an offline node offers none.
     /// </summary>
-    public async Task<List<VolumeView>> ChoicesAsync(CancellationToken ct = default)
+    public async Task<List<VolumeView>> ChoicesAsync(CancellationToken ct = default, long? node = null)
     {
-        if (!await IsAvailableAsync(ct))
+        if (!await IsAvailableAsync(ct) || await NodeProblemAsync(node, ct) is not null)
         {
             return [];
         }
 
         try
         {
-            return Choices(await ListAsync(sizes: false, ct, all: true), _prefix);
+            return Choices(await ListAsync(sizes: false, ct, all: true, node), _prefix);
         }
         catch (InvalidOperationException ex)
         {
@@ -247,12 +292,14 @@ public sealed class VolumeService
 
     /// <summary>
     /// Where <paramref name="app"/> keeps its data (the tab Storage of its page): every data folder on its own volume (<c>&lt;project&gt;_&lt;volume&gt;</c>) or the
-    /// one chosen, then the further folders; each with its size and, when MatDock tells it (apiVersion 13), the free space of its disk.
+    /// one chosen, then the further folders; each with its size and, when MatDock tells it (apiVersion 13), the free space of its disk. Everything is asked on the
+    /// app's node (docs/ARCHITECTURE.md "Nodes"); a node that is not online is not asked (the rows have no volume then).
     /// </summary>
     public async Task<List<AppStorageRow>> StorageOfAsync(InstalledApp app, CatalogApp catalog, CancellationToken ct = default)
     {
         var values = AppVariables.Deserialize(catalog, app.VariablesJson, _protector);
-        var space = await CanMakeFoldersAsync(ct);
+        var reachable = await NodeProblemAsync(app.NodeId, ct) is null;
+        var space = reachable && await CanMakeFoldersAsync(ct);
         var rows = new List<AppStorageRow>();
         async Task Add(CatalogFolder? folder, AppMount? mount, string name, bool own)
         {
@@ -260,7 +307,7 @@ public sealed class VolumeService
             (long Total, long Free)? disk = null;
             try
             {
-                volume = await GetAsync(name, size: true, ct);
+                volume = reachable ? await GetAsync(name, size: true, ct, app.NodeId) : null;
                 if (volume is not null && space)
                 {
                     disk = await _client.GetVolumeSpaceAsync(name, ct, app.NodeId);
@@ -291,18 +338,18 @@ public sealed class VolumeService
     /// <summary>Whether a volume can be given to an app as it is (<see cref="Choices"/>); another one is copied first.</summary>
     public bool CanChoose(VolumeView volume) => Choices([volume], _prefix).Count == 1;
 
-    /// <summary>The apps whose data folders or extra mounts are put on <paramref name="volume"/> (their choice, whether they run or not).</summary>
-    public async Task<List<InstalledApp>> AppsChoosingAsync(string volume, CancellationToken ct = default)
-        => (await ChoicesByVolumeAsync(ct)).TryGetValue(volume, out var uses) ? uses.Select(u => u.App).DistinctBy(a => a.Id).ToList() : [];
+    /// <summary>The apps whose data folders or extra mounts are put on <paramref name="volume"/> of <paramref name="node"/> (their choice, whether they run or not).</summary>
+    public async Task<List<InstalledApp>> AppsChoosingAsync(string volume, CancellationToken ct = default, long? node = null)
+        => (await ChoicesByVolumeAsync(ct, node)).TryGetValue(volume, out var uses) ? uses.Select(u => u.App).DistinctBy(a => a.Id).ToList() : [];
 
     /// <summary>
     /// Which app put what on which volume (docs/ARCHITECTURE.md "Volumes and the file explorer"): the name of the volume → the apps with the data folder or the
-    /// extra mount they keep there.
+    /// extra mount they keep there. Only the apps of <paramref name="node"/> (null: this machine): a volume of the same name on another computer is another volume.
     /// </summary>
-    public async Task<Dictionary<string, List<VolumeUse>>> ChoicesByVolumeAsync(CancellationToken ct = default)
+    public async Task<Dictionary<string, List<VolumeUse>>> ChoicesByVolumeAsync(CancellationToken ct = default, long? node = null)
     {
         var result = new Dictionary<string, List<VolumeUse>>(StringComparer.Ordinal);
-        foreach (var app in await _db.InstalledApps.AsNoTracking().ToListAsync(ct))
+        foreach (var app in AppsOn(await _db.InstalledApps.AsNoTracking().ToListAsync(ct), node))
         {
             var catalog = _catalog.Get(app.CatalogId);
             if (catalog is null)
@@ -439,8 +486,8 @@ public sealed class VolumeService
         return null;
     }
 
-    /// <summary>Makes a new volume with MatOS's mark. Returns the reason it was refused, or null.</summary>
-    public async Task<string?> CreateAsync(VolumeInput input, CancellationToken ct = default)
+    /// <summary>Makes a new volume with MatOS's mark, on this machine or on <paramref name="node"/>. Returns the reason it was refused, or null.</summary>
+    public async Task<string?> CreateAsync(VolumeInput input, CancellationToken ct = default, long? node = null)
     {
         if (Validate(input, isEdit: false) is { } problem)
         {
@@ -451,8 +498,8 @@ public sealed class VolumeService
         {
             var body = ToBody(input);
             body["name"] = input.Name.Trim();
-            await _client.CreateVolumeAsync(body, ct);
-            _logger.LogInformation("Made the volume {Volume} ({Kind})", input.Name.Trim(), input.Kind);
+            await _client.CreateVolumeAsync(body, ct, node);
+            _logger.LogInformation("Made the volume {Volume} ({Kind}) on {Node}", input.Name.Trim(), input.Kind, await NodeNameAsync(node, ct) ?? NodeService.ThisMachine);
             return null;
         }
         catch (InvalidOperationException ex)
@@ -463,9 +510,9 @@ public sealed class VolumeService
     }
 
     /// <summary>Changes a share of MatOS (MatDock makes it again with the same name; nothing may use it meanwhile). Returns the reason it was refused, or null.</summary>
-    public async Task<string?> ChangeAsync(VolumeInput input, CancellationToken ct = default)
+    public async Task<string?> ChangeAsync(VolumeInput input, CancellationToken ct = default, long? node = null)
     {
-        var stored = await GetAsync(input.Name, size: false, ct);
+        var stored = await GetAsync(input.Name, size: false, ct, node);
         if (stored is null)
         {
             return "The volume does not exist any more.";
@@ -473,7 +520,7 @@ public sealed class VolumeService
 
         if (!stored.Ours || !(stored.IsShare || stored.IsFolder))
         {
-            return "Only a network share or a folder of MatOS is changed; a volume on this machine keeps its settings.";
+            return $"Only a network share or a folder of MatOS is changed; a volume on {VolumeView.Computer(stored.NodeName)} keeps its settings.";
         }
 
         if (stored.InUse)
@@ -489,7 +536,7 @@ public sealed class VolumeService
 
         try
         {
-            await _client.ReplaceVolumeAsync(input.Name, ToBody(input), stored.ManagedBy ?? Owner.Name, ct);
+            await _client.ReplaceVolumeAsync(input.Name, ToBody(input), stored.ManagedBy ?? Owner.Name, ct, node);
             _logger.LogInformation("Changed the volume {Volume} ({Kind})", input.Name, input.Kind);
             return null;
         }
@@ -500,12 +547,12 @@ public sealed class VolumeService
         }
     }
 
-    /// <summary>Tests the form as it is (a blank password of a saved share is taken from it).</summary>
-    public async Task<(bool Ok, string Message)> TestAsync(VolumeInput input, bool isEdit, CancellationToken ct = default)
+    /// <summary>Tests the form as it is (a blank password of a saved share is taken from it), on the computer the volume is made on.</summary>
+    public async Task<(bool Ok, string Message)> TestAsync(VolumeInput input, bool isEdit, CancellationToken ct = default, long? node = null)
     {
         if (input.Kind == VolumeKind.Local && !isEdit)
         {
-            return (true, "A volume on this machine needs no test.");
+            return (true, "A local volume needs no test.");
         }
 
         if (Validate(input, isEdit) is { } problem)
@@ -517,12 +564,12 @@ public sealed class VolumeService
         {
             if (input.Kind == VolumeKind.Local)
             {
-                return await _client.TestVolumeAsync(input.Name, ct);
+                return await _client.TestVolumeAsync(input.Name, ct, node);
             }
 
             var body = ToBody(input);
             body["name"] = isEdit ? input.Name : null;
-            return await _client.TestVolumeInputAsync(body, ct);
+            return await _client.TestVolumeInputAsync(body, ct, node);
         }
         catch (InvalidOperationException ex)
         {
@@ -532,11 +579,11 @@ public sealed class VolumeService
     }
 
     /// <summary>Tests a saved volume: mounted in a helper, listed and written to.</summary>
-    public async Task<(bool Ok, string Message)> TestAsync(string name, CancellationToken ct = default)
+    public async Task<(bool Ok, string Message)> TestAsync(string name, CancellationToken ct = default, long? node = null)
     {
         try
         {
-            return await _client.TestVolumeAsync(name, ct);
+            return await _client.TestVolumeAsync(name, ct, node);
         }
         catch (InvalidOperationException ex)
         {
@@ -546,9 +593,9 @@ public sealed class VolumeService
     }
 
     /// <summary>Removes a volume of MatOS: never one an app uses or has chosen for a data folder. Returns the reason it was refused, or null.</summary>
-    public async Task<string?> DeleteAsync(string name, CancellationToken ct = default)
+    public async Task<string?> DeleteAsync(string name, CancellationToken ct = default, long? node = null)
     {
-        var stored = await GetAsync(name, size: false, ct);
+        var stored = await GetAsync(name, size: false, ct, node);
         if (stored is null)
         {
             return "The volume does not exist any more.";
@@ -564,14 +611,14 @@ public sealed class VolumeService
             return $"It is in use by {string.Join(", ", stored.Users)}.";
         }
 
-        if (await AppsChoosingAsync(name, ct) is { Count: > 0 } choosing)
+        if (await AppsChoosingAsync(name, ct, node) is { Count: > 0 } choosing)
         {
             return $"{string.Join(", ", choosing.Select(a => a.Name))} keep{(choosing.Count == 1 ? "s" : "")} a data folder there: choose another place on the app's page first.";
         }
 
         try
         {
-            await _client.DeleteVolumeAsync(name, ct);
+            await _client.DeleteVolumeAsync(name, ct, node);
             _logger.LogInformation("Removed the volume {Volume}", name);
             return null;
         }
@@ -582,12 +629,12 @@ public sealed class VolumeService
         }
     }
 
-    // ---------------------------------------------------------------- the files
+    // ---------------------------------------------------------------- the files (of a volume of this machine, or of a node: node)
 
     /// <summary>The entries of a folder, folders first; null when there is no such folder. Throws <see cref="InvalidOperationException"/> with the reason otherwise.</summary>
-    public async Task<List<VolumeEntry>?> ListFilesAsync(string volume, string path, CancellationToken ct = default)
+    public async Task<List<VolumeEntry>?> ListFilesAsync(string volume, string path, CancellationToken ct = default, long? node = null)
     {
-        var answer = await _client.ListFilesAsync(volume, path, ct);
+        var answer = await _client.ListFilesAsync(volume, path, ct, node);
         if (answer is null)
         {
             return null;
@@ -606,29 +653,32 @@ public sealed class VolumeService
     }
 
     /// <summary>What is at a path: a folder or a file with its size; null when there is nothing.</summary>
-    public async Task<VolumeEntry?> StatAsync(string volume, string path, CancellationToken ct = default)
-        => await _client.StatFileAsync(volume, path, ct) is { } e
+    public async Task<VolumeEntry?> StatAsync(string volume, string path, CancellationToken ct = default, long? node = null)
+        => await _client.StatFileAsync(volume, path, ct, node) is { } e
             ? new VolumeEntry(VolumePaths.Leaf(path), path, e["isDirectory"]?.GetValue<bool>() == true, e["size"]?.GetValue<long>() ?? 0, e["modified"]?.GetValue<long>() ?? 0)
             : null;
 
     /// <summary>The beginning of a text file for the preview: the text, whether it was cut, whether it is not text at all.</summary>
-    public async Task<(string Text, bool Truncated, bool Binary)> ReadTextAsync(string volume, string path, CancellationToken ct = default)
+    public async Task<(string Text, bool Truncated, bool Binary)> ReadTextAsync(string volume, string path, CancellationToken ct = default, long? node = null)
     {
-        var answer = await _client.ReadFileAsync(volume, path, ct);
+        var answer = await _client.ReadFileAsync(volume, path, ct, node);
         return (answer?["content"]?.GetValue<string>() ?? string.Empty, answer?["truncated"]?.GetValue<bool>() == true, answer?["isBinary"]?.GetValue<bool>() == true);
     }
 
-    public Task<EngineDownload> DownloadAsync(string volume, string path, CancellationToken ct = default) => _client.DownloadFileAsync(volume, path, ct);
+    public Task<EngineDownload> DownloadAsync(string volume, string path, CancellationToken ct = default, long? node = null) => _client.DownloadFileAsync(volume, path, ct, node);
 
     /// <summary>Writes an upload; <paramref name="overwrite"/> false refuses a file that exists. Returns the reason it was refused, or null.</summary>
-    public async Task<string?> UploadAsync(string volume, string path, Stream content, long length, bool overwrite, CancellationToken ct = default)
-        => await Try(volume, "upload", () => _client.UploadFileAsync(volume, path, content, length, overwrite, ct));
+    public async Task<string?> UploadAsync(string volume, string path, Stream content, long length, bool overwrite, CancellationToken ct = default, long? node = null)
+        => await Try(volume, "upload", () => _client.UploadFileAsync(volume, path, content, length, overwrite, ct, node));
 
-    public Task<string?> MakeFolderAsync(string volume, string path, CancellationToken ct = default) => Try(volume, "new folder", () => _client.MakeFolderAsync(volume, path, ct));
+    public Task<string?> MakeFolderAsync(string volume, string path, CancellationToken ct = default, long? node = null)
+        => Try(volume, "new folder", () => _client.MakeFolderAsync(volume, path, ct, node));
 
-    public Task<string?> MoveAsync(string volume, string from, string to, CancellationToken ct = default) => Try(volume, "move", () => _client.MoveFileAsync(volume, from, to, ct));
+    public Task<string?> MoveAsync(string volume, string from, string to, CancellationToken ct = default, long? node = null)
+        => Try(volume, "move", () => _client.MoveFileAsync(volume, from, to, ct, node));
 
-    public Task<string?> DeleteFileAsync(string volume, string path, CancellationToken ct = default) => Try(volume, "delete", () => _client.DeleteFileAsync(volume, path, ct));
+    public Task<string?> DeleteFileAsync(string volume, string path, CancellationToken ct = default, long? node = null)
+        => Try(volume, "delete", () => _client.DeleteFileAsync(volume, path, ct, node));
 
     private async Task<string?> Try(string volume, string what, Func<Task> action)
     {

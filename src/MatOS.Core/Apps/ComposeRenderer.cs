@@ -49,7 +49,10 @@ public sealed partial class ComposeRenderer
     /// The data folders the person put on a volume of their own (docs/CATALOG.md "Data folders"): compose volume of the entry → the name of that volume. Each becomes
     /// an external volume of that name; a folder the app only reads is mounted read-only.
     /// </param>
-    /// <param name="mounts">The extra mounts the person added (<see cref="AppMounts"/>): each an external volume at its path in its service; none on another node.</param>
+    /// <param name="mounts">
+    /// The extra mounts the person added (<see cref="AppMounts"/>): each an external volume at its path in its service. On another node they are volumes of that node, as
+    /// the chosen data folders (the page offers only the volumes of the app's node).
+    /// </param>
     /// <param name="shares">
     /// The chosen volumes that are network shares: mounted with <c>nocopy</c>, so Docker never copies the files of the image onto the share (it cannot keep their
     /// times and owners there, and the install would fail).
@@ -69,7 +72,7 @@ public sealed partial class ComposeRenderer
         IReadOnlyList<string> joined = networks is { Count: > 0 } ? networks.Distinct(StringComparer.Ordinal).ToList() : [_options.NetworkName];
         var names = injected?.ToList() ?? [];
         var alias = app.NodeId is null ? HostAlias(thisHost) : null;
-        IReadOnlyList<AppMount> extra = app.NodeId is not null ? [] : mounts ?? [];
+        IReadOnlyList<AppMount> extra = mounts ?? [];
         var stream = new YamlStream();
         using (var reader = new StringReader(catalog.ComposeYaml))
         {

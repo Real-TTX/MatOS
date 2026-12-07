@@ -2,7 +2,7 @@
 @using MatOS.Web.Support
 @*
     Where an app keeps its data (docs/ARCHITECTURE.md "Volumes and the file explorer"): every volume the app makes, what it is for and where it is inside the app,
-    each on a new volume of its own (the default), a volume of MatOS (on this machine or a network share), another volume of this machine, or a new share made right
+    each on a new volume of its own (the default), a volume of MatOS (local or a network share), another volume of its computer, or a new share made right
     here (js/volumes.js, _NewShareDialog). Below them the further folders: a volume at a path of the person's choosing (an SMB drive at /mnt/photos), read-only or not.
 *@
 @{
@@ -10,7 +10,7 @@
     {
         if (own)
         {
-            <option value="" selected="@(chosen.Length == 0)">A new volume of its own, on this machine</option>
+            <option value="" selected="@(chosen.Length == 0)">A new volume of its own, on @Model.Here</option>
         }
         else
         {
@@ -29,7 +29,7 @@
 
         if (Model.Others.Any())
         {
-            <optgroup label="Other volumes on this machine">
+            <optgroup label="Other volumes on @Model.Here">
                 @foreach (var volume in Model.Others)
                 {
                     <option value="@volume.Name" selected="@(chosen == volume.Name)">@DataFoldersView.Label(volume)</option>
@@ -42,21 +42,19 @@
             <option value="@chosen" selected>@chosen (not found)</option>
         }
 
-        if (!Model.Remote)
+        if (Model.CanMakeFolders)
         {
-            if (Model.CanMakeFolders)
-            {
-                <option value="@DataFoldersView.NewFolder">A folder of this machine…</option>
-            }
-            <option value="@DataFoldersView.NewShare">A new network share…</option>
+            <option value="@DataFoldersView.NewFolder">A folder of @Model.Here…</option>
         }
+        <option value="@DataFoldersView.NewShare">A new network share…</option>
     }
 }
 
 <div class="mat-field mat-field--full mv-volumes" data-volume-choices>
-    @if (Model.Remote)
+    @if (Model.NodeName is { } nodeName)
     {
-        <p class="mat-hint">On another node the app keeps its data in volumes of its own there: the volumes of MatOS are on this machine.</p>
+        @* docs/ARCHITECTURE.md "Nodes": an app on another node chooses among the volumes of its node; a new share or folder is made there. *@
+        <p class="mat-hint" data-volume-node>The app runs on @nodeName: these are the volumes of @nodeName, and a new share or folder is made there.</p>
     }
 
     @if (Model.Folders.Count == 0)
@@ -71,7 +69,7 @@
                 var chosen = Model.Values.GetValueOrDefault(folder.Key) ?? string.Empty;
                 <li class="mat-listgroup__item mv-volumes__item">
                     <mat-field label="@folder.Name" for-id="folder-@folder.Key" hint="@DataFoldersView.Hint(folder)" full="true">
-                        <select id="folder-@folder.Key" name="Values[@folder.Key]" class="mat-select" data-folder="@folder.Volume" data-volume-select disabled="@Model.Remote">
+                        <select id="folder-@folder.Key" name="Values[@folder.Key]" class="mat-select" data-folder="@folder.Volume" data-volume-select>
                             @{ await VolumeOptions(chosen, own: true); }
                         </select>
                     </mat-field>
@@ -80,7 +78,7 @@
         </ul>
     }
 
-    @if (!Model.Remote)
+    @if (Model.Services.Count > 0)
     {
         <h3 class="mat-label mv-volumes__more">Further folders</h3>
         <p class="mat-hint">Show the app another volume too, a share of your NAS for example, at a folder of your choosing.</p>

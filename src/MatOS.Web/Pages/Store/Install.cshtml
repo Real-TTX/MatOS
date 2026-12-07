@@ -200,6 +200,13 @@
                             @(app.Folders.Count == 0 ? "It keeps no data of its own. Below you can show it a volume of yours as a further folder." : (app.Folders.Count == 1 ? "1 volume" : $"{app.Folders.Count} volumes") + ", each new and on this machine unless you choose another place: a volume of yours, " + (Model.CanMakeFolders ? "a folder of this machine, " : string.Empty) + "a share of your NAS.")@if (Model.Disk is { } disk) {<text> Free on this machine: <strong>@Format.Size(disk.Free)</strong> of @Format.Size(disk.Total).</text>}
                         </p>
                         <partial name="_DataFolders" model="new MatOS.Web.Support.DataFoldersView(app, Model.Values, Model.FolderChoices, Model.Mounts, CanMakeFolders: Model.CanMakeFolders)" />
+                        @if (Model.Nodes.Any(n => !n.IsLocal))
+                        {
+                            @* docs/ARCHITECTURE.md "Nodes": the volumes above are of this machine; on another node it starts on volumes of its own there. *@
+                            <p class="mat-hint" data-show-if="Node" data-show-value="@string.Join(",", Model.Nodes.Where(n => !n.IsLocal).Select(n => n.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)))">
+                                On another node it starts on volumes of its own there: leave these as they are and choose volumes of that node on its page Data folders after the install.
+                            </p>
+                        }
                     </fieldset>
                 }
 
@@ -339,6 +346,14 @@
                                 </select>
                             </mat-field>
                         }
+                        else if (Model.OnlyHere is { } onlyHere)
+                        {
+                            <div class="mat-field" data-install-only-here>
+                                <span class="mat-label">Where it runs</span>
+                                <span>This machine</span>
+                                <span class="mat-hint">@onlyHere</span>
+                            </div>
+                        }
                         <mat-field label="Name on the home screen" for-id="install-name" hint="Leave it empty to keep the app's own name.">
                             <input id="install-name" name="Name" value="@Model.Name" class="mat-input" placeholder="@app.Name" />
                         </mat-field>
@@ -377,7 +392,7 @@
 
 @if (Model.App!.Core is false)
 {
-    <partial name="_NewShareDialog" model="Model.CanMakeFolders" />
+    <partial name="_NewShareDialog" model="new MatOS.Web.Support.NewShareDialogView(Model.CanMakeFolders)" />
 }
 
 @section Scripts {

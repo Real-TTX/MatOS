@@ -364,8 +364,10 @@ public sealed class MatOSTools
     }
 
     [McpServerTool(Name = "list_volumes", Title = "List the volumes", ReadOnly = true, Idempotent = true, OpenWorld = true)]
-    [Description("The Docker volumes MatDock knows: the app each belongs to, the containers that use it, its kind (local, SMB, NFS) and, when asked, its size.")]
-    public async Task<string> ListVolumes([Description("Also measure the sizes (slower).")] bool sizes = false)
+    [Description("The Docker volumes MatDock knows on this machine or on a node: the app each belongs to, the containers that use it, its kind (local, SMB, NFS, a folder) and, when asked, its size.")]
+    public async Task<string> ListVolumes(
+        [Description("Also measure the sizes (slower).")] bool sizes = false,
+        [Description("The node whose volumes to list: its id or name from list_nodes; this machine when left out.")] string? node = null)
     {
         Refuse(McpRules.AdminProblem(Caller));
         var volumes = Service<VolumeService>();
@@ -374,7 +376,8 @@ public sealed class MatOSTools
             throw new McpException("MatDock does not answer, or it is too old for volumes: update it.");
         }
 
-        var list = await volumes.ListAsync(sizes, Ct);
+        var on = string.IsNullOrWhiteSpace(node) ? null : await NodeAsync(node);
+        var list = await volumes.ListAsync(sizes, Ct, node: on?.AppNodeId);
         return Write(list.Select(v => new
         {
             name = v.Name,
@@ -384,9 +387,33 @@ public sealed class MatOSTools
             users = v.Users,
             containers = v.Containers,
             sizeBytes = v.SizeBytes,
-            address = v.IsShare ? v.Address : null,
+            address = v.IsShare || v.IsFolder ? v.Address : null,
             readOnly = v.ReadOnly,
             ours = v.Ours,
+            node = v.NodeName ?? MatOS.Core.Nodes.NodeService.ThisMachine,
+        }));
+    }
+
+    [McpServerTool(Name = "list_nodes", Title = "List the nodes", ReadOnly = true, Idempotent = true, OpenWorld = true)]
+    [Description("The computers MatOS installs apps on (Settings, Nodes; MatDock's environments): this machine first, then every node with its id, address, state (online or not), Docker version, load and the apps on it. install_app and move_app take a node by its id or name.")]
+    public async Task<string> ListNodes()
+    {
+        Refuse(McpRules.AdminProblem(Caller));
+        var nodes = await Service<MatOS.Core.Nodes.NodeService>().ListAsync(Ct);
+        var apps = await _apps.ListAsync(Ct);
+        return Write(nodes.Select(n => new
+        {
+            id = n.Id,
+            name = n.DisplayName,
+            thisMachine = n.IsLocal,
+            address = n.IsLocal ? null : n.Host,
+            state = n.IsLocal ? "Online" : n.StatusText,
+            online = n.IsLocal || n.IsOnline,
+            dockerVersion = n.DockerVersion,
+            cpuPercent = n.Load?.CpuPercent,
+            memoryPercent = n.Load?.MemoryPercent,
+            diskPercent = n.Load?.DiskPercent,
+            apps = apps.Where(a => a.NodeId == n.AppNodeId).Select(a => a.Slug).ToList(),
         }));
     }
 
@@ -430,14 +457,17 @@ public sealed class MatOSTools
     // ------------------------------------------------------------------ write
 
     [McpServerTool(Name = "install_app", Title = "Install an app", Destructive = false, Idempotent = false, OpenWorld = true)]
-    [Description("Installs an app of the store (its id from search_store). Answers at once with the job id; follow it with get_job. The required questions of the app (asks in search_store) go into values; the rest has defaults.")]
+    [Description("Installs an app of the store (its id from search_store). Answers at once with the job id; follow it with get_job. The required questions of the app (asks in search_store) go into values; the rest has defaults. With node it runs on another computer (list_nodes): never an engine, never an app whose image is only on this machine (one of the App Builder), and only on a node that is online.")]
     public async Task<string> InstallApp(
         [Description("The id of the app in the store (search_store).")] string catalogId,
         [Description("The name it gets in MatOS; the name of the store when left out.")] string? name = null,
-        [Description("The answers to the app's questions, by their key (search_store, asks).")] Dictionary<string, string?>? values = null)
+        [Description("The answers to the app's questions, by their key (search_store, asks).")] Dictionary<string, string?>? values = null,
+        [Description("Where it runs: the id or name of a node from list_nodes; this machine when left out.")] string? node = null)
     {
         Refuse(McpRules.AdminProblem(Caller));
-        var result = await _apps.PrepareInstallAsync(new InstallRequest(catalogId?.Trim() ?? string.Empty, null, string.IsNullOrWhiteSpace(name) ? null : name.Trim(), values ?? []), Ct);
+        var on = string.IsNullOrWhiteSpace(node) ? null : await NodeAsync(node);
+        var result = await _apps.PrepareInstallAsync(
+            new InstallRequest(catalogId?.Trim() ?? string.Empty, null, string.IsNullOrWhiteSpace(name) ? null : name.Trim(), values ?? [], on?.AppNodeId), Ct);
         if (!result.Succeeded)
         {
             throw new McpException("The app cannot be installed: " + string.Join(" ", result.Errors));
@@ -495,6 +525,32 @@ public sealed class MatOSTools
         Refuse(McpRules.ConfirmProblem(Caller, confirm, deleteData ? $"removes {found.Name} and deletes its data" : $"removes {found.Name} (its data stays)"));
         var jobId = await _jobs.EnqueueAsync(JobKind.Uninstall, $"Uninstall {found.Name}", found, AppJobs.Uninstall(found.Id, deleteData, deleteData && backupFirst), Ct);
         return Started(jobId, found, $"Removing {found.Name}.");
+    }
+
+    [McpServerTool(Name = "move_app", Title = "Move an app to another node", Destructive = true, Idempotent = false, OpenWorld = false)]
+    [Description("Moves an app to another computer (list_nodes; \"This machine\" brings it back): it is stopped and backed up, its volumes are restored on the new node, it starts there, and only then it is removed from the old one with its volumes (the backup stays). Never an engine, never an app whose image is only on this machine, never one that keeps data on volumes of its choice. Answers with the job id; follow it with get_job. Needs confirm=true: ask the person first.")]
+    public async Task<string> MoveApp(
+        [Description("The app: its name (slug) from list_apps.")] string app,
+        [Description("Where it goes: the id or name of a node from list_nodes, or \"This machine\".")] string node,
+        [Description("Set to true only after the person agreed to move the app (it is down while it moves).")] bool confirm = false)
+    {
+        Refuse(McpRules.AdminProblem(Caller));
+        var found = await FindAsync(app, forUser: false);
+        var catalog = _catalog.Get(found.CatalogId) ?? throw new McpException($"The catalog entry of {found.Name} no longer exists.");
+        var to = await NodeAsync(node);
+        if ((AppService.CannotMove(found, catalog) ?? await _apps.ChosenVolumesProblemAsync(found, catalog, Ct)) is { } reason)
+        {
+            throw new McpException(reason);
+        }
+
+        if (to.AppNodeId == found.NodeId)
+        {
+            throw new McpException($"{found.Name} runs on {to.DisplayName} already.");
+        }
+
+        Refuse(McpRules.ConfirmProblem(Caller, confirm, $"moves {found.Name} to {to.DisplayName} (it is down while it moves; the old copy and its volumes go once it runs there)"));
+        var jobId = await _jobs.EnqueueAsync(JobKind.Move, $"Move {found.Name} to {to.DisplayName}", found, AppJobs.Move(found.Id, to.AppNodeId), Ct);
+        return Started(jobId, found, $"Moving {found.Name} to {to.DisplayName}.");
     }
 
     [McpServerTool(Name = "backup_app", Title = "Back up an app", Destructive = false, Idempotent = false, OpenWorld = false)]
@@ -599,6 +655,14 @@ public sealed class MatOSTools
         return apps.FirstOrDefault(a => a.Slug.Equals(key, StringComparison.OrdinalIgnoreCase))
             ?? (long.TryParse(key, out var id) ? apps.FirstOrDefault(a => a.Id == id) : null)
             ?? throw new McpException($"There is no app '{key}'. list_apps names them.");
+    }
+
+    /// <summary>A node by its id or name (<see cref="McpRules.FindNode"/>), online or this machine; refused otherwise (<see cref="McpRules.NodeProblem"/>).</summary>
+    private async Task<MatOS.Core.Nodes.NodeInfo> NodeAsync(string? key, [System.Runtime.CompilerServices.CallerMemberName] string tool = "")
+    {
+        var node = McpRules.FindNode(await Service<MatOS.Core.Nodes.NodeService>().ListAsync(Ct, fresh: true), key);
+        Refuse(McpRules.NodeProblem(node, key), tool);
+        return node!;
     }
 
     private static string Started(long jobId, InstalledApp app, string message)
