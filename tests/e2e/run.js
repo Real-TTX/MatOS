@@ -93,7 +93,7 @@ function expectEqual(actual, expected, what) {
 
 const pages = [
   '/', '/Apps', '/Store', '/Store/Install?id=matfile', '/Backups', '/Backups/History', '/Backups/Restore', '/Backups/Create', '/Backups/Plan', '/Backups/Targets', '/Backups/TargetEdit', '/Volumes', '/Volumes/Edit', '/Jobs', '/Tasks',
-  '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Networks', '/Settings/NetworkEdit', '/Settings/Store', '/Settings/Source', '/Settings/Updates', '/Settings/System', '/Settings/Logs', '/Settings/Logs?view=audit', '/Settings/Logs?view=settings', '/Wizard', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
+  '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Networks', '/Settings/NetworkEdit', '/Settings/Store', '/Settings/Source', '/Settings/Updates', '/Settings/System', '/Settings/Logs', '/Settings/Logs?view=audit', '/Settings/Logs?view=settings', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
   '/Notifications', '/Builder', '/Builder/New',
   '/Start',
   // People (docs/ARCHITECTURE.md "People"): the lists and the two forms; a person and a group need an id and are looked at in people()
@@ -949,20 +949,20 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   await mcp(page);
   console.log('The log and the audit log');
   await logs(browser, page, signedIn, modes);
-  await check('the wizard (to change the setup later) walks through four steps, the engines under Advanced', async () => {
-    await page.goto(BASE + '/Wizard');
-    expectEqual(await page.locator('.mv-step').count(), 4, 'steps');
-    await page.locator('.mv-step.is-active [data-next]').click();
-    expectTrue(!(await page.locator('[data-wizard-advanced]').evaluate(d => d.open)), 'Advanced is closed');
-    await page.locator('[data-wizard-advanced] summary').click();
-    expectEqual(await page.locator('[data-wizard-advanced] [data-engine]').count(), 6, 'the six engines under Advanced');
-    for (let i = 0; i < 2; i++) {
-      await page.locator('.mv-step.is-active [data-next]').click();
-      await page.waitForTimeout(120);
+  await check('the setup assistant of the menus goes where the first start stands, never to the old wizard', async () => {
+    // the menu of MatOS, the classic menu and the tabs of the settings name it and lead to /Setup/Resume
+    await page.goto(BASE + '/');
+    expectEqual(await page.locator('#os-settings-menu a[href="/Setup/Resume"]').count(), 1, 'the menu of MatOS has it (its settings)');
+    expectEqual(await page.locator('a[href="/Wizard"], a[href^="/Wizard/"]').count(), 0, 'no link to the old wizard on the home screen');
+    await page.goto(BASE + '/Settings');
+    expectTrue(await page.locator('a[href="/Setup/Resume"]').count() >= 1, 'the settings link it');
+    expectEqual(await page.locator('a[href="/Wizard"]').count(), 0, 'no link to the old wizard in the settings');
+    // it goes on at a screen of the first start, or Getting started for a MatOS set up before the runs
+    for (const from of ['/Setup/Resume', '/Wizard']) {
+      await page.goto(BASE + from);
+      const at = new URL(page.url()).pathname;
+      expectTrue(['/Setup/Progress', '/Setup/Choose', '/Setup/Engines', '/Start'].includes(at), from + ' leads to the setup assistant of today: ' + at);
     }
-    expectEqual(await page.locator('[data-wizard-summary] dt').count(), 5, 'rows of the summary (host, domain, engines, DNS provider, DNS records)');
-    await page.locator('.mv-step.is-active [data-prev]').click();
-    expectEqual(await page.locator('[data-step-label]').innerText(), 'Step 3 of 4', 'back goes one step');
   });
   await check('the tour of the home screen: marks one after the other, Escape ends it', async () => {
     await page.goto(BASE + '/?tour=1');

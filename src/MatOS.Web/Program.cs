@@ -155,7 +155,7 @@ builder.Services.AddRazorPages(options =>
     options.Conventions.AllowAnonymousToPage("/Share/View");
 
     // Roles: Admin manages everything; User opens apps and looks at them; Anonymous only sees a shared link.
-    foreach (var folder in new[] { "/Store", "/Backups", "/Volumes", "/Files", "/Jobs", "/Tasks", "/Users", "/People", "/Settings", "/Wizard", "/Engines", "/Setup", "/Start", "/Builder" })
+    foreach (var folder in new[] { "/Store", "/Backups", "/Volumes", "/Files", "/Jobs", "/Tasks", "/Users", "/People", "/Settings", "/Engines", "/Setup", "/Start", "/Builder" })
     {
         options.Conventions.AuthorizeFolder(folder, "AdminOnly");
     }
@@ -203,6 +203,8 @@ app.UseMiddleware<SetupGuardMiddleware>();
 app.UseMiddleware<PasswordChangeGuardMiddleware>();
 app.UseAuthorization();
 app.MapRazorPages();
+// The old wizard is gone (owner, 2026-12-07): an old link or bookmark leads to the setup assistant of today (Pages/Setup/Resume).
+app.MapGet("/Wizard/{**rest}", () => Results.Redirect(MatOS.Core.Setup.SetupFlow.ResumePage)).RequireAuthorization("AdminOnly");
 
 app.MapGet("/healthz", () => Results.Text("ok " + AppVersion.Current)).AllowAnonymous();
 app.MapJobsApi();

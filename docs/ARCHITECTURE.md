@@ -356,9 +356,8 @@ the name is **reserved** here in the account, `HostedAddressService.ReserveAsync
   still answers (leaving `/Setup/Engines`; `/Setup/Choose` calls it too when it was skipped); `ContinueAsync` (phase 2) checks the answers, sets the way and
   queues the rest. One lock covers both and *Try again*, so a double submit or a second tab starts no second run. Only phase 2 sets `WizardCompleted`:
   a problem with the answers (a name taken meanwhile) leaves the run in phase 1, and `/Setup/Choose` and the *Setup* widget stay on the choices until the
-  way is confirmed (`SetupPlan.Continued`). Every screen of it, the *Setup* widget and `/Wizard` go where the run stands (`Core/Setup/SetupFlow.NextPage`:
-  no run the engines, phase 1 the choices, phase 2 the progress screen, a MatOS set up before the runs the home screen); `/Wizard` sends an unfinished run
-  there instead of starting installs beside it. What was queued is stored even when a later line could not be (no line is queued twice on a resubmit).
+  way is confirmed (`SetupPlan.Continued`). Every screen of it and the *Setup* widget go where the run stands (`Core/Setup/SetupFlow.NextPage`:
+  no run the engines, phase 1 the choices, phase 2 the progress screen, a MatOS set up before the runs the home screen), so nothing starts installs beside it. What was queued is stored even when a later line could not be (no line is queued twice on a resubmit).
 - **Every line names the lines it runs on** (`SetupRunStep.Needs`, `SetupPlan.NeedsOf`, only the keys of the run): its job is queued behind their jobs and
   `AppJobs.Gated` refuses to run while one of them still waits or runs (it fails, and an install's app is marked failed, so nothing stays "installing"); a
   need that is over, done or failed, lets it run. *Try again* of a line takes the lines that follow from it (`SetupPlan.Dependents`, the closure) off the
@@ -423,7 +422,14 @@ the name is **reserved** here in the account, `HostedAddressService.ReserveAsync
   time with a dot per screen (Welcome, the account, the engines, the way to the apps, setting up, the sign-in, mail); the toolkit's controls inside the card. Its classes are `ob-*` in `css/onboarding.css` (tokens only: `--os-*` and
   `--mat-*`, `WebUiTests`), its behaviour `js/onboarding.js`; every animation stops with `prefers-reduced-motion`. The pages are `data-top-level` (opened in a
   window of the home screen they take the whole tab).
-- **Later changes** are the setup wizard's (`/Wizard`, Settings): welcome, the addresses with the engines under *Advanced*, the DNS account, the summary.
+- **Later:** *Setup assistant* in the menus (the menu of MatOS, the classic menu, the settings and their tabs) is `/Setup/Resume` (`SetupFlow.ResumeTarget`): the screen the
+  first start stands at, after the end its progress screen with every line and *Try again*, and from there the account in MatIdentity and the mail again; *Getting
+  started* for a MatOS set up before the runs. The domain, the DNS account and the address of this machine are changed in *Settings, General*, a missing engine is
+  installed from *Settings, Engines*. The old wizard (`/Wizard`, from before the first start of today: the addresses, the engines, the DNS account) is gone
+  (owner, 2026-12-07: the menu started "something outdated"); an old link leads to `/Setup/Resume`.
+- **The account skipped or failed:** without the line *signin* done, the person is not in MatIdentity: MatOS lets them in only through its own form
+  (`/Account/Login?local=1`), the apps of the one sign-in not at all. *Try again* on `/Setup/Account` hands the account over again while MatOS still keeps the password
+  of the first start; otherwise the person adds themselves in *People* with the same e-mail, as an administrator.
   `/Setup/Choose` goes to the progress screen once the way is confirmed, and to the home screen on a MatOS set up with the wizard (its progress screen while it has lines to finish).
 
 ## Domain and DNS
@@ -1538,7 +1544,7 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
 - **The menu of MatOS** (the owner's wish of 2026-11-29: "click the MatOS icon top left, like on macOS, and see Settings etc."): the logo and the name in the status bar
   (`.os-status__brand`, the planet of `img/logo.svg`) open a menu of the shell's own look (`#os-brand-menu`, `data-os-menu` like the person's): its head with the version,
   *About MatOS* (a small dialog: the planet, the version, the name, where the updates stand, a way to them), *Settings* with its parts in a submenu beside it (General,
-  Address, Engines, Nodes, Updates, System; People, Volumes, the setup wizard; opened by the pointer resting on it, a click or the right arrow, the left arrow or Escape
+  Address, Engines, Nodes, Updates, System; People, Volumes, the setup assistant; opened by the pointer resting on it, a click or the right arrow, the left arrow or Escape
   goes back), *Updates* (a red badge, and a dot on the logo, while an update waits: `UpdateSettings.Notice`), the store, Activity (the number running), the Task
   Manager and the backups, then *Show the desktop* and *Close all windows* while there are windows, *All apps*, *Edit the home screen*, *Classic view* and *Sign out*. A user has the
   account and the apps instead of the settings. Every page opens in a window (`data-window`); the arrow keys, Home and End move in it, Escape closes it. On a phone (the owner's wish of 2026-11-29) the

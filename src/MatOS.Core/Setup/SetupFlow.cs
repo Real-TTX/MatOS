@@ -41,6 +41,20 @@ public static class SetupFlow
         _ => ProgressPage,
     };
 
+    /// <summary>The entry of the menus, *Setup assistant* (owner, 2026-12-07: the menu started the old wizard).</summary>
+    public const string ResumePage = "/Setup/Resume";
+
+    /// <summary>The list *Getting started*, where a MatOS set up before the runs of the first start goes on.</summary>
+    public const string StartPage = "/Start";
+
+    /// <summary>
+    /// Where *Setup assistant* of the menus leads, at any time after the first start: the screen the first start stands at (<see cref="NextPage"/>: the
+    /// progress screen with every line, Try again and the way on to the account and the mail), or *Getting started* for a MatOS set up before the runs (it has
+    /// no lines to show). The domain, the DNS account and the engines are changed in the settings; the first start is never begun again beside its run.
+    /// </summary>
+    public static string ResumeTarget(SystemConfig config)
+        => NextPage(config) is var next && next == "/" ? StartPage : next;
+
     /// <summary>
     /// The same page at <c>127.0.0.1</c> when the browser came as <c>localhost</c> (<c>http://127.0.0.1:8030/Setup</c>), else null. Docker Desktop may stop
     /// answering <c>localhost</c> once MatOS joined its network, and a cookie made for <c>localhost</c> is not sent to <c>127.0.0.1</c>: the first start moves

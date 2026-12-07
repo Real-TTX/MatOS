@@ -16,7 +16,7 @@
             new TabItem { Title = "Updates", Href = "/Settings/Updates", Icon = "download", Active = Model == "updates" },
             new TabItem { Title = "System", Href = "/Settings/System", Icon = "server", Active = Model == "system" },
             new TabItem { Title = "Logs", Href = "/Settings/Logs", Icon = "file-text", Active = Model == "logs" },
-            new TabItem { Title = "Setup wizard", Href = "/Wizard", Icon = "sparkles", Active = false },
+            new TabItem { Title = "Setup assistant", Href = MatOS.Core.Setup.SetupFlow.ResumePage, Icon = "sparkles", Active = false },
         ],
     };
 }

@@ -34,7 +34,7 @@ public static class SettingsMenu
                 check,
                 AppMenuItem.Link("Engines", "/Settings/Engines"),
                 AppMenuItem.Line,
-                AppMenuItem.Link("Setup wizard", "/Wizard"),
+                AppMenuItem.Link("Setup assistant", Setup.SetupFlow.ResumePage),
             ]),
         };
         if (page is not null)
