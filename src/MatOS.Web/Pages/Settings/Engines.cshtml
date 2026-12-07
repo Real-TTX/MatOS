@@ -58,7 +58,7 @@
         <li class="mat-item mat-item--wrap"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">DNS provider</span>@if (dns is null) {<span class="mat-item__text">Certificates come without one; you look after DNS yourself.</span>}</span><span class="mat-item__end"><span>@(dns is null ? "None" : dns.Name)</span></span></div></li>
         @if (Model.Config.WizardCompleted)
         {
-            <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Setup wizard</span></span><span class="mat-item__end"><span>@(Model.Config.WizardCompletedAt is { } at ? "Last run " + Format.DateTimeLocal(at) : "Done")</span></span></div></li>
+            <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">Set up</span></span><span class="mat-item__end"><span>@(Model.Config.WizardCompletedAt is { } at ? Format.DateTimeLocal(at) : "Done")</span></span></div></li>
         }
     </ul>
 </section>
@@ -70,7 +70,7 @@
     <form method="post" asp-page-handler="Adopt">
         <button type="submit" class="mat-btn mat-btn--secondary" data-app-command="adopt"><icon name="restore" /><span>Look for apps in MatDock</span></button>
     </form>
-    <a href="/Wizard" class="mat-btn mat-btn--ghost"><icon name="sparkles" /><span>Run the setup wizard</span></a>
+    <a href="@MatOS.Core.Setup.SetupFlow.ResumePage" class="mat-btn mat-btn--ghost"><icon name="sparkles" /><span>Setup assistant</span></a>
 </div>
 
 <details class="mat-collapse mv-details">

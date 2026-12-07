@@ -7,6 +7,18 @@ namespace MatOS.Tests;
 public class SetupFlowTests
 {
     [Fact]
+    public void The_setup_assistant_of_the_menus_goes_where_the_first_start_stands()
+    {
+        // a finished first start: its progress screen (every line, Try again, then the account and the mail)
+        Assert.Equal("/Setup/Progress", SetupFlow.ResumeTarget(new SystemConfig { Setup = new SetupRun { Phase = 2 }, WizardCompleted = true }));
+        // in the middle of it: where it stands
+        Assert.Equal("/Setup/Choose", SetupFlow.ResumeTarget(new SystemConfig { Setup = new SetupRun { Phase = 1 } }));
+        Assert.Equal("/Setup/Engines", SetupFlow.ResumeTarget(new SystemConfig()));
+        // set up before the runs (the old wizard): nothing to show there, Getting started instead of the home screen
+        Assert.Equal("/Start", SetupFlow.ResumeTarget(new SystemConfig { WizardCompleted = true }));
+    }
+
+    [Fact]
     public void A_MatOS_set_up_before_the_runs_goes_home()
         => Assert.Equal("/", SetupFlow.NextPage(new SystemConfig { WizardCompleted = true }));
 
