@@ -140,6 +140,9 @@ public sealed class SystemSignals
 
         // The apps and engines with something new that are looked for (docs/ARCHITECTURE.md "The updates of the apps"): one notification for what waits now,
         // told again only when that changes (the key names the apps and their targets); resolved once nothing waits.
+        // An app built on this machine has nothing in a registry: a state kept before that rule must not be told as an update (AppUpdateState.BuiltHere).
+        await _services.GetRequiredService<Updates.AppUpdateService>().KeepBuiltHereAsync(ct);
+        updates = (await _services.GetRequiredService<Configuration.SystemConfigService>().GetAsync(ct)).Updates;
         var installed = await _db.InstalledApps.AsNoTracking().Select(a => new { a.Id, a.Name }).ToListAsync(ct);
         var waiting = installed.Where(a => Updates.AppUpdateRules.Waiting(updates, [a.Id]).Count > 0).ToList();
         var openApps = await _hub.OpenKeysAsync(NotificationHub.Self, "update.apps:", ct);

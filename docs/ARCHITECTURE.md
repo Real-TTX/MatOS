@@ -286,6 +286,10 @@ The owner, 2026-11-30: "Die Updates sollten besser funktionieren und besser inte
 Updaten können". Settings, *Updates* is the one place for every update: MatOS itself, this computer, and **the apps and engines** (`Core/Updates/AppUpdates.cs`, pure,
 `AppUpdateTests`; `AppUpdateService`).
 
+- **Built here** (owner, 2026-12-07: an app of the App Builder showed a warning of its updates, "makes no sense"): an app whose image is only on this machine (the
+  App Builder's, a local build: `AppService.LocalOnly`) is never looked for in a registry. Its state is *Built here* (`AppUpdateRules.BuiltHere`,
+  `AppUpdateState.BuiltHere`): no warning, nothing waits, so neither *Update all*, the night nor a notification takes it; the App Builder brings its versions. A state kept
+  before this rule is put right where the states are read (`AppUpdateService.KeepBuiltHereAsync`: Settings, Updates and the notifications). `BuiltHereUpdateTests`.
 - **Looking** (`AppUpdateService.CheckAsync`): MatDock owns the stacks and checks the registries (its update overview, docs/ENGINES.md "MatDock"): MatOS starts
   `POST /updates/check` (apiVersion 12: `?stacks=` with the stacks of MatOS only, not every compose project of the host) and reads `GET /updates`: per stack the
   services with a newer image (`kind: digest`, a moved tag) or a newer version its rule takes, the error of the look, and (apiVersion 12) every image with its digests and
