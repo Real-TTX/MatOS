@@ -3,10 +3,10 @@
     js/volumes.js opens it when "A new network share…" or "A folder of this machine…" is chosen (the kind preset), posts it to /Volumes/Edit?handler=Quick (MatOS tests it, then MatDock makes it with the mark of MatOS) and puts the new share into every list of
     volumes on the page, chosen in the list that asked. Without the script the choice says to make the share on the page Volumes first.
 *@
-@model bool
-@* The model: whether MatDock makes a volume of a folder of this machine (VolumeService.CanMakeFoldersAsync); without it the kind is not offered. *@
-<dialog class="mat-dialog" id="new-share" aria-labelledby="new-share-title" data-new-share>
-    <form class="mat-dialog__form mat-form" method="post" action="/Volumes/Edit?handler=Quick" novalidate data-new-share-form>
+@model MatOS.Web.Support.NewShareDialogView
+@* The model: whether MatDock makes a volume of a folder (VolumeService.CanMakeFoldersAsync; without it the kind is not offered) and the computer it is made on (docs/ARCHITECTURE.md "Nodes": ?node= on the address; none is this machine). *@
+<dialog class="mat-dialog" id="new-share" aria-labelledby="new-share-title" data-new-share data-folder-title="A folder of @Model.Here">
+    <form class="mat-dialog__form mat-form" method="post" action="@MatOS.Web.Support.NodeQuery.With("/Volumes/Edit?handler=Quick", Model.Node)" novalidate data-new-share-form>
         @Html.AntiForgeryToken()
         <div class="mat-dialog__head">
             @Ui.Icon("server")
@@ -30,9 +30,9 @@
                     <select class="mat-select" id="ns-kind" name="ns.Kind">
                         <option value="Smb">SMB (a NAS, Windows)</option>
                         <option value="Nfs">NFS (a NAS, Linux)</option>
-                        @if (Model)
+                        @if (Model.CanMakeFolders)
                         {
-                            <option value="Folder">A folder of this machine</option>
+                            <option value="Folder">A folder of @Model.Here</option>
                         }
                     </select>
                 </div>
@@ -47,7 +47,7 @@
                 <div class="mat-field mat-field--full">
                     <label class="mat-label" for="ns-path">Folder</label>
                     <input class="mat-input mat-mono" id="ns-path" name="ns.Path" autocomplete="off" spellcheck="false" placeholder="family/2026 (SMB) or /srv/photos (NFS)" />
-                    <span class="mat-hint">SMB: optional, a folder in the share. NFS: the exported path. A folder of this machine: where it is (/srv/photos); it must be there already.</span>
+                    <span class="mat-hint">SMB: optional, a folder in the share. NFS: the exported path. A folder of @Model.Here: where it is (/srv/photos); it must be there already.</span>
                 </div>
                 <div class="mat-field" data-show-if="#ns-kind" data-show-value="Smb">
                     <label class="mat-label" for="ns-user">User</label>

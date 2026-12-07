@@ -1,5 +1,7 @@
 using MatOS.Core.Catalog;
+using MatOS.Core.Nodes;
 using MatOS.Core.Volumes;
+using MatOS.Web.Support;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace MatOS.Web.Pages.Files;
@@ -16,12 +18,34 @@ public class IndexModel : PageModel
 {
     private readonly FileManagerService _files;
     private readonly CatalogService _catalog;
+    private readonly VolumeService _volumes;
+    private readonly NodeService _nodes;
 
-    public IndexModel(FileManagerService files, CatalogService catalog)
+    public IndexModel(FileManagerService files, CatalogService catalog, VolumeService volumes, NodeService nodes)
     {
         _files = files;
         _catalog = catalog;
+        _volumes = volumes;
+        _nodes = nodes;
     }
+
+    /// <summary>The computer whose volumes the page shows (<c>?node=</c>, MatDock's environment); null is this machine (docs/ARCHITECTURE.md "Nodes").</summary>
+    public long? Node { get; private set; }
+
+    /// <summary>The name of that computer (<c>This machine</c> or the node's).</summary>
+    public string NodeName { get; private set; } = NodeService.ThisMachine;
+
+    /// <summary>The computers to switch between: this machine first, then the nodes; empty when there is no node (no switcher then).</summary>
+    public List<FileComputer> Computers { get; private set; } = [];
+
+    /// <summary>The computers as tabs, for the page when the explorer is not drawn (a node offline, no volumes); null without nodes.</summary>
+    public MatOS.Web.Controls.TabBarModel? ComputerTabs => NodeQuery.Tabs(Computers, "/Files");
+
+    /// <summary>The node shown is not online (or MatDock does not know it): its volumes are not asked, the page says so.</summary>
+    public string? NodeProblem { get; private set; }
+
+    /// <summary>A link to a page of the volumes with the node of this page: <c>/Volumes/Edit</c> or <c>/Volumes/Edit?node=3</c>.</summary>
+    public string WithNode(string path) => NodeQuery.With(path, Node);
 
     /// <summary>The volume shown first (?volume=), else none: the start.</summary>
     public string? Volume { get; set; }
@@ -46,7 +70,7 @@ public class IndexModel : PageModel
     public string? Problem { get; private set; }
 
     /// <summary>The explorer is drawn (else the page says why not).</summary>
-    public bool Ready => !Unavailable && Roots.Count > 0;
+    public bool Ready => !Unavailable && NodeProblem is null && Roots.Count > 0;
 
     public string? IconOf(FileGroup group) => group.App is { } app ? _catalog.IconOf(app.CatalogId) : null;
 
@@ -59,13 +83,13 @@ public class IndexModel : PageModel
     /// <summary>The line under a volume's name: what it is and whose.</summary>
     public static string MetaOf(FileRoot root, bool withApp)
     {
-        var kind = root.Volume.IsShare ? root.Volume.KindLabel : "This machine";
+        var kind = root.Volume.IsShare ? root.Volume.KindLabel : root.Volume.NodeName ?? NodeService.ThisMachine;
         var whose = withApp && root.Volume.Owner is { } app ? app.Name : null;
         var read = root.Writable ? null : "read-only";
         return string.Join(" · ", new[] { whose, kind, read }.Where(s => !string.IsNullOrEmpty(s)));
     }
 
-    public async Task OnGetAsync(string? volume, string? path, string? app)
+    public async Task OnGetAsync(string? volume, string? path, string? app, long? node)
     {
         var ct = HttpContext.RequestAborted;
         Unavailable = !await _files.IsAvailableAsync(ct);
@@ -74,9 +98,20 @@ public class IndexModel : PageModel
             return;
         }
 
+        // The computer: this machine unless a node MatDock knows is named (another number is this machine, as on the Task Manager).
+        Computers = FileGroups.Computers(await _nodes.ChoicesAsync(ct), node);
+        var shown = Computers.FirstOrDefault(c => c.Current);
+        Node = shown?.Node;
+        NodeName = shown?.Name ?? NodeService.ThisMachine;
+        NodeProblem = await _volumes.NodeProblemAsync(Node, ct);
+        if (NodeProblem is not null)
+        {
+            return;
+        }
+
         try
         {
-            Roots = await _files.RootsAsync(ct);
+            Roots = await _files.RootsAsync(ct, Node);
         }
         catch (InvalidOperationException ex)
         {

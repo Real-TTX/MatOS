@@ -815,6 +815,25 @@ The machine MatOS runs on is MatDock's local environment, *This machine*; every 
   `environment` and `volumesOnly`, MatDock apiVersion 8), the app is deployed there and waits until it runs, the bindings and the route follow its new
   address, and only then the stack on the old node is removed with its volumes (the backup stays). A failure before the app runs on the new node leaves it
   on the old one and starts it again.
+- **Files and the volumes per node** (owner, 2026-12-07: *"finish the nodes"*): a volume is of one computer, so every page of the volumes and of Files shows the
+  volumes of one computer at a time and names it with `?node=<id>` (none: this machine), as the Task Manager does (`Support/NodeQuery`). MatDock answers every
+  call of `/volumes` and of the files of a volume with `?environment=<id>` (`MatDockClient`: each call takes the node, `At`); `VolumeService` and
+  `FileManagerService` pass it on, the owner of a volume is only an app of that computer (`VolumeService.AppsOn`), and the choices of a volume only the apps there
+  (`ChoicesByVolumeAsync`). Files has the computers at the top of its places (`FileGroups.Computers`: *This machine* first, then each node by name; one that is not
+  online says so and is not asked, `VolumeService.NodeProblemAsync`), the views Apps and Volumes per computer, and every file operation of `/api/files` on that
+  node (every call carries `node`; a node that is not online answers 409 with the reason). A copy or a move stays on one computer (MatDock's transfer mounts both
+  volumes in one helper there): the page offers only the volumes of the computer it shows and says so; between two computers a file is downloaded and uploaded.
+  The recent folders and the favourites are kept per computer. `Volumes/Index` (a tab per computer), `Details`, `Edit` (a local volume, a folder or a share made
+  on the node) and `Assign` (only to apps on that node; a copy is made there) take `?node=` too.
+- **The storage of an app on a node:** the tab *Storage* of its page asks its node (`StorageOfAsync`: the volume, its size, `GET /volumes/{name}/space`) and links
+  each volume to its page there; a node that is not online is not asked (the tab says so). *Data folders* offers the volumes of the app's own node (its own, a
+  local volume, a folder or a share made there, `NewShareDialogView` with the node); `ComposeRenderer` renders them for a node app as here (external volumes, the
+  further folders, `nocopy` on a share: `SharesAsync` asks the node). The install form offers the volumes of this machine only: with another node chosen it
+  says to leave them and choose volumes of that node on the app's page after the install (a choice there is refused, never dropped).
+- **What runs on this machine only** (`AppService.LocalOnly`): an app of the App Builder (`CatalogApp.MadeHere`) and an entry whose stack has an image only this
+  machine has (`build:`, `pull_policy: build` or `never`, `ImagePreflight.HasLocalImages`): no other node can pull it. The install form offers no node for it and
+  says why, `PrepareInstallAsync` refuses one, and `AppService.CannotMove(app, catalog)` keeps it here (*Move* on its page, the MCP). An app that keeps data on
+  volumes of its choice does not move either (`ChosenVolumesProblemAsync`): they are of its computer and the backup that moves it leaves them out.
 - **What a node needs:** Docker with the compose plugin, SSH reachable from MatDock's container, a user in the group `docker`, and the ports of its apps
   reachable from this machine (the proxy) and from the browsers (an app without a domain is opened at the node's address).
 
@@ -844,7 +863,7 @@ list of its own, it asks `/api/v1/volumes` (MatDock apiVersion 9, branch `featur
   (job `Redeploy`); the files of the old place are not moved (copy them in Files). The choice of a data folder is the variable `MATOS_FOLDER_<VOLUME>`; `ComposeRenderer`
   writes the chosen volume as `external: true` with its name, and a folder the app only reads (`readOnly`) is mounted read-only. A folder the entry names is labelled
   `matos.folder.<volume>` always (`own` or the volume), one MatOS found only when it is put elsewhere, so an app that never chose keeps its containers. An app on
-  another node keeps its own volumes and has no further folders (the volumes of MatOS are on this machine). MatDock leaves a share out of the app's backups.
+  another node chooses among the volumes of its node in the same way ("Nodes" above). MatDock leaves a share out of the app's backups.
 - **The list** (`Pages/Volumes/Index`, `Core/Volumes/VolumeService`): the volumes of the apps (the compose project of the app is the volume's stack), MatOS's own and
   every volume an app uses; the kind, the app it belongs to, **who uses it** (the containers that mount it, and the apps that chose it for a data folder or a further
   folder, `VolumeService.ChoicesByVolumeAsync`) and its size (Docker's `system df`; a share says *On the share*). Filters by kind, by whom it belongs to and *In use* /
@@ -928,6 +947,9 @@ and from there through MatDock (apiVersion 11, docs/ENGINES.md "The file manager
   `/` searches, Alt+← and Alt+→ go back and forward.
 - **The rules**: every path is taken apart by `VolumePaths` (no `..`, no control character, no `:`) and never reaches into the bin except through its own calls;
   MatDock checks it again where the files are. Every change carries the anti-forgery token of the page.
+- **More than one computer** ("Nodes" above): with nodes the places start with *Computers* (`[data-fm-computers]`, *This machine* first), each a page of its own
+  (`/Files?node=<id>`, `data-node` on the explorer); js/files.js adds `node` to every call and every address and keeps the recent folders and favourites per
+  computer; the path starts with the node's name. *Copy to* shows only the volumes of that computer and says files do not go from one computer to another.
 
 ## Networks
 
@@ -1102,12 +1124,16 @@ path to Docker or the engines.
 - **The same rules as the pages** (`Core/Mcp/McpRules.cs`, pure): an administrator may use every tool; a user may only call `whoami`, `list_notifications`,
   `list_apps` and `get_app`, and sees only the apps MatIdentity lets them use (as the page Apps) and only their own notifications. An engine is never uninstalled (only a failed install of it).
 - **The tools** (`Mcp/MatOSTools.cs`) call the services the pages use. Reading: `whoami`, `list_notifications`, `list_apps`, `get_app`, `search_store`, `list_jobs`,
-  `get_job`, `list_backups`, `list_backup_plans`, `get_tasks`, `list_volumes`, `list_engines`, `get_update_state`. Changing: `install_app`,
-  `start_app`, `stop_app`, `restart_app`, `update_app`, `uninstall_app`, `backup_app`, `restore_backup`, `check_for_updates`. Long work is a job as
+  `get_job`, `list_backups`, `list_backup_plans`, `get_tasks`, `list_volumes` (also of a node), `list_nodes`, `list_engines`, `get_update_state`. Changing: `install_app`
+  (optional `node`), `start_app`, `stop_app`, `restart_app`, `update_app`, `uninstall_app`, `move_app`, `backup_app`, `restore_backup`, `check_for_updates`. Long work is a job as
   everywhere (`AppJobs.*`): the tool answers at once with the job id and the client follows it with `get_job` (the log from an offset on). The operating
   system of the nodes: `get_update_state` lists each node's state (`nodes`, with an optional `node` only that one's) and `check_for_updates` takes an optional
   `node` (its id) beside `thisComputer`; a node that is offline is not asked. There is no tool that installs or restarts a computer.
-- **Destructive tools** (`uninstall_app`, `restore_backup`) carry the annotation `destructiveHint` and run only with `confirm: true`; without it they
+- **Nodes** ("Nodes" above): a tool names a node by its id or its name from `list_nodes`, and this machine as *This machine* (`McpRules.FindNode`); one that is
+  unknown, switched off or not online is refused (`McpRules.NodeProblem`). `install_app` with `node` is refused for an engine and for an app whose image is only on
+  this machine (`AppService.LocalOnly`), as the install form; `move_app` is the job of *Move* (`AppJobs.Move`) with the same refusals as the page (`CannotMove`,
+  the volumes of its choice).
+- **Destructive tools** (`uninstall_app`, `move_app`, `restore_backup`) carry the annotation `destructiveHint` and run only with `confirm: true`; without it they
   answer what they would do and that the person must be asked first. Every tool says `readOnlyHint` or `destructiveHint`; `McpTests` checks the source.
 - A refusal is an error of the tool (`McpException`), with its reason in plain words; the server's instructions tell the client how to go about it
   (start with `whoami` and `list_apps`, follow jobs, ask before `confirm`).
@@ -1253,7 +1279,8 @@ where the tabs are a segmented control.
 - **The tabs**: *Overview* and *Logs* for everyone; for an administrator also *Manage* (an app of the platform contract, `Apps/Manage`), *Updates* (its version,
   the image, the source, what the last look found, *Update*, *Check now*, the choice for the night; Settings, Updates links its apps there), *Backups*, *Storage*
   (owner, 2026-12-04: where it keeps its data, each data folder and further folder with its volume, where that is, its size and the free space of its disk from MatDock
-  (apiVersion 13, `GET /volumes/{name}/space`), *Change where* on *Data folders*; `VolumeService.StorageOfAsync`), *Network* (owner, 2026-12-04: its networks, whom it
+  (apiVersion 13, `GET /volumes/{name}/space`), *Change where* on *Data folders*; `VolumeService.StorageOfAsync`; on another node all of it is asked there and each
+  volume links to its page on that node, *Open Files* to the app's group there), *Network* (owner, 2026-12-04: its networks, whom it
   reaches directly, the choice and *Save*; "Networks" above), *Sharing* and *Compose* (the stack's files, the query `tab=files` as before).
   The Overview of an app whose entry has choices for the home screen has the card *On the home screen* (docs/CATALOG.md "Choices for the home screen").
 - **The Overview**: a strip of figures (`mv-stats`: containers running, CPU and memory of its containers from the Task Manager's reading through MatDock when it

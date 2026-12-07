@@ -3,7 +3,7 @@
    - where you are: the start (recent folders, the volumes as places), a group of the view "Apps" (the volumes of one app), or a folder of a volume; back, forward
      and up as in an explorer (the history of the browser: the address says where, the back button of a window goes back), the path on top
    - the places at the left: Start, the views "Apps" (by compose project, the names without the project: Core/Volumes/FileGroups) and "Volumes", the favourites
-     (kept in this browser); the volumes are trees of the toolkit
+     (kept in this browser); the volumes are trees of the toolkit; with nodes, the computers on top (a page each: ?node=, data-node)
    - the folder: a list (the toolkit's table, its columns sort) or icons (mat-gallery), searched below the folder, several chosen (click, Ctrl, Shift, the checks)
    - upload: dropped files and folders, or chosen ones, in parts of data-part bytes with progress; a name that is there is replaced only when asked
    - download (several or a folder as a zip), new folder, rename, copy and move (the dialog, Ctrl+C/X/V, or dragging onto a folder, a volume or the path; Ctrl
@@ -21,6 +21,10 @@
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
   var PART = parseInt(fm.getAttribute('data-part'), 10) || 16777216;
   var MAX = parseInt(fm.getAttribute('data-max'), 10) || 0;
+  // The computer whose volumes the page shows (docs/ARCHITECTURE.md "Nodes"): '' is this machine, else the id of a node. Every call of /api/files and every
+  // address of the page names it (?node=); the recent folders and the favourites are kept per computer. Files never go from one computer to another.
+  var COMPUTER = fm.getAttribute('data-node') || '';
+  var COMPUTER_NAME = fm.getAttribute('data-node-name') || '';
   var lang = document.documentElement.lang || navigator.language || 'en';
   var touch = window.matchMedia('(pointer: coarse)');
   var narrow = window.matchMedia('(max-width: 760px)');
@@ -176,11 +180,17 @@
 
   function token() { var t = $('[data-fm-token] input[name="__RequestVerificationToken"]', fm); return t ? t.value : ''; }
 
+  // An address with the computer of the page: ?node=<id> (or &node=) on a node, unchanged on this machine.
+  function onComputer(url) { return COMPUTER ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'node=' + encodeURIComponent(COMPUTER) : url; }
+
+  // A thing kept in this browser (a recent folder, a favourite) of the computer shown: one kept before there were nodes is of this machine.
+  function onHere(x) { return String(x.node || '') === COMPUTER; }
+
   function api(method, url, body) {
     var options = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
     if (method !== 'GET') { options.headers.RequestVerificationToken = token(); }
     if (body !== undefined) { options.headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body); }
-    return fetch(url, options).then(function (r) {
+    return fetch(onComputer(url), options).then(function (r) {
       return r.text().then(function (text) {
         var data = null;
         try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
@@ -201,7 +211,7 @@
     }).join('&');
   }
 
-  function fileUrl(volume, path, inline) { return '/api/files/file?' + q({ volume: volume, path: path }) + (inline ? '&inline=true' : ''); }
+  function fileUrl(volume, path, inline) { return onComputer('/api/files/file?' + q({ volume: volume, path: path }) + (inline ? '&inline=true' : '')); }
 
   // A job of the file manager: followed until it is done, then the folder is read again.
   function follow(job, what) {
@@ -245,9 +255,9 @@
   }
 
   function urlOf(loc) {
-    if (loc.kind === 'folder') { return '/Files?' + q({ volume: loc.volume }) + (loc.path ? '&' + q({ path: loc.path }) : ''); }
-    if (loc.kind === 'group') { return '/Files?' + q({ app: loc.group }); }
-    return '/Files';
+    if (loc.kind === 'folder') { return onComputer('/Files?' + q({ volume: loc.volume }) + (loc.path ? '&' + q({ path: loc.path }) : '')); }
+    if (loc.kind === 'group') { return onComputer('/Files?' + q({ app: loc.group })); }
+    return onComputer('/Files');
   }
 
   function same(a, b) { return a.kind === b.kind && (a.volume || '') === (b.volume || '') && (a.path || '') === (b.path || '') && (a.group || '') === (b.group || ''); }
@@ -377,7 +387,7 @@
   }
 
   function drawRecent() {
-    var list = readList('matos.files.recent').filter(function (r) { return places[r.volume]; }).slice(0, 8);
+    var list = readList('matos.files.recent').filter(function (r) { return r && onHere(r) && places[r.volume]; }).slice(0, 8);
     el.recent.textContent = '';
     list.forEach(function (r) {
       var b = node('button', 'mv-fm__place');
@@ -401,27 +411,31 @@
   }
 
   function rememberRecent(volume, path) {
-    var list = readList('matos.files.recent').filter(function (r) { return !(r.volume === volume && (r.path || '') === path); });
-    list.unshift({ volume: volume, path: path });
+    var list = readList('matos.files.recent').filter(function (r) { return r && !(onHere(r) && r.volume === volume && (r.path || '') === path); });
+    list.unshift(COMPUTER ? { volume: volume, path: path, node: COMPUTER } : { volume: volume, path: path });
     write('matos.files.recent', JSON.stringify(list.slice(0, 12)));
   }
 
-  // ------------------------------------------------------------------ the favourites (kept in this browser)
+  // ------------------------------------------------------------------ the favourites (kept in this browser, per computer)
 
-  function favs() { return readList('matos.files.favs').filter(function (f) { return f && f.volume; }); }
+  function allFavs() { return readList('matos.files.favs').filter(function (f) { return f && f.volume; }); }
+
+  function favs() { return allFavs().filter(onHere); }
 
   function addFav(volume, path) {
-    var list = favs();
-    if (list.some(function (f) { return f.volume === volume && (f.path || '') === path; })) { toast('It is a favourite already.', 'info'); return; }
-    list.push({ volume: volume, path: path });
-    write('matos.files.favs', JSON.stringify(list.slice(0, 30)));
+    var list = allFavs();
+    if (favs().some(function (f) { return f.volume === volume && (f.path || '') === path; })) { toast('It is a favourite already.', 'info'); return; }
+    list.push(COMPUTER ? { volume: volume, path: path, node: COMPUTER } : { volume: volume, path: path });
+    write('matos.files.favs', JSON.stringify(list.slice(-30)));
     drawFavs();
     toast((path ? leaf(path) : volumeName(volume)) + ' is a favourite now.', 'success');
   }
 
+  // index: the place among the favourites of this computer (as drawn).
   function removeFav(index) {
-    var list = favs();
-    list.splice(index, 1);
+    var gone = favs()[index];
+    if (!gone) { return; }
+    var list = allFavs().filter(function (f) { return !(onHere(f) && f.volume === gone.volume && (f.path || '') === (gone.path || '')); });
     write('matos.files.favs', JSON.stringify(list));
     drawFavs();
   }
@@ -608,6 +622,8 @@
   // The path on top: Apps (or Volumes), the app, the volume, its folders; every step but the last a link (and a place to drop onto).
   function drawCrumbs() {
     var trail = [{ text: state.by === 'apps' ? 'Apps' : 'Volumes', icon: state.by === 'apps' ? 'apps' : 'hard-drive', loc: { kind: 'start' } }];
+    // On a node the path starts with its name, as an explorer names the computer.
+    if (COMPUTER_NAME) { trail.unshift({ text: COMPUTER_NAME, icon: 'server', loc: { kind: 'start' }, computer: true }); }
     if (state.place === 'group') { trail.push({ text: groupNames[state.group], loc: { kind: 'group', group: state.group } }); }
     if (state.place === 'folder') {
       var p = places[state.volume];
@@ -991,14 +1007,14 @@
       case 'selectall': state.entries.forEach(function (e) { state.chosen.add(e.path); }); return syncChosen();
       case 'refresh': return reload();
       case 'bin': return openBin();
-      case 'props': return state.volume && (location.href = '/Volumes/Details?' + q({ name: state.volume }));
+      case 'props': return state.volume && (location.href = onComputer('/Volumes/Details?' + q({ name: state.volume })));
       case 'restore': return restore(chosen);
       case 'emptybin': return emptyBin();
       case 'placeopen': return menuPlace && go({ kind: 'folder', volume: menuPlace.volume, path: menuPlace.path || '' });
       case 'placefav': return menuPlace && addFav(menuPlace.volume, menuPlace.path || '');
       case 'unfav': return menuPlace && menuPlace.fav >= 0 && removeFav(menuPlace.fav);
-      case 'placeprops': return menuPlace && (location.href = '/Volumes/Details?' + q({ name: menuPlace.volume }));
-      case 'placeassign': return menuPlace && (location.href = '/Volumes/Assign?' + q({ name: menuPlace.volume }));
+      case 'placeprops': return menuPlace && (location.href = onComputer('/Volumes/Details?' + q({ name: menuPlace.volume })));
+      case 'placeassign': return menuPlace && (location.href = onComputer('/Volumes/Assign?' + q({ name: menuPlace.volume })));
     }
   }
 
@@ -1006,7 +1022,7 @@
     if (!chosen.length) { return; }
     var url = chosen.length === 1 && !chosen[0].folder
       ? fileUrl(state.volume, chosen[0].path, false)
-      : '/api/files/zip?' + q({ volume: state.volume, path: chosen.map(function (e) { return e.path; }) });
+      : onComputer('/api/files/zip?' + q({ volume: state.volume, path: chosen.map(function (e) { return e.path; }) }));
     if (state.mode === 'search' && chosen.length > 1 && chosen.some(function (e) { return parent(e.path) !== parent(chosen[0].path); })) {
       toast('A zip takes the files of one folder: choose them in one folder.', 'warning');
       return;
@@ -1330,7 +1346,7 @@
     var blob = job.file.slice(offset, end);
     return new Promise(function (resolve, reject) {
       var xhr = new XMLHttpRequest();
-      xhr.open('PUT', '/api/files/upload?' + q({ volume: job.volume, path: job.path, offset: offset, total: total, overwrite: overwrite ? 'true' : 'false' }));
+      xhr.open('PUT', onComputer('/api/files/upload?' + q({ volume: job.volume, path: job.path, offset: offset, total: total, overwrite: overwrite ? 'true' : 'false' })));
       xhr.setRequestHeader('RequestVerificationToken', token());
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       xhr.upload.addEventListener('progress', function (e) {

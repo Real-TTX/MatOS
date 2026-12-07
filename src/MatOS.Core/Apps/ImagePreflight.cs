@@ -108,6 +108,33 @@ public sealed class ImagePreflight
         return images;
     }
 
+    /// <summary>
+    /// Whether a stack runs an image only this machine has (docs/ARCHITECTURE.md "Nodes"): a service built here (<c>build:</c>, <c>pull_policy: build</c>) or taken from
+    /// here only (<c>pull_policy: never</c>). Another node could not pull it from a registry.
+    /// </summary>
+    public static bool HasLocalImages(string compose)
+    {
+        var stream = new YamlStream();
+        try
+        {
+            stream.Load(new StringReader(compose));
+        }
+        catch (YamlDotNet.Core.YamlException)
+        {
+            return false;
+        }
+
+        if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is not YamlMappingNode root ||
+            !root.Children.TryGetValue(new YamlScalarNode("services"), out var node) || node is not YamlMappingNode services)
+        {
+            return false;
+        }
+
+        return services.Children.Values.OfType<YamlMappingNode>().Any(service =>
+            service.Children.ContainsKey(new YamlScalarNode("build"))
+            || Scalar(service, "pull_policy")?.ToLowerInvariant() is "never" or "build");
+    }
+
     /// <summary>What Docker said, in one line: the distinct lines without the daemon's prefix.</summary>
     public static string Reason(string dockerOutput)
     {
