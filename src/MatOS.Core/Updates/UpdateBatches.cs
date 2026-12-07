@@ -1,7 +1,11 @@
 namespace MatOS.Core.Updates;
 
-/// <summary>What one job of several updates takes: its apps (in order), and whether this computer and MatOS are among them.</summary>
-public sealed record UpdateBatch(IReadOnlyList<long> Apps, bool Host = false, bool Self = false);
+/// <summary>What one job of several updates takes: its apps (in order), the nodes whose operating system it updates, and whether this computer and MatOS are among them.</summary>
+public sealed record UpdateBatch(IReadOnlyList<long> Apps, bool Host = false, bool Self = false, IReadOnlyList<long>? Nodes = null)
+{
+    /// <summary>The nodes it updates (none when not said).</summary>
+    public IReadOnlyList<long> NodeIds => Nodes ?? [];
+}
 
 /// <summary>
 /// The parts of the update jobs that wait or run (*Update selected*, *Update all*, the night), by the id of the job, so Settings, Updates shows every app of such a

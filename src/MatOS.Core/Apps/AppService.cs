@@ -204,6 +204,10 @@ public sealed partial class AppService
             {
                 errors.Add($"{catalog.Name} is a part of MatOS and runs on this machine only.");
             }
+            else if (LocalOnly(catalog) is { } localOnly)
+            {
+                errors.Add(localOnly);
+            }
         }
 
         var slug = await UniqueSlugAsync(string.IsNullOrWhiteSpace(request.Slug) ? catalog.Id : request.Slug, ct);
@@ -446,12 +450,8 @@ public sealed partial class AppService
             return ["The catalog entry of this app no longer exists."];
         }
 
+        // An app on another node chooses among the volumes of its node (the page offers only those; docs/ARCHITECTURE.md "Nodes"): the volume names are of that computer.
         var errors = new List<string>();
-        if (app.NodeId is not null && (catalog.Folders.Any(f => !string.IsNullOrEmpty(choices.GetValueOrDefault(f.Key))) || !string.IsNullOrEmpty(choices.GetValueOrDefault(AppMounts.Key))))
-        {
-            errors.Add("The app runs on another node: its data folders stay its own volumes there (the volumes of MatOS are on this machine).");
-        }
-
         var existing = AppVariables.Deserialize(catalog, app.VariablesJson, _protector);
         var input = catalog.Folders.ToDictionary(f => f.Key, f => (string?)(choices.GetValueOrDefault(f.Key) ?? string.Empty));
         if (choices.TryGetValue(AppMounts.Key, out var mounts))
@@ -666,6 +666,11 @@ public sealed partial class AppService
         try
         {
             await engine.RemoveAsync(app, deleteData, log, ct);
+            if (deleteData)
+            {
+                await RemoveOwnVolumesLeftAsync(app, log, ct);
+            }
+
             return;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -693,6 +698,52 @@ public sealed partial class AppService
             _files.DeleteFolder(app.Slug);
         }
     }
+
+    /// <summary>
+    /// The app's own volumes (<c>&lt;project&gt;_&lt;volume&gt;</c>, never one the person chose for a data folder) that are still there after the engine removed the stack
+    /// with its data. <c>compose down -v</c> takes only volumes with compose's label, and a volume MatDock restored when the app moved to another computer has
+    /// none (docs/ARCHITECTURE.md "Nodes"), so without this its data stayed behind.
+    /// </summary>
+    private async Task RemoveOwnVolumesLeftAsync(InstalledApp app, Action<string> log, CancellationToken ct)
+    {
+        if (_catalog.Get(app.CatalogId) is not { } catalog)
+        {
+            return;
+        }
+
+        var chosen = AppVariables.Folders(catalog, AppVariables.Deserialize(catalog, app.VariablesJson, _protector));
+        foreach (var name in OwnVolumeNames(app, catalog, chosen))
+        {
+            if (app.NodeId is null)
+            {
+                if (await _docker.VolumeExistsAsync(name, ct))
+                {
+                    log(await _docker.RemoveVolumeAsync(name, ct) ? $"Volume {name} deleted." : $"Warning: the volume {name} could not be deleted.");
+                }
+
+                continue;
+            }
+
+            try
+            {
+                await _matDock.DeleteVolumeAsync(name, ct, app.NodeId);
+                log($"Volume {name} deleted.");
+            }
+            catch (InvalidOperationException ex) when (!ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
+            {
+                _logger.LogWarning(ex, "The volume {Volume} of {App} could not be deleted on its node", name, app.Slug);
+                log($"Warning: the volume {name} could not be deleted on the node: {ex.Message}");
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogDebug(ex, "The volume {Volume} of {App} is not there any more", name, app.Slug);
+            }
+        }
+    }
+
+    /// <summary>The names of the volumes an app owns itself: every data folder not put on a volume of the person's choice, as compose names it.</summary>
+    public static IReadOnlyList<string> OwnVolumeNames(InstalledApp app, CatalogApp catalog, IReadOnlyDictionary<string, string> chosen)
+        => catalog.Folders.Where(f => !chosen.ContainsKey(f.Volume)).Select(f => $"{app.ProjectName}_{f.Volume}").ToList();
 
     // ------------------------------------------------------------------ start / stop / restart
 
@@ -760,12 +811,12 @@ public sealed partial class AppService
 
     /// <summary>
     /// The volumes of its choice that are network shares (MatDock says the kind): they are mounted with <c>nocopy</c>, since Docker cannot copy the files of an image
-    /// onto a share. A volume MatDock does not answer for counts as one of this machine.
+    /// onto a share. A volume MatDock does not answer for counts as a local one. The volumes are asked on the app's node: an app there chooses among its volumes.
     /// </summary>
     private async Task<IReadOnlySet<string>?> SharesAsync(InstalledApp app, CatalogApp catalog, IReadOnlyDictionary<string, string> variables, Action<string> log, CancellationToken ct)
     {
-        var chosen = AppVariables.Folders(catalog, variables).Values.Concat(AppMounts.Volumes(AppVariables.Mounts(variables))).Distinct(StringComparer.Ordinal).ToList();
-        if (chosen.Count == 0 || app.NodeId is not null)
+        var chosen = ChosenVolumes(catalog, variables);
+        if (chosen.Count == 0)
         {
             return null;
         }
@@ -775,7 +826,7 @@ public sealed partial class AppService
         {
             try
             {
-                if (await _matDock.GetVolumeAsync(name, size: false, ct) is { } volume && volume["kind"]?.GetValue<string>() is "smb" or "nfs")
+                if (await _matDock.GetVolumeAsync(name, size: false, ct, app.NodeId) is { } volume && volume["kind"]?.GetValue<string>() is "smb" or "nfs")
                 {
                     shares.Add(name);
                 }
@@ -783,7 +834,7 @@ public sealed partial class AppService
             catch (InvalidOperationException ex)
             {
                 _logger.LogWarning(ex, "MatDock does not say what the volume {Volume} of {App} is: it is mounted as a volume of this machine", name, app.Slug);
-                log($"MatDock does not say what {name} is ({ex.Message}): it is mounted as a volume of this machine.");
+                log($"MatDock does not say what {name} is ({ex.Message}): it is mounted as a local volume.");
             }
         }
 

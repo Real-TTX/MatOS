@@ -3,7 +3,9 @@ using MatOS.Core.Configuration;
 using MatOS.Core.Data;
 using MatOS.Core.Entities;
 using MatOS.Core.Jobs;
+using MatOS.Core.Nodes;
 using MatOS.Core.Updates;
+using MatOS.Web.Support;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
@@ -11,9 +13,10 @@ using Microsoft.EntityFrameworkCore;
 namespace MatOS.Web.Pages.Settings;
 
 /// <summary>
-/// Settings, Updates (docs/ARCHITECTURE.md "Settings, Updates"): one page for every update. On top how many wait, *Check now* (MatOS, this computer and the apps
-/// at once) and *Update all* (<see cref="UpdateAll"/>: the apps, this computer, MatOS last); below a block each for MatOS, this computer and the apps (every app
-/// with its own *Update*, a choice for *Update selected*, its automatic choice), and the automatic updates at the end.
+/// Settings, Updates (docs/ARCHITECTURE.md "Settings, Updates"): one page for every update. On top how many wait, *Check now* (MatOS, every computer and the apps
+/// at once) and *Update all* (<see cref="UpdateAll"/>: the apps, the nodes, this computer, MatOS last); below a block each for MatOS, this computer, every node
+/// (<see cref="HostBlock"/>, <c>Shared/_HostBlock</c>) and the apps (every app with its own *Update*, a choice for *Update selected*, its automatic choice), and
+/// the automatic updates at the end.
 /// </summary>
 public class UpdatesModel : PageModel
 {
@@ -27,9 +30,10 @@ public class UpdatesModel : PageModel
     private readonly MatOS.Core.Catalog.CatalogService _catalog;
     private readonly UpdateBatches _batches;
     private readonly HostRestartService _restart;
+    private readonly NodeService _nodes;
 
     public UpdatesModel(SystemConfigService config, SelfUpdateService self, JobService jobs, MatOSDbContext db, HostUpdateService host, UpdateScreenCache screen, AppUpdateService appUpdates,
-        MatOS.Core.Catalog.CatalogService catalog, UpdateBatches batches, HostRestartService restart)
+        MatOS.Core.Catalog.CatalogService catalog, UpdateBatches batches, HostRestartService restart, NodeService nodes)
     {
         _restart = restart;
         _batches = batches;
@@ -41,6 +45,7 @@ public class UpdatesModel : PageModel
         _screen = screen;
         _appUpdates = appUpdates;
         _catalog = catalog;
+        _nodes = nodes;
     }
 
     public sealed class InputModel
@@ -52,10 +57,10 @@ public class UpdatesModel : PageModel
 
         public bool BackupFirst { get; set; } = true;
 
-        /// <summary>The night installs the updates of this computer too (off unless chosen).</summary>
+        /// <summary>The night installs the updates of this computer and of the nodes too (off unless chosen).</summary>
         public bool HostUpdates { get; set; }
 
-        /// <summary>And restarts it when an update needs it (off unless chosen).</summary>
+        /// <summary>And restarts a computer when an update needs it (off unless chosen).</summary>
         public bool HostRestart { get; set; }
     }
 
@@ -64,14 +69,20 @@ public class UpdatesModel : PageModel
 
     [TempData] public string? StatusMessage { get; set; }
 
-    /// <summary>*Restart this computer…* met tasks that wait or run: the question whether to restart anyway, naming them (<see cref="HostRestartRules.AskMessage"/>).</summary>
+    /// <summary>*Restart…* met tasks that wait or run: the question whether to restart anyway, naming them (<see cref="HostRestartRules.AskMessage"/>).</summary>
     [TempData] public string? RestartAsk { get; set; }
 
     /// <summary>The tasks the question named (their ids, <see cref="HostRestartRules.SeenValue"/>): Restart anyway sends them back, and a task started since is asked about.</summary>
     [TempData] public string? RestartSeen { get; set; }
 
+    /// <summary>The node the question is about (its id), or null for this computer.</summary>
+    [TempData] public string? RestartNode { get; set; }
+
+    /// <summary>The block the question is about (this computer, or the node of <see cref="RestartNode"/>).</summary>
+    public HostBlock? RestartAskBlock => RestartNode is { } id && long.TryParse(id, out var node) ? NodeBlocks.FirstOrDefault(b => b.Node == node) : Local;
+
     /// <summary>MatOS can restart this computer (MatDock answers about it): *Restart this computer…* is offered in its block, always.</summary>
-    public bool RestartOffered => HostRestartRules.Offered(Host);
+    public bool RestartOffered => Local.RestartOffered;
 
     /// <summary>The restart only pretends here (Development: MatDock is never asked).</summary>
     public bool RestartSimulated => _host.Simulated;
@@ -93,22 +104,28 @@ public class UpdatesModel : PageModel
 
     public DateTime NextWindow => UpdateWindow.NextStart(Settings, DateTime.Now);
 
+    /// <summary>This computer's block: its updates as MatDock answered just now (or the last answer when it did not), what runs for it.</summary>
+    public HostBlock Local { get; private set; } = HostBlock.Build(HostTarget.Local, new HostUpdateState(), [], false, false, null, [], false, DateTime.UtcNow);
+
+    /// <summary>A block per node (not this machine), by name; a node that is offline is not asked and says so.</summary>
+    public List<HostBlock> NodeBlocks { get; private set; } = [];
+
     /// <summary>The updates of this computer, as MatDock answered just now (or the last answer when it did not).</summary>
-    public HostUpdateState Host { get; private set; } = new();
+    public HostUpdateState Host => Local.State;
 
     /// <summary>A check or an install of this computer that waits or runs (its log is the job's), or null.</summary>
-    public Job? HostJob { get; private set; }
+    public Job? HostJob => Local.Job;
 
     /// <summary>Updates are installed on this computer: by a job of this MatOS, one whose end nobody saw yet (MatOS restarted with Docker), or Update all in that part.</summary>
-    public bool HostInstalling => HostJob?.Title == HostUpdateService.InstallJobTitle || Host.Installing(DateTime.UtcNow) || BatchPhase == "host";
+    public bool HostInstalling => Local.Installing;
 
     /// <summary>The computer restarts: the page waits for it (data-await-restart).</summary>
-    public bool HostRestarting => Host.Restarting(DateTime.UtcNow);
+    public bool HostRestarting => Local.Restarting;
 
-    public bool HostBusy => HostJob is not null || HostInstalling || HostRestarting || HostInLine;
+    public bool HostBusy => Local.Busy;
 
     /// <summary>A job of several updates that waits or runs (*Update all*, the night) will update this computer: it is not offered on its own meanwhile.</summary>
-    public bool HostInLine { get; private set; }
+    public bool HostInLine => Local.InLine;
 
     /// <summary>A job of several updates that waits or runs will update MatOS last: *Update MatOS* waits for it.</summary>
     public bool SelfInLine { get; private set; }
@@ -117,10 +134,7 @@ public class UpdatesModel : PageModel
     public bool UpdateAllActive { get; private set; }
 
     /// <summary>Why MatOS cannot update this computer, in plain words, or null (<see cref="UpdateBadges.HostReason"/>).</summary>
-    public string? HostReason => UpdateBadges.HostReason(Host);
-
-    /// <summary>The last install of this computer that ended, for its log.</summary>
-    public Job? LastHostInstall { get; private set; }
+    public string? HostReason => Local.Reason;
 
     /// <summary>An app or engine with what was last found about its updates, what the automatic updates do with it, and its state on the page.</summary>
     public sealed record AppRow(InstalledApp App, AppUpdateState? State, string Policy, string Effective, string? Icon, UpdateBadge Badge)
@@ -144,21 +158,24 @@ public class UpdatesModel : PageModel
     /// <summary>An update of several apps, *Update all* or the night, that waits or runs (the page follows its log), or null.</summary>
     public Job? BatchJob { get; private set; }
 
-    /// <summary>Which part <see cref="BatchJob"/> is in: <c>apps</c>, <c>host</c> or <c>matos</c>; null without one.</summary>
+    /// <summary>Which part <see cref="BatchJob"/> is in: <c>apps</c>, <c>nodes</c>, <c>host</c> or <c>matos</c>; null without one.</summary>
     public string? BatchPhase { get; private set; }
+
+    /// <summary>The node <see cref="BatchJob"/> updates now (in its part <c>nodes</c>), or null.</summary>
+    public string? BatchNode { get; private set; }
 
     /// <summary>How far the apps of <see cref="BatchJob"/> are: done, in all, the one now (from its log).</summary>
     public (int Done, int Total, string? Current) AppsProgress { get; private set; }
 
     /// <summary>Any update or look that waits or runs: the live parts of the page read themselves again.</summary>
-    public bool AnyBusy => BatchJob is not null || AppsCheckJob is not null || HostBusy || Restarting || Apps.Any(a => a.Busy);
+    public bool AnyBusy => BatchJob is not null || AppsCheckJob is not null || HostBusy || NodeBlocks.Any(b => b.Busy) || Restarting || Apps.Any(a => a.Busy);
 
     /// <summary>What *Update all* would do now.</summary>
     public UpdateAllPlan Plan { get; private set; } = new([], false, 0, false, false);
 
     public UpdateBadge SelfBadge { get; private set; } = new(UpdateBadges.Unknown, string.Empty, string.Empty);
 
-    public UpdateBadge HostBadge { get; private set; } = new(UpdateBadges.Unknown, string.Empty, string.Empty);
+    public UpdateBadge HostBadge => Local.Badge;
 
     public UpdateBadge AppsBadge { get; private set; } = new(UpdateBadges.Unknown, string.Empty, string.Empty);
 
@@ -168,7 +185,7 @@ public class UpdatesModel : PageModel
     /// <summary>The lines under the headline: what did not work or could not be checked, and where to look (<see cref="UpdateAll.Notes"/>).</summary>
     public List<string> Notes { get; private set; } = [];
 
-    /// <summary>The oldest of the three looks (MatOS, this computer, the apps), or null when one never looked.</summary>
+    /// <summary>The oldest of the looks (MatOS, each computer MatOS can look at, the apps), or null when one never looked.</summary>
     public DateTime? CheckedAt { get; private set; }
 
     /// <summary>The apps chosen for *Update selected*.</summary>
@@ -194,7 +211,7 @@ public class UpdatesModel : PageModel
 
     // ------------------------------------------------------------------ the whole page
 
-    /// <summary>*Check now*: MatOS at once (a short look at its registry), this computer and the apps as jobs.</summary>
+    /// <summary>*Check now*: MatOS at once (a short look at its registry), this computer, each node MatDock reaches and the apps as jobs.</summary>
     public async Task<IActionResult> OnPostCheckAllAsync()
     {
         await LoadAsync();
@@ -209,10 +226,13 @@ public class UpdatesModel : PageModel
         }
 
         var looking = new List<string>();
-        if (HostJob is null && !HostRestarting && Host.Reach == HostReach.Ok && Host.Supported)
+        foreach (var block in new[] { Local }.Concat(NodeBlocks))
         {
-            await _jobs.EnqueueAsync(JobKind.Update, HostUpdateService.CheckJobTitle, null, HostUpdateService.CheckJob(), ct);
-            looking.Add("this computer");
+            if (block.Job is null && !block.Restarting && block.State.Reach == HostReach.Ok && block.State.Supported)
+            {
+                await _jobs.EnqueueAsync(JobKind.Update, HostUpdateService.CheckTitleOf(block.Target), null, HostUpdateService.CheckJob(block.Node), ct);
+                looking.Add(block.Target.Words);
+            }
         }
 
         if (AppsCheckJob is null)
@@ -223,7 +243,7 @@ public class UpdatesModel : PageModel
 
         if (looking.Count > 0)
         {
-            said.Add($"Looking for updates of {string.Join(" and ", looking)}; this can take a minute.");
+            said.Add($"Looking for updates of {Join(looking)}; this can take a minute.");
         }
 
         StatusMessage = string.Join(" ", said);
@@ -231,7 +251,10 @@ public class UpdatesModel : PageModel
         return RedirectToPage();
     }
 
-    /// <summary>*Update all*: one job, the apps first, this computer, MatOS last (<see cref="UpdateAll"/>).</summary>
+    private static string Join(IReadOnlyList<string> parts)
+        => parts.Count <= 1 ? string.Concat(parts) : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
+
+    /// <summary>*Update all*: one job, the apps first, the nodes, this computer, MatOS last (<see cref="UpdateAll"/>).</summary>
     public async Task<IActionResult> OnPostUpdateAllAsync()
     {
         await LoadAsync();
@@ -276,32 +299,64 @@ public class UpdatesModel : PageModel
         return RedirectToPage(null, null, "upd-matos");
     }
 
-    // ------------------------------------------------------------------ this computer
+    // ------------------------------------------------------------------ this computer and the nodes
 
-    public async Task<IActionResult> OnPostHostInstallAsync()
+    /// <summary>*Install updates* of this computer (no node) or of a node: a job; only this computer's locks the update screen.</summary>
+    public async Task<IActionResult> OnPostHostInstallAsync(long? node)
     {
         await LoadAsync();
-        if (HostBusy || !Host.Manageable)
+        if (BlockOf(node) is not { } block)
         {
-            Say(HostBusy ? "Something runs on this computer already; wait for it." : "MatOS cannot install the updates of this computer right now.", true);
+            return NotFound();
+        }
+
+        if (block.Busy || !block.State.Manageable)
+        {
+            Say(block.Busy ? $"Something runs on {block.Target.Words} already; wait for it." : $"MatOS cannot install the updates of {block.Target.Words} right now.", true);
         }
         else
         {
-            await _jobs.EnqueueAsync(JobKind.Update, HostUpdateService.InstallJobTitle, null, HostUpdateService.InstallJob(), HttpContext.RequestAborted);
-            _screen.Invalidate();
+            await _jobs.EnqueueAsync(JobKind.Update, HostUpdateService.InstallTitleOf(block.Target), null, HostUpdateService.InstallJob(node), HttpContext.RequestAborted);
+            if (block.IsLocal)
+            {
+                _screen.Invalidate();
+            }
         }
 
-        return RedirectToPage(null, null, "upd-host");
+        return RedirectToPage(null, null, block.ElementId);
+    }
+
+    /// <summary>*Check now* of a node (this computer's is the one on top).</summary>
+    public async Task<IActionResult> OnPostHostCheckAsync(long? node)
+    {
+        await LoadAsync();
+        if (BlockOf(node) is not { } block)
+        {
+            return NotFound();
+        }
+
+        if (block.Busy || block.State.Reach != HostReach.Ok || !block.State.Supported)
+        {
+            Say(block.Busy ? $"Something runs on {block.Target.Words} already; wait for it." : $"MatOS cannot look at the updates of {block.Target.Words} right now.", true);
+        }
+        else
+        {
+            await _jobs.EnqueueAsync(JobKind.Update, HostUpdateService.CheckTitleOf(block.Target), null, HostUpdateService.CheckJob(node), HttpContext.RequestAborted);
+            Say($"Looking for updates of {block.Target.Words}; this can take a minute.", false);
+        }
+
+        return RedirectToPage(null, null, block.ElementId);
     }
 
     /// <summary>
-    /// *Restart this computer…* (docs/ARCHITECTURE.md "Restart this computer"): refused while its updates are installed; while tasks wait or run the page asks
-    /// first, naming them, and <paramref name="seen"/> (the tasks it named) restarts regardless, unless a task started since. The update screen then locks
-    /// every page until the computer is back.
+    /// *Restart this computer…* and *Restart &lt;node&gt;…* (docs/ARCHITECTURE.md "Restart this computer"): refused while its updates are installed; while tasks
+    /// wait or run the page asks first, naming them, and <paramref name="seen"/> (the tasks it named) restarts regardless, unless a task started since. For this
+    /// computer the update screen then locks every page until it is back; a node locks nothing (MatOS stays) and its block says it restarts.
     /// </summary>
-    public async Task<IActionResult> OnPostHostRestartAsync(string? seen)
+    public async Task<IActionResult> OnPostHostRestartAsync(string? seen, long? node)
     {
-        var answer = await _restart.RestartAsync(HostRestartRules.ParseSeen(seen), HttpContext.RequestAborted);
+        var answer = await _restart.RestartAsync(HostRestartRules.ParseSeen(seen), HttpContext.RequestAborted, node);
+        var anchor = node is { } id ? $"upd-node-{id}" : "upd-host";
         switch (answer.Outcome)
         {
             case HostRestartOutcome.Started:
@@ -310,14 +365,18 @@ public class UpdatesModel : PageModel
             case HostRestartOutcome.AskFirst:
                 RestartAsk = answer.Message;
                 RestartSeen = HostRestartRules.SeenValue(answer.Jobs);
+                RestartNode = node?.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return RedirectToPage();
             default:
-                Say(answer.Outcome == HostRestartOutcome.Refused ? $"This computer was not restarted: {answer.Message}" : answer.Message, true);
+                Say(answer.Outcome != HostRestartOutcome.Refused ? answer.Message
+                    : node is null ? $"This computer was not restarted: {answer.Message}" : $"Not restarted: {answer.Message}", true);
                 break;
         }
 
-        return RedirectToPage(null, null, "upd-host");
+        return RedirectToPage(null, null, anchor);
     }
+
+    private HostBlock? BlockOf(long? node) => node is null ? Local : NodeBlocks.FirstOrDefault(b => b.Node == node);
 
     // ------------------------------------------------------------------ the apps
 
@@ -469,10 +528,13 @@ public class UpdatesModel : PageModel
         var ct = HttpContext.RequestAborted;
         var now = DateTime.UtcNow;
         await _self.TakeOverResultAsync(ct);
-        // MatDock's answer about this computer first: it is kept in the settings, which Update all decides from.
-        Host = await _host.ReadAsync(ct);
+        // MatDock's answer about this computer and each node first (one after the other; a node that is offline is not asked): it is kept in the settings,
+        // which Update all decides from.
+        var host = await _host.ReadAsync(ct);
+        var nodes = await _nodes.ListAsync(ct);
+        var nodeStates = await _host.ReadNodesAsync(nodes, ct);
         Settings = (await _config.GetAsync(ct)).Updates;
-        Settings.Host = Host;
+        Settings.Host = host;
         LastAutomatic = await _db.Jobs.AsNoTracking().Where(j => j.Title == AutoUpdate.JobTitle).OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
         HelperLog = Settings.Last is not null ? _self.ReadHelperLog() : null;
 
@@ -481,7 +543,6 @@ public class UpdatesModel : PageModel
             .Where(j => j.Kind == JobKind.Update && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running))
             .OrderByDescending(j => j.Id).ToListAsync(ct);
         Running = active.FirstOrDefault(j => j.Title == AutoUpdate.SelfJobTitle);
-        HostJob = active.FirstOrDefault(j => j.Title is HostUpdateService.InstallJobTitle or HostUpdateService.CheckJobTitle);
         AppsCheckJob = active.FirstOrDefault(j => j.Title == AppUpdateService.CheckJobTitle && j.AppId is null);
         var checkingOne = active.Where(j => j.Title == AppUpdateService.CheckJobTitle && j.AppId is not null).Select(j => j.AppId!.Value).ToHashSet();
         var batchJobs = active.Where(j => j.AppId is null && j.Title is AppUpdateService.UpdateJobTitle or UpdateAll.JobTitle or AutoUpdate.JobTitle).ToList();
@@ -490,6 +551,7 @@ public class UpdatesModel : PageModel
         var installed = (await _appUpdates.InstalledAsync(ct)).Where(a => a.Lifecycle == AppLifecycle.Installed).ToList();
         string? current = null;
         var started = new HashSet<string>(StringComparer.Ordinal);
+        var nodesStarted = new List<string>();
         if (BatchJob is { Status: JobStatus.Running } batch)
         {
             var log = (await _jobs.ReadLogAsync(batch.Id, 0, ct))?.Text ?? string.Empty;
@@ -497,6 +559,8 @@ public class UpdatesModel : PageModel
             BatchPhase = batch.Title == AppUpdateService.UpdateJobTitle ? "apps" : UpdateAll.Phase(log);
             current = BatchPhase == "apps" ? AppsProgress.Current : null;
             started.UnionWith(AppUpdateRules.Started(log));
+            nodesStarted = UpdateAll.NodesStarted(log);
+            BatchNode = BatchPhase == "nodes" ? nodesStarted.LastOrDefault() : null;
         }
         else if (BatchJob is not null)
         {
@@ -504,8 +568,11 @@ public class UpdatesModel : PageModel
         }
 
         // What the jobs of several updates still have to do (UpdateBatches): every app of a job that waits; of the one that runs, the apps it has not begun yet
-        // (none once it is past its apps), this computer before its part, MatOS before its part. None of it is offered a second time meanwhile.
+        // (none once it is past its apps), each node before its part, this computer before its part, MatOS before its part. None of it is offered a second time
+        // meanwhile.
         var inLine = new HashSet<long>();
+        var nodesInLine = new HashSet<long>();
+        var hostInLine = false;
         foreach (var job in batchJobs)
         {
             if (_batches.Get(job.Id) is not { } parts)
@@ -520,8 +587,28 @@ public class UpdatesModel : PageModel
                 inLine.UnionWith(parts.Apps.Where(id => !running || installed.FirstOrDefault(a => a.Id == id) is not { } app || !started.Contains(app.Name)));
             }
 
-            HostInLine |= parts.Host && phase is null or "apps";
+            foreach (var id in parts.NodeIds)
+            {
+                var name = nodeStates.FirstOrDefault(n => n.Node.Id == id).Node?.Name;
+                if (phase is null or "apps" || (phase == "nodes" && name is not null && !nodesStarted.Contains(name)))
+                {
+                    nodesInLine.Add(id);
+                }
+            }
+
+            hostInLine |= parts.Host && phase is null or "apps" or "nodes";
             SelfInLine |= parts.Self && phase is not "matos";
+        }
+
+        var simulated = _host.Simulated;
+        Local = HostBlock.Build(HostTarget.Local, host, active, hostInLine, BatchPhase == "host", await LastInstallAsync(HostTarget.Local, ct), [], simulated, now);
+        var appsByNode = installed.Where(a => a.NodeId is not null).GroupBy(a => a.NodeId!.Value).ToDictionary(g => g.Key, g => g.Select(a => a.Name).Order(StringComparer.OrdinalIgnoreCase).ToList());
+        NodeBlocks = [];
+        foreach (var (node, state) in nodeStates)
+        {
+            var target = HostTarget.Of(node);
+            NodeBlocks.Add(HostBlock.Build(target, state, active, nodesInLine.Contains(node.Id), BatchPhase == "nodes" && BatchNode == node.Name,
+                await LastInstallAsync(target, ct), appsByNode.GetValueOrDefault(node.Id) ?? [], simulated, now));
         }
 
         var own = active.Where(j => j.AppId is not null && j.Title != AppUpdateService.CheckJobTitle).GroupBy(j => j.AppId!.Value).ToDictionary(g => g.Key, g => g.Any(j => j.Status == JobStatus.Running));
@@ -540,11 +627,7 @@ public class UpdatesModel : PageModel
             })
             .ToList();
 
-        LastHostInstall = HostJob is not null ? null
-            : await _db.Jobs.AsNoTracking().Where(j => j.Title == HostUpdateService.InstallJobTitle).OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
-
         SelfBadge = UpdateBadges.ForSelf(Settings, Running is not null || BatchPhase == "matos", SelfInLine);
-        HostBadge = UpdateBadges.ForHost(Host, now, HostInstalling, HostJob is { Title: HostUpdateService.CheckJobTitle }, HostInLine);
         var badges = Apps.Select(a => a.Badge).ToList();
         AppsBadge = UpdateBadges.ForApps(badges, checking, Settings.AppsCheckedAt is not null);
         Plan = UpdateAll.Plan(new UpdateAllInput
@@ -554,16 +637,31 @@ public class UpdatesModel : PageModel
             BusyApps = Apps.Where(a => a.Busy).Select(a => a.App.Id).ToHashSet(),
             HostBusy = HostBusy,
             SelfBusy = Restarting || SelfInLine || BatchPhase == "matos",
+            Nodes = NodeBlocks.Select(b => new UpdateAllNodeInput(b.Node!.Value, b.Target.Name, b.Target.Online, b.State, b.Busy)).ToList(),
         });
-        Headline = UpdateAll.Headline(Plan, SelfBadge, HostBadge, AppsBadge);
-        Notes = UpdateAll.Notes(Plan, SelfBadge, HostBadge, badges.Count(b => b.Key == UpdateBadges.Failed), badges.Count(b => b.Key == UpdateBadges.Unsure), HostReason);
-        // This computer counts only when MatOS can look at it at all.
+        var summaries = NodeBlocks.Select(b => b.Summary).ToList();
+        Headline = UpdateAll.Headline(Plan, SelfBadge, HostBadge, AppsBadge, summaries);
+        Notes = UpdateAll.Notes(Plan, SelfBadge, HostBadge, badges.Count(b => b.Key == UpdateBadges.Failed), badges.Count(b => b.Key == UpdateBadges.Unsure), HostReason, summaries);
+        // A computer counts only when MatOS can look at it at all.
         var looks = new List<DateTime?> { Settings.Check?.CheckedAt, Settings.AppsCheckedAt };
-        if (Host.Reach == HostReach.Ok && Host.Supported)
+        foreach (var block in new[] { Local }.Concat(NodeBlocks).Where(b => b.State.Reach == HostReach.Ok && b.State.Supported))
         {
-            looks.Add(Host.CheckedAt);
+            looks.Add(block.State.CheckedAt);
         }
 
         CheckedAt = looks.Any(l => l is null) ? null : looks.Min();
+        var live = AnyBusy ? "3000" : null;
+        foreach (var block in new[] { Local }.Concat(NodeBlocks))
+        {
+            block.Live = live;
+        }
+    }
+
+    /// <summary>The last install of a computer that ended (its log), unless one waits or runs.</summary>
+    private async Task<Job?> LastInstallAsync(HostTarget target, CancellationToken ct)
+    {
+        var title = HostUpdateService.InstallTitleOf(target);
+        return await _db.Jobs.AsNoTracking().Where(j => j.Title == title && j.Status != JobStatus.Queued && j.Status != JobStatus.Running)
+            .OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
     }
 }

@@ -11,6 +11,8 @@ namespace MatOS.Web.Infrastructure;
 /// The file manager over HTTP (docs/ARCHITECTURE.md "The file manager"), for js/files.js; administrators only, every change with the anti-forgery token of the page.
 /// Every path is taken apart by <see cref="VolumePaths"/> here and checked again by MatDock where the files are. Reading answers JSON or the bytes of a file; quick
 /// changes answer at once, long ones with the job that does them (<c>{job}</c>, the page follows <c>/api/jobs/{id}/log</c>).
+/// Every call names the computer of its volumes with <c>?node=&lt;id&gt;</c> (MatDock's environment, docs/ARCHITECTURE.md "Nodes"; none: this machine): a node
+/// that is not online is not asked (409 with the reason), and a copy or a move stays on one computer.
 /// </summary>
 public static class FileEndpoints
 {
@@ -35,35 +37,45 @@ public static class FileEndpoints
     {
         var api = app.MapGroup(Base).RequireAuthorization("AdminOnly");
 
-        api.MapGet("/roots", async (FileManagerService files, CancellationToken ct) =>
+        api.MapGet("/roots", async (long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
             if (!await files.IsAvailableAsync(ct))
             {
                 return Unavailable();
             }
 
-            return Results.Json((await files.RootsAsync(ct)).Select(RootDto));
+            if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
+            {
+                return refused;
+            }
+
+            return Results.Json((await files.RootsAsync(ct, node)).Select(RootDto));
         });
 
-        api.MapGet("/list", async (string? volume, string? path, FileManagerService files, CancellationToken ct) =>
+        api.MapGet("/list", async (string? volume, string? path, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
             if (!VolumePaths.IsVolumeName(volume) || VolumePaths.Normalize(path) is not { } folder || FileBin.IsInBin(folder))
             {
                 return Results.BadRequest(new { error = "Not a folder of a volume." });
             }
 
+            if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
+            {
+                return refused;
+            }
+
             try
             {
-                var root = await files.RootAsync(volume!, ct);
+                var root = await files.RootAsync(volume!, ct, node);
                 if (root is null)
                 {
                     return Results.NotFound(new { error = "The volume does not exist (any more)." });
                 }
 
-                var entries = await files.ListAsync(volume!, folder, ct);
+                var entries = await files.ListAsync(volume!, folder, ct, node);
                 return entries is null
                     ? Results.NotFound(new { error = "This folder does not exist (any more)." })
-                    : Results.Json(new { volume, path = folder, root = RootDto(root), entries = entries.Select(EntryDto) });
+                    : Results.Json(new { volume, path = folder, node, root = RootDto(root), entries = entries.Select(EntryDto) });
             }
             catch (InvalidOperationException ex)
             {
@@ -71,16 +83,21 @@ public static class FileEndpoints
             }
         });
 
-        api.MapGet("/search", async (string? volume, string? path, string? q, FileManagerService files, CancellationToken ct) =>
+        api.MapGet("/search", async (string? volume, string? path, string? q, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
             if (!VolumePaths.IsVolumeName(volume) || VolumePaths.Normalize(path) is not { } folder || string.IsNullOrWhiteSpace(q) || q.Length > 100)
             {
                 return Results.BadRequest(new { error = "Type what to look for (at most 100 characters)." });
             }
 
+            if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
+            {
+                return refused;
+            }
+
             try
             {
-                var (entries, more) = await files.SearchAsync(volume!, folder, q.Trim(), ct);
+                var (entries, more) = await files.SearchAsync(volume!, folder, q.Trim(), ct, node);
                 return Results.Json(new { volume, path = folder, more, entries = entries.Select(EntryDto) });
             }
             catch (InvalidOperationException ex)
@@ -89,16 +106,21 @@ public static class FileEndpoints
             }
         });
 
-        api.MapGet("/text", async (string? volume, string? path, VolumeService volumes, CancellationToken ct) =>
+        api.MapGet("/text", async (string? volume, string? path, long? node, VolumeService volumes, CancellationToken ct) =>
         {
             if (!VolumePaths.IsVolumeName(volume) || VolumePaths.Normalize(path) is not { Length: > 0 } file)
             {
                 return Results.BadRequest(new { error = "Not a file of a volume." });
             }
 
+            if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
+            {
+                return refused;
+            }
+
             try
             {
-                var (text, truncated, binary) = await volumes.ReadTextAsync(volume!, file, ct);
+                var (text, truncated, binary) = await volumes.ReadTextAsync(volume!, file, ct, node);
                 return Results.Json(new { text = binary ? null : text, truncated, binary });
             }
             catch (InvalidOperationException ex)
@@ -109,17 +131,22 @@ public static class FileEndpoints
 
         // The bytes of a file: ?inline=true shows a picture, a PDF, a video or a sound in the page (never run as a page of MatOS), else an attachment. A Range
         // (a video that seeks) is passed on to MatDock.
-        api.MapGet("/file", async (HttpContext http, string? volume, string? path, bool? inline, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
+        api.MapGet("/file", async (HttpContext http, string? volume, string? path, bool? inline, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
             if (!VolumePaths.IsVolumeName(volume) || VolumePaths.Normalize(path) is not { Length: > 0 } file)
             {
                 return Results.NotFound();
             }
 
+            if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
+            {
+                return refused;
+            }
+
             VolumeEntry? entry;
             try
             {
-                entry = await volumes.StatAsync(volume!, file, ct);
+                entry = await volumes.StatAsync(volume!, file, ct, node);
             }
             catch (InvalidOperationException ex)
             {
@@ -138,7 +165,7 @@ public static class FileEndpoints
             }
 
             var range = http.Request.Headers.Range.ToString();
-            var download = await files.DownloadAsync(volume!, file, string.IsNullOrEmpty(range) ? null : range, ct);
+            var download = await files.DownloadAsync(volume!, file, string.IsNullOrEmpty(range) ? null : range, ct, node);
             http.Response.RegisterForDispose(download);
             http.Response.Headers.XContentTypeOptions = "nosniff";
             http.Response.Headers.CacheControl = "private, no-store";
@@ -166,7 +193,7 @@ public static class FileEndpoints
         });
 
         // Files and folders of one folder as a zip, made as it streams.
-        api.MapGet("/zip", async (HttpContext http, string? volume, [FromQuery] string[]? path, FileManagerService files, CancellationToken ct) =>
+        api.MapGet("/zip", async (HttpContext http, string? volume, [FromQuery] string[]? path, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
             var paths = (path ?? []).Select(VolumePaths.Normalize).ToList();
             if (!VolumePaths.IsVolumeName(volume) || paths.Count == 0 || paths.Any(p => string.IsNullOrEmpty(p) || FileBin.IsInBin(p!))
@@ -175,10 +202,15 @@ public static class FileEndpoints
                 return Results.BadRequest(new { error = "Choose files and folders of one folder." });
             }
 
+            if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
+            {
+                return refused;
+            }
+
             EngineZip zip;
             try
             {
-                zip = new EngineZip(await files.ZipAsync(volume!, paths!, ct));
+                zip = new EngineZip(await files.ZipAsync(volume!, paths!, ct, node));
             }
             catch (InvalidOperationException ex)
             {
@@ -196,8 +228,8 @@ public static class FileEndpoints
         });
 
         // One part of an upload (the page sends a file in parts of FileManagerService.PartBytes): ?offset of this part, ?total of the file.
-        api.MapPut("/upload", async (HttpContext http, IAntiforgery antiforgery, string? volume, string? path, long? offset, long? total, bool? overwrite,
-            FileManagerService files, CancellationToken ct) =>
+        api.MapPut("/upload", async (HttpContext http, IAntiforgery antiforgery, string? volume, string? path, long? offset, long? total, bool? overwrite, long? node,
+            FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
             if (!await ValidAsync(http, antiforgery))
             {
@@ -210,34 +242,41 @@ public static class FileEndpoints
                 return Results.BadRequest(new { error = "Not a name a file can have, or the part is too large." });
             }
 
-            var part = await files.UploadPartAsync(volume!, file, offset ?? 0, total ?? length, overwrite == true, http.Request.Body, length, ct);
+            if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
+            {
+                return refused;
+            }
+
+            var part = await files.UploadPartAsync(volume!, file, offset ?? 0, total ?? length, overwrite == true, http.Request.Body, length, ct, node);
             return part.Error is null
                 ? Results.Json(new { done = part.Done, size = part.Size })
                 : Results.Json(new { error = part.Error }, statusCode: part.Error.Contains("is there", StringComparison.Ordinal) ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest);
         }).WithMetadata(new RequestSizeLimitAttribute(FileManagerService.PartBytes + 1024 * 1024));
 
-        api.MapPost("/folder", async (HttpContext http, IAntiforgery antiforgery, FolderBody body, FileManagerService files, CancellationToken ct) =>
+        api.MapPost("/folder", async (HttpContext http, IAntiforgery antiforgery, FolderBody body, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
             if (!await ValidAsync(http, antiforgery) || !VolumePaths.IsVolumeName(body.Volume) || VolumePaths.Normalize(body.Folder) is not { } folder || FileBin.IsInBin(folder))
             {
                 return Results.BadRequest(new { error = "Not a folder of a volume." });
             }
 
-            return Answer(await files.MakeFolderAsync(body.Volume!, folder, body.Name ?? string.Empty, ct));
+            return await NodeRefusalAsync(node, volumes, ct) ?? Answer(await files.MakeFolderAsync(body.Volume!, folder, body.Name ?? string.Empty, ct, node));
         });
 
-        api.MapPost("/rename", async (HttpContext http, IAntiforgery antiforgery, RenameBody body, FileManagerService files, CancellationToken ct) =>
+        api.MapPost("/rename", async (HttpContext http, IAntiforgery antiforgery, RenameBody body, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
             if (!await ValidAsync(http, antiforgery) || !VolumePaths.IsVolumeName(body.Volume) || VolumePaths.Normalize(body.Path) is not { Length: > 0 } path || FileBin.IsInBin(path))
             {
                 return Results.BadRequest(new { error = "Choose what to rename." });
             }
 
-            return Answer(await files.RenameAsync(body.Volume!, path, body.Name ?? string.Empty, ct));
+            return await NodeRefusalAsync(node, volumes, ct) ?? Answer(await files.RenameAsync(body.Volume!, path, body.Name ?? string.Empty, ct, node));
         });
 
-        // Copy or move: within one volume at once (a rename, or a copy of files); between volumes and a copy of a folder as a job.
-        api.MapPost("/transfer", async (HttpContext http, IAntiforgery antiforgery, TransferBody body, FileManagerService files, JobService jobs, CancellationToken ct) =>
+        // Copy or move: within one volume at once (a rename, or a copy of files); between volumes and a copy of a folder as a job. All of it on one computer (?node=):
+        // the page offers only the volumes of the computer it shows, so files never go from one computer to another.
+        api.MapPost("/transfer", async (HttpContext http, IAntiforgery antiforgery, TransferBody body, long? node, FileManagerService files, VolumeService volumes, JobService jobs,
+            CancellationToken ct) =>
         {
             if (!await ValidAsync(http, antiforgery))
             {
@@ -251,6 +290,11 @@ public static class FileEndpoints
                 return Results.BadRequest(new { error = "Choose what to copy or move, and where." });
             }
 
+            if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
+            {
+                return refused;
+            }
+
             var chosen = items.Select(i => i!).ToList();
             if (chosen.Any(i => i.Volume == body.ToVolume && VolumePaths.IsInside(toFolder, i.Path)))
             {
@@ -260,12 +304,12 @@ public static class FileEndpoints
             var roots = new Dictionary<string, FileRoot?>(StringComparer.Ordinal);
             foreach (var name in chosen.Select(i => i.Volume).Append(body.ToVolume!).Distinct(StringComparer.Ordinal))
             {
-                roots[name] = await files.RootAsync(name, ct);
+                roots[name] = await files.RootAsync(name, ct, node);
             }
 
             if (roots.Values.Any(r => r is null))
             {
-                return Results.NotFound(new { error = "A volume does not exist (any more)." });
+                return Results.NotFound(new { error = "A volume does not exist (any more) on this computer: files are copied and moved between volumes of one computer only." });
             }
 
             if (!roots[body.ToVolume!]!.Writable || (body.Move && chosen.Any(i => !roots[i.Volume]!.Writable)))
@@ -279,7 +323,7 @@ public static class FileEndpoints
             {
                 foreach (var item in chosen)
                 {
-                    if ((await files.ListAsync(item.Volume, VolumePaths.Parent(item.Path), ct))?.FirstOrDefault(e => e.Path == item.Path) is { IsFolder: true })
+                    if ((await files.ListAsync(item.Volume, VolumePaths.Parent(item.Path), ct, node))?.FirstOrDefault(e => e.Path == item.Path) is { IsFolder: true })
                     {
                         folders.Add(item.Path);
                     }
@@ -288,17 +332,17 @@ public static class FileEndpoints
 
             if (FileManagerService.NeedsJob(chosen, body.ToVolume!, body.Move, i => folders.Contains(i.Path)))
             {
-                var title = $"{(body.Move ? "Move" : "Copy")} {(chosen.Count == 1 ? VolumePaths.Leaf(chosen[0].Path) : $"{chosen.Count} items")} to {body.ToVolume}/{toFolder}";
-                var job = await jobs.EnqueueAsync(JobKind.Files, title, null, FileJobs.Transfer(chosen, body.ToVolume!, toFolder, body.Move), ct);
+                var title = $"{(body.Move ? "Move" : "Copy")} {(chosen.Count == 1 ? VolumePaths.Leaf(chosen[0].Path) : $"{chosen.Count} items")} to {body.ToVolume}/{toFolder}{await OnAsync(node, volumes, ct)}";
+                var job = await jobs.EnqueueAsync(JobKind.Files, title, null, FileJobs.Transfer(chosen, body.ToVolume!, toFolder, body.Move, node), ct);
                 return Results.Json(new { job });
             }
 
-            var problems = await files.MoveOrCopyAsync(body.ToVolume!, chosen.Select(i => i.Path).ToList(), toFolder, body.Move, ct);
+            var problems = await files.MoveOrCopyAsync(body.ToVolume!, chosen.Select(i => i.Path).ToList(), toFolder, body.Move, ct, node);
             return Results.Json(new { done = true, problems });
         });
 
         // Delete: into the bin of a volume of MatOS (a rename, at once), or for good: files at once, a folder as a job.
-        api.MapPost("/delete", async (HttpContext http, IAntiforgery antiforgery, DeleteBody body, FileManagerService files, VolumeService volumes, JobService jobs, CancellationToken ct) =>
+        api.MapPost("/delete", async (HttpContext http, IAntiforgery antiforgery, DeleteBody body, long? node, FileManagerService files, VolumeService volumes, JobService jobs, CancellationToken ct) =>
         {
             var paths = (body.Paths ?? []).Select(VolumePaths.Normalize).ToList();
             if (!await ValidAsync(http, antiforgery) || !VolumePaths.IsVolumeName(body.Volume) || paths.Count == 0 || paths.Count > 1000 || paths.Any(p => string.IsNullOrEmpty(p) || FileBin.IsInBin(p!)))
@@ -306,7 +350,12 @@ public static class FileEndpoints
                 return Results.BadRequest(new { error = "Choose what to delete." });
             }
 
-            var root = await files.RootAsync(body.Volume!, ct);
+            if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
+            {
+                return refused;
+            }
+
+            var root = await files.RootAsync(body.Volume!, ct, node);
             if (root is null || !root.Writable)
             {
                 return Results.BadRequest(new { error = root is null ? "The volume does not exist (any more)." : "A read-only share cannot be changed." });
@@ -315,27 +364,27 @@ public static class FileEndpoints
             var chosen = paths.Select(p => p!).ToList();
             if (root.HasBin && !body.Forever)
             {
-                var problems = await files.ToBinAsync(body.Volume!, chosen, ct);
+                var problems = await files.ToBinAsync(body.Volume!, chosen, ct, node);
                 return Results.Json(new { done = true, bin = true, problems });
             }
 
             var anyFolder = false;
             foreach (var path in chosen)
             {
-                anyFolder |= await volumes.StatAsync(body.Volume!, path, ct) is { IsFolder: true };
+                anyFolder |= await volumes.StatAsync(body.Volume!, path, ct, node) is { IsFolder: true };
             }
 
             if (anyFolder || chosen.Count > 20)
             {
-                var job = await jobs.EnqueueAsync(JobKind.Files, $"Delete {(chosen.Count == 1 ? VolumePaths.Leaf(chosen[0]) : $"{chosen.Count} items")} of {body.Volume}", null,
-                    FileJobs.Delete(body.Volume!, chosen), ct);
+                var job = await jobs.EnqueueAsync(JobKind.Files, $"Delete {(chosen.Count == 1 ? VolumePaths.Leaf(chosen[0]) : $"{chosen.Count} items")} of {body.Volume}{await OnAsync(node, volumes, ct)}", null,
+                    FileJobs.Delete(body.Volume!, chosen, node), ct);
                 return Results.Json(new { job });
             }
 
             var failed = new List<string>();
             foreach (var path in chosen)
             {
-                if (await volumes.DeleteFileAsync(body.Volume!, path, ct) is { } error)
+                if (await volumes.DeleteFileAsync(body.Volume!, path, ct, node) is { } error)
                 {
                     failed.Add($"{VolumePaths.Leaf(path)}: {error}");
                 }
@@ -344,16 +393,21 @@ public static class FileEndpoints
             return Results.Json(new { done = true, problems = failed });
         });
 
-        api.MapGet("/bin", async (string? volume, FileManagerService files, CancellationToken ct) =>
+        api.MapGet("/bin", async (string? volume, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
             if (!VolumePaths.IsVolumeName(volume))
             {
                 return Results.BadRequest(new { error = "Not a volume." });
             }
 
+            if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
+            {
+                return refused;
+            }
+
             try
             {
-                var items = await files.BinAsync(volume!, ct);
+                var items = await files.BinAsync(volume!, ct, node);
                 return Results.Json(new
                 {
                     volume,
@@ -366,28 +420,45 @@ public static class FileEndpoints
             }
         });
 
-        api.MapPost("/bin/restore", async (HttpContext http, IAntiforgery antiforgery, BinBody body, FileManagerService files, CancellationToken ct) =>
+        api.MapPost("/bin/restore", async (HttpContext http, IAntiforgery antiforgery, BinBody body, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
             if (!await ValidAsync(http, antiforgery) || !VolumePaths.IsVolumeName(body.Volume) || body.Ids is not { Count: > 0 } ids || ids.Any(id => FileBin.ParseId(id) is null))
             {
                 return Results.BadRequest(new { error = "Choose what to put back." });
             }
 
-            return Results.Json(new { done = true, problems = await files.RestoreAsync(body.Volume!, ids, ct) });
+            return await NodeRefusalAsync(node, volumes, ct) ?? Results.Json(new { done = true, problems = await files.RestoreAsync(body.Volume!, ids, ct, node) });
         });
 
-        api.MapPost("/bin/empty", async (HttpContext http, IAntiforgery antiforgery, BinBody body, JobService jobs, CancellationToken ct) =>
+        api.MapPost("/bin/empty", async (HttpContext http, IAntiforgery antiforgery, BinBody body, long? node, VolumeService volumes, JobService jobs, CancellationToken ct) =>
         {
             if (!await ValidAsync(http, antiforgery) || !VolumePaths.IsVolumeName(body.Volume) || (body.Ids is { } ids && ids.Any(id => FileBin.ParseId(id) is null)))
             {
                 return Results.BadRequest(new { error = "Not a bin." });
             }
 
-            var job = await jobs.EnqueueAsync(JobKind.Files, body.Ids is null ? $"Empty the bin of {body.Volume}" : $"Delete {body.Ids.Count} of the bin of {body.Volume} for good", null,
-                FileJobs.EmptyBin(body.Volume!, body.Ids), ct);
+            if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
+            {
+                return refused;
+            }
+
+            var on = await OnAsync(node, volumes, ct);
+            var job = await jobs.EnqueueAsync(JobKind.Files, body.Ids is null ? $"Empty the bin of {body.Volume}{on}" : $"Delete {body.Ids.Count} of the bin of {body.Volume}{on} for good", null,
+                FileJobs.EmptyBin(body.Volume!, body.Ids, node), ct);
             return Results.Json(new { job });
         });
     }
+
+    /// <summary>
+    /// The answer when the volumes of <paramref name="node"/> cannot be asked for (MatDock does not know it, or it is not online: a VM that is down would keep the
+    /// request waiting for SSH); null for this machine and a node that is online.
+    /// </summary>
+    private static async Task<IResult?> NodeRefusalAsync(long? node, VolumeService volumes, CancellationToken ct)
+        => await volumes.NodeProblemAsync(node, ct) is { } problem ? Results.Json(new { error = problem }, statusCode: StatusCodes.Status409Conflict) : null;
+
+    /// <summary>" on &lt;node&gt;" for the title of a job on a node, empty on this machine.</summary>
+    private static async Task<string> OnAsync(long? node, VolumeService volumes, CancellationToken ct)
+        => await volumes.NodeNameAsync(node, ct) is { } name ? " on " + name : string.Empty;
 
     private static IResult Unavailable()
         => Results.Json(new { error = "Files cannot be shown right now: MatDock does not answer or is not up to date (Settings, Engines)." }, statusCode: StatusCodes.Status503ServiceUnavailable);
@@ -409,6 +480,7 @@ public static class FileEndpoints
         hasBin = r.HasBin,
         writable = r.Writable,
         warning = r.Warning,
+        node = r.Volume.Node,
     };
 
     private static object EntryDto(VolumeEntry e) => new

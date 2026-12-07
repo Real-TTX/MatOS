@@ -25,6 +25,39 @@ public sealed partial class AppService
             : null;
 
     /// <summary>
+    /// As <see cref="CannotMove(InstalledApp)"/>, and an app on this machine whose image is only here (<see cref="LocalOnly"/>) stays here. One that is on a node
+    /// anyway may come back to this machine.
+    /// </summary>
+    public static string? CannotMove(InstalledApp app, CatalogApp? catalog)
+        => CannotMove(app) ?? (app.NodeId is null && catalog is not null ? LocalOnly(catalog) : null);
+
+    /// <summary>
+    /// Why an entry runs on this machine only, or null (docs/ARCHITECTURE.md "Nodes"): an app of the App Builder (<see cref="CatalogApp.MadeHere"/>) or a stack with
+    /// an image only this machine has (<see cref="ImagePreflight.HasLocalImages"/>). No node is offered for it: the install form, Move and the MCP tools refuse.
+    /// </summary>
+    public static string? LocalOnly(CatalogApp catalog)
+        => catalog.MadeHere || ImagePreflight.HasLocalImages(catalog.ComposeYaml)
+            ? $"{catalog.Name} runs on this machine only: it is built on this machine, and its image is not in a registry another node could pull it from."
+            : null;
+
+    /// <summary>
+    /// The volumes of its choice an app keeps data on (its data folders put elsewhere, its further folders): they are of the computer it runs on and do not move with
+    /// it (a backup of the app leaves them out). Empty when it keeps everything in its own volumes.
+    /// </summary>
+    public static IReadOnlyList<string> ChosenVolumes(CatalogApp catalog, IReadOnlyDictionary<string, string> variables)
+        => AppVariables.Folders(catalog, variables).Values.Concat(AppMounts.Volumes(AppVariables.Mounts(variables))).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// Why the app cannot move while it keeps data on volumes of its choice (<see cref="ChosenVolumes"/>): they are of the computer it runs on, the new one does not have
+    /// them, and the backup that moves the app leaves them out. Null when it keeps everything in its own volumes.
+    /// </summary>
+    public async Task<string?> ChosenVolumesProblemAsync(InstalledApp app, CatalogApp catalog, CancellationToken ct = default)
+        => ChosenVolumes(catalog, AppVariables.Deserialize(catalog, app.VariablesJson, _protector)) is { Count: > 0 } chosen
+            ? $"{app.Name} keeps data on {string.Join(", ", chosen)}, a volume of its choice on {await _nodes.NameOfAsync(app.NodeId, ct)}: it does not move with the app. "
+              + "Put its data folders back on its own volumes and remove its further folders (Data folders), then move it."
+            : null;
+
+    /// <summary>
     /// Moves an app to <paramref name="target"/> (null = this machine), as a job: the app is stopped, MatDock backs it up on its node (the backup stays), the stack is
     /// made for the new node and saved there, MatDock restores the volumes of the backup into the new node, the app is deployed there and waits until it runs,
     /// its bindings and route follow its new address, and only then the stack on the old node goes with its volumes. Before the app runs on the new node a
@@ -34,9 +67,14 @@ public sealed partial class AppService
     {
         var app = await RequireAsync(appId, ct);
         var catalog = _catalog.Get(app.CatalogId) ?? throw new InvalidOperationException($"The catalog entry '{app.CatalogId}' no longer exists.");
-        if (CannotMove(app) is { } reason)
+        if (CannotMove(app, catalog) is { } reason)
         {
             throw new InvalidOperationException(reason);
+        }
+
+        if (await ChosenVolumesProblemAsync(app, catalog, ct) is { } keeps)
+        {
+            throw new InvalidOperationException(keeps);
         }
 
         if (app.NodeId == target)

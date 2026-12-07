@@ -30,6 +30,23 @@ public class EditModel : PageModel
 
     public bool IsEdit => !string.IsNullOrEmpty(Name);
 
+    /// <summary>The computer the volume is made on or is on (<c>?node=</c>, docs/ARCHITECTURE.md "Nodes"); null is this machine.</summary>
+    [BindProperty(SupportsGet = true)]
+    public long? Node { get; set; }
+
+    /// <summary>That computer in a sentence: <c>this machine</c> or the name of the node.</summary>
+    public string Here { get; private set; } = "this machine";
+
+    /// <summary>A link with the computer of this page.</summary>
+    public string WithNode(string path) => MatOS.Web.Support.NodeQuery.With(path, Node);
+
+    /// <summary>The computer of the page (its name); the reason when a node cannot be asked now.</summary>
+    private async Task<string?> ComputerAsync()
+    {
+        Here = VolumeView.Computer(await _volumes.NodeNameAsync(Node, HttpContext.RequestAborted));
+        return await _volumes.NodeProblemAsync(Node, HttpContext.RequestAborted);
+    }
+
     /// <summary>The saved volume on an edit: whether a password is stored, who uses it, how big it is.</summary>
     public VolumeView? Stored { get; private set; }
 
@@ -82,7 +99,14 @@ public class EditModel : PageModel
         {
             StatusMessage = "Volumes cannot be used right now: MatDock does not answer or is not up to date.";
             IsError = true;
-            return RedirectToPage("/Volumes/Index");
+            return RedirectToPage("/Volumes/Index", new { node = Node });
+        }
+
+        if (await ComputerAsync() is { } offline)
+        {
+            StatusMessage = offline;
+            IsError = true;
+            return RedirectToPage("/Volumes/Index", new { node = Node });
         }
 
         CanMakeFolders = await _volumes.CanMakeFoldersAsync(HttpContext.RequestAborted);
@@ -125,19 +149,19 @@ public class EditModel : PageModel
         {
             if (!Stored!.IsShare)
             {
-                ModelState.AddModelError(string.Empty, "A volume on this machine keeps its settings: its data lies in it.");
+                ModelState.AddModelError(string.Empty, $"A volume on {Here} keeps its settings: its data lies in it.");
                 return Page();
             }
 
             // The share is tested as it will be, before the old one goes.
-            var (works, why) = await _volumes.TestAsync(ToInput(), isEdit: true, ct);
+            var (works, why) = await _volumes.TestAsync(ToInput(), isEdit: true, ct, Node);
             if (!works)
             {
                 (TestOk, TestMessage) = (false, why);
                 return Page();
             }
 
-            var error = await _volumes.ChangeAsync(ToInput(), ct);
+            var error = await _volumes.ChangeAsync(ToInput(), ct, Node);
             if (error is not null)
             {
                 ModelState.AddModelError(string.Empty, error);
@@ -146,12 +170,12 @@ public class EditModel : PageModel
 
             this.Audit("volume.change", Name);
             StatusMessage = $"The share {Name} was changed. {why}";
-            return RedirectToPage("/Volumes/Index");
+            return RedirectToPage("/Volumes/Index", new { node = Node });
         }
 
         if (Input.Kind != VolumeKind.Local)
         {
-            var (works, why) = await _volumes.TestAsync(ToInput(), isEdit: false, ct);
+            var (works, why) = await _volumes.TestAsync(ToInput(), isEdit: false, ct, Node);
             if (!works)
             {
                 (TestOk, TestMessage) = (false, why);
@@ -162,10 +186,10 @@ public class EditModel : PageModel
         }
         else
         {
-            StatusMessage = $"The volume {Input.Name!.Trim()} was made on this machine.";
+            StatusMessage = $"The volume {Input.Name!.Trim()} was made on {Here}.";
         }
 
-        var created = await _volumes.CreateAsync(ToInput(), ct);
+        var created = await _volumes.CreateAsync(ToInput(), ct, Node);
         if (created is not null)
         {
             StatusMessage = null;
@@ -174,7 +198,7 @@ public class EditModel : PageModel
         }
 
         this.Audit("volume.create", Input.Name!.Trim(), Input.Kind.ToString());
-        return RedirectToPage("/Volumes/Index");
+        return RedirectToPage("/Volumes/Index", new { node = Node });
     }
 
     /// <summary>
@@ -187,6 +211,11 @@ public class EditModel : PageModel
         if (!await _volumes.IsAvailableAsync(ct))
         {
             return new JsonResult(new { ok = false, message = "Volumes cannot be used right now: MatDock does not answer or is not up to date." });
+        }
+
+        if (await ComputerAsync() is { } offline)
+        {
+            return new JsonResult(new { ok = false, message = offline });
         }
 
         ns.Name = ns.Name?.Trim() ?? string.Empty;
@@ -212,18 +241,18 @@ public class EditModel : PageModel
             ns.Share = null;
         }
 
-        var (ok, message) = await _volumes.TestAsync(ns, isEdit: false, ct);
+        var (ok, message) = await _volumes.TestAsync(ns, isEdit: false, ct, Node);
         if (!ok)
         {
             return new JsonResult(new { ok = false, message = (ns.Kind == VolumeKind.Folder ? "The folder cannot be used: " : "The share does not work: ") + message });
         }
 
-        if (await _volumes.CreateAsync(ns, ct) is { } refused)
+        if (await _volumes.CreateAsync(ns, ct, Node) is { } refused)
         {
             return new JsonResult(new { ok = false, message = refused });
         }
 
-        var made = await _volumes.GetAsync(ns.Name, size: false, ct);
+        var made = await _volumes.GetAsync(ns.Name, size: false, ct, Node);
         return new JsonResult(new { ok = true, name = ns.Name, label = made is null ? ns.Name : MatOS.Web.Support.DataFoldersView.Label(made) });
     }
 
@@ -234,7 +263,7 @@ public class EditModel : PageModel
             return Page();
         }
 
-        (TestOk, TestMessage) = await _volumes.TestAsync(ToInput(), IsEdit, HttpContext.RequestAborted);
+        (TestOk, TestMessage) = await _volumes.TestAsync(ToInput(), IsEdit, HttpContext.RequestAborted, Node);
         return Page();
     }
 
@@ -242,14 +271,14 @@ public class EditModel : PageModel
     {
         if (!IsEdit)
         {
-            return RedirectToPage("/Volumes/Index");
+            return RedirectToPage("/Volumes/Index", new { node = Node });
         }
 
-        var error = await _volumes.DeleteAsync(Name!, HttpContext.RequestAborted);
+        var error = await ComputerAsync() ?? await _volumes.DeleteAsync(Name!, HttpContext.RequestAborted, Node);
         HttpContext.Audit("volume.delete", Name, error, error is null ? AuditOutcome.Succeeded : AuditOutcome.Failed);
         StatusMessage = error is null ? $"The volume {Name} was removed." : $"The volume {Name} was not removed: {error}";
         IsError = error is not null;
-        return error is null ? RedirectToPage("/Volumes/Index") : RedirectToPage(new { name = Name });
+        return error is null ? RedirectToPage("/Volumes/Index", new { node = Node }) : RedirectToPage(new { name = Name, node = Node });
     }
 
     /// <summary>The saved volume of an edit (only one of MatOS's own) and the apps that chose it.</summary>
@@ -258,7 +287,7 @@ public class EditModel : PageModel
         var ct = HttpContext.RequestAborted;
         try
         {
-            Stored = await _volumes.GetAsync(Name!, size: true, ct);
+            Stored = await _volumes.GetAsync(Name!, size: true, ct, Node);
         }
         catch (InvalidOperationException)
         {
@@ -270,13 +299,19 @@ public class EditModel : PageModel
             return false;
         }
 
-        Choosing = await _volumes.AppsChoosingAsync(Stored.Name, ct);
+        Choosing = await _volumes.AppsChoosingAsync(Stored.Name, ct, Node);
         return true;
     }
 
     /// <summary>The attributes, then what the kind needs; an edit loads what is stored (the name and the kind stay).</summary>
     private async Task<bool> CheckAsync()
     {
+        if (await ComputerAsync() is { } offline)
+        {
+            ModelState.AddModelError(string.Empty, offline);
+            return false;
+        }
+
         if (IsEdit)
         {
             if (!await LoadAsync())

@@ -10,7 +10,8 @@
 // (--host-resolver-rules="MAP *.<name>.my.mattiverse.de:443 127.0.0.1:18443"), MATOS_INSECURE=1 accepts a certificate of a test CA.
 // Nodes (docs/ARCHITECTURE.md "Nodes"): without more a node at an address that does not answer is added, tested and removed again. MATOS_E2E_NODE="<host>:<port>:<user>"
 // adds a real one; MATOS_E2E_NODE_CONTAINER names the container of that test node, where the key is put (docker exec), and MATOS_E2E_NODE_APP the catalog id
-// of a small app that is installed there, moved to this machine and uninstalled again (the e2e of CLAUDE.md: a docker:dind container with sshd in the shared network).
+// of a small app that is installed there (Files shows the node and the app's volume there, a file goes up and comes back, the tab Storage has its size), moved to
+// this machine and uninstalled again (the e2e of CLAUDE.md: a docker:dind container with sshd in the shared network).
 // Volumes and the file manager (docs/ARCHITECTURE.md "Volumes and the file explorer", "The file manager"): a volume on this machine and its files in the file manager, always (it needs MatDock with apiVersion 11 and Docker here to
 // plant a link). MATOS_E2E_SMB="<host>:<share>:<user>:<password>" adds an SMB share (a dperson/samba container), MATOS_E2E_FOLDER_APP the catalog id of a small app
 // with a data folder (`folders`) that is installed with it on the share and uninstalled again. MATOS_E2E_ONLY=volumes runs only that section.
@@ -1552,12 +1553,74 @@ async function nodes(page) {
       expectEqual(live, 200, 'the live answer of the node');
     });
 
+    // docs/ARCHITECTURE.md "Nodes", "The file manager": Files has a place per computer; on the node it shows the app's volume there, a file goes up and comes back
+    // (and lies on the node, not here), and the tab Storage of the app asks the node for its volume and its size.
+    await check('nodes: Files shows the node and the volume of the app there, a file is uploaded and read back, and the tab Storage has its size', async () => {
+      expectTrue(!!app, 'the app was installed');
+      await page.goto(BASE + '/Files');
+      if (await page.locator('[data-fm]').count() === 0) {
+        throw new Error('Files is not drawn (MatDock without the file manager?): ' + (await page.locator('main').innerText()).slice(0, 200));
+      }
+      const place = page.locator(`[data-fm-computers] a[data-fm-computer="${nodeId}"]`);
+      expectEqual(await place.count(), 1, 'Files has a place for the node');
+      expectTrue((await place.innerText()).includes(name), 'named after the node');
+      expectEqual(await page.locator('[data-fm-computers] a[data-fm-computer=""][aria-current="page"]').count(), 1, 'this machine is first and shown');
+
+      await Promise.all([page.waitForURL(u => u.searchParams.get('node') === nodeId), place.click()]);
+      expectEqual(await page.locator(`[data-fm][data-node="${nodeId}"]`).count(), 1, 'the page shows the node');
+      const volume = await page.locator('[data-fm-by="apps"] [data-fm-place]').evaluateAll((b, id) => b.map(x => x.getAttribute('data-fm-open-volume')).find(v => v.includes('-' + id + '_')), appId);
+      expectTrue(!!volume, 'the volume of the app on the node is a place');
+
+      const text = 'on the node ' + Date.now();
+      const answer = await page.evaluate(async ({ v, n, t }) => {
+        const token = document.querySelector('[data-fm-token] input[name="__RequestVerificationToken"]').value;
+        const body = new TextEncoder().encode(t);
+        const put = await fetch(`/api/files/upload?volume=${encodeURIComponent(v)}&path=e2e-node.txt&offset=0&total=${body.length}&overwrite=true&node=${n}`,
+          { method: 'PUT', headers: { RequestVerificationToken: token }, body });
+        const back = await fetch(`/api/files/file?volume=${encodeURIComponent(v)}&path=e2e-node.txt&node=${n}`);
+        const list = await (await fetch(`/api/files/list?volume=${encodeURIComponent(v)}&path=&node=${n}`)).json();
+        const here = await fetch(`/api/files/file?volume=${encodeURIComponent(v)}&path=e2e-node.txt`);
+        return { put: put.status, back: await back.text(), listed: list.entries.some(e => e.name === 'e2e-node.txt'), here: here.status };
+      }, { v: volume, n: nodeId, t: text });
+      expectEqual(answer.put, 200, 'the upload is taken');
+      expectEqual(answer.back, text, 'the file is read back from the node');
+      expectTrue(answer.listed, 'the folder of the node lists it');
+      expectTrue(answer.here !== 200, 'this machine has no such file: ' + answer.here);
+      const onNode = execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'docker', 'run', '--rm', '-v', volume + ':/d', 'alpine', 'cat', '/d/e2e-node.txt']).toString();
+      expectEqual(onNode, text, 'the file lies in the volume on the node');
+
+      // the folder in the page itself, through its address
+      await page.goto(BASE + `/Files?volume=${encodeURIComponent(volume)}&node=${nodeId}`);
+      await page.waitForSelector('[data-fm-item]', { timeout: 30000 });
+      expectTrue(await page.locator('[data-fm-item]', { hasText: 'e2e-node.txt' }).count() > 0, 'the explorer shows the file');
+      expectTrue((await page.locator('[data-fm-crumbs]').innerText()).includes(name), 'the path starts with the node');
+
+      await page.goto(BASE + app + '&tab=storage');
+      const row = page.locator('[data-app-storage] tbody tr').first();
+      expectEqual(await row.count(), 1, 'the tab Storage lists its volume');
+      expectTrue(!(await row.innerText()).includes('Not made yet'), 'its volume is found on the node: ' + await row.innerText());
+      const size = (await row.locator('td[data-label="Size"]').innerText()).trim();
+      expectTrue(size !== '–' && /\d/.test(size), 'it has a size: ' + size);
+      expectTrue((await row.locator('td[data-label="Where"] a').getAttribute('href')).includes('node=' + nodeId), 'its page is on the node');
+
+      const removed = await page.evaluate(async ({ v, n }) => {
+        // the page of the app has no token of Files: Files gives one
+        const html = await (await fetch('/Files?node=' + n)).text();
+        const token = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-fm-token] input[name="__RequestVerificationToken"]').value;
+        return (await fetch(`/api/files/delete?node=${n}`, { method: 'POST', headers: { RequestVerificationToken: token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ volume: v, paths: ['e2e-node.txt'], forever: true }) })).status;
+      }, { v: volume, n: nodeId });
+      expectEqual(removed, 200, 'the file is deleted again');
+    });
+
     await check('nodes: the app moves to this machine with its data and the copy on the node goes', async () => {
       expectTrue(!!app, 'the app was installed');
       const id = new URL(BASE + app).searchParams.get('id');
       // something of the app's own in a volume, to find again after the move (the first volume of its stack)
-      execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'sh', '-c',
-        `v=$(docker volume ls -q | grep -- '-${appId}_' | head -1); [ -n "$v" ] && docker run --rm -v "$v":/d alpine sh -c 'echo moved > /d/e2e-move.txt' || true`]);
+      // its name, so the same volume is read back here (docker run with another name would make a new, empty one)
+      const volume = execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'sh', '-c',
+        `v=$(docker volume ls -q | grep -- '-${appId}_' | head -1); [ -n "$v" ] && docker run --rm -v "$v":/d alpine sh -c 'echo moved > /d/e2e-move.txt' >/dev/null 2>&1 && echo "$v" || true`]).toString().trim();
+      expectTrue(volume.length > 0, 'the app has a volume on the node');
       await page.goto(BASE + '/Apps/Move?id=' + id);
       await page.selectOption('#move-to', '0');
       await page.click('form.mat-form button[type=submit]');
@@ -1568,7 +1631,8 @@ async function nodes(page) {
       expectTrue(!onNode.includes('-' + appId + '-'), 'nothing of the app is left on the node: ' + onNode);
       const here = execFileSync('docker', ['ps', '--format', '{{.Names}}']).toString();
       expectTrue(here.split('\n').some(n => n.includes('-' + appId + '-')), 'it runs on this machine');
-      const moved = execFileSync('docker', ['run', '--rm', '-v', `${here.split('\n').find(n => n.includes('-' + appId + '-')).replace(/-[^-]+$/, '')}_data:/d`, 'alpine', 'sh', '-c', 'cat /d/e2e-move.txt 2>/dev/null || true']).toString().trim();
+      expectTrue(execFileSync('docker', ['volume', 'ls', '-q']).toString().split('\n').includes(volume), `the volume ${volume} is on this machine now`);
+      const moved = execFileSync('docker', ['run', '--rm', '-v', `${volume}:/d`, 'alpine', 'sh', '-c', 'cat /d/e2e-move.txt 2>/dev/null || true']).toString().trim();
       expectEqual(moved, 'moved', 'the data came along');
       await page.goto(BASE + app);
       expectTrue((await page.locator('[data-runs-on]').innerText()).includes('This machine'), 'the app page says it runs here now');
@@ -3570,7 +3634,7 @@ async function appUpdates(signedIn, modes) {
         await idle(page);
         await page.goto(BASE + '/Settings/Updates', { waitUntil: 'networkidle' });
         const headline = await page.locator('[data-upd-headline]').innerText();
-        expectTrue(/^(Everything is up to date|MatOS and your apps are up to date|\d+ updates? available|An update did not work|Not everything could be checked|This computer needs a restart|Not checked yet)$/.test(headline), 'the headline: ' + headline);
+        expectTrue(/^(Everything is up to date|MatOS and your apps are up to date|\d+ updates? available|An update did not work|Not everything could be checked|This computer needs a restart|.+ needs a restart|\d+ computers need a restart|Not checked yet)$/.test(headline), 'the headline: ' + headline);
         // the summary never says "up to date" over a block that says otherwise
         const blockStates = await page.locator('.mv-upd-blocks [data-upd-state]').evaluateAll(s => s.map(e => e.getAttribute('data-upd-state')));
         if (blockStates.some(s => /^(failed|unsure)$/.test(s))) { expectTrue(!/up to date/.test(headline), 'a failed or unchecked block is not called up to date: ' + headline); }
@@ -3584,7 +3648,21 @@ async function appUpdates(signedIn, modes) {
         }
         expectEqual(await page.locator('[data-app-command="check-updates"]').count(), 1, 'one Check now');
         expectEqual(await page.locator('.mat-btn--primary:visible').count(), await all.count(), 'no other primary button');
-        for (const id of ['upd-matos', 'upd-host', 'upd-apps', 'upd-auto']) {
+        // a block per node after this computer's (docs/ARCHITECTURE.md "The updates of this computer"): its name, its state; none without a node
+        const nodeBlocks = await page.locator('[data-node-updates]').evaluateAll(els => els.map(e => ({ id: e.id, node: e.getAttribute('data-node-updates'), name: e.getAttribute('data-node-name') })));
+        const nodesListed = await page.request.get(BASE + '/Settings/Nodes').then(r => r.text()).then(t => (t.match(/href="\/Settings\/Node\?id=\d+"/g) || []).length);
+        expectTrue(nodeBlocks.length <= nodesListed, `a block per node, no more (${nodeBlocks.length} blocks, ${nodesListed} on Settings, Nodes with this machine)`);
+        for (const node of nodeBlocks) {
+          expectEqual(node.id, 'upd-node-' + node.node, 'the id of the block of ' + node.name);
+          expectEqual((await page.locator('#' + node.id + ' .mv-upd-sum__title').innerText()).trim(), node.name, 'the block names the node');
+          expectEqual(await page.locator('#' + node.id + '[data-host-updates]').count(), 0, 'only this computer is data-host-updates');
+          console.log(`      node ${node.name}: ${await page.locator('#' + node.id + ' > summary [data-upd-state]').getAttribute('data-upd-state')}`);
+        }
+        if (nodeBlocks.length) {
+          const order = await page.locator('.mv-upd-blocks > details').evaluateAll(els => els.map(e => e.id));
+          expectTrue(order.indexOf('upd-host') < order.indexOf(nodeBlocks[0].id) && order.indexOf(nodeBlocks[nodeBlocks.length - 1].id) < order.indexOf('upd-apps'), 'this computer first, then the nodes, then the apps: ' + order.join(', '));
+        }
+        for (const id of ['upd-matos', 'upd-host', ...nodeBlocks.map(n => n.id), 'upd-apps', 'upd-auto']) {
           const block = page.locator('#' + id);
           expectEqual(await block.count(), 1, 'the block ' + id);
           const state = await block.locator(':scope > summary [data-upd-state]').getAttribute('data-upd-state').catch(() => null);
@@ -3704,11 +3782,12 @@ async function appUpdates(signedIn, modes) {
       for (let i = 0; i < 60 && !seen.has('matos'); i++) {
         const text = await page.locator('[data-apps-progress]').innerText().catch(() => '');
         if (/Updating \d apps/.test(text)) { seen.add('apps'); }
+        if (/Updating Simulated node/.test(text)) { seen.add('nodes'); }
         if (/Updating this computer/.test(text)) { seen.add('host'); if (mode === 'phone') { await shot(page, 'update-all-phone'); } }
         if (/Updating MatOS/.test(text)) { seen.add('matos'); }
         await page.waitForTimeout(700);
       }
-      expectTrue(seen.has('host') && seen.has('matos'), 'the parts in turn: ' + [...seen].join(', '));
+      expectTrue(seen.has('nodes') && seen.has('host') && seen.has('matos'), 'the parts in turn (a node before this computer): ' + [...seen].join(', '));
       expectEqual(await page.locator('dialog[data-update-screen][open]').count(), 0, 'a simulation without a download locks nothing');
       await page.locator('[data-apps-progress]').waitFor({ state: 'detached', timeout: 30000 });
     });
@@ -4087,6 +4166,49 @@ async function hostRestart(signedIn) {
       await page.goto(BASE + '/Settings/Logs?view=audit');
       const entries = await auditSince(page, auditBefore, 'host.restart');
       expectTrue(entries.some(t => t.includes('Restarted this computer') && t.includes('Done')), 'the restart of this run is in the audit log, done: ' + entries.join(' | '));
+    });
+
+    // Restart <node>… (a node of Settings, Nodes; none: nothing to check). Simulated as this computer's, it never locks the update screen: MatOS stays.
+    await check('Restart <node>…: the block of a node offers it, names its apps, and a simulated restart never locks the screen', async () => {
+      await page.goto(BASE + '/Settings/Updates');
+      const blocks = await page.locator('[data-node-updates]').evaluateAll(els => els.map(e => ({ node: e.getAttribute('data-node-updates'), name: e.getAttribute('data-node-name'), restart: !!e.querySelector('[data-node-restart]') })));
+      if (!blocks.length) { console.log('      (no node: add one under Settings, Nodes to check its block and its restart)'); return; }
+      // the page of a node has the same block, open
+      await page.goto(BASE + '/Settings/Node?id=' + blocks[0].node);
+      expectEqual(await page.locator(`[data-node-updates="${blocks[0].node}"][open]`).count(), 1, 'the page of the node shows the updates of its system');
+      const pick = blocks.find(b => b.restart);
+      if (!pick) { console.log('      (no node MatOS can restart now, offline or not looked at: ' + blocks.map(b => b.name).join(', ') + ')'); return; }
+      const before = await auditNewest(page);
+      await page.goto(BASE + '/Settings/Updates');
+      const block = page.locator(`[data-node-updates="${pick.node}"]`);
+      if (!(await block.evaluate(d => d.open))) { await block.locator(':scope > summary').click(); }
+      const button = block.locator('[data-node-restart]');
+      expectEqual((await button.innerText()).trim(), `Restart ${pick.name}…`, 'its words name the node');
+      expectEqual(await button.getAttribute('data-simulated'), 'true', 'the dev stack only pretends (never click Restart otherwise)');
+      expectTrue((await button.getAttribute('data-confirm') || '').includes('MatOS goes on'), 'the question says MatOS goes on');
+      expectTrue((await button.getAttribute('data-confirm') || '').includes('loses what they have not saved'), 'and that unsaved work is lost');
+      await button.click();
+      // the page is /Settings/Updates already: wait for the answer's navigation, not for the address
+      await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      // a task that waits or runs (no app: it may reach the node) is named first; Restart anyway goes on
+      for (let round = 0; round < 3 && await page.locator(`[data-node-restart-ask="${pick.node}"]`).count(); round++) {
+        const anyway = page.locator(`[data-node-restart-ask="${pick.node}"] [data-restart-anyway]`);
+        expectEqual(await anyway.getAttribute('data-simulated'), 'true', 'still only pretending');
+        await anyway.click();
+        // the page is /Settings/Updates already: wait for the answer's navigation, not for the address
+      await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      }
+      const said = (await page.locator('.mat-toast, .mat-alert').allInnerTexts()).join(' | ');
+      expectTrue(said.includes(`${pick.name} restarts.`), 'it says so: ' + said);
+      await page.locator(`[data-node-updates="${pick.node}"] [data-node-restarting]`).waitFor({ timeout: 10000 });
+      expectEqual(await page.locator(`[data-node-updates="${pick.node}"] > summary [data-upd-state]`).getAttribute('data-upd-state'), 'updating', 'its block says it restarts');
+      expectEqual(await page.locator('dialog[data-update-screen][open]').count(), 0, 'the update screen stays unlocked');
+      expectEqual(await page.locator('[data-await-restart]').count(), 0, 'the page does not wait for MatOS');
+      // the page reads itself again until the node is back (simulated: a few seconds pending, a few away)
+      await page.locator(`[data-node-updates="${pick.node}"] [data-node-restarting]`).waitFor({ state: 'detached', timeout: 60000 });
+      expectEqual(await page.locator('dialog[data-update-screen][open]').count(), 0, 'nothing locked meanwhile');
+      const entries = await auditSince(page, before, 'node.restart');
+      expectTrue(entries.some(t => t.includes('Restarted a node') && t.includes(pick.name)), 'the audit log names the node: ' + entries.join(' | '));
     });
   } finally {
     if (task) { await cancelTask(page, task); }

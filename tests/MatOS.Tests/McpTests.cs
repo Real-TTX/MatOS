@@ -267,7 +267,7 @@ public partial class McpTests
     public void Every_destructive_tool_takes_confirm_defaulting_to_false_and_checks_it()
     {
         var destructive = Tools().Where(t => t.Attribute.Contains("Destructive = true")).ToList();
-        Assert.Equal(["uninstall_app", "restore_backup"], destructive.Select(t => t.Name).ToArray());
+        Assert.Equal(["uninstall_app", "move_app", "restore_backup"], destructive.Select(t => t.Name).ToArray());
         foreach (var (name, _, body) in destructive)
         {
             Assert.True(body.Contains("bool confirm = false"), name + " takes confirm, false unless given");

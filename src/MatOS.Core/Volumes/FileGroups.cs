@@ -1,4 +1,5 @@
 using MatOS.Core.Entities;
+using MatOS.Core.Nodes;
 
 namespace MatOS.Core.Volumes;
 
@@ -86,4 +87,34 @@ public static class FileGroups
             .OrderBy(r => r.Volume.Ours ? 0 : 1)
             .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    /// <summary>
+    /// The computers Files switches between (docs/ARCHITECTURE.md "The file manager", "Nodes"): <i>This machine</i> first, then every other node by its name; one
+    /// that is not online is listed with its state but never asked. Empty when there is no node besides this machine (then Files shows no switcher).
+    /// <paramref name="current"/> is the node shown (null: this machine); a node that is not in the list counts as this machine.
+    /// </summary>
+    public static List<FileComputer> Computers(IEnumerable<NodeInfo> nodes, long? current)
+    {
+        var list = nodes.Where(n => n.IsLocal || n.Host is not null).ToList();
+        if (!list.Any(n => !n.IsLocal))
+        {
+            return [];
+        }
+
+        var shown = current is { } id && list.Any(n => !n.IsLocal && n.Id == id) ? current : null;
+        return list
+            .OrderBy(n => n.IsLocal ? 0 : 1)
+            .ThenBy(n => n.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(n => new FileComputer(n.AppNodeId, n.DisplayName, n.IsLocal || n.IsOnline, n.IsLocal ? "Online" : n.StatusText, n.AppNodeId == shown))
+            .ToList();
+    }
+}
+
+/// <summary>
+/// One computer of Files' switcher: this machine (<see cref="Node"/> null) or a node. <see cref="Online"/> false: listed with its state, its volumes are not asked.
+/// </summary>
+public sealed record FileComputer(long? Node, string Name, bool Online, string Status, bool Current)
+{
+    /// <summary>The start of Files on this computer.</summary>
+    public string Href => Node is { } id ? "/Files?node=" + id.ToString(System.Globalization.CultureInfo.InvariantCulture) : "/Files";
 }

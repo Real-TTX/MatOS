@@ -60,16 +60,49 @@ public sealed class UpdateSettings
     public SelfUpdateResult? Last { get; set; }
 
     /// <summary>
-    /// The automatic updates install the updates of this computer's operating system too (through MatDock). Off unless the owner turns it on: the owner
-    /// decides whether that becomes a default (docs/ARCHITECTURE.md "The updates of this computer").
+    /// The automatic updates install the updates of the operating system of this computer and of every node that is online too (through MatDock; the nodes
+    /// first, one that fails does not stop the others). Off unless the owner turns it on: the owner decides whether that becomes a default
+    /// (docs/ARCHITECTURE.md "The updates of this computer").
     /// </summary>
     public bool HostUpdates { get; set; }
 
-    /// <summary>With <see cref="HostUpdates"/>: the computer restarts in the window when an update needs it. Off unless the owner turns it on.</summary>
+    /// <summary>
+    /// With <see cref="HostUpdates"/>: a computer restarts in the window when an update needs it (a node right after its updates, this computer at the end).
+    /// Off unless the owner turns it on.
+    /// </summary>
     public bool HostRestart { get; set; }
 
     /// <summary>The updates of this computer as MatOS last saw them.</summary>
     public HostUpdateState Host { get; set; } = new();
+
+    /// <summary>
+    /// The updates of the operating system of each node as MatOS last saw them, by MatDock's id of the node (docs/ARCHITECTURE.md "The updates of this
+    /// computer"). A setting written before the nodes had one has none: every node starts as not checked yet.
+    /// </summary>
+    public Dictionary<string, HostUpdateState> Nodes { get; set; } = new();
+
+    /// <summary>When MatOS last read the updates of every node (UTC): every hour, as this computer's.</summary>
+    public DateTime? NodesReadAt { get; set; }
+
+    /// <summary>The key of a node in <see cref="Nodes"/>.</summary>
+    public static string NodeKey(long node) => node.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The state of this computer (null) or of a node (a new one, not kept, when MatOS never read it).</summary>
+    public HostUpdateState HostOf(long? node)
+        => node is { } id ? Nodes.GetValueOrDefault(NodeKey(id)) ?? new HostUpdateState() : Host;
+
+    /// <summary>Keeps the state of this computer (null) or of a node.</summary>
+    public void SetHost(long? node, HostUpdateState state)
+    {
+        if (node is { } id)
+        {
+            Nodes[NodeKey(id)] = state;
+        }
+        else
+        {
+            Host = state;
+        }
+    }
 
     /// <summary>What MatOS last found about the updates of each app and engine (docs/ARCHITECTURE.md "The updates of the apps"), by the id of the app.</summary>
     public Dictionary<string, AppUpdateState> Apps { get; set; } = new();
@@ -84,10 +117,15 @@ public sealed class UpdateSettings
     [JsonIgnore]
     public int AppsWaiting => Apps.Count(a => a.Value.Pending && long.TryParse(a.Key, out var id) && AppUpdatePolicy.Effective(this, id) != AppUpdatePolicy.Off);
 
-    /// <summary>What the mark on Settings says for an administrator (a newer MatOS, security updates of this computer, a restart it waits for, apps with updates), or null.</summary>
+    /// <summary>
+    /// What the mark on Settings says for an administrator (a newer MatOS, security updates of this computer or of a node, a restart one waits for, apps with
+    /// updates), or null.
+    /// </summary>
     [JsonIgnore]
     public string? Notice => Check is { Available: true } && Pending is null ? "new version of MatOS"
-        : Host.Notice ?? (AppsWaiting switch { 0 => null, 1 => "an update of an app", var n => $"updates of {n} apps" });
+        : Host.Notice
+          ?? Nodes.OrderBy(n => n.Value.Name, StringComparer.OrdinalIgnoreCase).Select(n => n.Value.Notice).FirstOrDefault(n => n is not null)
+          ?? (AppsWaiting switch { 0 => null, 1 => "an update of an app", var n => $"updates of {n} apps" });
 
     [JsonIgnore]
     public string EffectiveMode => UpdateMode.Normalize(Mode) ?? UpdateMode.Off;

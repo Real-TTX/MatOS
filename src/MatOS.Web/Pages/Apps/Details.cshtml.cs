@@ -251,6 +251,12 @@ public class DetailsModel : PageModel
     /// <summary>Where the app keeps its data (the tab Storage).</summary>
     public List<MatOS.Core.Volumes.AppStorageRow> Storage { get; private set; } = [];
 
+    /// <summary>Why the volumes of the app's node cannot be asked for now (it is not online), or null: the tab Storage says so instead of sizes.</summary>
+    public string? StorageProblem { get; private set; }
+
+    /// <summary>The query that names the app's node on the pages of the volumes and Files (<c>&amp;node=&lt;id&gt;</c>), empty on this machine.</summary>
+    public string NodeQuery => App.NodeId is { } node ? "&node=" + node.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
+
     /// <summary>The tab Network (docs/ARCHITECTURE.md "Networks"): its networks, whom it reaches, its choice; null before the tab is read.</summary>
     public NetworkTabView? Network { get; private set; }
 
@@ -412,7 +418,7 @@ public class DetailsModel : PageModel
         if (App.NodeId is not null || nodes.Any(n => !n.IsLocal))
         {
             RunsOn = await _nodes.NameOfAsync(App.NodeId, ct);
-            CanMove = User.IsAdmin() && nodes.Count > 1 && AppService.CannotMove(App) is null;
+            CanMove = User.IsAdmin() && nodes.Count > 1 && AppService.CannotMove(App, Catalog) is null;
         }
 
         var main = Containers.FirstOrDefault(c => c.Service == App.UiService) ?? Containers.FirstOrDefault();
@@ -442,6 +448,8 @@ public class DetailsModel : PageModel
                 break;
             case "storage" when User.IsAdmin():
                 // docs/ARCHITECTURE.md "The page of an app": where it keeps its data, how big, how much is free; changed on the page Data folders.
+                // On another node everything is asked there (docs/ARCHITECTURE.md "Nodes"); a node that is not online is not asked.
+                StorageProblem = await _volumes.NodeProblemAsync(App.NodeId, ct);
                 Storage = Catalog is null ? [] : await _volumes.StorageOfAsync(App, Catalog, ct);
                 break;
             case "network" when User.IsAdmin():

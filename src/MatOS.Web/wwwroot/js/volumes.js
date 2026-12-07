@@ -39,7 +39,7 @@
     var kind = $('#ns-kind', dialog);
     kind.value = folder ? 'Folder' : 'Smb';
     kind.dispatchEvent(new Event('change', { bubbles: true }));
-    $('[data-new-share-title]', dialog).textContent = folder ? 'A folder of this machine' : 'A new network share';
+    $('[data-new-share-title]', dialog).textContent = folder ? (dialog.getAttribute('data-folder-title') || 'A folder of this machine') : 'A new network share';
     $('#ns-host', dialog).required = !folder;
     $('#ns-path', dialog).required = folder;
     $('#ns-path', dialog).placeholder = folder ? '/srv/photos' : 'family/2026 (SMB) or /srv/photos (NFS)';

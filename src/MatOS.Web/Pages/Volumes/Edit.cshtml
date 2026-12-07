@@ -3,8 +3,8 @@
 @using MatOS.Core.Volumes
 @{
     ViewData["Title"] = Model.IsEdit ? "Edit volume" : "New volume";
-    ViewData["PageSub"] = Model.IsEdit ? "A volume of your own." : "A place for files: on this machine, or a share of a NAS or a server.";
-    ViewData["Crumbs"] = Crumbs.Of(("Files", "/Files"), ("Volumes", "/Volumes"), (Model.IsEdit ? Model.Name! : "New volume", null));
+    ViewData["PageSub"] = Model.IsEdit ? "A volume of your own." : $"A place for files: on {Model.Here}, or a share of a NAS or a server.";
+    ViewData["Crumbs"] = Crumbs.Of(("Files", Model.WithNode("/Files")), ("Volumes", Model.WithNode("/Volumes")), (Model.IsEdit ? Model.Name! : "New volume", null));
     ViewData["ActiveHref"] = "/Files";
     ViewData["Width"] = "narrow";
     var kind = Model.Input.Kind;
@@ -21,7 +21,7 @@
     </div>
 }
 
-<form method="post" asp-page="/Volumes/Edit" asp-route-name="@Model.Name" class="mat-form" novalidate>
+<form method="post" asp-page="/Volumes/Edit" asp-route-name="@Model.Name" asp-route-node="@Model.Node" class="mat-form" novalidate>
     <partial name="_ValidationSummary" />
 
     <div class="mat-card">
@@ -41,7 +41,7 @@
                     @if (stored is { IsFolder: true })
                     {
                         <div class="mat-field mat-field--full">
-                            <span class="mat-label">Folder of this machine</span>
+                            <span class="mat-label">Folder of @Model.Here</span>
                             <span class="mat-mono">@stored.Path</span>
                             <span class="mat-hint">The files are in this folder; the volume only points there.</span>
                         </div>
@@ -55,12 +55,12 @@
                     </mat-field>
                     <mat-field label="Where the files are" asp-for="Input.Kind">
                         <select asp-for="Input.Kind" class="mat-select">
-                            <option value="Local">On this machine</option>
+                            <option value="Local">On @Model.Here</option>
                             <option value="Smb">Network share (SMB: a NAS, Windows)</option>
                             <option value="Nfs">Network share (NFS: a NAS, Linux)</option>
                             @if (Model.CanMakeFolders)
                             {
-                                <option value="Folder">A folder of this machine</option>
+                                <option value="Folder">A folder of @Model.Here</option>
                             }
                         </select>
                     </mat-field>
@@ -119,7 +119,7 @@
             @if (!Model.IsEdit && Model.CanMakeFolders)
             {
             <div class="mat-form__grid" data-show-if="#Input_Kind" data-show-value="Folder" hidden="@(kind != VolumeKind.Folder)">
-                <mat-field label="Folder of this machine" asp-for="Input.Path" required="true" for-id="Input_FolderPath" full="true" hint="Where it is on this machine, like /srv/photos or /mnt/disk2/media. It must be there already; the files stay in it.">
+                <mat-field label="@($"Folder of {Model.Here}")" asp-for="Input.Path" required="true" for-id="Input_FolderPath" full="true" hint="@($"Where it is on {Model.Here}, like /srv/photos or /mnt/disk2/media. It must be there already; the files stay in it.")">
                     <input asp-for="Input.Path" id="Input_FolderPath" class="mat-input mat-mono" autocomplete="off" spellcheck="false" placeholder="/srv/photos" required data-msg-required="Please enter the folder." />
                 </mat-field>
             </div>
@@ -158,7 +158,7 @@
                 <mat-field label="More mount options" asp-for="Input.Options" hint="Optional, separated by commas: uid=1000,gid=1000. Never a user or password here." full="true">
                     <input asp-for="Input.Options" class="mat-input mat-mono" autocomplete="off" spellcheck="false" placeholder="uid=1000,gid=1000" />
                 </mat-field>
-                <p class="mat-hint mat-field--full">The password is kept by Docker on this machine and never shown again. Every container user may read and write the files unless the share is read-only.</p>
+                <p class="mat-hint mat-field--full">The password is kept by Docker on @Model.Here and never shown again. Every container user may read and write the files unless the share is read-only.</p>
             </div>
             }
 
@@ -192,17 +192,17 @@
         @if (share)
         {
             <button type="submit" class="mat-btn mat-btn--primary"><icon name="save" /><span>Save</span></button>
-            <button type="submit" asp-page-handler="Test" asp-route-name="@Model.Name" class="mat-btn mat-btn--secondary" data-show-if="#Input_Kind" data-show-value="Smb,Nfs" hidden="@(kind == VolumeKind.Local)"><icon name="plug" /><span>Test connection</span></button>
+            <button type="submit" asp-page-handler="Test" asp-route-name="@Model.Name" asp-route-node="@Model.Node" class="mat-btn mat-btn--secondary" data-show-if="#Input_Kind" data-show-value="Smb,Nfs" hidden="@(kind == VolumeKind.Local)"><icon name="plug" /><span>Test connection</span></button>
         }
         @if (Model.IsEdit)
         {
-            <a href="/Files?volume=@Uri.EscapeDataString(Model.Name!)" class="mat-btn mat-btn--secondary"><icon name="folder-open" /><span>Files</span></a>
+            <a href="@Model.WithNode("/Files?volume=" + Uri.EscapeDataString(Model.Name!))" class="mat-btn mat-btn--secondary"><icon name="folder-open" /><span>Files</span></a>
         }
-        <a href="/Volumes" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        <a href="@Model.WithNode("/Volumes")" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
         @if (Model.IsEdit)
         {
             <span class="mat-btn-row__spacer"></span>
-            <button type="submit" asp-page-handler="Delete" asp-route-name="@Model.Name" formnovalidate class="mat-btn mat-btn--danger"
+            <button type="submit" asp-page-handler="Delete" asp-route-name="@Model.Name" asp-route-node="@Model.Node" formnovalidate class="mat-btn mat-btn--danger"
                     data-confirm="@(stored is { IsShare: true } ? $"Remove the volume “{Model.Name}”? The files stay on the share; MatOS only forgets the connection." : $"Remove the volume “{Model.Name}” with all its files? This cannot be undone.")"
                     data-confirm-ok="Remove" data-confirm-danger><icon name="trash" /><span>Remove</span></button>
         }

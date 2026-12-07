@@ -79,30 +79,36 @@ One page for every update (`Pages/Settings/Updates`), built from the toolkit's c
 
 - **On top, the summary**: the headline (`UpdateAll.Headline`) counts what is known to be new (*N updates available*); without any it says what is wrong before
   it ever says *Everything is up to date*: *An update did not work*, *Not everything could be checked*, *This computer needs a restart*, *Not checked yet*, and
-  *MatOS and your apps are up to date* when this computer is one MatOS cannot update. Under it what Update all takes (*3 apps (1 could not be checked), this
-  computer (12 updates), MatOS*), when the oldest of the three looks was, and a line for each thing that did not work or could not be checked, with where to look
-  (`UpdateAll.Notes`: failed apps, MatOS put back, apps or MatOS not checked, why this computer is left out (`UpdateBadges.HostReason`), a restart). **Check now**
-  looks at all three at once (MatOS at once, this computer and the apps as jobs; it keeps `data-app-command="check-updates"` for the app menu). **Update all** is
-  the one primary button.
+  *MatOS and your apps are up to date* when this computer (or a node) is one MatOS cannot update. The nodes count as this computer does: a node that is offline
+  makes *Not everything could be checked*, a node that waits for a restart *vm1 needs a restart* (two computers or more: *2 computers need a restart*). Under it
+  what Update all takes (*3 apps (1 could not be checked), vm1 (3 updates), this computer (12 updates), MatOS*), when the oldest of the looks was, and a line
+  for each thing that did not work or could not be checked, with where to look (`UpdateAll.Notes`: failed apps, MatOS put back, apps or MatOS not checked, a
+  node offline (*Update all leaves it out*), failed or not checked, why this computer or a node is left out (`UpdateBadges.HostReason`), a restart). **Check
+  now** looks at all of them at once (MatOS at once, this computer, each node MatDock reaches and the apps as jobs; it keeps `data-app-command="check-updates"`
+  for the app menu). **Update all** is the one primary button.
 - **Update all** (`Core/Updates/UpdateAll.cs`, pure apart from its job, `UpdateAllTests`) is one job *Update all* in a safe order: the apps with something new
   (whatever their choice for the night: off is about the night, a click takes what the page shows) and those whose look could not tell (`AppUpdateRules.Unsure`,
-  a private image such as MatDock's, MatIdentity's or MatSMTP's; not when set to off), the engines first, as the night does; then this computer (only when MatOS can
+  a private image such as MatDock's, MatIdentity's or MatSMTP's; not when set to off), the engines first, as the night does; then **each node** MatOS can update
+  unattended with something waiting, one after the other (its part `AutoUpdate.NodeSection`, `--- The node <name>`; one that fails does not stop the others; a
+  node that is offline is left out and the question says so; never a restart of a node either; nodes alone never lock the screen); then this computer (only when MatOS can
   update it unattended: apt, MatDock answered, the check worked, nothing runs there; **never a restart**: whether its updates will need one is known only once
   they are in, so the question says *if* they need one it stays a click under *This computer*, and *already* when one is needed now), then MatOS itself last,
   because it restarts. The question before it says the order. The job has the lines of the night (`AutoUpdate.HostSection`, `SelfSection`), so the update
   screen locks for this computer and MatOS as it does at night (`UpdateScreen.Sequence` follows the one of the night and *Update all* that runs, then the one that
-  waits, never a waiting one over a running one) and the page says which part runs (`UpdateAll.Phase`; `AppUpdateRules.Progress` does not count those parts as
-  apps). If Docker is among the updates of this computer, MatOS restarts with it and its own part waits for the next click.
+  waits, never a waiting one over a running one) and the page says which part runs (`UpdateAll.Phase`: apps, nodes (*Updating vm1 ...*, `UpdateAll.NodesStarted`),
+  host, matos; `AppUpdateRules.Progress` does not count those parts as apps). If Docker is among the updates of this computer, MatOS restarts with it and its
+  own part waits for the next click.
 - **Nothing twice**: what a job of several updates takes (*Update selected*, *Update all*, the night) is kept by the id of the job (`UpdateBatches`, a singleton in
   memory like the queue of the jobs; set when the page queues it and by the job itself). While it waits every part of it is *In line*; while it runs, the apps
-  it has not begun yet (`AppUpdateRules.Started` reads its log), this computer before its part and MatOS before its part. Their Update, *Install updates*,
+  it has not begun yet (`AppUpdateRules.Started` reads its log), each node before its part (`UpdateBatch.Nodes`), this computer before its part and MatOS before its part. Their Update, *Install updates*,
   *Update MatOS* and Update all leave them out, and a second *Update all* is refused while one waits or runs (any of them, not only the one the page follows).
 - **A backup only when it is needed**: with *back it up first* an app is backed up before its update only when it has something new or its look could not tell
   (`AppUpdateRules.BackupNeeded`); an update of one or several apps looks at them first (`AppUpdateService.UpdateManyAsync`; the night has just looked), so an
   Update of an app that is up to date neither backs it up nor stops it, and the engine changes nothing.
-- **Below, a folding block each** (`details.mat-accordion__item`): *MatOS*, *This computer*, *Apps*, *Automatic updates*. Folded, a block says its state in one
-  word (`UpdateBadges`: up to date, N waiting, failed, checking, updating, in line, restart needed; this computer MatOS cannot update says why: *Engines too old*,
-  *No answer*, *Another MatDock*, *Not by MatOS*, with the reason as the line beside it); a block with something waiting, failed, running or a restart needed
+- **Below, a folding block each** (`details.mat-accordion__item`): *MatOS*, *This computer*, one per node by its name ("The updates of this computer", "Every
+  node"), *Apps*, *Automatic updates*. Folded, a block says its state in one
+  word (`UpdateBadges`: up to date, N waiting, failed, checking, updating, in line, restart needed, offline (a node); a computer MatOS cannot update says why: *Engines too old*,
+  *No answer*, *Another MatDock* (a node: *Not supported*), *Not by MatOS*, with the reason as the line beside it); a block with something waiting, failed, running or a restart needed
   opens by itself. While anything runs only the marked parts read themselves again (`data-live` on the head of a block, what MatOS and this computer show, the
   line of the apps, and each app's words and its state with Update), never a part with a choice of the person in it: the selection, an open *Details* and a
   folded log stay as they were.
@@ -118,8 +124,9 @@ One page for every update (`Pages/Settings/Updates`), built from the toolkit's c
   pre-ticked, behind one *Update the chosen*; every other row was only a link. An app that looked up to date, could not be checked (a private image) or was off had
   no Update here at all, and a click while any look or update ran did nothing without a word. The job of the page also had no app, so the app's page did not
   see it. An app whose engine finds nothing newer now says *Nothing new to install* (`AppUpdateRules.NothingNew`) instead of a bare "up to date".
-- Checked in the browser with simulations (`POST /api/updates/screen/simulate?kind=apps|all`, Development only) and, against a running stack, the Update of one
-  app with nothing new (`MATOS_E2E_UPDATE_APP`, `tests/e2e/run.js`, `MATOS_E2E_ONLY=updates`).
+- Checked in the browser with simulations (`POST /api/updates/screen/simulate?kind=apps|all`, Development only; *all* has a part of a simulated node) and,
+  against a running stack, the Update of one app with nothing new (`MATOS_E2E_UPDATE_APP`, `tests/e2e/run.js`, `MATOS_E2E_ONLY=updates`); with a node under
+  *Settings, Nodes* its block and its page, and its simulated restart that locks nothing (`MATOS_E2E_ONLY=restart`).
 
 ## How MatOS updates itself
 
@@ -187,11 +194,27 @@ upgrade to the host's systemd, MatDock's docs/UPDATE-MANAGEMENT.md sections 13 a
   Docker is among them, Docker restarts and with it every container, MatDock and MatOS too: the upgrade runs on as a systemd unit of the host. MatOS keeps the
   unit's name, so the job (MatDock's operation is gone) and, after MatOS restarted, the page read its end from the host (`/host/updates/runs/{unit}`).
   While it runs, and while the computer restarts, every screen is locked and shows apt's steps ("The update screen" below).
-- **At night** (the automatic updates, any mode but off): *Install its updates too* adds the computer after the apps and engines, before MatOS itself;
-  *Restart it when an update needs it* restarts it at the very end, but not in a night in which MatOS restarts on a new version (the helper would be cut off).
+- **At night** (the automatic updates, any mode but off): *Install its updates too* adds the computer after the apps and engines, before MatOS itself (and
+  every node before it, "Every node" below); *Restart it when an update needs it* restarts it at the very end, but not in a night in which MatOS restarts on a
+  new version (the helper would be cut off); a node restarts right after its own updates.
   Both are **off** until the owner chooses them: whether they become defaults (or a question of the first start) is the owner's decision, not made yet.
 - **What MatOS cannot update**: a host without apt (Docker Desktop, Alpine, ...) is named with a sentence, no buttons; a host without systemd lets the start
   of an upgrade fail with the host's message. An older MatDock (an API before 7) shows a hint to update the engines.
+- **Every node** (the owner, 2026-12-07: "OS updates etc. across all nodes"): all of the above works for each node too, through the same calls of MatDock
+  with `?environment=<id>` (`MatDockClient.At`; `HostUpdateService` takes the node, null is this computer; `HostTarget` names it). **A state per node**:
+  `SystemConfig.Updates.Nodes` by the node's id (`UpdateSettings.HostOf`/`SetHost`), beside `Updates.Host`, which stays this computer's, so a setting from
+  before reads as it did and every node starts as *Not checked yet*; a node MatDock does not list any more is forgotten (`ReadNodesAsync`). **A node that is
+  offline is not asked** (`HostReach.Offline`, MatDock's status from `NodeService` as the Task Manager and the home screen do): it keeps its last answer and
+  says *Offline* (`UpdateBadges.Offline`), no buttons. MatOS reads every node every hour (`AutoUpdateService`, `Updates.NodesReadAt`) and on every visit of
+  the page, one after the other (the engine clients share the request). **Settings, Updates** has a block per node after *This computer*, by name
+  (`Shared/_HostBlock`, `Support/HostBlock`; `upd-node-<id>`, `data-node-updates`, `data-node-name`; this computer keeps `upd-host`, `data-host-updates`):
+  the same facts, *Install updates*, its own *Check now*, *Restart &lt;node&gt;…*; the page of a node (`Settings/Node`) shows the same block, open, and posts
+  to itself. Its jobs are *Update the node &lt;name&gt;* and *Check the node &lt;name&gt; for updates* (`HostUpdateService.InstallTitleOf`, `CheckTitleOf`: the
+  audit entry of a queued job names the node). **Update all** and the night take the nodes after the apps and before this computer ("Settings, Updates"). **At
+  night** the nodes follow the same choice as this computer (*Install its updates too*, *Restart … when an update needs it*): each node that is online is
+  checked and updated (`UpdateAll.UpdateNodeAsync`), a node that fails or is offline does not stop the others (a failure is named in the summary, offline is
+  said in the log), and with the restart chosen a node restarts right after its updates when they need it (MatOS stays, so no wait for the end of the night).
+  **A node's update or restart never locks the update screen**: the screen locks because MatOS itself may go away, and a node takes only its own apps.
 
 ### Restart this computer
 
@@ -212,12 +235,19 @@ computer…*, like *Restart…* in the menu of a Mac; a window of the home scree
 - **Never in Development** (`MatOS__SimulateHostRestart`, always on there: the dev stack's MatDock is the real one of the PC): MatDock is not asked;
   `HostRestartSimulation` lets what MatOS reads about the host say "restarts in a few seconds", then "away", then MatDock's real answer again, so the screen
   runs through a restart. Both places carry `data-simulated` and say so; the browser checks refuse to press Restart without it (`MATOS_E2E_ONLY=restart`).
+- **A node** restarts the same way (*Restart &lt;node&gt;…* in its block on Settings, Updates and on the page of the node; `POST /host/reboot?environment=<id>`,
+  `POST /api/host/restart` with `node=<id>`; MCP has no restart tool): the same rules (`HostRestartRules.Decide` with its `HostTarget`, the words name the
+  node; an offline node is not offered); the tasks named first are those of its apps and those of no app (Update all, the night: `HostRestartRules.Touches`),
+  and the question names the apps that stop and says that MatOS goes on (`HostRestartRules.ConfirmFor`). Nothing locks: its block says *Restarting* and reads
+  itself again until it is back. The audit log has `node.restart` with the node's name. The simulation in Development is per node
+  (`HostRestartSimulation.Start(now, node)`): a node's simulated restart never touches this computer's.
 
 ## The update screen
 
 While MatOS updates itself, the updates of this computer are installed, or the computer restarts, **the screen is locked** for every signed-in person in every
 open tab, and shows the update (the owner, 2026-11-30: "Wenn man OS Updates macht, also Host oder MatOS, möchte ich dass der Bildschirm gesperrt wird und ich
-quasi das Update sehe"). The updates of apps and engines do not lock it: they are not the system.
+quasi das Update sehe"). The updates of apps and engines do not lock it: they are not the system. Nor do the updates and the restart of a node: MatOS stays
+(their jobs have titles of their own, their part of the night and of Update all is `AutoUpdate.NodeSection`, and the screen reads only `Updates.Host`).
 
 - **When** (`Core/Updates/UpdateScreen.cs`, pure, `UpdateScreenTests`): *Update MatOS* from its start (queued: "Waiting for the tasks before it"); an
   update of MatOS that is pending (`Updates.Pending`: the helper restarts MatOS); *Update this computer*, and an upgrade that runs on the host without a job
@@ -777,11 +807,33 @@ The machine MatOS runs on is MatDock's local environment, *This machine*; every 
 - **Backups and updates per node:** a backup of an app is made by MatDock on the app's node and kept where its target is; the list of backups asks every
   node that has apps. An *All apps* schedule exists once per node (MatDock runs a schedule in one environment): MatOS writes `<name>` for this machine and
   `<name>-node<id>` for each other node with apps, and treats them as one. Updates (by hand and the automatic ones) run per app, so on its node.
+- **The operating system of a node** is updated and restarted as this computer's, through MatDock with `?environment=<id>` ("The updates of this computer"
+  below "Every node"): a block per node on Settings, Updates, the same block on the page of the node, Update all and the night take the nodes before this
+  computer, and a node's restart never locks the update screen.
 - **Moving an app to another node** (*Move* on the app page, a job `AppJobs.Move`): a consistent backup on the old node (containers stopped), the
   stack is rendered for the new node and saved there, MatDock restores the volumes of that backup into the new node (`POST /backups/{id}/restore` with
   `environment` and `volumesOnly`, MatDock apiVersion 8), the app is deployed there and waits until it runs, the bindings and the route follow its new
-  address, and only then the stack on the old node is removed with its volumes (the backup stays). A failure before the app runs on the new node leaves it
+  address, and only then the stack on the old node is removed with its volumes (the backup stays). A volume MatDock restored there has no label of compose, so `compose down -v` would leave it: an uninstall with its data also removes the app's own volumes by name (`AppService.OwnVolumeNames`; never one the person chose). A failure before the app runs on the new node leaves it
   on the old one and starts it again.
+- **Files and the volumes per node** (owner, 2026-12-07: *"finish the nodes"*): a volume is of one computer, so every page of the volumes and of Files shows the
+  volumes of one computer at a time and names it with `?node=<id>` (none: this machine), as the Task Manager does (`Support/NodeQuery`). MatDock answers every
+  call of `/volumes` and of the files of a volume with `?environment=<id>` (`MatDockClient`: each call takes the node, `At`); `VolumeService` and
+  `FileManagerService` pass it on, the owner of a volume is only an app of that computer (`VolumeService.AppsOn`), and the choices of a volume only the apps there
+  (`ChoicesByVolumeAsync`). Files has the computers at the top of its places (`FileGroups.Computers`: *This machine* first, then each node by name; one that is not
+  online says so and is not asked, `VolumeService.NodeProblemAsync`), the views Apps and Volumes per computer, and every file operation of `/api/files` on that
+  node (every call carries `node`; a node that is not online answers 409 with the reason). A copy or a move stays on one computer (MatDock's transfer mounts both
+  volumes in one helper there): the page offers only the volumes of the computer it shows and says so; between two computers a file is downloaded and uploaded.
+  The recent folders and the favourites are kept per computer. `Volumes/Index` (a tab per computer), `Details`, `Edit` (a local volume, a folder or a share made
+  on the node) and `Assign` (only to apps on that node; a copy is made there) take `?node=` too.
+- **The storage of an app on a node:** the tab *Storage* of its page asks its node (`StorageOfAsync`: the volume, its size, `GET /volumes/{name}/space`) and links
+  each volume to its page there; a node that is not online is not asked (the tab says so). *Data folders* offers the volumes of the app's own node (its own, a
+  local volume, a folder or a share made there, `NewShareDialogView` with the node); `ComposeRenderer` renders them for a node app as here (external volumes, the
+  further folders, `nocopy` on a share: `SharesAsync` asks the node). The install form offers the volumes of this machine only: with another node chosen it
+  says to leave them and choose volumes of that node on the app's page after the install (a choice there is refused, never dropped).
+- **What runs on this machine only** (`AppService.LocalOnly`): an app of the App Builder (`CatalogApp.MadeHere`) and an entry whose stack has an image only this
+  machine has (`build:`, `pull_policy: build` or `never`, `ImagePreflight.HasLocalImages`): no other node can pull it. The install form offers no node for it and
+  says why, `PrepareInstallAsync` refuses one, and `AppService.CannotMove(app, catalog)` keeps it here (*Move* on its page, the MCP). An app that keeps data on
+  volumes of its choice does not move either (`ChosenVolumesProblemAsync`): they are of its computer and the backup that moves it leaves them out.
 - **What a node needs:** Docker with the compose plugin, SSH reachable from MatDock's container, a user in the group `docker`, and the ports of its apps
   reachable from this machine (the proxy) and from the browsers (an app without a domain is opened at the node's address).
 
@@ -811,7 +863,7 @@ list of its own, it asks `/api/v1/volumes` (MatDock apiVersion 9, branch `featur
   (job `Redeploy`); the files of the old place are not moved (copy them in Files). The choice of a data folder is the variable `MATOS_FOLDER_<VOLUME>`; `ComposeRenderer`
   writes the chosen volume as `external: true` with its name, and a folder the app only reads (`readOnly`) is mounted read-only. A folder the entry names is labelled
   `matos.folder.<volume>` always (`own` or the volume), one MatOS found only when it is put elsewhere, so an app that never chose keeps its containers. An app on
-  another node keeps its own volumes and has no further folders (the volumes of MatOS are on this machine). MatDock leaves a share out of the app's backups.
+  another node chooses among the volumes of its node in the same way ("Nodes" above). MatDock leaves a share out of the app's backups.
 - **The list** (`Pages/Volumes/Index`, `Core/Volumes/VolumeService`): the volumes of the apps (the compose project of the app is the volume's stack), MatOS's own and
   every volume an app uses; the kind, the app it belongs to, **who uses it** (the containers that mount it, and the apps that chose it for a data folder or a further
   folder, `VolumeService.ChoicesByVolumeAsync`) and its size (Docker's `system df`; a share says *On the share*). Filters by kind, by whom it belongs to and *In use* /
@@ -895,6 +947,9 @@ and from there through MatDock (apiVersion 11, docs/ENGINES.md "The file manager
   `/` searches, Alt+← and Alt+→ go back and forward.
 - **The rules**: every path is taken apart by `VolumePaths` (no `..`, no control character, no `:`) and never reaches into the bin except through its own calls;
   MatDock checks it again where the files are. Every change carries the anti-forgery token of the page.
+- **More than one computer** ("Nodes" above): with nodes the places start with *Computers* (`[data-fm-computers]`, *This machine* first), each a page of its own
+  (`/Files?node=<id>`, `data-node` on the explorer); js/files.js adds `node` to every call and every address and keeps the recent folders and favourites per
+  computer; the path starts with the node's name. *Copy to* shows only the volumes of that computer and says files do not go from one computer to another.
 
 ## Networks
 
@@ -1069,10 +1124,16 @@ path to Docker or the engines.
 - **The same rules as the pages** (`Core/Mcp/McpRules.cs`, pure): an administrator may use every tool; a user may only call `whoami`, `list_notifications`,
   `list_apps` and `get_app`, and sees only the apps MatIdentity lets them use (as the page Apps) and only their own notifications. An engine is never uninstalled (only a failed install of it).
 - **The tools** (`Mcp/MatOSTools.cs`) call the services the pages use. Reading: `whoami`, `list_notifications`, `list_apps`, `get_app`, `search_store`, `list_jobs`,
-  `get_job`, `list_backups`, `list_backup_plans`, `get_tasks`, `list_volumes`, `list_engines`, `get_update_state`. Changing: `install_app`,
-  `start_app`, `stop_app`, `restart_app`, `update_app`, `uninstall_app`, `backup_app`, `restore_backup`, `check_for_updates`. Long work is a job as
-  everywhere (`AppJobs.*`): the tool answers at once with the job id and the client follows it with `get_job` (the log from an offset on).
-- **Destructive tools** (`uninstall_app`, `restore_backup`) carry the annotation `destructiveHint` and run only with `confirm: true`; without it they
+  `get_job`, `list_backups`, `list_backup_plans`, `get_tasks`, `list_volumes` (also of a node), `list_nodes`, `list_engines`, `get_update_state`. Changing: `install_app`
+  (optional `node`), `start_app`, `stop_app`, `restart_app`, `update_app`, `uninstall_app`, `move_app`, `backup_app`, `restore_backup`, `check_for_updates`. Long work is a job as
+  everywhere (`AppJobs.*`): the tool answers at once with the job id and the client follows it with `get_job` (the log from an offset on). The operating
+  system of the nodes: `get_update_state` lists each node's state (`nodes`, with an optional `node` only that one's) and `check_for_updates` takes an optional
+  `node` (its id) beside `thisComputer`; a node that is offline is not asked. There is no tool that installs or restarts a computer.
+- **Nodes** ("Nodes" above): a tool names a node by its id or its name from `list_nodes`, and this machine as *This machine* (`McpRules.FindNode`); one that is
+  unknown, switched off or not online is refused (`McpRules.NodeProblem`). `install_app` with `node` is refused for an engine and for an app whose image is only on
+  this machine (`AppService.LocalOnly`), as the install form; `move_app` is the job of *Move* (`AppJobs.Move`) with the same refusals as the page (`CannotMove`,
+  the volumes of its choice).
+- **Destructive tools** (`uninstall_app`, `move_app`, `restore_backup`) carry the annotation `destructiveHint` and run only with `confirm: true`; without it they
   answer what they would do and that the person must be asked first. Every tool says `readOnlyHint` or `destructiveHint`; `McpTests` checks the source.
 - A refusal is an error of the tool (`McpException`), with its reason in plain words; the server's instructions tell the client how to go about it
   (start with `whoami` and `list_apps`, follow jobs, ask before `confirm`).
@@ -1144,7 +1205,9 @@ MatOS Services.
   ignores `/api/notifications`), the log has a line for each.
 - **MatOS's own notifications** (`SystemSignals`, run by `NotificationWatcher` every five minutes; the keys are stable so a look merges): a backup that failed in the
   last day (`backup:<id>`, MatDock's and MatOS's own through `BackupHub`), a newer MatOS (`update.matos:<digest>`, resolved once it is installed), updates of this
-  computer (`update.host`), MatOS updated itself (the helper's report), the night's automatic updates (raised by `AutoUpdate` at the end, success or error), an app or
+  computer and of each node (`update.host`, `update.host:<node id>`; one per computer, the most important first: a failed install (error), security updates, a
+  restart that is needed (warning), updates that wait (info); the words name the node, *The node vm1 has security updates*; a computer MatOS cannot ask now, a
+  node offline, keeps what was told; `SystemSignals.HostUpdateSignal`, pure), MatOS updated itself (the helper's report), the night's automatic updates (raised by `AutoUpdate` at the end, success or error), an app or
   engine down (`app.down:<slug>`: no containers or a broken one, two looks in a row, not while a job works on it; one a person stopped is not down; an engine is an
   error), the apps reached only at home (`reach`), a certificate Matcad warns about (its platform state `certificateExpiry`/`certificateErrors` at warn or error), a node
   MatDock cannot reach (`node.down:<id>`, two looks). Each resolves when it is over.
@@ -1216,7 +1279,8 @@ where the tabs are a segmented control.
 - **The tabs**: *Overview* and *Logs* for everyone; for an administrator also *Manage* (an app of the platform contract, `Apps/Manage`), *Updates* (its version,
   the image, the source, what the last look found, *Update*, *Check now*, the choice for the night; Settings, Updates links its apps there), *Backups*, *Storage*
   (owner, 2026-12-04: where it keeps its data, each data folder and further folder with its volume, where that is, its size and the free space of its disk from MatDock
-  (apiVersion 13, `GET /volumes/{name}/space`), *Change where* on *Data folders*; `VolumeService.StorageOfAsync`), *Network* (owner, 2026-12-04: its networks, whom it
+  (apiVersion 13, `GET /volumes/{name}/space`), *Change where* on *Data folders*; `VolumeService.StorageOfAsync`; on another node all of it is asked there and each
+  volume links to its page on that node, *Open Files* to the app's group there), *Network* (owner, 2026-12-04: its networks, whom it
   reaches directly, the choice and *Save*; "Networks" above), *Sharing* and *Compose* (the stack's files, the query `tab=files` as before).
   The Overview of an app whose entry has choices for the home screen has the card *On the home screen* (docs/CATALOG.md "Choices for the home screen").
 - **The Overview**: a strip of figures (`mv-stats`: containers running, CPU and memory of its containers from the Task Manager's reading through MatDock when it

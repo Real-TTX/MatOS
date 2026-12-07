@@ -32,12 +32,22 @@ public class AssignModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string? Name { get; set; }
 
+    /// <summary>The computer of the volume (<c>?node=</c>, docs/ARCHITECTURE.md "Nodes"); null is this machine. Only an app there gets it, and a copy is made there.</summary>
+    [BindProperty(SupportsGet = true)]
+    public long? Node { get; set; }
+
+    /// <summary>That computer in a sentence: <c>this machine</c> or the name of the node.</summary>
+    public string Here { get; private set; } = "this machine";
+
+    /// <summary>A link with the computer of the volume.</summary>
+    public string WithNode(string path) => MatOS.Web.Support.NodeQuery.With(path, Node);
+
     public VolumeView Volume { get; private set; } = null!;
 
     /// <summary>The volume can be given as it is; otherwise it is copied first.</summary>
     public bool Assignable { get; private set; }
 
-    /// <summary>The apps it can be given to (on this machine, not an engine) with their catalog entries.</summary>
+    /// <summary>The apps it can be given to (on the computer of the volume, not an engine) with their catalog entries.</summary>
     public List<(InstalledApp App, CatalogApp Catalog)> Apps { get; private set; } = [];
 
     /// <summary>The app, or 0 to only copy the volume.</summary>
@@ -95,7 +105,7 @@ public class AssignModel : PageModel
         {
             ModelState.AddModelError(nameof(CopyName), "The name of the copy is lowercase letters, digits and . _ - (it starts with a letter or a digit, at most 63).");
         }
-        else if (copy && await _volumes.GetAsync(copyName, size: false, ct) is not null)
+        else if (copy && await _volumes.GetAsync(copyName, size: false, ct, Node) is not null)
         {
             ModelState.AddModelError(nameof(CopyName), $"A volume called {copyName} exists already.");
         }
@@ -142,11 +152,11 @@ public class AssignModel : PageModel
         if (copy)
         {
             jobId = await _jobs.EnqueueAsync(JobKind.Volume, app is null ? $"Copy {Volume.Name} into {copyName}" : $"Copy {Volume.Name} for {app.Name}", app,
-                VolumeJobs.Copy(Volume.Name, copyName, $"Copy of {Volume.Name}", target), ct);
+                VolumeJobs.Copy(Volume.Name, copyName, $"Copy of {Volume.Name}", target, Node), ct);
         }
         else
         {
-            jobId = await _jobs.EnqueueAsync(JobKind.Redeploy, $"Give {Volume.Name} to {app!.Name}", app, VolumeJobs.Assign(Volume.Name, target!), ct);
+            jobId = await _jobs.EnqueueAsync(JobKind.Redeploy, $"Give {Volume.Name} to {app!.Name}", app, VolumeJobs.Assign(Volume.Name, target!, Node), ct);
         }
 
         return RedirectToPage("/Jobs/Details", new { id = jobId });
@@ -155,14 +165,16 @@ public class AssignModel : PageModel
     private async Task<bool> LoadAsync()
     {
         var ct = HttpContext.RequestAborted;
-        if (!VolumePaths.IsVolumeName(Name) || !await _volumes.IsAvailableAsync(ct) || await _volumes.GetAsync(Name!, size: false, ct) is not { } volume)
+        if (!VolumePaths.IsVolumeName(Name) || !await _volumes.IsAvailableAsync(ct) || await _volumes.NodeProblemAsync(Node, ct) is not null
+            || await _volumes.GetAsync(Name!, size: false, ct, Node) is not { } volume)
         {
             return false;
         }
 
         Volume = volume;
         Assignable = _volumes.CanChoose(volume);
-        Apps = (await _db.InstalledApps.AsNoTracking().Where(a => a.NodeId == null).OrderBy(a => a.Name).ToListAsync(ct))
+        Here = VolumeView.Computer(volume.NodeName);
+        Apps = (await _db.InstalledApps.AsNoTracking().Where(a => a.NodeId == Node).OrderBy(a => a.Name).ToListAsync(ct))
             .Select(a => (App: a, Catalog: _catalog.Get(a.CatalogId)!))
             .Where(a => a.Catalog is { Core: false } && a.App.Lifecycle == AppLifecycle.Installed)
             .ToList();

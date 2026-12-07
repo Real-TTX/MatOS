@@ -157,7 +157,8 @@ through the mounted socket) unless `?environment=<name or id>` says otherwise.
 | `GET /api/v1/operations/{id}?offset=` | the operation, see the common rules |
 
 The operating system of this computer (`apiVersion` 7, MatDock branch `feature/host-updates-api`; MatOS's side: docs/ARCHITECTURE.md "The updates of this computer",
-`MatDockClient`, `Core/Updates/HostUpdates.cs`). An older MatDock answers `404`: MatOS then asks for an update of the engines.
+`MatDockClient`, `Core/Updates/HostUpdates.cs`). An older MatDock answers `404`: MatOS then asks for an update of the engines. Every endpoint takes
+`?environment=<id>` as the others: MatOS calls it for each node with its id (this machine without), never for a node MatDock lists as offline.
 
 | Method and path | |
 |---|---|
@@ -237,6 +238,8 @@ Volumes and their files (apiVersion 9, MatDock branch `feature/volumes-api`; Mat
 
 Every path is relative to the root of the volume; `..`, control characters and `:` are refused, and a path that leads out of the volume through a symbolic link is
 `403` (MatDock's helper resolves it with `readlink -f` below `/data`). The files are reached through a throwaway `busybox` helper with the volume mounted.
+Every endpoint of the volumes and their files (also `/space` and `/volumes/transfer`, which works within one environment) takes `?environment=<id|name>` like the
+stacks: MatOS names the node of the volume on every call (`MatDockClient`, docs/ARCHITECTURE.md "Nodes"), none for this machine.
 
 The file manager (apiVersion 11, MatDock branch `feature/file-manager`; MatOS's side: docs/ARCHITECTURE.md "The file manager", `MatDockClient.FilesApiVersion`,
 `Core/Volumes/FileManagerService.cs`). Additive: everything of apiVersion 9 answers as before, with one more field.

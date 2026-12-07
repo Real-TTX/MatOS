@@ -4,7 +4,7 @@
 @{
     ViewData["Title"] = "Files";
     ViewData["PageSub"] = "The files of your volumes and network shares.";
-    ViewData["Crumbs"] = Crumbs.Of(("Files", null));
+    ViewData["Crumbs"] = Model.Node is null ? Crumbs.Of(("Files", null)) : Crumbs.Of(("Files", "/Files"), (Model.NodeName, null));
     ViewData["Files"] = true;
     if (Model.Ready)
     {
@@ -62,20 +62,41 @@
         </div>
     </div>
 }
-else if (Model.Roots.Count == 0)
+else if (!Model.Ready)
 {
-    <div class="mat-card">
-        <div class="mat-empty">
-            <span class="mat-empty__icon"><icon name="hard-drive" /></span>
-            <div class="mat-empty__title">@(Model.Problem is null ? "No volumes yet" : "The volumes could not be read")</div>
-            <p>@(Model.Problem ?? "The apps get their volumes when they are installed. Make one of your own to keep files on this machine or on a share of your NAS.")</p>
-            <a class="mat-btn mat-btn--primary" href="/Volumes/Edit"><icon name="plus" /><span>New volume</span></a>
+    @* docs/ARCHITECTURE.md "The file manager", "Nodes": a tab per computer; a node that is not online is not asked. *@
+    @if (Model.ComputerTabs is { } computers)
+    {
+        <tab-bar model="computers" label="Computers" />
+    }
+
+    @if (Model.NodeProblem is { } offline)
+    {
+        <div class="mat-card" data-fm-offline>
+            <div class="mat-empty">
+                <span class="mat-empty__icon"><icon name="server" /></span>
+                <div class="mat-empty__title">@Model.NodeName cannot be reached now</div>
+                <p>@offline</p>
+                <a class="mat-btn mat-btn--secondary" href="/Settings/Nodes"><icon name="settings" /><span>Nodes</span></a>
+            </div>
         </div>
-    </div>
+    }
+    else
+    {
+        <div class="mat-card">
+            <div class="mat-empty">
+                <span class="mat-empty__icon"><icon name="hard-drive" /></span>
+                <div class="mat-empty__title">@(Model.Problem is null ? "No volumes yet" : "The volumes could not be read")</div>
+                <p>@(Model.Problem ?? $"The apps get their volumes when they are installed. Make one of your own to keep files on {MatOS.Core.Volumes.VolumeView.Computer(Model.Node is null ? null : Model.NodeName)} or on a share of your NAS.")</p>
+                <a class="mat-btn mat-btn--primary" href="@Model.WithNode("/Volumes/Edit")"><icon name="plus" /><span>New volume</span></a>
+            </div>
+        </div>
+    }
 }
 else
 {
-    <div class="mv-fm" data-fm data-part="@FileManagerService.PartBytes" data-max="@FileManagerService.MaxFileBytes" data-volume="@Model.Volume" data-path="@Model.Path" data-group="@Model.Group">
+    <div class="mv-fm" data-fm data-part="@FileManagerService.PartBytes" data-max="@FileManagerService.MaxFileBytes" data-volume="@Model.Volume" data-path="@Model.Path" data-group="@Model.Group"
+         data-node="@Model.Node" data-node-name="@(Model.Node is null ? null : Model.NodeName)">
         <form data-fm-token hidden>@Html.AntiForgeryToken()</form>
         <h1 class="mat-sr-only">Files</h1>
 
@@ -103,6 +124,27 @@ else
 
         @* ---- The places: Start, the two views, the favourites. *@
         <aside class="mv-fm__side" id="fm-side" aria-label="Places">
+            @if (Model.Computers.Count > 0)
+            {
+                @* docs/ARCHITECTURE.md "The file manager", "Nodes": the computers, this machine first; each shows its own volumes (?node=). *@
+                <section class="mv-fm__sect" aria-labelledby="fm-computers-title" data-fm-computers>
+                    <h2 class="mv-fm__secthead" id="fm-computers-title">Computers</h2>
+                    <ul class="mv-fm__favs">
+                        @foreach (var computer in Model.Computers)
+                        {
+                            <li>
+                                <a class="mv-fm__fav" href="@computer.Href" aria-current="@(computer.Current ? "page" : null)" data-fm-computer="@(computer.Node?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)" title="@computer.Name">
+                                    <icon name="server" /><span>@computer.Name</span>
+                                    @if (!computer.Online)
+                                    {
+                                        <span class="mat-pill mat-pill--warn">@computer.Status</span>
+                                    }
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                </section>
+            }
             <button type="button" class="mv-fm__home" data-fm-home><icon name="home" /><span>Start</span></button>
             <div class="mat-seg mv-fm__by" role="group" aria-label="Show the volumes by">
                 <button type="button" class="mat-seg__btn" data-fm-by-btn="apps" aria-pressed="true">Apps</button>
@@ -156,7 +198,7 @@ else
             </section>
 
             <div class="mv-fm__sidefoot">
-                <a class="mat-btn mat-btn--ghost mat-btn--sm" href="/Volumes/Edit"><icon name="plus" /><span>New volume</span></a>
+                <a class="mat-btn mat-btn--ghost mat-btn--sm" href="@Model.WithNode("/Volumes/Edit")"><icon name="plus" /><span>New volume</span></a>
             </div>
         </aside>
 
@@ -253,8 +295,8 @@ else
                 <button type="button" class="mat-menu__item mv-fm__sortitem" role="menuitemcheckbox" aria-checked="false" data-fm-sort-desc><icon name="check" /><span>Descending</span></button>
             </div>
             <div class="mat-menu__sep" role="separator"></div>
-            <a class="mat-menu__item" role="menuitem" href="/Volumes/Edit"><icon name="hard-drive" /><span>New volume or share</span></a>
-            <a class="mat-menu__item" role="menuitem" href="/Volumes"><icon name="sliders" /><span>Manage volumes</span></a>
+            <a class="mat-menu__item" role="menuitem" href="@Model.WithNode("/Volumes/Edit")"><icon name="hard-drive" /><span>New volume or share</span></a>
+            <a class="mat-menu__item" role="menuitem" href="@Model.WithNode("/Volumes")"><icon name="sliders" /><span>Manage volumes</span></a>
         </div>
 
         @* The menu of a right click (and of Shift+F10, the menu key): what can be done with what is chosen. *@
@@ -311,6 +353,10 @@ else
                 </div>
                 <div class="mat-dialog__body">
                     <p class="mat-hint">Choose the folder. Between volumes it runs in the background: Activity shows how far it is.</p>
+                    @if (Model.Computers.Count > 0)
+                    {
+                        <p class="mat-hint" data-fm-target-computer>Only the volumes of @Model.NodeName are here: files are not copied or moved from one computer to another. Download them here and upload them there.</p>
+                    }
                     <ul class="mat-tree mat-tree--compact mv-fm__targettree" data-fm-target-tree aria-label="Folders"></ul>
                 </div>
                 <div class="mat-dialog__foot">

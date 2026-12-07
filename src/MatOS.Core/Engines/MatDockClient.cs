@@ -460,7 +460,7 @@ public sealed class MatDockClient : EngineClient
     }
 
     /// <summary>Removes a volume of MatOS that no container uses (MatDock refuses another, HTTP 409 with the reason).</summary>
-    public Task DeleteVolumeAsync(string name, CancellationToken ct = default) => DeleteOwnedAsync(Volume(name), ct);
+    public Task DeleteVolumeAsync(string name, CancellationToken ct = default, long? node = null) => DeleteOwnedAsync(At(Volume(name), node), ct);
 
     /// <summary>Mounts the settings of a share once: <c>(ok, message)</c>; <c>name</c> in the body fills a blank password from that volume.</summary>
     public async Task<(bool Ok, string Message)> TestVolumeInputAsync(JsonObject body, CancellationToken ct = default, long? node = null)
@@ -473,12 +473,15 @@ public sealed class MatDockClient : EngineClient
     private static (bool Ok, string Message) Outcome(JsonNode? answer)
         => (answer?["ok"]?.GetValue<bool>() == true, answer?["message"]?.GetValue<string>() ?? "MatDock did not say.");
 
+    // Every call of the files takes the node of the volume (docs/ARCHITECTURE.md "Nodes", "The file manager"): null is this machine, else ?environment=<id>
+    // as every other call for something on a node (At).
+
     /// <summary>The entries of a folder of a volume: <c>{path, entries: [{name, isDirectory, size}]}</c>; null when there is no such folder.</summary>
-    public async Task<JsonObject?> ListFilesAsync(string volume, string path, CancellationToken ct = default)
+    public async Task<JsonObject?> ListFilesAsync(string volume, string path, CancellationToken ct = default, long? node = null)
     {
         try
         {
-            return await SendAsync(HttpMethod.Get, $"{Volume(volume)}/files?path={Path(path)}", null, TimeSpan.FromSeconds(60), ct) as JsonObject;
+            return await SendAsync(HttpMethod.Get, At($"{Volume(volume)}/files?path={Path(path)}", node), null, TimeSpan.FromSeconds(60), ct) as JsonObject;
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
         {
@@ -488,11 +491,11 @@ public sealed class MatDockClient : EngineClient
     }
 
     /// <summary>What a path is (<c>{name, isDirectory, size}</c>), or null when there is nothing.</summary>
-    public async Task<JsonObject?> StatFileAsync(string volume, string path, CancellationToken ct = default)
+    public async Task<JsonObject?> StatFileAsync(string volume, string path, CancellationToken ct = default, long? node = null)
     {
         try
         {
-            return await SendAsync(HttpMethod.Get, $"{Volume(volume)}/files/stat?path={Path(path)}", null, TimeSpan.FromSeconds(30), ct) as JsonObject;
+            return await SendAsync(HttpMethod.Get, At($"{Volume(volume)}/files/stat?path={Path(path)}", node), null, TimeSpan.FromSeconds(30), ct) as JsonObject;
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
         {
@@ -502,25 +505,25 @@ public sealed class MatDockClient : EngineClient
     }
 
     /// <summary>The beginning of a text file (512 KB at most): <c>{content, truncated, isBinary, nonUtf8, size}</c>.</summary>
-    public async Task<JsonObject?> ReadFileAsync(string volume, string path, CancellationToken ct = default)
-        => await SendAsync(HttpMethod.Get, $"{Volume(volume)}/files/read?path={Path(path)}", null, TimeSpan.FromSeconds(60), ct) as JsonObject;
+    public async Task<JsonObject?> ReadFileAsync(string volume, string path, CancellationToken ct = default, long? node = null)
+        => await SendAsync(HttpMethod.Get, At($"{Volume(volume)}/files/read?path={Path(path)}", node), null, TimeSpan.FromSeconds(60), ct) as JsonObject;
 
     /// <summary>A file as it is, to stream on.</summary>
-    public Task<EngineDownload> DownloadFileAsync(string volume, string path, CancellationToken ct = default)
-        => OpenAsync($"{Volume(volume)}/files/download?path={Path(path)}", ct);
+    public Task<EngineDownload> DownloadFileAsync(string volume, string path, CancellationToken ct = default, long? node = null)
+        => OpenAsync(At($"{Volume(volume)}/files/download?path={Path(path)}", node), ct);
 
     /// <summary>Writes <paramref name="content"/> into a file of a volume; <paramref name="overwrite"/> false refuses an existing one (HTTP 409).</summary>
-    public Task UploadFileAsync(string volume, string path, Stream content, long? length, bool overwrite, CancellationToken ct = default)
-        => SendStreamAsync(HttpMethod.Put, $"{Volume(volume)}/files?path={Path(path)}&overwrite={(overwrite ? "true" : "false")}", content, length, TimeSpan.FromHours(1), ct);
+    public Task UploadFileAsync(string volume, string path, Stream content, long? length, bool overwrite, CancellationToken ct = default, long? node = null)
+        => SendStreamAsync(HttpMethod.Put, At($"{Volume(volume)}/files?path={Path(path)}&overwrite={(overwrite ? "true" : "false")}", node), content, length, TimeSpan.FromHours(1), ct);
 
-    public Task MakeFolderAsync(string volume, string path, CancellationToken ct = default)
-        => SendAsync(HttpMethod.Post, $"{Volume(volume)}/files/folder", new JsonObject { ["path"] = path }, TimeSpan.FromSeconds(30), ct);
+    public Task MakeFolderAsync(string volume, string path, CancellationToken ct = default, long? node = null)
+        => SendAsync(HttpMethod.Post, At($"{Volume(volume)}/files/folder", node), new JsonObject { ["path"] = path }, TimeSpan.FromSeconds(30), ct);
 
-    public Task MoveFileAsync(string volume, string from, string to, CancellationToken ct = default)
-        => SendAsync(HttpMethod.Post, $"{Volume(volume)}/files/move", new JsonObject { ["from"] = from, ["to"] = to }, TimeSpan.FromMinutes(10), ct);
+    public Task MoveFileAsync(string volume, string from, string to, CancellationToken ct = default, long? node = null)
+        => SendAsync(HttpMethod.Post, At($"{Volume(volume)}/files/move", node), new JsonObject { ["from"] = from, ["to"] = to }, TimeSpan.FromMinutes(10), ct);
 
-    public Task DeleteFileAsync(string volume, string path, CancellationToken ct = default)
-        => SendAsync(HttpMethod.Delete, $"{Volume(volume)}/files?path={Path(path)}", null, TimeSpan.FromMinutes(10), ct);
+    public Task DeleteFileAsync(string volume, string path, CancellationToken ct = default, long? node = null)
+        => SendAsync(HttpMethod.Delete, At($"{Volume(volume)}/files?path={Path(path)}", node), null, TimeSpan.FromMinutes(10), ct);
 
     // ------------------------------------------------------------------ the file manager (apiVersion 11)
 
@@ -531,30 +534,33 @@ public sealed class MatDockClient : EngineClient
     public const int FilesApiVersion = 11;
 
     /// <summary>A file, or the part a <c>Range</c> header asks for (<see cref="EngineDownload.Partial"/>).</summary>
-    public Task<EngineDownload> DownloadFileAsync(string volume, string path, string? range, CancellationToken ct = default)
-        => OpenAsync($"{Volume(volume)}/files/download?path={Path(path)}", range, ct);
+    public Task<EngineDownload> DownloadFileAsync(string volume, string path, string? range, CancellationToken ct = default, long? node = null)
+        => OpenAsync(At($"{Volume(volume)}/files/download?path={Path(path)}", node), range, ct);
 
     /// <summary>Adds <paramref name="content"/> to the end of a file (made when missing): one part of an upload in parts. Returns the length the file has now.</summary>
-    public async Task<long?> AppendFileAsync(string volume, string path, Stream content, long? length, CancellationToken ct = default)
-        => (await SendStreamAsync(HttpMethod.Put, $"{Volume(volume)}/files?path={Path(path)}&append=true", content, length, TimeSpan.FromHours(1), ct))?["size"] is JsonValue size
+    public async Task<long?> AppendFileAsync(string volume, string path, Stream content, long? length, CancellationToken ct = default, long? node = null)
+        => (await SendStreamAsync(HttpMethod.Put, At($"{Volume(volume)}/files?path={Path(path)}&append=true", node), content, length, TimeSpan.FromHours(1), ct))?["size"] is JsonValue size
            && size.TryGetValue<long>(out var bytes) ? bytes : null;
 
     /// <summary>Copies within a volume; the target must not exist (HTTP 409).</summary>
-    public Task CopyFileAsync(string volume, string from, string to, CancellationToken ct = default)
-        => SendAsync(HttpMethod.Post, $"{Volume(volume)}/files/copy", new JsonObject { ["from"] = from, ["to"] = to }, TimeSpan.FromHours(12), ct);
+    public Task CopyFileAsync(string volume, string from, string to, CancellationToken ct = default, long? node = null)
+        => SendAsync(HttpMethod.Post, At($"{Volume(volume)}/files/copy", node), new JsonObject { ["from"] = from, ["to"] = to }, TimeSpan.FromHours(12), ct);
 
-    /// <summary>Copies or moves between volumes (or within one); never over something that exists. May take hours: call it from a job.</summary>
-    public Task TransferAsync(string fromVolume, string from, string toVolume, string to, bool move, CancellationToken ct = default)
-        => SendAsync(HttpMethod.Post, "volumes/transfer",
+    /// <summary>
+    /// Copies or moves between volumes (or within one) of one computer: MatDock mounts both in one helper on <paramref name="node"/>, so volumes of two computers
+    /// never meet here. Never over something that exists. May take hours: call it from a job.
+    /// </summary>
+    public Task TransferAsync(string fromVolume, string from, string toVolume, string to, bool move, CancellationToken ct = default, long? node = null)
+        => SendAsync(HttpMethod.Post, At("volumes/transfer", node),
             new JsonObject { ["fromVolume"] = fromVolume, ["from"] = from, ["toVolume"] = toVolume, ["to"] = to, ["move"] = move }, TimeSpan.FromHours(12), ct);
 
     /// <summary>A zip of entries of one folder, streamed as MatDock makes it.</summary>
-    public Task<EngineDownload> ArchiveAsync(string volume, IEnumerable<string> paths, CancellationToken ct = default)
-        => OpenAsync($"{Volume(volume)}/files/archive?" + string.Join('&', paths.Select(p => "path=" + Path(p))), ct);
+    public Task<EngineDownload> ArchiveAsync(string volume, IEnumerable<string> paths, CancellationToken ct = default, long? node = null)
+        => OpenAsync(At($"{Volume(volume)}/files/archive?" + string.Join('&', paths.Select(p => "path=" + Path(p))), node), ct);
 
     /// <summary>The entries below a folder whose names hold <paramref name="query"/>: <c>{path, more, entries: [{path, isDirectory, size, modified}]}</c>.</summary>
-    public async Task<JsonObject?> SearchFilesAsync(string volume, string path, string query, CancellationToken ct = default)
-        => await SendAsync(HttpMethod.Get, $"{Volume(volume)}/files/search?path={Path(path)}&q={Uri.EscapeDataString(query)}", null, TimeSpan.FromMinutes(2), ct) as JsonObject;
+    public async Task<JsonObject?> SearchFilesAsync(string volume, string path, string query, CancellationToken ct = default, long? node = null)
+        => await SendAsync(HttpMethod.Get, At($"{Volume(volume)}/files/search?path={Path(path)}&q={Uri.EscapeDataString(query)}", node), null, TimeSpan.FromMinutes(2), ct) as JsonObject;
 
     // ------------------------------------------------------------------ the networks (apiVersion 14, docs/ARCHITECTURE.md "Networks")
 
@@ -650,31 +656,34 @@ public sealed class MatDockClient : EngineClient
     /// <summary>The API version that has the updates of the host (<c>/host/updates</c>, <c>/host/reboot</c>).</summary>
     public const int HostUpdatesApiVersion = 7;
 
+    // Every call about the host takes a node (docs/ARCHITECTURE.md "The updates of this computer", "Nodes"): null is this machine, else MatDock's id of the
+    // environment, added as ?environment= (At).
+
     /// <summary>What MatDock's last check of the host found (it looks every six hours by itself); asks the host nothing.</summary>
-    public async Task<JsonObject?> GetHostUpdatesAsync(CancellationToken ct = default)
-        => await SendAsync(HttpMethod.Get, "host/updates", null, ReadTimeout, ct) as JsonObject;
+    public async Task<JsonObject?> GetHostUpdatesAsync(CancellationToken ct = default, long? node = null)
+        => await SendAsync(HttpMethod.Get, At("host/updates", node), null, ReadTimeout, ct) as JsonObject;
 
     /// <summary>Refreshes the host's package lists and looks again: an operation whose result is the same view as <see cref="GetHostUpdatesAsync"/>.</summary>
-    public async Task<string> StartHostCheckAsync(CancellationToken ct = default)
-        => OperationIdOf(await SendAsync(HttpMethod.Post, "host/updates/check", new JsonObject(), null, ct));
+    public async Task<string> StartHostCheckAsync(CancellationToken ct = default, long? node = null)
+        => OperationIdOf(await SendAsync(HttpMethod.Post, At("host/updates/check", node), new JsonObject(), null, ct));
 
     /// <summary>Starts the upgrade of every package of the host on its systemd; returns the operation that follows it and the unit (to find it after a restart).</summary>
-    public async Task<(string OperationId, string Unit)> StartHostUpgradeAsync(CancellationToken ct = default)
+    public async Task<(string OperationId, string Unit)> StartHostUpgradeAsync(CancellationToken ct = default, long? node = null)
     {
-        var answer = await SendAsync(HttpMethod.Post, "host/updates/apply", new JsonObject { ["scope"] = "all" }, TimeSpan.FromMinutes(3), ct);
+        var answer = await SendAsync(HttpMethod.Post, At("host/updates/apply", node), new JsonObject { ["scope"] = "all" }, TimeSpan.FromMinutes(3), ct);
         return (OperationIdOf(answer), answer?["unit"]?.GetValue<string>() ?? throw new InvalidOperationException("MatDock did not name the upgrade."));
     }
 
     /// <summary>How an upgrade goes, read from the host (works after Docker, MatDock and MatOS restarted): its exit code once it ended and its log.</summary>
-    public async Task<(bool Finished, int? ExitCode, string Log)> GetHostRunAsync(string unit, CancellationToken ct = default)
+    public async Task<(bool Finished, int? ExitCode, string Log)> GetHostRunAsync(string unit, CancellationToken ct = default, long? node = null)
     {
-        var answer = await SendAsync(HttpMethod.Get, $"host/updates/runs/{Uri.EscapeDataString(unit)}", null, TimeSpan.FromSeconds(30), ct);
+        var answer = await SendAsync(HttpMethod.Get, At($"host/updates/runs/{Uri.EscapeDataString(unit)}", node), null, TimeSpan.FromSeconds(30), ct);
         return (answer?["finished"]?.GetValue<bool>() == true, answer?["exitCode"]?.GetValue<int>(), answer?["log"]?.GetValue<string>() ?? string.Empty);
     }
 
-    /// <summary>Restarts this computer in a few seconds (MatDock asks for the confirmation word).</summary>
-    public Task RebootHostAsync(CancellationToken ct = default)
-        => SendAsync(HttpMethod.Post, "host/reboot", new JsonObject { ["confirm"] = "reboot" }, TimeSpan.FromSeconds(60), ct);
+    /// <summary>Restarts the host in a few seconds (MatDock asks for the confirmation word): this computer, or the node <paramref name="node"/>.</summary>
+    public Task RebootHostAsync(CancellationToken ct = default, long? node = null)
+        => SendAsync(HttpMethod.Post, At("host/reboot", node), new JsonObject { ["confirm"] = "reboot" }, TimeSpan.FromSeconds(60), ct);
 
     private static string OperationIdOf(JsonNode? answer)
         => answer?["operationId"]?.GetValue<string>() ?? throw new InvalidOperationException("MatDock started no operation.");

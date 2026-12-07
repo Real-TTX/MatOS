@@ -364,8 +364,10 @@ public sealed class MatOSTools
     }
 
     [McpServerTool(Name = "list_volumes", Title = "List the volumes", ReadOnly = true, Idempotent = true, OpenWorld = true)]
-    [Description("The Docker volumes MatDock knows: the app each belongs to, the containers that use it, its kind (local, SMB, NFS) and, when asked, its size.")]
-    public async Task<string> ListVolumes([Description("Also measure the sizes (slower).")] bool sizes = false)
+    [Description("The Docker volumes MatDock knows on this machine or on a node: the app each belongs to, the containers that use it, its kind (local, SMB, NFS, a folder) and, when asked, its size.")]
+    public async Task<string> ListVolumes(
+        [Description("Also measure the sizes (slower).")] bool sizes = false,
+        [Description("The node whose volumes to list: its id or name from list_nodes; this machine when left out.")] string? node = null)
     {
         Refuse(McpRules.AdminProblem(Caller));
         var volumes = Service<VolumeService>();
@@ -374,7 +376,8 @@ public sealed class MatOSTools
             throw new McpException("MatDock does not answer, or it is too old for volumes: update it.");
         }
 
-        var list = await volumes.ListAsync(sizes, Ct);
+        var on = string.IsNullOrWhiteSpace(node) ? null : await NodeAsync(node);
+        var list = await volumes.ListAsync(sizes, Ct, node: on?.AppNodeId);
         return Write(list.Select(v => new
         {
             name = v.Name,
@@ -384,9 +387,33 @@ public sealed class MatOSTools
             users = v.Users,
             containers = v.Containers,
             sizeBytes = v.SizeBytes,
-            address = v.IsShare ? v.Address : null,
+            address = v.IsShare || v.IsFolder ? v.Address : null,
             readOnly = v.ReadOnly,
             ours = v.Ours,
+            node = v.NodeName ?? MatOS.Core.Nodes.NodeService.ThisMachine,
+        }));
+    }
+
+    [McpServerTool(Name = "list_nodes", Title = "List the nodes", ReadOnly = true, Idempotent = true, OpenWorld = true)]
+    [Description("The computers MatOS installs apps on (Settings, Nodes; MatDock's environments): this machine first, then every node with its id, address, state (online or not), Docker version, load and the apps on it. install_app and move_app take a node by its id or name.")]
+    public async Task<string> ListNodes()
+    {
+        Refuse(McpRules.AdminProblem(Caller));
+        var nodes = await Service<MatOS.Core.Nodes.NodeService>().ListAsync(Ct);
+        var apps = await _apps.ListAsync(Ct);
+        return Write(nodes.Select(n => new
+        {
+            id = n.Id,
+            name = n.DisplayName,
+            thisMachine = n.IsLocal,
+            address = n.IsLocal ? null : n.Host,
+            state = n.IsLocal ? "Online" : n.StatusText,
+            online = n.IsLocal || n.IsOnline,
+            dockerVersion = n.DockerVersion,
+            cpuPercent = n.Load?.CpuPercent,
+            memoryPercent = n.Load?.MemoryPercent,
+            diskPercent = n.Load?.DiskPercent,
+            apps = apps.Where(a => a.NodeId == n.AppNodeId).Select(a => a.Slug).ToList(),
         }));
     }
 
@@ -411,33 +438,59 @@ public sealed class MatOSTools
     }
 
     [McpServerTool(Name = "get_update_state", Title = "The update state", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("The version of MatOS, the last check for a newer one, the automatic updates (mode and night window) and the updates of this computer, as MatOS last saw them.")]
-    public async Task<string> GetUpdateState()
+    [Description("The version of MatOS, the last check for a newer one, the automatic updates (mode and night window) and the updates of the operating system of this computer and of each node, as MatOS last saw them. With node (an id from nodes of the answer) only that node's.")]
+    public async Task<string> GetUpdateState([Description("A node's id: only the updates of its operating system. Left out: everything.")] long? node = null)
     {
         Refuse(McpRules.AdminProblem(Caller));
         var updates = (await Service<SystemConfigService>().GetAsync(Ct)).Updates;
+        if (node is { } id)
+        {
+            var state = updates.Nodes.GetValueOrDefault(UpdateSettings.NodeKey(id)) ?? throw new McpException($"MatOS has not read node {id} yet; the nodes are in get_update_state.");
+            return Write(HostView(id, state));
+        }
+
         return Write(new
         {
             version = AppVersion.Current,
             check = updates.Check,
             restarting = updates.Pending is not null,
             last = updates.Last,
-            automatic = new { mode = updates.EffectiveMode, label = UpdateMode.Label(updates.Mode), window = updates.WindowStart.ToString("HH:mm"), backupFirst = updates.BackupFirst, lastRunAt = updates.LastRunAt, lastStatus = updates.LastStatus, thisComputer = updates.HostUpdates, restartComputer = updates.HostRestart },
+            automatic = new { mode = updates.EffectiveMode, label = UpdateMode.Label(updates.Mode), window = updates.WindowStart.ToString("HH:mm"), backupFirst = updates.BackupFirst, lastRunAt = updates.LastRunAt, lastStatus = updates.LastStatus, thisComputer = updates.HostUpdates, restartComputer = updates.HostRestart, nodes = updates.HostUpdates },
             thisComputer = new { reach = updates.Host.Reach, supported = updates.Host.Supported, os = updates.Host.Os, checkedAt = updates.Host.CheckedAt, pending = updates.Host.Pending, readAt = updates.Host.ReadAt },
+            nodes = updates.Nodes.Select(n => HostView(long.Parse(n.Key, System.Globalization.CultureInfo.InvariantCulture), n.Value)).ToList(),
         });
     }
+
+    /// <summary>A node's operating system as get_update_state says it.</summary>
+    private static object HostView(long node, HostUpdateState state) => new
+    {
+        node,
+        name = state.Name,
+        reach = state.Reach,
+        supported = state.Supported,
+        os = state.Os,
+        checkedAt = state.CheckedAt,
+        pending = state.Pending,
+        security = state.Security,
+        rebootRequired = state.RebootRequired,
+        lastRunFailed = state.LastRunFailed,
+        readAt = state.ReadAt,
+    };
 
     // ------------------------------------------------------------------ write
 
     [McpServerTool(Name = "install_app", Title = "Install an app", Destructive = false, Idempotent = false, OpenWorld = true)]
-    [Description("Installs an app of the store (its id from search_store). Answers at once with the job id; follow it with get_job. The required questions of the app (asks in search_store) go into values; the rest has defaults.")]
+    [Description("Installs an app of the store (its id from search_store). Answers at once with the job id; follow it with get_job. The required questions of the app (asks in search_store) go into values; the rest has defaults. With node it runs on another computer (list_nodes): never an engine, never an app whose image is only on this machine (one of the App Builder), and only on a node that is online.")]
     public async Task<string> InstallApp(
         [Description("The id of the app in the store (search_store).")] string catalogId,
         [Description("The name it gets in MatOS; the name of the store when left out.")] string? name = null,
-        [Description("The answers to the app's questions, by their key (search_store, asks).")] Dictionary<string, string?>? values = null)
+        [Description("The answers to the app's questions, by their key (search_store, asks).")] Dictionary<string, string?>? values = null,
+        [Description("Where it runs: the id or name of a node from list_nodes; this machine when left out.")] string? node = null)
     {
         Refuse(McpRules.AdminProblem(Caller));
-        var result = await _apps.PrepareInstallAsync(new InstallRequest(catalogId?.Trim() ?? string.Empty, null, string.IsNullOrWhiteSpace(name) ? null : name.Trim(), values ?? []), Ct);
+        var on = string.IsNullOrWhiteSpace(node) ? null : await NodeAsync(node);
+        var result = await _apps.PrepareInstallAsync(
+            new InstallRequest(catalogId?.Trim() ?? string.Empty, null, string.IsNullOrWhiteSpace(name) ? null : name.Trim(), values ?? [], on?.AppNodeId), Ct);
         if (!result.Succeeded)
         {
             throw new McpException("The app cannot be installed: " + string.Join(" ", result.Errors));
@@ -497,6 +550,32 @@ public sealed class MatOSTools
         return Started(jobId, found, $"Removing {found.Name}.");
     }
 
+    [McpServerTool(Name = "move_app", Title = "Move an app to another node", Destructive = true, Idempotent = false, OpenWorld = false)]
+    [Description("Moves an app to another computer (list_nodes; \"This machine\" brings it back): it is stopped and backed up, its volumes are restored on the new node, it starts there, and only then it is removed from the old one with its volumes (the backup stays). Never an engine, never an app whose image is only on this machine, never one that keeps data on volumes of its choice. Answers with the job id; follow it with get_job. Needs confirm=true: ask the person first.")]
+    public async Task<string> MoveApp(
+        [Description("The app: its name (slug) from list_apps.")] string app,
+        [Description("Where it goes: the id or name of a node from list_nodes, or \"This machine\".")] string node,
+        [Description("Set to true only after the person agreed to move the app (it is down while it moves).")] bool confirm = false)
+    {
+        Refuse(McpRules.AdminProblem(Caller));
+        var found = await FindAsync(app, forUser: false);
+        var catalog = _catalog.Get(found.CatalogId) ?? throw new McpException($"The catalog entry of {found.Name} no longer exists.");
+        var to = await NodeAsync(node);
+        if ((AppService.CannotMove(found, catalog) ?? await _apps.ChosenVolumesProblemAsync(found, catalog, Ct)) is { } reason)
+        {
+            throw new McpException(reason);
+        }
+
+        if (to.AppNodeId == found.NodeId)
+        {
+            throw new McpException($"{found.Name} runs on {to.DisplayName} already.");
+        }
+
+        Refuse(McpRules.ConfirmProblem(Caller, confirm, $"moves {found.Name} to {to.DisplayName} (it is down while it moves; the old copy and its volumes go once it runs there)"));
+        var jobId = await _jobs.EnqueueAsync(JobKind.Move, $"Move {found.Name} to {to.DisplayName}", found, AppJobs.Move(found.Id, to.AppNodeId), Ct);
+        return Started(jobId, found, $"Moving {found.Name} to {to.DisplayName}.");
+    }
+
     [McpServerTool(Name = "backup_app", Title = "Back up an app", Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Makes a backup of an app now (on this machine, where MatDock keeps them). Answers with the job id; follow it with get_job.")]
     public async Task<string> BackupApp(
@@ -538,19 +617,31 @@ public sealed class MatOSTools
     }
 
     [McpServerTool(Name = "check_for_updates", Title = "Check for updates", Destructive = false, Idempotent = true, OpenWorld = true)]
-    [Description("Asks the registry now whether a newer MatOS is there, and with thisComputer also queues the check of the updates of this computer (through MatDock; its job id is returned).")]
-    public async Task<string> CheckForUpdates([Description("Also check the updates of the operating system of this computer.")] bool thisComputer = false)
+    [Description("Asks the registry now whether a newer MatOS is there, with thisComputer also queues the check of the updates of this computer, and with node the check of that node's operating system (through MatDock; their job ids are returned). A node that is offline is not asked.")]
+    public async Task<string> CheckForUpdates(
+        [Description("Also check the updates of the operating system of this computer.")] bool thisComputer = false,
+        [Description("Also check the updates of the operating system of this node (its id, from get_update_state).")] long? node = null)
     {
         Refuse(McpRules.AdminProblem(Caller));
         var check = await Service<SelfUpdateService>().CheckAsync(Ct);
         long? hostJob = null;
         if (thisComputer)
         {
-            var busy = await _db.Jobs.AnyAsync(j => (j.Title == HostUpdateService.InstallJobTitle || j.Title == HostUpdateService.CheckJobTitle)
-                && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running), Ct);
-            if (!busy)
+            hostJob = await QueueHostCheckAsync(HostTarget.Local);
+        }
+
+        long? nodeJob = null;
+        string? nodeMessage = null;
+        if (node is not null)
+        {
+            var target = await Service<HostUpdateService>().TargetAsync(node, Ct) ?? throw new McpException($"MatDock does not know the node {node}.");
+            if (!target.Online)
             {
-                hostJob = await _jobs.EnqueueAsync(JobKind.Update, HostUpdateService.CheckJobTitle, null, HostUpdateService.CheckJob(), Ct);
+                nodeMessage = $"{target.Name} is offline: it is not asked.";
+            }
+            else
+            {
+                nodeJob = await QueueHostCheckAsync(target);
             }
         }
 
@@ -561,9 +652,20 @@ public sealed class MatOSTools
             downloaded = check.Downloaded,
             image = check.Image,
             error = check.Error,
-            message = check.Error is { } error ? $"MatOS could not check for a newer version: {error}" : check.Available ? "A newer MatOS is there (Settings, Updates installs it)." : "MatOS is up to date.",
+            message = (check.Error is { } error ? $"MatOS could not check for a newer version: {error}" : check.Available ? "A newer MatOS is there (Settings, Updates installs it)." : "MatOS is up to date.")
+                      + (nodeMessage is null ? string.Empty : " " + nodeMessage),
             thisComputerJobId = hostJob,
+            nodeJobId = nodeJob,
         });
+    }
+
+    /// <summary>Queues the check of a computer's operating system unless one of it waits or runs (its install or its check); the job id, or null.</summary>
+    private async Task<long?> QueueHostCheckAsync(HostTarget target)
+    {
+        var install = HostUpdateService.InstallTitleOf(target);
+        var title = HostUpdateService.CheckTitleOf(target);
+        var busy = await _db.Jobs.AnyAsync(j => (j.Title == install || j.Title == title) && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running), Ct);
+        return busy ? null : await _jobs.EnqueueAsync(JobKind.Update, title, null, HostUpdateService.CheckJob(target.Node), Ct);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -599,6 +701,14 @@ public sealed class MatOSTools
         return apps.FirstOrDefault(a => a.Slug.Equals(key, StringComparison.OrdinalIgnoreCase))
             ?? (long.TryParse(key, out var id) ? apps.FirstOrDefault(a => a.Id == id) : null)
             ?? throw new McpException($"There is no app '{key}'. list_apps names them.");
+    }
+
+    /// <summary>A node by its id or name (<see cref="McpRules.FindNode"/>), online or this machine; refused otherwise (<see cref="McpRules.NodeProblem"/>).</summary>
+    private async Task<MatOS.Core.Nodes.NodeInfo> NodeAsync(string? key, [System.Runtime.CompilerServices.CallerMemberName] string tool = "")
+    {
+        var node = McpRules.FindNode(await Service<MatOS.Core.Nodes.NodeService>().ListAsync(Ct, fresh: true), key);
+        Refuse(McpRules.NodeProblem(node, key), tool);
+        return node!;
     }
 
     private static string Started(long jobId, InstalledApp app, string message)

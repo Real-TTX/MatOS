@@ -221,7 +221,7 @@ public abstract class EngineClient
     protected Task<JsonNode?> GetAsync(string path, CancellationToken ct) => SendAsync(HttpMethod.Get, path, null, null, ct);
 
     /// <summary>
-    /// Deletes what MatOS made (<c>DELETE path?managedBy=&lt;mark&gt;</c>). The engine refuses (<c>409</c>) a mark that is not the one of the object, and an
+    /// Deletes what MatOS made (<c>DELETE path?managedBy=&lt;mark&gt;</c>, after <c>&amp;</c> when the path has a query such as <c>?environment=</c>). The engine refuses (<c>409</c>) a mark that is not the one of the object, and an
     /// install of Mattiverse marked it <c>mattiverse</c>: the marks of <see cref="Owner.All"/> are tried in turn. The refusal of the last one is thrown, unless it is only
     /// about the mark (MatDock's "carries another mark"): then the one of an earlier mark that names another reason (in use, for example).
     /// </summary>
@@ -232,7 +232,7 @@ public abstract class EngineClient
         {
             try
             {
-                await SendAsync(HttpMethod.Delete, $"{path}?managedBy={owner}", null, null, ct);
+                await SendAsync(HttpMethod.Delete, $"{path}{(path.Contains('?', StringComparison.Ordinal) ? '&' : '?')}managedBy={owner}", null, null, ct);
                 return;
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 409", StringComparison.Ordinal))

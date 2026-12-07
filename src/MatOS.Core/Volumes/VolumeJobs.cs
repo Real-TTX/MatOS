@@ -22,34 +22,42 @@ public static class VolumeJobs
     private static ILogger LoggerOf(JobContext ctx)
         => ctx.Services.GetService<ILoggerFactory>()?.CreateLogger(typeof(VolumeJobs)) ?? NullLogger.Instance;
 
-    /// <summary>Copies <paramref name="from"/> into the new volume <paramref name="name"/> and, with <paramref name="target"/>, gives the copy to that app.</summary>
-    public static Func<JobContext, Task> Copy(string from, string name, string? description, VolumeTarget? target)
+    /// <summary>
+    /// Copies <paramref name="from"/> into the new volume <paramref name="name"/> and, with <paramref name="target"/>, gives the copy to that app. Both are on one
+    /// computer (<paramref name="node"/>, null: this machine): the copy is made where the volume is, and only an app there gets it.
+    /// </summary>
+    public static Func<JobContext, Task> Copy(string from, string name, string? description, VolumeTarget? target, long? node = null)
         => async ctx =>
         {
             var volumes = ctx.Services.GetRequiredService<VolumeService>();
             ctx.Log($"Making the volume {name} ...");
-            if (await volumes.CreateAsync(new VolumeInput { Name = name, Kind = VolumeKind.Local, Description = description ?? $"Copy of {from}" }, ctx.Cancellation) is { } refused)
+            if (await volumes.CreateAsync(new VolumeInput { Name = name, Kind = VolumeKind.Local, Description = description ?? $"Copy of {from}" }, ctx.Cancellation, node) is { } refused)
             {
                 throw new InvalidOperationException(refused);
             }
 
             ctx.Log($"Copying what {from} holds into {name} (this takes as long as the files are large) ...");
-            await ctx.Services.GetRequiredService<MatDockClient>().TransferAsync(from, string.Empty, name, string.Empty, move: false, ctx.Cancellation);
+            await ctx.Services.GetRequiredService<MatDockClient>().TransferAsync(from, string.Empty, name, string.Empty, move: false, ctx.Cancellation, node);
             ctx.Log("The copy is complete.");
             LoggerOf(ctx).LogInformation("Copied the volume {From} into the new volume {Volume}", from, name);
             if (target is not null)
             {
-                await AssignAsync(ctx, name, target);
+                await AssignAsync(ctx, name, target, node);
             }
         };
 
-    /// <summary>Gives <paramref name="volume"/> to an app (a data folder or an extra mount) and deploys the app again.</summary>
-    public static Func<JobContext, Task> Assign(string volume, VolumeTarget target) => ctx => AssignAsync(ctx, volume, target);
+    /// <summary>Gives <paramref name="volume"/> (of <paramref name="node"/>) to an app on the same computer (a data folder or an extra mount) and deploys the app again.</summary>
+    public static Func<JobContext, Task> Assign(string volume, VolumeTarget target, long? node = null) => ctx => AssignAsync(ctx, volume, target, node);
 
-    private static async Task AssignAsync(JobContext ctx, string volume, VolumeTarget target)
+    private static async Task AssignAsync(JobContext ctx, string volume, VolumeTarget target, long? node)
     {
         var apps = ctx.Services.GetRequiredService<AppService>();
         var app = await apps.GetAsync(target.AppId, ctx.Cancellation) ?? throw new InvalidOperationException("The app does not exist any more.");
+        if (app.NodeId != node)
+        {
+            throw new InvalidOperationException($"{app.Name} runs on another computer than {volume}: an app gets only a volume of its own computer.");
+        }
+
         var catalog = ctx.Services.GetRequiredService<CatalogService>().Get(app.CatalogId) ?? throw new InvalidOperationException("The catalog entry of the app no longer exists.");
         var variables = AppVariables.Deserialize(catalog, app.VariablesJson, ctx.Services.GetRequiredService<ISecretProtector>());
         var choices = Choices(catalog, variables, volume, target);

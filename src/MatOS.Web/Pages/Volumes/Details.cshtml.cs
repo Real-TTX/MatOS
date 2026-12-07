@@ -23,6 +23,13 @@ public class DetailsModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string? Name { get; set; }
 
+    /// <summary>The computer of the volume (<c>?node=</c>, docs/ARCHITECTURE.md "Nodes"); null is this machine.</summary>
+    [BindProperty(SupportsGet = true)]
+    public long? Node { get; set; }
+
+    /// <summary>A link with the computer of the volume.</summary>
+    public string WithNode(string path) => MatOS.Web.Support.NodeQuery.With(path, Node);
+
     public VolumeView Volume { get; private set; } = null!;
 
     /// <summary>The apps that chose the volume (a data folder or a further folder).</summary>
@@ -44,16 +51,23 @@ public class DetailsModel : PageModel
         {
             StatusMessage = "Volumes cannot be used right now: MatDock does not answer or is not up to date.";
             IsError = true;
-            return RedirectToPage("/Volumes/Index");
+            return RedirectToPage("/Volumes/Index", new { node = Node });
         }
 
-        if (!VolumePaths.IsVolumeName(Name) || await _volumes.GetAsync(Name!, size: true, ct) is not { } volume)
+        if (await _volumes.NodeProblemAsync(Node, ct) is { } offline)
+        {
+            StatusMessage = offline;
+            IsError = true;
+            return RedirectToPage("/Volumes/Index", new { node = Node });
+        }
+
+        if (!VolumePaths.IsVolumeName(Name) || await _volumes.GetAsync(Name!, size: true, ct, Node) is not { } volume)
         {
             return NotFound();
         }
 
         Volume = volume;
-        Uses = (await _volumes.ChoicesByVolumeAsync(ct)).GetValueOrDefault(volume.Name) ?? [];
+        Uses = (await _volumes.ChoicesByVolumeAsync(ct, Node)).GetValueOrDefault(volume.Name) ?? [];
         Assignable = _volumes.CanChoose(volume);
         return Page();
     }
@@ -65,10 +79,10 @@ public class DetailsModel : PageModel
             return NotFound();
         }
 
-        var (ok, message) = await _volumes.TestAsync(Name!, HttpContext.RequestAborted);
+        var (ok, message) = await _volumes.NodeProblemAsync(Node, HttpContext.RequestAborted) is { } offline ? (false, offline) : await _volumes.TestAsync(Name!, HttpContext.RequestAborted, Node);
         StatusMessage = ok ? message : $"It does not work: {message}";
         IsError = !ok;
-        return RedirectToPage(new { name = Name });
+        return RedirectToPage(new { name = Name, node = Node });
     }
 
     public async Task<IActionResult> OnPostDeleteAsync()
@@ -78,15 +92,15 @@ public class DetailsModel : PageModel
             return NotFound();
         }
 
-        if (await _volumes.DeleteAsync(Name!, HttpContext.RequestAborted) is { } problem)
+        if ((await _volumes.NodeProblemAsync(Node, HttpContext.RequestAborted) ?? await _volumes.DeleteAsync(Name!, HttpContext.RequestAborted, Node)) is { } problem)
         {
             StatusMessage = $"{Name} was not removed: {problem}";
             IsError = true;
-            return RedirectToPage(new { name = Name });
+            return RedirectToPage(new { name = Name, node = Node });
         }
 
         this.Audit("volume.delete", Name);
         StatusMessage = $"{Name} was removed.";
-        return RedirectToPage("/Volumes/Index");
+        return RedirectToPage("/Volumes/Index", new { node = Node });
     }
 }

@@ -98,6 +98,36 @@
     }
 </section>
 
+@* The operating system of the node (docs/ARCHITECTURE.md "The updates of this computer"): the block of Settings, Updates, posting here. This machine's are there. *@
+<section class="mat-stack mat-stack--sm" aria-labelledby="node-updates">
+    <h2 class="mat-itemlist__header" id="node-updates">Updates of its system</h2>
+    @if (Model.Updates is { } updates)
+    {
+        @if (Model.RestartAsk is { } ask)
+        {
+            <div class="mat-alert mat-alert--warning" role="alert" data-restart-ask data-node-restart-ask="@node.Id">
+                <icon name="alert" />
+                <div class="mat-alert__body">
+                    <strong>Restart @node.Name anyway?</strong>
+                    <p class="mat-small">@ask</p>
+                    <form method="post" class="mat-alert__actions" asp-page-handler="HostRestart" asp-route-node="@node.Id">
+                        <input type="hidden" name="seen" value="@Model.RestartSeen" />
+                        <button type="submit" class="mat-btn mat-btn--danger mat-btn--sm" data-restart-anyway data-simulated="@(updates.Simulated ? "true" : null)" data-confirm-title="Restart @node.Name?" data-confirm="@updates.Confirm" data-confirm-ok="Restart anyway" data-confirm-danger><icon name="power" /><span>Restart anyway</span></button>
+                        <a class="mat-btn mat-btn--ghost mat-btn--sm" href="/Jobs"><icon name="activity" /><span>See the tasks</span></a>
+                    </form>
+                </div>
+            </div>
+        }
+        <div class="mat-accordion">
+            <partial name="_HostBlock" model="updates" />
+        </div>
+    }
+    else
+    {
+        <p class="mat-muted">The updates of this machine are under <a href="/Settings/Updates#upd-host">Settings, Updates</a>.</p>
+    }
+</section>
+
 <div class="mat-btn-row">
     @if (!node.IsLocal)
     {

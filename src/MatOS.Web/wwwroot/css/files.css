@@ -35,6 +35,9 @@
 .mv-fm__home:focus-visible, .mv-fm__fav:focus-visible { outline: 2px solid var(--mat-accent); outline-offset: -2px; }
 .mv-fm__fav > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mv-fm__fav .mat-icon { flex: none; color: var(--mat-text-muted); }
+/* A computer of the switcher (docs/ARCHITECTURE.md "Nodes"): a link like a favourite; one that is not online says so at its end. */
+a.mv-fm__fav { text-decoration: none; }
+.mv-fm__fav > .mat-pill { flex: none; margin-left: auto; overflow: visible; }
 .mv-fm__by { display: flex; }
 .mv-fm__by .mat-seg__btn { flex: 1 1 0; justify-content: center; }
 .mv-fm__sect { display: flex; flex-direction: column; gap: var(--mat-space-1); }

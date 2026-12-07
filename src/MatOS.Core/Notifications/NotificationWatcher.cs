@@ -120,14 +120,22 @@ public sealed class SystemSignals
             await _hub.ResolveAsync(NotificationHub.Self, stale, ct);
         }
 
-        if (updates.Host.Notice is { } notice)
+        // The operating system of this computer and of each node (docs/ARCHITECTURE.md "The updates of this computer"): one notification per computer, naming
+        // it; a computer MatOS cannot ask now (a node offline, MatDock away) keeps what it had. A node MatDock does not list any more is resolved.
+        await HostSignalAsync(updates.Host, null, ct);
+        var openNodes = await _hub.OpenKeysAsync(NotificationHub.Self, NodeSignalPrefix, ct);
+        foreach (var (key, state) in updates.Nodes)
         {
-            await _hub.RaiseAsync(new NotificationInput(NotificationKinds.UpdateAvailable, NotificationSeverity.Info, "This computer has updates",
-                $"MatDock reports: {notice}.", "/Settings/Updates", "update.host"), ct);
+            if (long.TryParse(key, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var node))
+            {
+                await HostSignalAsync(state, node, ct);
+                openNodes.Remove(HostSignalKey(node));
+            }
         }
-        else
+
+        foreach (var stale in openNodes)
         {
-            await _hub.ResolveAsync(NotificationHub.Self, "update.host", ct);
+            await _hub.ResolveAsync(NotificationHub.Self, stale, ct);
         }
 
         // The apps and engines with something new that are looked for (docs/ARCHITECTURE.md "The updates of the apps"): one notification for what waits now,
@@ -159,6 +167,74 @@ public sealed class SystemSignals
                 last.IsSuccess ? NotificationSeverity.Success : NotificationSeverity.Error,
                 last.IsSuccess ? $"MatOS was updated{(last.ToVersion is { Length: > 0 } to ? " to " + to : string.Empty)}" : "The update of MatOS did not work",
                 last.Message, "/Settings/Updates", $"update.self:{last.At.Ticks}"), ct);
+        }
+    }
+
+    /// <summary>The key of the notification about the updates of this computer (null) or a node.</summary>
+    public static string HostSignalKey(long? node) => node is { } id ? NodeSignalPrefix + id.ToString(System.Globalization.CultureInfo.InvariantCulture) : "update.host";
+
+    private const string NodeSignalPrefix = "update.host:";
+
+    /// <summary>
+    /// What the state of the updates of a computer tells an administrator, pure (docs/ARCHITECTURE.md "Notifications"): <c>Known</c> false when MatOS could not
+    /// ask now (a node offline, MatDock away: what was told stays); else the notification (the most important first: a failed install, security updates, a
+    /// restart, updates that wait), or null when nothing waits (what was told is resolved). The words name the node.
+    /// </summary>
+    public static (bool Known, NotificationInput? Input) HostUpdateSignal(Updates.HostUpdateState state, long? node)
+    {
+        if (state.Reach != Updates.HostReach.Ok)
+        {
+            return (false, null);
+        }
+
+        if (!state.Supported || state.CheckedAt is null || !state.Apt)
+        {
+            return (true, null);
+        }
+
+        var who = node is null ? "This computer" : $"The node {state.Name ?? $"Node {node}"}";
+        var where = node is null ? "this computer" : $"the node {state.Name ?? $"Node {node}"}";
+        NotificationInput Input(NotificationSeverity severity, string title, string text)
+            => new(NotificationKinds.UpdateAvailable, severity, title, text, "/Settings/Updates", HostSignalKey(node));
+
+        if (state.LastRunFailed)
+        {
+            return (true, Input(NotificationSeverity.Error, $"The update of {where} did not work",
+                (state.RunExitCode is { } code ? $"apt-get ended with {code}." : "The update did not report back.") + " Settings, Updates shows its log and tries again."));
+        }
+
+        if (state.Error is not null)
+        {
+            return (true, null);
+        }
+
+        if (state.Security > 0)
+        {
+            return (true, Input(NotificationSeverity.Warning, $"{who} has security updates",
+                $"{state.Summary}. Settings, Updates installs them."));
+        }
+
+        if (state.RebootRequired)
+        {
+            return (true, Input(NotificationSeverity.Warning, $"{who} needs a restart",
+                "An update is finished only after a restart. Settings, Updates restarts it."));
+        }
+
+        return state.Pending > 0
+            ? (true, Input(NotificationSeverity.Info, $"{who} has updates", $"{state.Summary}. Settings, Updates installs them."))
+            : (true, null);
+    }
+
+    private async Task HostSignalAsync(Updates.HostUpdateState state, long? node, CancellationToken ct)
+    {
+        var (known, input) = HostUpdateSignal(state, node);
+        if (input is not null)
+        {
+            await _hub.RaiseAsync(input, ct);
+        }
+        else if (known)
+        {
+            await _hub.ResolveAsync(NotificationHub.Self, HostSignalKey(node), ct);
         }
     }
 

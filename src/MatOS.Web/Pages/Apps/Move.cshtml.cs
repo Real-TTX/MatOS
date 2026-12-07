@@ -15,12 +15,14 @@ public class MoveModel : PageModel
     private readonly AppService _apps;
     private readonly JobService _jobs;
     private readonly NodeService _nodes;
+    private readonly MatOS.Core.Catalog.CatalogService _catalog;
 
-    public MoveModel(AppService apps, JobService jobs, NodeService nodes)
+    public MoveModel(AppService apps, JobService jobs, NodeService nodes, MatOS.Core.Catalog.CatalogService catalog)
     {
         _apps = apps;
         _jobs = jobs;
         _nodes = nodes;
+        _catalog = catalog;
     }
 
     public InstalledApp App { get; private set; } = null!;
@@ -70,7 +72,9 @@ public class MoveModel : PageModel
         App = app;
         Here = await _nodes.NameOfAsync(app.NodeId, ct);
         Targets = (await _nodes.ChoicesAsync(ct)).Where(n => n.AppNodeId != app.NodeId).ToList();
-        Refused = AppService.CannotMove(app)
+        var catalog = _catalog.Get(app.CatalogId);
+        Refused = AppService.CannotMove(app, catalog)
+            ?? (catalog is null ? null : await _apps.ChosenVolumesProblemAsync(app, catalog, ct))
             ?? (Targets.Count == 0 ? "There is no other node to move it to. Add one under Settings, Nodes." : null);
         return true;
     }

@@ -211,10 +211,23 @@ public class FileManagerTests
     }
 
     [Fact]
-    public void On_another_node_there_are_no_further_folders()
+    public void On_another_node_the_chosen_volumes_of_that_node_are_rendered_as_here()
     {
-        var compose = Parse(new ComposeRenderer(Options).Render(Entry(), App(node: 3), mounts: [new AppMount("web", "nas", "/mnt/x", false)]));
-        Assert.False(Map(compose["volumes"]).ContainsKey("matos-mount-1"));
+        // docs/ARCHITECTURE.md "Nodes": an app on a node chooses among the volumes of its node; the compose file names them as external volumes, as on this machine.
+        var compose = Parse(new ComposeRenderer(Options).Render(Entry(), App(node: 3),
+            folders: new Dictionary<string, string> { ["uploads"] = "node-photos" },
+            mounts: [new AppMount("web", "nas", "/mnt/x", true)],
+            shares: new HashSet<string> { "nas" }));
+        var volumes = Map(compose["volumes"]);
+        Assert.Equal("nas", Map(volumes["matos-mount-1"])["name"]);
+        Assert.Equal("true", Map(volumes["matos-mount-1"])["external"]);
+        Assert.Equal("node-photos", Map(volumes["uploads"])["name"]);
+        Assert.Equal("true", Map(volumes["uploads"])["external"]);
+        var web = Map(Map(compose["services"])["web"]);
+        Assert.Contains("matos-mount-1:/mnt/x:ro,nocopy", (IList<object>)web["volumes"]);
+        Assert.Equal("node-photos", Map(web["labels"])["matos.folder.uploads"]);
+        // Still no shared network there.
+        Assert.False(compose.ContainsKey("networks") && Map(compose["networks"]).ContainsKey("matos"));
     }
 
     // ---------------------------------------------------------------- choices, uses, giving a volume to an app

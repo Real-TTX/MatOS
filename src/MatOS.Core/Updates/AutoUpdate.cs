@@ -33,6 +33,32 @@ public static class AutoUpdate
     /// <summary>The line of the night's log before the look for updates of the apps.</summary>
     public const string AppsSection = "--- Looking for updates of the apps";
 
+    /// <summary>The start of the line of the night's log (and Update all's) that begins the part of a node (<see cref="NodeSection"/>): it never locks the screen.</summary>
+    public const string NodeSectionPrefix = "--- The node ";
+
+    /// <summary>The line that begins the part of the node <paramref name="name"/>: <c>--- The node vm1</c>.</summary>
+    public static string NodeSection(string name) => NodeSectionPrefix + name;
+
+    /// <summary>How the summary names this computer among the computers updated.</summary>
+    public const string ThisComputer = "this computer";
+
+    /// <summary>
+    /// The computers whose operating system was updated, in one sentence for the summary (<c>This computer was updated.</c>, <c>vm1 and this computer were
+    /// updated.</c>), or null when none was.
+    /// </summary>
+    public static string? ComputersUpdated(IReadOnlyList<string> names)
+    {
+        if (names.Count == 0)
+        {
+            return null;
+        }
+
+        var list = names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
+        // A node keeps its name as written; only "this computer" starts the sentence with a capital.
+        var sentence = names[0] == ThisComputer ? char.ToUpperInvariant(list[0]) + list[1..] : list;
+        return sentence + (names.Count == 1 ? " was updated." : " were updated.");
+    }
+
     /// <summary>The order of the night: the engines first, in the order they are installed (MatDock first), then the apps.</summary>
     public static List<InstalledApp> Order(IEnumerable<InstalledApp> apps)
         => apps.Where(a => a.Lifecycle == AppLifecycle.Installed)
@@ -42,9 +68,11 @@ public static class AutoUpdate
             .ToList();
 
     /// <summary>
-    /// The job: every app, one after the other (one that fails does not stop the others); with <paramref name="hostUpdates"/> the updates of this computer
-    /// (they may restart Docker, and with it MatOS: what follows is then left for the next night); then MatOS itself when the mode says so; last, with
-    /// <paramref name="hostRestart"/>, a restart of the computer when an update needs it, but not in a night in which MatOS restarts on a new version.
+    /// The job: every app, one after the other (one that fails does not stop the others); with <paramref name="hostUpdates"/> the updates of every node that is
+    /// online (one that fails does not stop the others; with <paramref name="hostRestart"/> a node restarts right after its updates when they need it: MatOS
+    /// stays) and of this computer (they may restart Docker, and with it MatOS: what follows is then left for the next night); then MatOS itself when the mode
+    /// says so; last, with <paramref name="hostRestart"/>, a restart of this computer when an update needs it, but not in a night in which MatOS restarts on a
+    /// new version.
     /// </summary>
     public static Func<JobContext, Task> Run(string mode, bool backupFirst, bool hostUpdates = false, bool hostRestart = false)
         => async ctx =>
@@ -63,13 +91,38 @@ public static class AutoUpdate
             var settings = (await config.GetAsync(ct)).Updates;
             var installed = (await updates.InstalledAsync(ct)).Where(a => a.Lifecycle == AppLifecycle.Installed).Select(a => a.Id).ToList();
             var night = AppUpdateRules.NightApps(installed, found, settings);
-            services.GetService<UpdateBatches>()?.Set(ctx.JobId, new UpdateBatch(night, hostUpdates, mode == UpdateMode.All));
+            // The nodes of the night: every one MatDock lists (an offline one is said and left out).
+            var nodes = hostUpdates && services.GetService<Nodes.NodeService>() is { } nodeService
+                ? (await nodeService.ListAsync(ct, fresh: true)).Where(n => !n.IsLocal && n.Enabled).ToList()
+                : [];
+            services.GetService<UpdateBatches>()?.Set(ctx.JobId, new UpdateBatch(night, hostUpdates, mode == UpdateMode.All, nodes.Select(n => n.Id).ToList()));
             var run = await updates.UpdateManyAsync(night, backupFirst, ctx.Log, ct, found);
             failed.AddRange(run.Failed);
             var updated = run.Updated;
             var waiting = AppUpdateRules.Told(installed, found, settings);
 
-            string? computer = null;
+            var computers = new List<string>();
+            foreach (var node in nodes)
+            {
+                ctx.Log(NodeSection(node.Name));
+                if (!node.IsOnline)
+                {
+                    ctx.Log($"{node.Name} is offline: left out until the next night.");
+                    continue;
+                }
+
+                var outcome = await UpdateAll.UpdateNodeAsync(services, ctx.Log, node.Id, node.Name, hostRestart, ct);
+                if (outcome.Updated)
+                {
+                    computers.Add(node.Name);
+                }
+
+                if (outcome.Failed is { } what)
+                {
+                    failed.Add(what);
+                }
+            }
+
             var restartComputer = false;
             if (hostUpdates)
             {
@@ -81,7 +134,7 @@ public static class AutoUpdate
                     if (state.Manageable && state.Pending > 0)
                     {
                         state = await host.InstallAsync(ctx.Log, ct);
-                        computer = "This computer was updated.";
+                        computers.Add(ThisComputer);
                     }
 
                     restartComputer = hostRestart && state.Manageable && state.RebootRequired;
@@ -128,6 +181,7 @@ public static class AutoUpdate
                 ctx.Log("This computer waits for a restart; it restarts in the next window, not while MatOS updates itself.");
             }
 
+            var computer = ComputersUpdated(computers);
             var status = Summary(updated, failed, restarting, computer, restartComputer, waiting);
             ctx.Log(status);
             await config.UpdateAsync(c => c.Updates.LastStatus = status, CancellationToken.None);
@@ -290,6 +344,13 @@ public sealed class AutoUpdateService : BackgroundService
         if (updates.Host.ReadAt is not { } read || DateTime.UtcNow - read > HostReadEvery)
         {
             await scope.ServiceProvider.GetRequiredService<HostUpdateService>().ReadAsync(ct);
+        }
+
+        // And of every node, as often, one after the other; a node that is offline is not asked (it says so).
+        if (updates.NodesReadAt is not { } nodesRead || DateTime.UtcNow - nodesRead > HostReadEvery)
+        {
+            var nodes = await scope.ServiceProvider.GetRequiredService<Nodes.NodeService>().ListAsync(ct, fresh: true);
+            await scope.ServiceProvider.GetRequiredService<HostUpdateService>().ReadNodesAsync(nodes, ct);
         }
 
         // The apps and engines, for the marks and the notification: MatDock looks at the registries every six hours (the night looks itself before it installs).

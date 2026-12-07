@@ -3,9 +3,15 @@
 @using MatOS.Core.Volumes
 @{
     ViewData["Title"] = "Volumes";
-    ViewData["PageSub"] = "Where the apps keep their files: on this machine or on a network share. Who uses what, the shares of your NAS, and what is left over.";
-    ViewData["Crumbs"] = Crumbs.Of(("Files", "/Files"), ("Volumes", null));
+    ViewData["PageSub"] = $"Where the apps keep their files: on {Model.Here} or on a network share. Who uses what, the shares of your NAS, and what is left over.";
+    ViewData["Crumbs"] = Crumbs.Of(("Files", Model.WithNode("/Files")), ("Volumes", null));
     ViewData["ActiveHref"] = "/Files";
+}
+
+@* docs/ARCHITECTURE.md "Nodes": the volumes of one computer at a time, a tab each (?node=); a node that is not online is not asked. *@
+@if (Model.ComputerTabs is { } computers)
+{
+    <tab-bar model="computers" label="Computers" />
 }
 
 @if (Model.Unavailable)
@@ -40,23 +46,23 @@ else if (Model.List is { } list)
                 {
                     <div class="mat-empty__title">Nothing matches</div>
                     <p>Change the search or the filter.</p>
-                    <a class="mat-btn mat-btn--secondary" href="/Volumes">Reset the tools</a>
+                    <a class="mat-btn mat-btn--secondary" href="@Model.WithNode("/Volumes")">Reset the tools</a>
                 }
                 else
                 {
                     <div class="mat-empty__title">No volumes yet</div>
                     <p>An app gets its volumes when it is installed. Make one of your own to keep files on a network share (a NAS) or to give several apps the same folder.</p>
-                    <a class="mat-btn mat-btn--primary" href="/Volumes/Edit"><icon name="plus" /><span>New volume</span></a>
+                    <a class="mat-btn mat-btn--primary" href="@Model.WithNode("/Volumes/Edit")"><icon name="plus" /><span>New volume</span></a>
                 }
             </div>
         }
         else
         {
-            <form method="post" asp-page-handler="Remove" id="volumes-remove"></form>
+            <form method="post" asp-page-handler="Remove" asp-route-node="@Model.Node" id="volumes-remove"></form>
             <div class="mat-stack" data-selectable>
                 <div class="mat-bulk" data-bulk-bar hidden role="status">
                     <span class="mat-bulk__count"><strong data-bulk-count>0</strong> chosen on this page</span>
-                    <button type="submit" form="volumes-remove" class="mat-btn mat-btn--danger mat-btn--sm" data-confirm="Remove the chosen volumes? A volume on this machine goes with all its files; a share only loses the connection, its files stay on the share." data-confirm-ok="Remove" data-confirm-danger><icon name="trash" /><span>Remove</span></button>
+                    <button type="submit" form="volumes-remove" class="mat-btn mat-btn--danger mat-btn--sm" data-confirm="Remove the chosen volumes? A local volume goes with all its files; a share only loses the connection, its files stay on the share." data-confirm-ok="Remove" data-confirm-danger><icon name="trash" /><span>Remove</span></button>
                 </div>
             <div class="mat-table-wrap">
                 <table class="mat-table">
@@ -76,7 +82,7 @@ else if (Model.List is { } list)
                                 <td data-label="Volume">
                                     <div class="mat-table__name">
                                         <span>
-                                            <a asp-page="/Volumes/Details" asp-route-name="@volume.Name">@volume.Name</a>
+                                            <a asp-page="/Volumes/Details" asp-route-name="@volume.Name" asp-route-node="@Model.Node">@volume.Name</a>
                                             @if (volume.Ours)
                                             {
                                                 <span class="mat-pill mat-pill--info">Your own</span>
@@ -117,16 +123,16 @@ else if (Model.List is { } list)
                                 <td data-label="Size" class="mat-hide-sm mat-num">@(volume.SizeBytes is { } size ? Format.Size(size) : volume.IsShare ? "On the share" : "–")</td>
                                 <td class="mat-table__cell-actions">
                                     <div class="mat-table__actions">
-                                        <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="/Files?volume=@Uri.EscapeDataString(volume.Name)" aria-label="Open the files of @volume.Name" data-tip="Files"><icon name="folder-open" /></a>
+                                        <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" href="@Model.WithNode("/Files?volume=" + Uri.EscapeDataString(volume.Name))" aria-label="Open the files of @volume.Name" data-tip="Files"><icon name="folder-open" /></a>
                                         @if (volume.IsShare)
                                         {
-                                            <form method="post" asp-page-handler="Test" asp-route-name="@volume.Name">
+                                            <form method="post" asp-page-handler="Test" asp-route-name="@volume.Name" asp-route-node="@Model.Node">
                                                 <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Test the connection to @volume.Name" data-tip="Test the connection"><icon name="plug" /></button>
                                             </form>
                                         }
                                         @if (volume.Ours)
                                         {
-                                            <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" asp-page="/Volumes/Edit" asp-route-name="@volume.Name" aria-label="Edit @volume.Name" data-tip="Edit"><icon name="edit" /></a>
+                                            <a class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" asp-page="/Volumes/Edit" asp-route-name="@volume.Name" asp-route-node="@Model.Node" aria-label="Edit @volume.Name" data-tip="Edit"><icon name="edit" /></a>
                                         }
                                     </div>
                                 </td>
@@ -143,7 +149,7 @@ else if (Model.List is { } list)
         @if (list.Items.Count > 0 || list.Filtered)
         {
             <div class="mat-actions">
-                <a href="/Volumes/Edit" class="mat-btn mat-btn--primary"><icon name="plus" /><span>New volume</span></a>
+                <a href="@Model.WithNode("/Volumes/Edit")" class="mat-btn mat-btn--primary"><icon name="plus" /><span>New volume</span></a>
             </div>
         }
     </div>

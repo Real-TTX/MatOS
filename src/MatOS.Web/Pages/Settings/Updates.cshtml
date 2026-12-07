@@ -3,7 +3,9 @@
 @model MatOS.Web.Pages.Settings.UpdatesModel
 @{
     ViewData["Title"] = "Updates";
-    ViewData["PageSub"] = "MatOS, this computer and your apps: up to date by a click, or by themselves at night.";
+    ViewData["PageSub"] = Model.NodeBlocks.Count > 0
+        ? "MatOS, every computer and your apps: up to date by a click, or by themselves at night."
+        : "MatOS, this computer and your apps: up to date by a click, or by themselves at night.";
     ViewData["Crumbs"] = Crumbs.Of(("Settings", "/Settings"), ("Updates", null));
     ViewData["Width"] = "narrow";
     var check = Model.Settings.Check;
@@ -11,7 +13,6 @@
     var plan = Model.Plan;
     var live = Model.AnyBusy ? "3000" : null;
     var batch = Model.BatchJob;
-    var host = Model.Host;
 }
 
 <partial name="_SettingsTabs" model="@("updates")" />
@@ -41,24 +42,24 @@ else if (Model.HostRestarting)
         </div>
     </div>
 }
-else if (Model.RestartAsk is { } ask)
+else if (Model.RestartAsk is { } ask && Model.RestartAskBlock is { } askBlock)
 {
-    @* Restart this computer met tasks that wait or run (Core/Updates/HostRestart.cs): they are named, and the person restarts anyway or not now. *@
-    <div class="mat-alert mat-alert--warning" role="alert" data-restart-ask>
+    @* Restart this computer (or a node) met tasks that wait or run (Core/Updates/HostRestart.cs): they are named, and the person restarts anyway or not now. *@
+    <div class="mat-alert mat-alert--warning" role="alert" data-restart-ask data-node-restart-ask="@askBlock.Node">
         <icon name="alert" />
         <div class="mat-alert__body">
-            <strong>Restart this computer anyway?</strong>
+            <strong>Restart @askBlock.Target.Words anyway?</strong>
             <p class="mat-small">@ask</p>
-            <form method="post" class="mat-alert__actions" asp-page-handler="HostRestart">
+            <form method="post" class="mat-alert__actions" asp-page-handler="HostRestart" asp-route-node="@askBlock.Node">
                 <input type="hidden" name="seen" value="@Model.RestartSeen" />
-                <button type="submit" class="mat-btn mat-btn--danger mat-btn--sm" data-restart-anyway data-confirm-title="Restart this computer?" data-confirm="@HostRestartRules.Confirm" data-confirm-ok="Restart anyway" data-confirm-danger><icon name="power" /><span>Restart anyway</span></button>
+                <button type="submit" class="mat-btn mat-btn--danger mat-btn--sm" data-restart-anyway data-simulated="@(askBlock.Simulated ? "true" : null)" data-confirm-title="Restart @askBlock.Target.Words?" data-confirm="@askBlock.Confirm" data-confirm-ok="Restart anyway" data-confirm-danger><icon name="power" /><span>Restart anyway</span></button>
                 <a class="mat-btn mat-btn--ghost mat-btn--sm" href="/Jobs"><icon name="activity" /><span>See the tasks</span></a>
             </form>
         </div>
     </div>
 }
 
-@* The summary: how many wait, Update all (the apps, this computer, MatOS last: Core/Updates/UpdateAll.cs) and Check now (all three). While anything runs it reads itself again. *@
+@* The summary: how many wait, Update all (the apps, the nodes, this computer, MatOS last: Core/Updates/UpdateAll.cs) and Check now (all of them). While anything runs it reads itself again. *@
 <section class="mat-card mv-upd-hero" id="upd-summary" aria-labelledby="upd-title" data-live="@live" data-upd-summary>
     <div class="mat-card__body mv-upd-hero__body">
         @{
@@ -72,7 +73,7 @@ else if (Model.RestartAsk is { } ask)
                 _ => ("refresh", "none"),
             };
         }
-        @if (batch is not null || Model.Restarting || Model.HostInstalling)
+        @if (batch is not null || Model.Restarting || Model.HostInstalling || Model.NodeBlocks.Any(b => b.Installing))
         {
             <span class="mv-upd-hero__mark mv-upd-hero__mark--busy" aria-hidden="true"><span class="mat-spinner"></span></span>
         }
@@ -110,6 +111,11 @@ else if (Model.RestartAsk is { } ask)
             {
                 <p class="mat-small"><strong>Waiting for the task before it to finish ...</strong></p>
                 <div class="mat-meter mat-meter--indeterminate" role="progressbar" aria-label="Waiting"><div class="mat-meter__fill"></div></div>
+            }
+            else if (phase == "nodes")
+            {
+                <p class="mat-small"><strong>Updating @(Model.BatchNode ?? "a node") ...</strong> If Docker is among the updates, its apps restart for a moment; MatOS goes on.</p>
+                <div class="mat-meter mat-meter--indeterminate" role="progressbar" aria-label="Updating a node"><div class="mat-meter__fill"></div></div>
             }
             else if (phase == "host")
             {
@@ -209,163 +215,12 @@ else if (Model.RestartAsk is { } ask)
         </div>
     </details>
 
-    @* This computer, through MatDock (docs/ARCHITECTURE.md "The updates of this computer"). *@
-    <details class="mat-accordion__item" id="upd-host" open="@Model.HostBadge.Opens" data-live="@live" data-upd-block="host" data-host-updates>
-        <summary>
-            <span class="mat-item__tile mat-item__tile--info" aria-hidden="true"><icon name="server" /></span>
-            @* Folded, a computer MatOS cannot update says why (not its system and an old "checked"), so the pill and the line never disagree. *@
-            <span class="mv-upd-sum"><span class="mv-upd-sum__title">This computer</span><span class="mv-upd-sum__sub" data-host-sub>@(Model.HostBadge.Key == UpdateBadges.Unavailable && Model.HostReason is { } why ? why
-                : $"{host.Os ?? "Its system"}{(host.CheckedAt is { } hostAt ? $", checked {Format.Ago(hostAt)}" : string.Empty)}")</span></span>
-            <span class="mat-pill @(Model.HostBadge.Tone.Length > 0 ? "mat-pill--" + Model.HostBadge.Tone : string.Empty)" data-upd-state="@Model.HostBadge.Key">@Model.HostBadge.Label</span>
-            <icon name="chevron-down" class="mat-accordion__chev" />
-        </summary>
-        <div class="mat-accordion__body mat-stack mat-stack--sm">
-            @if (Model.HostInstalling && !Model.HostRestarting)
-            {
-                <div class="mat-alert mat-alert--info" role="status">
-                    <icon name="download" />
-                    <div class="mat-alert__body">
-                        <strong>Updates are being installed on this computer.</strong>
-                        <p class="mat-small">If Docker is among them, every app restarts for a moment, MatOS too. The updates go on regardless.</p>
-                        @if (Model.HostJob is { } installJob)
-                        {
-                            <p class="mat-small"><a href="/Jobs/Details?id=@installJob.Id">Show the log</a></p>
-                        }
-                    </div>
-                </div>
-            }
-            else if (Model.HostInLine)
-            {
-                <p class="mat-small mat-muted" data-host-in-line>The update that runs now installs the updates of this computer after the apps; this page follows it.</p>
-            }
-            else if (Model.HostJob is { } checkJob)
-            {
-                <div class="mat-alert mat-alert--info" role="status">
-                    <span class="mat-spinner mat-spinner--sm" aria-hidden="true"></span>
-                    <div class="mat-alert__body">
-                        <strong>Looking for updates of this computer ...</strong>
-                        <p class="mat-small">This can take a minute. <a href="/Jobs/Details?id=@checkJob.Id">Show the log</a></p>
-                    </div>
-                </div>
-            }
-
-            @if (host.Reach == HostReach.Outdated)
-            {
-                <p class="mat-small mat-muted" data-host-state="outdated">The updates of this computer show here once the engines are up to date: update them under Apps below, or let the automatic updates do it tonight.</p>
-            }
-            else if (host.Reach != HostReach.Ok)
-            {
-                <p class="mat-small mat-muted" data-host-state="unavailable">MatOS cannot reach this computer's updates right now; the engines may be starting@(host.CheckedAt is null ? "." : ". The last answer is shown.")</p>
-            }
-            else if (!host.Supported)
-            {
-                <p class="mat-small mat-muted" data-host-state="unsupported">This computer's system is looked after by another MatDock.</p>
-            }
-            else if (host.CheckedAt is null)
-            {
-                <p class="mat-small mat-muted" data-host-state="unchecked">Not checked yet. Check now looks for updates; it may take a minute.</p>
-            }
-            else if (!host.Apt)
-            {
-                <p class="mat-small mat-muted" data-host-state="noapt">@(host.Os ?? "This system") is not updated by MatOS: MatOS installs updates of Debian and Ubuntu. Update it the way its maker says.</p>
-            }
-
-            @if (host.CheckedAt is not null && host.Supported)
-            {
-                <ul class="mat-itemlist mat-itemlist--inset mv-facts" aria-label="This computer">
-                    <li class="mat-item"><div class="mat-item__main"><span class="mat-item__body"><span class="mat-item__title">System</span></span><span class="mat-item__end"><span>@(host.Os ?? "Unknown")</span></span></div></li>
-                    @if (host.Apt)
-                    {
-                        <li class="mat-item mat-item--wrap" data-host-row="updates">
-                            <div class="mat-item__main">
-                                <span class="mat-item__body">
-                                    <span class="mat-item__title">Updates</span>
-                                    <span class="mat-item__text">@host.Summary@(host.DockerTarget is { } docker ? $"; Docker {(host.DockerVersion is { } now ? $"{now} → " : "")}{docker}" : "").</span>
-                                </span>
-                                <span class="mat-item__end">
-                                    @if (host.Error is not null)
-                                    {
-                                        <span class="mat-pill mat-pill--warn">Could not check</span>
-                                    }
-                                    else if (host.Security > 0)
-                                    {
-                                        <span class="mat-pill mat-pill--warn">@host.Security for security</span>
-                                    }
-                                    else if (host.Pending > 0)
-                                    {
-                                        <span class="mat-pill mat-pill--accent">@host.Pending available</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="mat-pill mat-pill--ok">Up to date</span>
-                                    }
-                                </span>
-                            </div>
-                        </li>
-                        <li class="mat-item mat-item--wrap">
-                            <div class="mat-item__main">
-                                <span class="mat-item__body">
-                                    <span class="mat-item__title">Last check</span>
-                                    <span class="mat-item__text">@Format.Ago(host.CheckedAt.Value)@(host.ListsStale ? "; the list of updates is old, check now to be sure" : "").</span>
-                                </span>
-                            </div>
-                        </li>
-                        @if (host.RebootRequired)
-                        {
-                            <li class="mat-item mat-item--wrap" data-host-row="restart">
-                                <div class="mat-item__main">
-                                    <span class="mat-item__body">
-                                        <span class="mat-item__title">Restart</span>
-                                        <span class="mat-item__text">An update is finished only after a restart of this computer.</span>
-                                    </span>
-                                    <span class="mat-item__end"><span class="mat-pill mat-pill--warn">Needed</span></span>
-                                </div>
-                            </li>
-                        }
-                        @if (host.RunUnit is not null && host.RunFinished && host.RunExitCode is not 0)
-                        {
-                            <li class="mat-item mat-item--wrap">
-                                <div class="mat-item__main">
-                                    <span class="mat-item__body">
-                                        <span class="mat-item__title">Last install</span>
-                                        <span class="mat-item__text">@(host.RunStartedAt is { } started ? Format.Ago(started) + ": " : "")it failed@(host.RunExitCode is { } code ? $" (code {code})" : "").@if (Model.LastHostInstall is { } lastJob) { <text> </text><a href="/Jobs/Details?id=@lastJob.Id">Show the log</a> }</span>
-                                    </span>
-                                    <span class="mat-item__end"><span class="mat-pill mat-pill--error">Failed</span></span>
-                                </div>
-                            </li>
-                        }
-                    }
-                </ul>
-                @if (host.Error is { } hostError)
-                {
-                    <p class="mat-small mat-muted">@hostError</p>
-                }
-            }
-
-            @* Install the updates when there are some; Restart this computer whenever MatOS can (Core/Updates/HostRestart.cs), a danger when an update waits for it. *@
-            @if ((host.Manageable && host.Pending > 0) || Model.RestartOffered)
-            {
-                <div class="mat-actions">
-                    @if (host.Manageable && host.Pending > 0)
-                    {
-                        <form method="post" asp-page-handler="HostInstall">
-                            <button type="submit" class="mat-btn mat-btn--secondary" disabled="@Model.HostBusy" data-confirm="Install @(host.Pending == 1 ? "1 update" : $"{host.Pending} updates") on this computer now? If Docker is among them, every app restarts for a moment, MatOS too." data-confirm-ok="Install"><icon name="download" /><span>Install updates</span></button>
-                        </form>
-                    }
-                    @if (Model.RestartOffered)
-                    {
-                        <form method="post" asp-page-handler="HostRestart">
-                            <button type="submit" class="mat-btn @(host.RebootRequired ? "mat-btn--danger" : "mat-btn--secondary")" disabled="@(Model.HostInstalling || Model.HostRestarting)" data-host-restart data-simulated="@(Model.RestartSimulated ? "true" : null)" data-confirm-title="Restart this computer?" data-confirm="@HostRestartRules.Confirm" data-confirm-ok="Restart" data-confirm-danger><icon name="power" /><span>Restart this computer…</span></button>
-                        </form>
-                    }
-                </div>
-                @if (Model.RestartOffered && Model.RestartSimulated)
-                {
-                    <p class="mat-small mat-muted">Development: a restart is simulated, nothing restarts.</p>
-                }
-            }
-        </div>
-    </details>
+    @* This computer, then each node by its name, through MatDock (docs/ARCHITECTURE.md "The updates of this computer"): Shared/_HostBlock. *@
+    <partial name="_HostBlock" model="Model.Local" />
+    @foreach (var nodeBlock in Model.NodeBlocks)
+    {
+        <partial name="_HostBlock" model="nodeBlock" />
+    }
 
     @{
         var appsChecked = Model.Settings.AppsCheckedAt;
@@ -555,13 +410,13 @@ else if (Model.RestartAsk is { } ask)
                         <span class="mat-label">This computer</span>
                         <label class="mat-check">
                             <input asp-for="Input.HostUpdates" type="checkbox" />
-                            <span class="mat-check__text">Install its updates too (Debian and Ubuntu)</span>
+                            <span class="mat-check__text">@(Model.NodeBlocks.Count > 0 ? "Install its updates too, and those of every node (Debian and Ubuntu)" : "Install its updates too (Debian and Ubuntu)")</span>
                         </label>
                         <label class="mat-check" data-show-if="#Input_HostUpdates" data-show-value="true" hidden="@(!Model.Input.HostUpdates)">
                             <input asp-for="Input.HostRestart" type="checkbox" />
-                            <span class="mat-check__text">Restart it when an update needs it</span>
+                            <span class="mat-check__text">@(Model.NodeBlocks.Count > 0 ? "Restart a computer when an update needs it" : "Restart it when an update needs it")</span>
                         </label>
-                        <span class="mat-hint">Off unless you choose it. A restart stops every app for a few minutes.</span>
+                        <span class="mat-hint">Off unless you choose it. A restart stops every app for a few minutes@(Model.NodeBlocks.Count > 0 ? " (of a node: the apps on it); a node that is offline waits for the next night" : string.Empty).</span>
                     </div>
                 </div>
                 <p class="mat-small mat-muted">Each app can choose for itself in its details under Apps (Install automatically, Only tell me, Off); an app with updates that are not installed by themselves is told with a mark and a notification.</p>

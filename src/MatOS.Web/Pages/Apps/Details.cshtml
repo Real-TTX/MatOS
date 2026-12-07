@@ -397,7 +397,15 @@
             break;
 
         case "storage":
-            @* docs/ARCHITECTURE.md "The page of an app": where the app keeps its data, each place with its size and the free space of its disk; changed on Data folders. *@
+            @* docs/ARCHITECTURE.md "The page of an app": where the app keeps its data, each place with its size and the free space of its disk; changed on Data folders.
+               On another node all of it is asked there ("Nodes"). *@
+            @if (Model.StorageProblem is { } storageProblem)
+            {
+                <div class="mat-alert mat-alert--warning" role="status" data-app-storage-offline>
+                    <icon name="alert" />
+                    <div class="mat-alert__body">@storageProblem</div>
+                </div>
+            }
             @if (Model.Storage.Count == 0)
             {
                 <div class="mat-card">
@@ -420,16 +428,17 @@
                         <tbody>
                             @foreach (var row in Model.Storage)
                             {
-                                var where = row.Volume is null ? "Not made yet" : row.Own ? "Its own volume, on this machine" : row.Volume.IsShare || row.Volume.IsFolder ? row.Volume.Address : "A volume of yours, on this machine";
+                                var here = MatOS.Core.Volumes.VolumeView.Computer(row.Volume?.NodeName);
+                                var where = row.Volume is null ? (Model.StorageProblem is null ? "Not made yet" : "Not known now") : row.Own ? $"Its own volume, on {here}" : row.Volume.IsShare || row.Volume.IsFolder ? row.Volume.Address : $"A volume of yours, on {here}";
                                 <tr>
                                     <td data-label="What">
                                         <strong>@row.Title</strong>
                                         <div class="mat-muted mat-mono">@row.VolumeName@(row.Mount is { ReadOnly: true } || row.Folder is { ReadOnly: true } ? " · read-only" : string.Empty)</div>
                                     </td>
                                     <td data-label="Where">
-                                        @if (row.Volume is not null && !row.Own)
+                                        @if (row.Volume is not null)
                                         {
-                                            <a href="/Volumes/Details?name=@Uri.EscapeDataString(row.VolumeName)">@where</a>
+                                            <a href="/Volumes/Details?name=@Uri.EscapeDataString(row.VolumeName)@Model.NodeQuery">@where</a>
                                         }
                                         else
                                         {
@@ -446,7 +455,7 @@
             }
             <div class="mat-actions" data-app-storage-actions>
                 <a href="/Apps/Folders?id=@app.Id" class="mat-btn mat-btn--secondary"><icon name="edit" /><span>Change where</span></a>
-                <a href="/Files" class="mat-btn mat-btn--ghost"><icon name="folder" /><span>Open Files</span></a>
+                <a href="/Files?app=@Uri.EscapeDataString("stack:" + app.ProjectName)@Model.NodeQuery" class="mat-btn mat-btn--ghost"><icon name="folder" /><span>Open Files</span></a>
             </div>
             break;
 
