@@ -1617,8 +1617,10 @@ async function nodes(page) {
       expectTrue(!!app, 'the app was installed');
       const id = new URL(BASE + app).searchParams.get('id');
       // something of the app's own in a volume, to find again after the move (the first volume of its stack)
-      execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'sh', '-c',
-        `v=$(docker volume ls -q | grep -- '-${appId}_' | head -1); [ -n "$v" ] && docker run --rm -v "$v":/d alpine sh -c 'echo moved > /d/e2e-move.txt' || true`]);
+      // its name, so the same volume is read back here (docker run with another name would make a new, empty one)
+      const volume = execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'sh', '-c',
+        `v=$(docker volume ls -q | grep -- '-${appId}_' | head -1); [ -n "$v" ] && docker run --rm -v "$v":/d alpine sh -c 'echo moved > /d/e2e-move.txt' >/dev/null 2>&1 && echo "$v" || true`]).toString().trim();
+      expectTrue(volume.length > 0, 'the app has a volume on the node');
       await page.goto(BASE + '/Apps/Move?id=' + id);
       await page.selectOption('#move-to', '0');
       await page.click('form.mat-form button[type=submit]');
@@ -1629,7 +1631,8 @@ async function nodes(page) {
       expectTrue(!onNode.includes('-' + appId + '-'), 'nothing of the app is left on the node: ' + onNode);
       const here = execFileSync('docker', ['ps', '--format', '{{.Names}}']).toString();
       expectTrue(here.split('\n').some(n => n.includes('-' + appId + '-')), 'it runs on this machine');
-      const moved = execFileSync('docker', ['run', '--rm', '-v', `${here.split('\n').find(n => n.includes('-' + appId + '-')).replace(/-[^-]+$/, '')}_data:/d`, 'alpine', 'sh', '-c', 'cat /d/e2e-move.txt 2>/dev/null || true']).toString().trim();
+      expectTrue(execFileSync('docker', ['volume', 'ls', '-q']).toString().split('\n').includes(volume), `the volume ${volume} is on this machine now`);
+      const moved = execFileSync('docker', ['run', '--rm', '-v', `${volume}:/d`, 'alpine', 'sh', '-c', 'cat /d/e2e-move.txt 2>/dev/null || true']).toString().trim();
       expectEqual(moved, 'moved', 'the data came along');
       await page.goto(BASE + app);
       expectTrue((await page.locator('[data-runs-on]').innerText()).includes('This machine'), 'the app page says it runs here now');
@@ -4185,13 +4188,15 @@ async function hostRestart(signedIn) {
       expectTrue((await button.getAttribute('data-confirm') || '').includes('MatOS goes on'), 'the question says MatOS goes on');
       expectTrue((await button.getAttribute('data-confirm') || '').includes('loses what they have not saved'), 'and that unsaved work is lost');
       await button.click();
-      await Promise.all([page.waitForURL(u => u.pathname === '/Settings/Updates'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+      // the page is /Settings/Updates already: wait for the answer's navigation, not for the address
+      await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
       // a task that waits or runs (no app: it may reach the node) is named first; Restart anyway goes on
       for (let round = 0; round < 3 && await page.locator(`[data-node-restart-ask="${pick.node}"]`).count(); round++) {
         const anyway = page.locator(`[data-node-restart-ask="${pick.node}"] [data-restart-anyway]`);
         expectEqual(await anyway.getAttribute('data-simulated'), 'true', 'still only pretending');
         await anyway.click();
-        await Promise.all([page.waitForURL(u => u.pathname === '/Settings/Updates'), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
+        // the page is /Settings/Updates already: wait for the answer's navigation, not for the address
+      await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.locator('dialog.mat-dialog[open] .mat-btn--danger').click()]);
       }
       const said = (await page.locator('.mat-toast, .mat-alert').allInnerTexts()).join(' | ');
       expectTrue(said.includes(`${pick.name} restarts.`), 'it says so: ' + said);

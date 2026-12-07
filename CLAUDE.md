@@ -237,6 +237,7 @@ tests/e2e                    run.js: the pages in a real browser against the run
 **UI** (the rules are MatDesign's: the rulebook and the Components page; where this list and the rulebook differ, the rulebook wins)
 - A page is built only from the classes of the toolkit (`mat-*`); what only MatOS has is `mv-*` in `wwwroot/css/matos.css` (tokens only, no literal colour).
   **No inline style, no inline script, no event-handler attribute** (`WebUiTests` checks).
+  Razor writes a `data-*` attribute even when its value is null (it drops only other attributes): a hook that must be absent is written only when it applies (`Shared/_HostBlock`).
 - CRUD = a list plus a separate page for create/edit. A list: the toolbar on top (`<partial name="_Toolbar" />`: a search field, Filter and Sort as dialogs; the page model builds it from `ToolbarModel`
   and `ListView`; the query is `q`, the filters by name, `sort`, `dir` and `page`), the table (`mat-table`, a `data-label` on every cell, a status as `mat-pill`), `_Pager` directly under it, the actions below
   (`mat-actions`, left-aligned). An empty list says so (`mat-empty`) and offers the action that fills it.

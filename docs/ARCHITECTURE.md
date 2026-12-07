@@ -813,7 +813,7 @@ The machine MatOS runs on is MatDock's local environment, *This machine*; every 
 - **Moving an app to another node** (*Move* on the app page, a job `AppJobs.Move`): a consistent backup on the old node (containers stopped), the
   stack is rendered for the new node and saved there, MatDock restores the volumes of that backup into the new node (`POST /backups/{id}/restore` with
   `environment` and `volumesOnly`, MatDock apiVersion 8), the app is deployed there and waits until it runs, the bindings and the route follow its new
-  address, and only then the stack on the old node is removed with its volumes (the backup stays). A failure before the app runs on the new node leaves it
+  address, and only then the stack on the old node is removed with its volumes (the backup stays). A volume MatDock restored there has no label of compose, so `compose down -v` would leave it: an uninstall with its data also removes the app's own volumes by name (`AppService.OwnVolumeNames`; never one the person chose). A failure before the app runs on the new node leaves it
   on the old one and starts it again.
 - **Files and the volumes per node** (owner, 2026-12-07: *"finish the nodes"*): a volume is of one computer, so every page of the volumes and of Files shows the
   volumes of one computer at a time and names it with `?node=<id>` (none: this machine), as the Task Manager does (`Support/NodeQuery`). MatDock answers every

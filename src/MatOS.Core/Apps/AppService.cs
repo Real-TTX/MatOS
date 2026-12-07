@@ -666,6 +666,11 @@ public sealed partial class AppService
         try
         {
             await engine.RemoveAsync(app, deleteData, log, ct);
+            if (deleteData)
+            {
+                await RemoveOwnVolumesLeftAsync(app, log, ct);
+            }
+
             return;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -693,6 +698,52 @@ public sealed partial class AppService
             _files.DeleteFolder(app.Slug);
         }
     }
+
+    /// <summary>
+    /// The app's own volumes (<c>&lt;project&gt;_&lt;volume&gt;</c>, never one the person chose for a data folder) that are still there after the engine removed the stack
+    /// with its data. <c>compose down -v</c> takes only volumes with compose's label, and a volume MatDock restored when the app moved to another computer has
+    /// none (docs/ARCHITECTURE.md "Nodes"), so without this its data stayed behind.
+    /// </summary>
+    private async Task RemoveOwnVolumesLeftAsync(InstalledApp app, Action<string> log, CancellationToken ct)
+    {
+        if (_catalog.Get(app.CatalogId) is not { } catalog)
+        {
+            return;
+        }
+
+        var chosen = AppVariables.Folders(catalog, AppVariables.Deserialize(catalog, app.VariablesJson, _protector));
+        foreach (var name in OwnVolumeNames(app, catalog, chosen))
+        {
+            if (app.NodeId is null)
+            {
+                if (await _docker.VolumeExistsAsync(name, ct))
+                {
+                    log(await _docker.RemoveVolumeAsync(name, ct) ? $"Volume {name} deleted." : $"Warning: the volume {name} could not be deleted.");
+                }
+
+                continue;
+            }
+
+            try
+            {
+                await _matDock.DeleteVolumeAsync(name, ct, app.NodeId);
+                log($"Volume {name} deleted.");
+            }
+            catch (InvalidOperationException ex) when (!ex.Message.Contains("HTTP 404", StringComparison.Ordinal))
+            {
+                _logger.LogWarning(ex, "The volume {Volume} of {App} could not be deleted on its node", name, app.Slug);
+                log($"Warning: the volume {name} could not be deleted on the node: {ex.Message}");
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogDebug(ex, "The volume {Volume} of {App} is not there any more", name, app.Slug);
+            }
+        }
+    }
+
+    /// <summary>The names of the volumes an app owns itself: every data folder not put on a volume of the person's choice, as compose names it.</summary>
+    public static IReadOnlyList<string> OwnVolumeNames(InstalledApp app, CatalogApp catalog, IReadOnlyDictionary<string, string> chosen)
+        => catalog.Folders.Where(f => !chosen.ContainsKey(f.Volume)).Select(f => $"{app.ProjectName}_{f.Volume}").ToList();
 
     // ------------------------------------------------------------------ start / stop / restart
 

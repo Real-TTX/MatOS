@@ -9,9 +9,14 @@
     var local = b.IsLocal;
     var name = b.Target.Title;
     var words = b.Target.Words;
+    // Razor writes a data-* attribute even when its value is null (it drops only the others), so the hooks that must be absent are written here: this
+    // computer has data-host-updates, a node data-node-updates and data-node-name; data-live only while something runs.
+    string E(string? s) => System.Net.WebUtility.HtmlEncode(s ?? string.Empty);
+    var blockHooks = (b.Live is { } live ? $" data-live=\"{E(live)}\"" : string.Empty)
+        + (local ? " data-host-updates" : $" data-node-updates=\"{b.Node}\" data-node-name=\"{E(name)}\"");
+    var restartHooks = (b.Node is { } restartNode ? $" data-node-restart=\"{restartNode}\"" : string.Empty) + (b.Simulated ? " data-simulated=\"true\"" : string.Empty);
 }
-<details class="mat-accordion__item" id="@b.ElementId" open="@(b.AlwaysOpen || b.Badge.Opens)" data-live="@b.Live" data-upd-block="@(local ? "host" : "node")"
-         data-host-updates="@(local ? "" : null)" data-node-updates="@(local ? null : b.Node)" data-node-name="@(local ? null : name)">
+<details class="mat-accordion__item" id="@b.ElementId" open="@(b.AlwaysOpen || b.Badge.Opens)" data-upd-block="@(local ? "host" : "node")" @Html.Raw(blockHooks)>
     <summary>
         <span class="mat-item__tile mat-item__tile--info" aria-hidden="true"><icon name="server" /></span>
         @* Folded, a computer MatOS cannot update says why (not its system, offline, an old "checked"), so the pill and the line never disagree. *@
@@ -181,7 +186,7 @@
                 @if (b.RestartOffered)
                 {
                     <form method="post" asp-page-handler="HostRestart" asp-route-node="@b.Node">
-                        <button type="submit" class="mat-btn @(host.RebootRequired ? "mat-btn--danger" : "mat-btn--secondary")" disabled="@(b.Installing || b.Restarting)" data-host-restart data-node-restart="@b.Node" data-simulated="@(b.Simulated ? "true" : null)" data-confirm-title="Restart @words?" data-confirm="@b.Confirm" data-confirm-ok="Restart" data-confirm-danger><icon name="power" /><span>Restart @words…</span></button>
+                        <button type="submit" class="mat-btn @(host.RebootRequired ? "mat-btn--danger" : "mat-btn--secondary")" disabled="@(b.Installing || b.Restarting)" data-host-restart @Html.Raw(restartHooks) data-confirm-title="Restart @words?" data-confirm="@b.Confirm" data-confirm-ok="Restart" data-confirm-danger><icon name="power" /><span>Restart @words…</span></button>
                     </form>
                 }
             </div>
