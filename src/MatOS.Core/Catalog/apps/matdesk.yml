@@ -1,0 +1,100 @@
+# MatDesk – remote maintenance: invitations, QuickDesk, sessions in ThixDesk or in the browser, devices and a journal. A slimmed-down Matgate (Desk-API v1).
+x-matos:
+  id: matdesk
+  name: MatDesk
+  tagline: Remote maintenance with QuickDesk
+  description: Help from a distance. A supporter makes an invitation and sends the link; the other person starts QuickDesk (nothing to install) and shows up in the supporter's list. The supporter looks at and steers the screen in ThixDesk or right in the browser - only after the person there said yes, with a password the computer itself checks. Computers with the agent of Matgate stay connected with a fixed ID, and every session is recorded. Made to run as a public server too - supporters register themselves, and the limits, the rate limits and the separation of every supporter's invitations, sessions, devices and journal come with it.
+  category: Productivity
+  role: app
+  state: beta
+  stateNote: Works with one sign-in; not yet tested end to end through MatOS.
+  icon: matdesk.svg
+  homepage: https://github.com/Real-TTX/MatDesk
+  # Pictures for its page in the store: files below wwwroot/img/store (taken from the app's repository; the screen in them is the test picture of the agent).
+  screenshots:
+    - src: matdesk/sessions.webp
+      caption: The computers waiting for a supporter
+    - src: matdesk/viewer.webp
+      caption: A session in the browser
+    - src: matdesk/invites.webp
+      caption: An invitation with the download for each system
+    - src: matdesk/devices.webp
+      caption: A device that stays connected
+    - src: matdesk/log.webp
+      caption: Every session in the journal
+  # The platform contract (/api): MatOS fills MAT_API_KEY.
+  platform: true
+  # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds each when its engine is installed and passes the variables
+  # of the binding to the web service by itself. MatDesk on MatPlatform 2.5 says the same in its /api (both optional).
+  consumes:
+    - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*) for the supporters
+    - capability: mail.smtp       # the mail with a link for a new password through MatSMTP (MATSMTP_*)
+  ui:
+    service: web
+    port: 7093
+    hostPort: 7093
+    # With MatIdentity the app is opened here: its sign-in goes straight on to MatIdentity and back into the app.
+    # QuickDesk and ThixDesk reach it over the same port (the Desk-API: /api/desk, /app/api, /desk/quick), so Matcad routes all of it and puts no sign-in in front.
+    signIn: /Account/Login
+  variables:
+    # There is no administrator password: the first person to open the page makes the first account (the administrator). This code keeps somebody else from being first
+    # on an address that is reachable already; the setup page asks for it until there is an account.
+    - key: MATDESK_SETUP_CODE
+      label: Setup code
+      type: secret
+      generate: true
+      hidden: true
+    - key: DB_PASSWORD
+      label: Database password
+      type: secret
+      generate: true
+      hidden: true
+    - key: TIMEZONE
+      label: Time zone
+      default: Europe/Berlin
+      advanced: true
+  notes:
+    - The first visit asks for the setup code and makes the first account, the administrator. Then open the registration under Administration, Settings if supporters are to register themselves.
+    - QuickDesk needs the https address of MatDesk in the name of its file - give MatDesk a public address (your own domain, or the free address of MatOS) before you make an invitation. The programs come from the release quickdesk-latest of the Matgate repository; MATDESK_QUICKDESK_URL names another source.
+    - QuickDesk is not signed yet, so Windows and macOS warn the person who starts it.
+    - The PostgreSQL database is only reachable inside the stack; back up the volume matdesk-db together with matdesk-data (the QuickDesk programs and the keys of the sessions).
+  credentials:
+    - label: Setup code (first visit)
+      value: ${MATDESK_SETUP_CODE}
+      secret: true
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: matdesk
+      POSTGRES_USER: matdesk
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: ${TIMEZONE:-Europe/Berlin}
+    volumes:
+      - matdesk-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U matdesk -d matdesk"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    image: ghcr.io/real-ttx/matdesk:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=matdesk;Username=matdesk;Password=${DB_PASSWORD}"
+      TZ: ${TIMEZONE:-Europe/Berlin}
+      MAT_API_KEY: ${MAT_API_KEY}
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
+      MATDESK_SETUP_CODE: ${MATDESK_SETUP_CODE}
+    volumes:
+      - matdesk-data:/data
+
+volumes:
+  matdesk-db:
+  matdesk-data:
