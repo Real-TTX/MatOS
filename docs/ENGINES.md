@@ -77,8 +77,15 @@ Used: `GET/PUT /settings` (`baseDomain`, `setupCompleted`, `acmePropagationDelay
   record (Netcup's `login`, Cloudflare's token check), null when the provider has no test (Hetzner: only a certificate shows it). MatOS calls it
   (`DnsAccountCheck`) in the test of the first start (the row *Your DNS account works*) and when Settings, General saves a new account; only when Matcad is
   installed and answers its status. Matcad reports a provider it could not reach as `ok: false` too (`Could not reach the netcup API: …`): only a reason that
-  clearly says the credentials are wrong (`rejected`, `invalid`, `missing`, …; `DnsAccountCheck.SaysWrong`) counts as wrong. A refusal is saved all the same
-  and said at once with Matcad's reason. An answer is kept two minutes, a refusal 30 seconds.
+  clearly says the credentials are wrong counts as wrong. A newer Matcad says it itself: `reason` `credentials` (the account is wrong), `unreachable` (the
+  provider could not be asked) or `untested`; MatOS takes that word and reads the words (`rejected`, `invalid`, `missing`, …; `DnsAccountCheck.SaysWrong`)
+  only from an older Matcad without it. A refusal is saved all the same and said at once with Matcad's reason. An answer is kept two minutes, a refusal 30 seconds.
+- **Secrets.** A newer Matcad answers `GET /providers` with every secret field as `"(hidden)"` (and keeps the stored value when `"(hidden)"` comes back). MatOS
+  reads only `id`, `name`, `type` and `managedBy` there and always writes the whole account, so nothing changes for it.
+- **Why a certificate is missing.** A newer Matcad (capability `certificateReasons`) reads Caddy's TLS log and keeps the last reason per certificate
+  (`GET /certificates` -> `problems: [{host, error, at}]`); its platform state `certificateErrors` names the first one in its text. MatOS's notification
+  *Matcad could not make a certificate* carries that text (`NotificationWatcher.CertificateSignals`), so it says why (the DNS challenge timed out, the account was
+  refused, Let's Encrypt could not reach port 80).
 
 **Certificates through the DNS challenge.** Matcad uses a DNS provider only for a **wildcard route**: one `*.domain` certificate, and the
 single hosts below it (`app.domain`) are served from it; the `providerId` of a single host is ignored. So with a DNS account MatOS creates

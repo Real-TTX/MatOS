@@ -148,6 +148,7 @@
   $$('[data-reach]').forEach(function (box) {
     var alertEl = $('[data-reach-alert]', box), sentence = $('[data-reach-sentence]', box), forward = $('[data-reach-forward]', box);
     var lan = $('[data-reach-lan]', box), dns = $('[data-reach-dns]', box), again = $('[data-reach-again]', box), label = $('[data-reach-label]', box);
+    var perApp = $('[data-reach-perapp]', box), v6 = $('[data-reach-v6]', box), cgnat = $('[data-reach-cgnat]', box);
     var last = null, waiting = 0, timer = null;
 
     function tokenOf() {
@@ -167,7 +168,10 @@
       if (sentence && sentence.textContent !== d.sentence) { sentence.textContent = d.sentence; }
       if (forward) { forward.hidden = !d.forwarding; }
       if (lan && d.lan) { lan.textContent = d.lan; }
-      if (dns) { dns.hidden = !d.dnsAccount; }
+      if (dns) { dns.hidden = !d.certificatesWithoutPorts; }
+      if (perApp) { perApp.hidden = d.certificatesWithoutPorts; }
+      if (v6) { v6.hidden = !d.onlyIpv6; }
+      if (cgnat) { cgnat.hidden = !!d.onlyIpv6; }
     }
 
     // Asks for the status; while a check waits or runs (or until it is newer than the one before "Check again"), again in a few seconds.

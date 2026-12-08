@@ -12,6 +12,13 @@ public sealed record PortState(int Port, string? Ipv4, string? Ipv6, string? Web
 
     /// <summary>The port answers from outside, and it is Caddy (Matcad) that answers: the apps are behind it.</summary>
     public bool IsCaddy => IsOpen && string.Equals(Web, "caddy", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Caddy answers on the port for every visitor: on IPv4 when the service saw an IPv4 address of this connection (<paramref name="seenIpv4"/>; many networks,
+    /// mobile ones too, have no IPv6), else on IPv6. A port open only on IPv6 beside a closed IPv4 (DS-Lite, CGNAT) does not count.
+    /// </summary>
+    public bool IsCaddyForAll(string? seenIpv4) => string.Equals(Web, "caddy", StringComparison.OrdinalIgnoreCase)
+        && (string.IsNullOrWhiteSpace(seenIpv4) ? Ipv6 == Open : Ipv4 == Open);
 }
 
 /// <summary>The answer of the port check: the public addresses the service saw and the ports it tried.</summary>
@@ -56,6 +63,9 @@ public sealed class ReachCheck
     public string? PublicIpv4 { get; set; }
 
     public string? PublicIpv6 { get; set; }
+
+    /// <summary>The ports answered on IPv6 but not on IPv4 (<see cref="Reachability.OnlyIpv6"/>): probably DS-Lite or CGNAT.</summary>
+    public bool OnlyIpv6 { get; set; }
 }
 
 /// <summary>The rules of the reachability, without any side effect.</summary>
@@ -64,9 +74,20 @@ public static class Reachability
     /// <summary>The ports Matcad publishes for the addresses of the apps.</summary>
     public static readonly IReadOnlyList<int> WebPorts = [80, 443];
 
-    /// <summary>Both web ports answer from outside, and Matcad's Caddy answers on them.</summary>
+    /// <summary>
+    /// Both web ports answer from outside for every visitor, and Matcad's Caddy answers on them (<see cref="PortState.IsCaddyForAll"/>: on IPv4 when the
+    /// connection has an IPv4 address).
+    /// </summary>
     public static bool WebOpen(PortCheck? check)
-        => check is not null && WebPorts.All(p => check.Ports.FirstOrDefault(s => s.Port == p) is { IsCaddy: true });
+        => check is not null && WebPorts.All(p => check.Ports.FirstOrDefault(s => s.Port == p) is { } port && port.IsCaddyForAll(check.Ipv4));
+
+    /// <summary>
+    /// The web ports answer with Caddy on IPv6 but not on the IPv4 address the service saw: typical of DS-Lite, where the provider shares one IPv4 address
+    /// among many customers (CGNAT) and forwarding on the router cannot help IPv4. Visitors with IPv4 only (many mobile networks) do not reach the apps.
+    /// </summary>
+    public static bool OnlyIpv6(PortCheck? check)
+        => check is not null && !string.IsNullOrWhiteSpace(check.Ipv4) && !WebOpen(check)
+            && WebPorts.All(p => check.Ports.FirstOrDefault(s => s.Port == p) is { Ipv6: PortState.Open } port && string.Equals(port.Web, "caddy", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The route the check asks for: <see cref="DomainRoute.Direct"/> when 80 and 443 are open with Caddy behind them, <see cref="DomainRoute.Tunnel"/> when the

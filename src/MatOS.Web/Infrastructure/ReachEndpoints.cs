@@ -19,7 +19,7 @@ public static class ReachEndpoints
 
     public static void MapReachApi(this WebApplication app)
     {
-        // GET /api/reach -> {kind, status, sentence, tone, checkedAt, checking, lan, forwarding, dnsAccount}
+        // GET /api/reach -> {kind, status, sentence, tone, checkedAt, checking, lan, forwarding, dnsAccount, certificatesWithoutPorts, onlyIpv6}
         app.MapGet(StatusPath, async (HttpContext http, SystemConfigService config, MatOSDbContext db, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
@@ -35,6 +35,8 @@ public static class ReachEndpoints
                 lan = view.Lan,
                 forwarding = view.Forwarding,
                 dnsAccount = view.DnsAccount,
+                certificatesWithoutPorts = view.CertificatesWithoutPorts,
+                onlyIpv6 = view.OnlyIpv6,
             });
         }).RequireAuthorization("AdminOnly");
 

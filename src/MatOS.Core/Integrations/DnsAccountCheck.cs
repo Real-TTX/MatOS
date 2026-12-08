@@ -67,8 +67,8 @@ public sealed class DnsAccountCheck
                 return null;
             }
 
-            var (ok, message) = await _matcad.TestProviderAsync(provider.MatcadType, DnsProviders.ToMatcad(provider, credentials), ct);
-            var result = Read(provider, ok, message);
+            var (ok, message, reason) = await _matcad.TestProviderAsync(provider.MatcadType, DnsProviders.ToMatcad(provider, credentials), ct);
+            var result = Read(provider, ok, message, reason);
             _cache.Set(CacheKey(provider, credentials), result, KeepFor(result));
             _logger.LogInformation("Matcad tested the account of {Provider}: {State}", provider.Name, result.State);
             return result;
@@ -90,12 +90,20 @@ public sealed class DnsAccountCheck
     /// <summary>How long an answer is kept (<see cref="Keep"/>, a refusal <see cref="KeepRefusal"/>).</summary>
     public static TimeSpan KeepFor(DnsAccountResult result) => result.State == DnsAccountResult.Refused ? KeepRefusal : Keep;
 
-    /// <summary>Matcad's answer in MatOS's words: true is taken, false refused with Matcad's reason (<see cref="SaysWrong"/>), null untested.</summary>
-    public static DnsAccountResult Read(DnsProvider provider, bool? ok, string? message) => ok switch
+    /// <summary>
+    /// Matcad's answer in MatOS's words: true is taken, false refused with Matcad's reason, null untested. Whether a refusal says the account is wrong comes from
+    /// Matcad's <paramref name="reason"/> (<c>credentials</c> or <c>unreachable</c>); an older Matcad without it is read from its words (<see cref="SaysWrong"/>).
+    /// </summary>
+    public static DnsAccountResult Read(DnsProvider provider, bool? ok, string? message, string? reason = null) => ok switch
     {
         true => new DnsAccountResult(DnsAccountResult.Ok, $"{provider.Name} accepted the account."),
         false => new DnsAccountResult(DnsAccountResult.Refused, string.IsNullOrWhiteSpace(message) ? $"{provider.Name} did not accept the account." : message.Trim(),
-            SaysWrong(message)),
+            reason?.Trim().ToLowerInvariant() switch
+            {
+                "credentials" => true,
+                "unreachable" => false,
+                _ => SaysWrong(message),
+            }),
         _ => new DnsAccountResult(DnsAccountResult.Untested, $"{provider.Name} cannot be tested beforehand: the first certificate shows whether the account works."),
     };
 

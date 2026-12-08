@@ -210,7 +210,7 @@
                             <input type="radio" name="Certificates" value="@CertificateMode.PerApp" checked="@(Model.Certificates == CertificateMode.PerApp)" />
                             <span class="mat-choice__text">
                                 <strong>A certificate for each app</strong>
-                                <small>Every address is listed in public certificate logs. Technically one Let's Encrypt certificate per host name.</small>
+                                <small>Every address is listed in public certificate logs, and Let's Encrypt checks each one through port 80 or 443: your router must let them in, or MatOS Services carries them when MatOS takes care of the way. Technically one Let's Encrypt certificate per host name.</small>
                             </span>
                         </label>
                     </div>
