@@ -848,8 +848,13 @@ The machine MatOS runs on is MatDock's local environment, *This machine*; every 
   `http://<address of the node>:<port>` (`AppAddresses.InternalUrl`): the route of Matcad points there, and the platform API is asked there.
 - **Bindings of an app on another node** (`BindingBroker`): `web.route` works as everywhere (Matcad on this machine proxies to the node). For the others the
   values the provider answers are made reachable from the node: the provider's internal address becomes its public address (MatIdentity under the domain or
-  the address of this machine). A binding whose values still name a container of the shared network (MatSMTP's relay is reachable only there) cannot work
-  from another node: it is removed again and the log says so; the app keeps its own settings for it (it sends its mail itself).
+  the address of this machine). A value that names a container of the shared network (MatSMTP's relay host) becomes the address of this machine when the
+  provider's entry publishes that port for the nodes (`nodeListen`, docs/CATALOG.md "For the apps of the nodes"): MatSMTP's relay port 2025 listens on the
+  loopback of this machine until an app on a node is bound to it; then MatOS sets its variable `NODE_LISTEN` to `0.0.0.0` and deploys it again with the app
+  (`BindingBroker.OpenForNodesAsync`), and the app gets `MATSMTP_HOST` = the name of this machine of Settings, General (`BindingBroker.NodeHost`: never the
+  loopback), port 2025, its relay user, no TLS (MatSMTP takes a relay user's sign-in without TLS from private networks on that port only, and relays without a
+  sign-in only for the loopback, so it is no open relay; the password goes over the LAN in clear text, as on the shared network). Without a name of this machine, or
+  for a provider without `nodeListen`, such a binding is removed again and the log says so; the app keeps its own settings for it.
 - **Seeing the nodes:** the Task Manager has a node switcher (`/Tasks?node=<id>`): the host, the containers and the charts of that node, live from MatDock
   (`/host` and `/containers` with `?environment=`). *Settings, Nodes* lists each node with its state, Docker version, load and its apps. The app page names
   its node. A node that is offline is not asked by the pages (its apps show *Node offline*), so a VM that is down never slows the home screen.
@@ -870,21 +875,27 @@ The machine MatOS runs on is MatDock's local environment, *This machine*; every 
   `FileManagerService` pass it on, the owner of a volume is only an app of that computer (`VolumeService.AppsOn`), and the choices of a volume only the apps there
   (`ChoicesByVolumeAsync`). Files has the computers at the top of its places (`FileGroups.Computers`: *This machine* first, then each node by name; one that is not
   online says so and is not asked, `VolumeService.NodeProblemAsync`), the views Apps and Volumes per computer, and every file operation of `/api/files` on that
-  node (every call carries `node`; a node that is not online answers 409 with the reason). A copy or a move stays on one computer (MatDock's transfer mounts both
-  volumes in one helper there): the page offers only the volumes of the computer it shows and says so; between two computers a file is downloaded and uploaded.
+  node (every call carries `node`; a node that is not online answers 409 with the reason). **Copy to** and **Move to** offer every computer that is online (the
+  computer shown first): within one computer MatDock's transfer does it (it mounts both volumes in one helper there); to another one the call names it
+  (`toNode`: `0` this machine, else the node) and MatOS carries the bytes as a job (`FileJobs.TransferAcross`, `FileManagerService.RunAcrossAsync`): each file read
+  from the one and written in parts of 16 MB into the other, a folder with everything in it, a name that is taken gets a free one, and a move removes the thing on
+  the old computer only when all of it arrived. Paste and a drag stay within the computer shown.
   The recent folders and the favourites are kept per computer. `Volumes/Index` (a tab per computer), `Details`, `Edit` (a local volume, a folder or a share made
   on the node) and `Assign` (only to apps on that node; a copy is made there) take `?node=` too.
 - **The storage of an app on a node:** the tab *Storage* of its page asks its node (`StorageOfAsync`: the volume, its size, `GET /volumes/{name}/space`) and links
   each volume to its page there; a node that is not online is not asked (the tab says so). *Data folders* offers the volumes of the app's own node (its own, a
   local volume, a folder or a share made there, `NewShareDialogView` with the node); `ComposeRenderer` renders them for a node app as here (external volumes, the
-  further folders, `nocopy` on a share: `SharesAsync` asks the node). The install form offers the volumes of this machine only: with another node chosen it
-  says to leave them and choose volumes of that node on the app's page after the install (a choice there is refused, never dropped).
+  further folders, `nocopy` on a share: `SharesAsync` asks the node). The install form asks *Where it runs* first, in *Before you install*: another computer
+  draws the form again with the volumes of that computer (`OnPostWhereAsync`; js/volumes.js presses *Show its volumes* on the change of the list), its free space,
+  a new share or folder made there, and the networks of that node; `PrepareInstallAsync` checks that every chosen volume is on that node.
 - **What runs on this machine only** (`AppService.LocalOnly`): an app of the App Builder (`CatalogApp.MadeHere`) and an entry whose stack has an image only this
   machine has (`build:`, `pull_policy: build` or `never`, `ImagePreflight.HasLocalImages`): no other node can pull it. The install form offers no node for it and
   says why, `PrepareInstallAsync` refuses one, and `AppService.CannotMove(app, catalog)` keeps it here (*Move* on its page, the MCP). An app that keeps data on
   volumes of its choice does not move either (`ChosenVolumesProblemAsync`): they are of its computer and the backup that moves it leaves them out.
 - **What a node needs:** Docker with the compose plugin, SSH reachable from MatDock's container, a user in the group `docker`, and the ports of its apps
-  reachable from this machine (the proxy) and from the browsers (an app without a domain is opened at the node's address).
+  reachable from this machine (the proxy) and from the browsers (an app without a domain is opened at the node's address). For mail through MatSMTP its apps
+  reach port 2025 of this machine by the name of Settings, General.
+- **What stays on this machine** (by design): the engines, an app of the App Builder and an image only this machine has (no registry a node could pull it from).
 
 ## Volumes and the file explorer
 
@@ -1014,7 +1025,12 @@ apiVersion 14, `managedBy: matos`, docs/ENGINES.md), and the choice is also in t
 - **The choice** is the hidden variable `MATOS_NETWORKS` of the app (`AppNetworks`: `all`, `own`, `g:<group>`, separated by commas), kept with its variables like
   `MATOS_MOUNTS`, and only when it is not *All apps*: missing or empty is `all`, so every app installed before keeps exactly its networks and its compose file stays
   **byte for byte** what it was (`NetworkTests`, a golden file of the renderer of before), and no container is re-created for it. An engine (`core`) is always on
-  *All apps*; an app on another node keeps that node's networks (there is no network of MatOS there, "Nodes" above).
+  *All apps*. **An app on another node** (owner, 2026-12-09: *"close all four"*) has the same choice, on its node: *All apps* is the network `matos` of that node,
+  which the apps there share, *Only the system* its own network there, a group the network of the group there (a group spans no two computers: the apps of a group on
+  two nodes do not see each other directly). MatOS makes them through MatDock with `?environment=` (`NetworkService.EnsureOnNodeAsync`; Docker of the node chooses
+  the subnet, the pool only when it has none left) and joins none of them, nor do the parts of the system: they run on this machine and reach the app at the address
+  of its node and its port. An app on a node deployed before (or while MatDock cannot make networks) is on the network of its own project; the tab says *Not applied
+  yet* until it is deployed again. A network of MatOS on a node that no app there uses any more goes after an uninstall or a move (`CleanUpNodeAsync`; the shared one stays).
 - **The names:** *All apps* is the shared network of the install (`matos`, `mattiverse` on a renamed one: `MatOSOptions.NetworkName`), an app's own network
   `<ProjectPrefix>-own-<slug>`, a group's `<ProjectPrefix>-net-<id>` (`NetworkNaming`). The groups are kept in `config/system.json` (`SystemConfig.Networks.Groups`: id
   = the slug of the name, the name people read, the Docker network, its subnet). Addresses between apps stay the container names `<prefix>-<slug>-<service>`, never bare
@@ -1026,7 +1042,7 @@ apiVersion 14, `managedBy: matos`, docs/ENGINES.md), and the choice is also in t
   that provides something (MatCMS Cloud's `cms.cloud`) joins the own network of an app that uses it too, and the pages say so (*Only the system* names "an app that
   provides something it uses"). Only the consumer's own choice is followed, not what its providers joined. An engine (`core`) is on *All apps* in the plan whatever its
   variable says (a choice that reached it through the MCP tools); `PrepareInstallAsync` refuses such a choice anyway, as it checks every choice of an install
-  (an engine, another node, groups that exist, MatDock able to make networks). **MatOS itself** is on every network it manages (`NetworkPlan.Self`: the shared one, the own networks, every group): it reaches every app (its `/api`, the
+  (an engine, groups that exist, MatDock able to make networks). **MatOS itself** is on every network it manages (`NetworkPlan.Self`: the shared one, the own networks, every group): it reaches every app (its `/api`, the
   engines, the frame probe) and every app reaches its `notify`, `/mcp` and back-channel addresses. It joins through MatDock (`POST /networks/{name}/connect`), else Docker
   directly (`DockerService.ConnectSelfAsync`), and again at every start (`DockerStartupService`; the self-update keeps every network of its container anyway).
 - **The compose file** (`ComposeRenderer`, `networks`): with the default the web service and the `shared` services are on `[default, <shared>]` and the file declares
@@ -1054,8 +1070,8 @@ apiVersion 14, `managedBy: matos`, docs/ENGINES.md), and the choice is also in t
   *Not applied yet* when an app is not deployed on the networks they show. *Before you install* refuses a choice MatDock cannot make at that moment instead of
   installing the app on *All apps* unasked.
 - **The pages.** *Before you install* has the fieldset *Network* (`_NetworkChoice`: All apps ticked, Only the system, each group; at least one; hidden when another
-  node is chosen; only with MatDock apiVersion 14). The page of an app has the tab **Network** (an administrator's): its networks and why it is on each (its choice, or
-  *for* the apps that use it), *It can reach* (MatOS and the apps that share a network with it), the same boxes and *Save* (the job), the note of an engine, of a node app
+  node is chosen it says these are networks of that node; only with MatDock apiVersion 14). The page of an app has the tab **Network** (an administrator's): its networks and why it is on each (its choice, or
+  *for* the apps that use it), *It can reach* (MatOS and the apps that share a network with it; on a node the apps of that node only), the same boxes and *Save* (the job), the note of an engine, of a node app
   and of a hand-changed stack. **Settings, Networks** (`Pages/Settings/Networks`, in `_SettingsTabs`, the View menu and the menu) lists *All apps*, the groups and the own
   networks with their apps and subnets (the toolbar, the pager, *New group*), *Who sees whom*, and says plainly what isolation covers; a group is made, renamed and removed
   on `Settings/NetworkEdit` (removed only while no app is in it and nothing but MatOS is on its network; the network goes only with MatOS's mark). The audit log names

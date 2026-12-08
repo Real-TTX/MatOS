@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using MatOS.Core.Catalog;
 using MatOS.Core.Configuration;
 using MatOS.Core.Data;
@@ -94,24 +95,34 @@ public sealed class NetworkService
 
     /// <summary>An app as the plan sees it.</summary>
     public static NetworkMember MemberOf(InstalledApp app)
-        => new(app.Id, app.Slug, app.Name, AppNetworks.ChoiceOf(app.VariablesJson), app.NodeId is null, app.Role == AppRoles.Proxy, app.UiService is not null, app.IsCore);
+        => new(app.Id, app.Slug, app.Name, AppNetworks.ChoiceOf(app.VariablesJson), app.NodeId is null, app.Role == AppRoles.Proxy, app.UiService is not null, app.IsCore, app.NodeId);
 
-    /// <summary>Every network of this machine as MatDock says it.</summary>
-    public async Task<List<NetworkInfo>> ListAsync(CancellationToken ct = default) => NetworkInfo.ParseAll(await _client.ListNetworksAsync(ct));
+    /// <summary>Every network of this machine (or of a node) as MatDock says it.</summary>
+    public async Task<List<NetworkInfo>> ListAsync(CancellationToken ct = default, long? node = null) => NetworkInfo.ParseAll(await _client.ListNetworksAsync(ct, node));
 
     /// <summary>
     /// The networks an app is deployed with (the compose file names them), or null for the shared network only, as before the choice existed. The networks that are
     /// missing are made through MatDock first and MatOS is attached to them. Without MatDock's networks the app stays on All apps (the log says so). An app on another
-    /// node keeps that node's networks.
+    /// node is deployed on the networks of its choice there (All apps is the network of the apps of that node), made through MatDock on that node; without MatDock's
+    /// networks it keeps the network of its own project there, as before.
     /// </summary>
     public async Task<IReadOnlyList<string>?> ForDeployAsync(InstalledApp app, Action<string> log, CancellationToken ct = default)
     {
-        if (app.NodeId is not null)
+        var plan = await PlanAsync(ct);
+        if (app.NodeId is { } node)
         {
-            return null;
+            if (await UnavailableAsync(ct) is { } unavailable)
+            {
+                log($"{app.Name} stays on a network of its own on its node for now. {unavailable}");
+                _logger.LogInformation("The networks of {App} on its node cannot be made: {Reason}", app.Slug, unavailable);
+                return null;
+            }
+
+            var onNode = plan.Of(app.Id);
+            await EnsureOnNodeAsync(node, onNode, log, ct);
+            return onNode;
         }
 
-        var plan = await PlanAsync(ct);
         if (plan.IsDefault(app.Id))
         {
             return null;
@@ -173,6 +184,83 @@ public sealed class NetworkService
             }
 
             await ConnectSelfAsync(info, ct);
+        }
+    }
+
+    /// <summary>
+    /// Makes the networks of the list that are missing on a node (docs/ARCHITECTURE.md "Networks", "Nodes"): the shared one of its apps, an app's own, a group's, each
+    /// with MatOS's mark. Docker of the node chooses the subnet (the pool of <c>MatOS__NetworkSubnets</c> is for this machine), the pool only when it has none left.
+    /// MatOS does not join them: it reaches the apps there at the address of the node.
+    /// </summary>
+    public async Task EnsureOnNodeAsync(long node, IEnumerable<string> networks, Action<string> log, CancellationToken ct = default)
+    {
+        var wanted = networks.Distinct(StringComparer.Ordinal).ToList();
+        if (wanted.Count == 0)
+        {
+            return;
+        }
+
+        var known = await ListAsync(ct, node);
+        var groups = (await _config.GetAsync(ct)).Networks.Groups;
+        foreach (var name in wanted.Where(n => known.All(k => k.Name != n)))
+        {
+            var description = name == Naming.Shared ? "MatOS: the apps of this node" : DescriptionOf(name, groups);
+            JsonObject? made;
+            try
+            {
+                made = await _client.CreateNetworkAsync(name, description, subnet: null, ct, node);
+            }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("pool", StringComparison.OrdinalIgnoreCase)
+                                                        && SubnetPool.Next(_options.NetworkSubnets, known.Select(n => n.Subnet)) is { Subnet: { } subnet, Error: null })
+            {
+                _logger.LogDebug(ex, "Docker of node {Node} has no subnet left for {Network}; one of the pool", node, name);
+                made = await _client.CreateNetworkAsync(name, description, subnet, ct, node);
+            }
+
+            var info = NetworkInfo.Parse(made) ?? new NetworkInfo(name, null, "bridge", false, null, null, false, false, Owner.Name, null, null, []);
+            known.Add(info);
+            log($"Made the network {name} on the node{(info.Subnet is { Length: > 0 } s ? $" ({s})" : string.Empty)}.");
+            _logger.LogInformation("Made the network {Network} on node {Node} ({Subnet})", name, node, info.Subnet ?? "chosen by Docker");
+        }
+    }
+
+    /// <summary>
+    /// On a node: removes the networks of MatOS there that none of its apps is planned on any more (an app's own, a group's; the shared one of the node stays) and that
+    /// no container is on. Nothing when MatDock cannot make networks or the node does not answer (a warning in the log).
+    /// </summary>
+    public async Task CleanUpNodeAsync(long node, Action<string> log, CancellationToken ct = default)
+    {
+        if (!await CanManageAsync(ct))
+        {
+            return;
+        }
+
+        var planned = (await PlanAsync(ct)).On(node).ToHashSet(StringComparer.Ordinal);
+        List<NetworkInfo> known;
+        try
+        {
+            known = await ListAsync(ct, node);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogDebug(ex, "The networks of node {Node} could not be read", node);
+            return;
+        }
+
+        foreach (var info in known.Where(n => n.Ours && n.Name != Naming.Shared && (Naming.IsOwn(n.Name) || n.Name.StartsWith(Naming.Prefix + "-net-", StringComparison.Ordinal))
+                                              && !planned.Contains(n.Name) && n.Containers.Count == 0))
+        {
+            try
+            {
+                await _client.DeleteNetworkAsync(info.Name, info.ManagedBy, ct, node);
+                log($"Removed the network {info.Name} on the node: no app there uses it any more.");
+                _logger.LogInformation("Removed the network {Network} on node {Node}", info.Name, node);
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogWarning(ex, "The network {Network} on node {Node} could not be removed", info.Name, node);
+                log($"Warning: the network {info.Name} on the node could not be removed: {Reason(ex)}");
+            }
         }
     }
 

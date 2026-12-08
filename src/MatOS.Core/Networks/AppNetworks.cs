@@ -62,20 +62,30 @@ public sealed record NetworkNaming(string Prefix, string Shared)
     public string? OwnerOf(string network) => IsOwn(network) ? network[(Prefix.Length + 5)..] : null;
 }
 
-/// <summary>An app as the plan sees it: its choice, whether it runs on this machine, whether it is a reverse proxy (it routes every app with a page), whether it has a page.</summary>
-public sealed record NetworkMember(long Id, string Slug, string Name, NetworkChoice Choice, bool Local, bool Proxy, bool HasUi, bool System = false);
+/// <summary>
+/// An app as the plan sees it: its choice, whether it runs on this machine (else on <see cref="Node"/>, MatDock's environment), whether it is a reverse proxy (it routes
+/// every app with a page), whether it has a page.
+/// </summary>
+public sealed record NetworkMember(long Id, string Slug, string Name, NetworkChoice Choice, bool Local, bool Proxy, bool HasUi, bool System = false, long? Node = null);
 
 /// <summary>
 /// The networks of every app (<see cref="AppNetworks.Plan"/>): what its web service and its <c>shared</c> services join (<see cref="Apps"/>), what it chose itself
-/// (<see cref="Chosen"/>), and the networks MatOS itself must be on (<see cref="Self"/>). An app on another node has none.
+/// (<see cref="Chosen"/>), and the networks MatOS itself must be on (<see cref="Self"/>). An app on another node is on the networks of its choice on that node
+/// (<see cref="NodeApps"/>: the app and its node): the same names, but networks of that node, which only its apps there share (no system part, not MatOS).
 /// </summary>
 public sealed record NetworkPlan(
     IReadOnlyDictionary<long, IReadOnlyList<string>> Apps,
     IReadOnlyDictionary<long, IReadOnlyList<string>> Chosen,
     IReadOnlyList<string> Self,
-    string Shared)
+    string Shared,
+    IReadOnlyDictionary<long, long>? NodeApps = null)
 {
-    /// <summary>The networks of an app on this machine; the shared one for an app the plan does not know (it is being installed), none for one on another node.</summary>
+    private IReadOnlyDictionary<long, long> OnNodes => NodeApps ?? new Dictionary<long, long>();
+
+    /// <summary>The node of an app, null for this machine (and for an app the plan does not know).</summary>
+    public long? NodeOf(long id) => OnNodes.TryGetValue(id, out var node) ? node : null;
+
+    /// <summary>The networks of an app (on its computer); the shared one for an app the plan does not know (it is being installed).</summary>
     public IReadOnlyList<string> Of(long id) => Apps.TryGetValue(id, out var list) ? list : [Shared];
 
     /// <summary>The app is on the shared network only: rendered exactly as before the choice existed.</summary>
@@ -84,21 +94,29 @@ public sealed record NetworkPlan(
     /// <summary>The networks the app joins for the apps that use it (the hub rule), not by its own choice.</summary>
     public IReadOnlyList<string> Joined(long id) => Of(id).Except(Chosen.GetValueOrDefault(id) ?? [], StringComparer.Ordinal).ToList();
 
-    /// <summary>The apps on a network.</summary>
-    public IReadOnlyList<long> Members(string network) => Apps.Where(a => a.Value.Contains(network, StringComparer.Ordinal)).Select(a => a.Key).ToList();
+    /// <summary>The apps on a network of a computer (null: this machine).</summary>
+    public IReadOnlyList<long> Members(string network, long? node = null)
+        => Apps.Where(a => NodeOf(a.Key) == node && a.Value.Contains(network, StringComparer.Ordinal)).Select(a => a.Key).ToList();
 
-    /// <summary>The apps that share a network with this one (it reaches them directly and they it), each with the networks they share.</summary>
+    /// <summary>The apps that share a network with this one (it reaches them directly and they it), each with the networks they share: only apps of its computer.</summary>
     public IReadOnlyList<(long App, IReadOnlyList<string> Through)> Reaches(long id)
     {
         var mine = Of(id);
-        return Apps.Where(a => a.Key != id)
+        var node = NodeOf(id);
+        return Apps.Where(a => a.Key != id && NodeOf(a.Key) == node)
             .Select(a => (a.Key, (IReadOnlyList<string>)a.Value.Intersect(mine, StringComparer.Ordinal).ToList()))
             .Where(a => a.Item2.Count > 0)
             .ToList();
     }
 
-    /// <summary>Every network of the plan (the shared one first).</summary>
-    public IReadOnlyList<string> Networks => Apps.Values.SelectMany(n => n).Prepend(Shared).Distinct(StringComparer.Ordinal).ToList();
+    /// <summary>Every network of the plan on this machine (the shared one first).</summary>
+    public IReadOnlyList<string> Networks => Apps.Where(a => NodeOf(a.Key) is null).SelectMany(a => a.Value).Prepend(Shared).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>The networks the apps of a node are on there (none when it has no apps).</summary>
+    public IReadOnlyList<string> On(long node) => Apps.Where(a => NodeOf(a.Key) == node).SelectMany(a => a.Value).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>The nodes that have apps.</summary>
+    public IReadOnlyList<long> Nodes => OnNodes.Values.Distinct().Order().ToList();
 
     /// <summary>Some app is on more than All apps: the system parts may have to follow when a binding comes or goes.</summary>
     public bool HasChoices => Networks.Count > 1;
@@ -110,7 +128,8 @@ public sealed record NetworkPlan(
     public IReadOnlyList<long> NeededBy(long id, IEnumerable<long> others)
     {
         var mine = Of(id).Where(n => n != Shared).ToHashSet(StringComparer.Ordinal);
-        return others.Where(o => o != id && Of(o).Any(mine.Contains)).Distinct().ToList();
+        var node = NodeOf(id);
+        return others.Where(o => o != id && NodeOf(o) == node && Of(o).Any(mine.Contains)).Distinct().ToList();
     }
 }
 
@@ -298,10 +317,11 @@ public static partial class AppNetworks
     }
 
     /// <summary>
-    /// The networks of every app on this machine (the hub rule, docs/ARCHITECTURE.md "Networks"): each app joins the networks of its choice; a provider also joins the
+    /// The networks of every app (the hub rule, docs/ARCHITECTURE.md "Networks"): each app joins the networks of its choice; a provider also joins the
     /// networks every app on this machine that is bound to it chose (<paramref name="bindings"/>: consumer, provider; the stored bindings, web.route to the proxy among them),
     /// and a reverse proxy those of every app with a page. So the system parts follow the apps that use them without naming any. MatOS itself is on every network
-    /// (<see cref="NetworkPlan.Self"/>), the groups among them.
+    /// (<see cref="NetworkPlan.Self"/>), the groups among them. An app on another node is on the networks of its choice there and nothing more: the system parts and
+    /// MatOS are on this machine (they reach it at the address of its node and its port), so no hub rule reaches it.
     /// </summary>
     public static NetworkPlan Plan(IEnumerable<NetworkMember> members, IEnumerable<(long Consumer, long Provider)> bindings, NetworkNaming naming, IReadOnlyCollection<NetworkGroup> groups)
     {
@@ -340,7 +360,18 @@ public static partial class AppNetworks
             .Prepend(naming.Shared)
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        return new NetworkPlan(apps, chosen, self, naming.Shared);
+
+        // The apps of the nodes: their own choice, on their node.
+        var nodes = new Dictionary<long, long>();
+        foreach (var member in members.Where(m => !m.Local && m.Node is not null))
+        {
+            var networks = NetworksOf(member.Choice, member.Slug, naming, groups);
+            apps[member.Id] = networks;
+            chosen[member.Id] = networks;
+            nodes[member.Id] = member.Node!.Value;
+        }
+
+        return new NetworkPlan(apps, chosen, self, naming.Shared, nodes);
     }
 
     /// <summary>

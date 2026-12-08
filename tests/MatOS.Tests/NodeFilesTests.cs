@@ -29,6 +29,7 @@ public class NodeFilesTests
     private sealed class RecordingMatDock : HttpMessageHandler
     {
         private readonly Dictionary<string, string> _answers = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _missing = new(StringComparer.Ordinal);
 
         /// <summary>Every request as <c>METHOD path?query</c> (the path without <c>/api/v1/</c>).</summary>
         public List<string> Seen { get; } = [];
@@ -39,11 +40,23 @@ public class NodeFilesTests
             return this;
         }
 
+        /// <summary>The request is answered 404 (nothing there).</summary>
+        public RecordingMatDock Missing(string request)
+        {
+            _missing.Add(request);
+            return this;
+        }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.PathAndQuery.Replace("/api/v1/", string.Empty, StringComparison.Ordinal);
             var key = $"{request.Method} {Uri.UnescapeDataString(path)}";
             Seen.Add(key);
+            if (_missing.Contains(key))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("""{"error":"nothing there"}""", Encoding.UTF8, "application/json") });
+            }
+
             return Task.FromResult(_answers.TryGetValue(key, out var json)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") }
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") });
@@ -372,4 +385,72 @@ public class NodeFilesTests
         Assert.Contains("not online", McpRules.NodeProblem(nodes[2], "vm2"));
         Assert.Contains("switched off", McpRules.NodeProblem(nodes[3], "vm3"));
     }
+
+    // ---------------------------------------------------------------- copy and move between two computers
+
+    [Fact]
+    public async Task A_file_moved_from_a_node_to_this_machine_is_read_there_written_here_and_removed_there()
+    {
+        var matdock = new RecordingMatDock()
+            .On("GET status", """{"version":"1","apiVersion":13}""")
+            .On("GET environments", Environments.Replace("STATUS", "online", StringComparison.Ordinal))
+            .On("GET volumes/backup/files?path=", """{"entries":[{"name":"notes.txt","isDirectory":false,"size":3}]}""")
+            .On("GET volumes/data/files/stat?path=notes.txt&environment=5", """{"name":"notes.txt","isDirectory":false,"size":5}""")
+            .On("GET volumes/data/files/download?path=notes.txt&environment=5", "hello")
+            .Missing("GET volumes/backup/files/stat?path=notes (2).txt");
+        await using var database = await TestDatabase.CreateAsync();
+        var (_, files) = Services(matdock, database);
+        var log = new List<string>();
+
+        await files.RunAcrossAsync([new FileItem("data", "notes.txt")], 5, "backup", string.Empty, null, move: true, log.Add);
+
+        // A name that is taken there gets a free one; read on the node, written here (no environment), then removed on the node.
+        Assert.Contains("GET volumes/data/files/download?path=notes.txt&environment=5", matdock.Seen);
+        Assert.Contains(matdock.Seen, r => r.StartsWith("PUT volumes/backup/files?path=notes (2).txt&overwrite=", StringComparison.Ordinal));
+        Assert.DoesNotContain(matdock.Seen, r => r.StartsWith("PUT ", StringComparison.Ordinal) && r.Contains("environment", StringComparison.Ordinal));
+        Assert.Equal("DELETE volumes/data/files?path=notes.txt&environment=5", matdock.Seen[^1]);
+        Assert.Contains(log, l => l.Contains("1 file (5 B)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_folder_goes_to_another_node_with_everything_in_it_and_a_copy_keeps_it_where_it_was()
+    {
+        var matdock = new RecordingMatDock()
+            .On("GET status", """{"version":"1","apiVersion":13}""")
+            .On("GET environments", Environments.Replace("STATUS", "online", StringComparison.Ordinal))
+            .On("GET volumes/archive/files?path=&environment=5", """{"entries":[]}""")
+            .On("GET volumes/photos/files/stat?path=2026", """{"name":"2026","isDirectory":true,"size":0}""")
+            .On("GET volumes/photos/files?path=2026", """{"entries":[{"name":"a.jpg","isDirectory":false,"size":2},{"name":"empty","isDirectory":true,"size":0}]}""")
+            .On("GET volumes/photos/files?path=2026/empty", """{"entries":[]}""")
+            .On("GET volumes/photos/files/download?path=2026/a.jpg", "ab")
+            .Missing("GET volumes/archive/files/stat?path=2026/a.jpg&environment=5");
+        await using var database = await TestDatabase.CreateAsync();
+        var (_, files) = Services(matdock, database);
+
+        await files.RunAcrossAsync([new FileItem("photos", "2026")], null, "archive", string.Empty, 5, move: false, _ => { });
+
+        // The folder and the empty folder in it are made on the node, the file written there; nothing is removed.
+        Assert.Equal(2, matdock.Seen.Count(r => r == "POST volumes/archive/files/folder?environment=5"));
+        Assert.Contains(matdock.Seen, r => r.StartsWith("PUT volumes/archive/files?path=2026/a.jpg", StringComparison.Ordinal) && r.EndsWith("environment=5", StringComparison.Ordinal));
+        Assert.DoesNotContain(matdock.Seen, r => r.StartsWith("DELETE ", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(null, null, false, null)]
+    [InlineData("", 5L, false, 5L)]
+    [InlineData("0", 5L, true, null)]
+    [InlineData("5", 5L, false, 5L)]
+    [InlineData("7", 5L, true, 7L)]
+    [InlineData("7", null, true, 7L)]
+    [InlineData("0", null, false, null)]
+    public void The_computer_a_transfer_goes_to_is_the_same_unless_another_is_named(string? toNode, long? node, bool other, long? to)
+    {
+        var computer = MatOS.Web.Infrastructure.FileEndpoints.ComputerOf(toNode, node);
+        Assert.NotNull(computer);
+        Assert.Equal((other, to), computer.Value);
+    }
+
+    [Fact]
+    public void A_transfer_to_something_that_is_no_computer_is_refused()
+        => Assert.Null(MatOS.Web.Infrastructure.FileEndpoints.ComputerOf("vm1", null));
 }

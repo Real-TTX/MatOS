@@ -10,8 +10,10 @@
 // (--host-resolver-rules="MAP *.<name>.my.mattiverse.de:443 127.0.0.1:18443"), MATOS_INSECURE=1 accepts a certificate of a test CA.
 // Nodes (docs/ARCHITECTURE.md "Nodes"): without more a node at an address that does not answer is added, tested and removed again. MATOS_E2E_NODE="<host>:<port>:<user>"
 // adds a real one; MATOS_E2E_NODE_CONTAINER names the container of that test node, where the key is put (docker exec), and MATOS_E2E_NODE_APP the catalog id
-// of a small app that is installed there (Files shows the node and the app's volume there, a file goes up and comes back, the tab Storage has its size), moved to
-// this machine and uninstalled again (the e2e of CLAUDE.md: a docker:dind container with sshd in the shared network).
+// of a small app that is installed there (the form shows the volumes of the node once it is chosen; Files shows the node and the app's volume there, a file goes up
+// and comes back, the tab Storage has its size; a file copied to this machine and moved back as a job; its networks on the node, All apps there, then Only the
+// system; an app that consumes mail.smtp gets MatSMTP at the address of this machine and the relay answers there), moved to this machine and uninstalled again
+// (the e2e of CLAUDE.md: a docker:dind container with sshd in the shared network).
 // Volumes and the file manager (docs/ARCHITECTURE.md "Volumes and the file explorer", "The file manager"): a volume on this machine and its files in the file manager, always (it needs MatDock with apiVersion 11 and Docker here to
 // plant a link). MATOS_E2E_SMB="<host>:<share>:<user>:<password>" adds an SMB share (a dperson/samba container), MATOS_E2E_FOLDER_APP the catalog id of a small app
 // with a data folder (`folders`) that is installed with it on the share and uninstalled again. MATOS_E2E_ONLY=volumes runs only that section.
@@ -1532,9 +1534,17 @@ async function nodes(page) {
     let app = null;
     await check('nodes: an app is installed on the node, runs there and the Task Manager shows it on the tab of the node', async () => {
       await page.goto(BASE + '/Store/Install?id=' + appId);
-      await page.locator('details.mv-storepage__options summary').click();
-      expectTrue(await page.locator('#install-node option', { hasText: name }).count() === 1, 'the form offers the node');
-      await page.selectOption('#install-node', nodeId);
+      // docs/ARCHITECTURE.md "Nodes": Where it runs comes first in Before you install; another computer draws the form again with its volumes.
+      expectTrue(await page.locator('[data-install-where] #install-node option', { hasText: name }).count() === 1, 'the form offers the node before its data');
+      expectTrue(!(await page.locator('[data-install-where-show]').isVisible()), 'the script changes it on the choice, no button needed');
+      await Promise.all([page.waitForNavigation(), page.selectOption('#install-node', nodeId)]);
+      expectEqual(await page.locator('#install-node').inputValue(), nodeId, 'the node stays chosen');
+      if (await page.locator('[data-storage-summary]').count() > 0) {
+        expectTrue((await page.locator('[data-storage-summary]').innerText()).includes(name), 'its data is said to be on the node: ' + await page.locator('[data-storage-summary]').innerText());
+      }
+      if (await page.locator('[data-networks]').count() > 0) {
+        expectEqual(await page.locator('[data-networks-node]').count(), 1, 'the networks are those of the node');
+      }
       await Promise.all([page.waitForURL(/\/Jobs\/Details/), page.locator('button.mv-storepage__install:not([disabled])').first().click()]);
       const log = await jobEnds(page);
       app = await page.locator('a[href^="/Apps/Details?id="]').first().getAttribute('href');
@@ -1611,6 +1621,104 @@ async function nodes(page) {
           body: JSON.stringify({ volume: v, paths: ['e2e-node.txt'], forever: true }) })).status;
       }, { v: volume, n: nodeId });
       expectEqual(removed, 200, 'the file is deleted again');
+    });
+
+    // docs/ARCHITECTURE.md "The file manager": Copy to and Move to another computer, as a job that carries the bytes.
+    await check('nodes: a file of the node is copied to this machine and moved back, each as a job', async () => {
+      expectTrue(!!app, 'the app was installed');
+      const volume = execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'sh', '-c', `docker volume ls -q | grep -- '-${appId}_' | head -1`]).toString().trim();
+      execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'docker', 'run', '--rm', '-v', volume + ':/d', 'alpine', 'sh', '-c', 'mkdir -p /d/e2e-across && echo across > /d/e2e-across/a.txt && head -c 20000000 /dev/urandom > /d/e2e-across/big.bin']);
+      const here = 'e2e-across-' + Date.now().toString(36);
+      execFileSync('docker', ['volume', 'create', here]);
+      try {
+        await page.goto(BASE + '/Files?node=' + nodeId);
+        const transfer = (body, n) => page.evaluate(async ({ b, n }) => {
+          const token = document.querySelector('[data-fm-token] input[name="__RequestVerificationToken"]').value;
+          const r = await fetch('/api/files/transfer' + (n ? '?node=' + n : ''), { method: 'POST', headers: { RequestVerificationToken: token, 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+          return { status: r.status, json: await r.json() };
+        }, { b: body, n });
+        const copied = await transfer({ items: [{ volume, path: 'e2e-across' }], toVolume: here, toFolder: '', move: false, toNode: '0' }, nodeId);
+        expectEqual(copied.status, 200, 'the copy is taken: ' + JSON.stringify(copied.json));
+        expectTrue(!!copied.json.job, 'to another computer it is a job');
+        await page.goto(BASE + '/Jobs/Details?id=' + copied.json.job);
+        const log = await jobEnds(page);
+        expectTrue(/2 files \(19\.1 MB\) went to the other computer/.test(log), 'the log counts what went: ' + log.split('\n').filter(Boolean).slice(-3).join(' | '));
+        const sums = c => execFileSync('docker', c).toString().trim();
+        const there = sums(['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'docker', 'run', '--rm', '-v', volume + ':/d', 'alpine', 'sh', '-c', 'cd /d/e2e-across && cat a.txt && md5sum big.bin']);
+        expectEqual(sums(['run', '--rm', '-v', here + ':/d', 'alpine', 'sh', '-c', 'cd /d/e2e-across && cat a.txt && md5sum big.bin']), there, 'the folder arrived here byte for byte');
+
+        await page.goto(BASE + '/Files');
+        const moved = await transfer({ items: [{ volume: here, path: 'e2e-across' }], toVolume: volume, toFolder: '', move: true, toNode: nodeId });
+        expectTrue(!!moved.json.job, 'the move back is a job: ' + JSON.stringify(moved.json));
+        await page.goto(BASE + '/Jobs/Details?id=' + moved.json.job);
+        await jobEnds(page);
+        expectEqual(sums(['run', '--rm', '-v', here + ':/d', 'alpine', 'sh', '-c', 'ls /d']), '', 'the move left nothing here');
+        const back = sums(['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'docker', 'run', '--rm', '-v', volume + ':/d', 'alpine', 'sh', '-c', 'ls /d']);
+        expectTrue(/e2e-across \(2\)|e2e-across-2|e2e-across\s*\(/.test(back) || back.split('\n').filter(l => l.startsWith('e2e-across')).length === 2, 'a taken name gets a free one on the node: ' + back);
+
+        // the dialog Copy to lists the computers
+        await page.goto(BASE + '/Files?node=' + nodeId);
+        expectTrue((await page.locator('[data-fm-target-computer]').innerText()).includes('Every computer'), 'the dialog says it offers every computer');
+      } finally {
+        execFileSync('docker', ['volume', 'rm', '-f', here]);
+        execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'docker', 'run', '--rm', '-v', volume + ':/d', 'alpine', 'sh', '-c', 'rm -rf /d/e2e-across*']);
+      }
+    });
+
+    // docs/ARCHITECTURE.md "Networks", "Nodes": the networks of its choice on its node; All apps is the network matos there, Only the system its own.
+    await check('nodes: the app is on the networks of its node, and Only the system gives it its own there', async () => {
+      expectTrue(!!app, 'the app was installed');
+      const id = new URL(BASE + app).searchParams.get('id');
+      const container = () => execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'sh', '-c', `docker ps --format '{{.Names}}' | grep -- '-${appId}-' | head -1`]).toString().trim();
+      const networksOf = () => execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'docker', 'inspect', container(), '--format', '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}']).toString().trim().split(' ');
+      await page.goto(BASE + app + '&tab=network');
+      expectEqual(await page.locator('[data-network-node]').count(), 1, 'the tab says these are networks of the node');
+      if (await page.locator('[data-network-form]').count() === 0) {
+        return; // MatDock without networks (apiVersion 14): nothing to choose
+      }
+      expectTrue(networksOf().some(n => /^(matos|mattiverse)$/.test(n)), 'it is on All apps of the node: ' + networksOf().join(', '));
+      await page.locator('[data-network-form] [data-network="all"]').setChecked(false, { force: true });
+      await page.locator('[data-network-form] [data-network="own"]').setChecked(true, { force: true });
+      await page.click('[data-network-form] button[type=submit]');
+      await page.locator('dialog.mat-dialog[open] button[value=ok]').click();
+      await page.waitForURL(/\/Jobs\/Details/);
+      await jobEnds(page);
+      const now = networksOf();
+      expectTrue(now.some(n => n.endsWith('-own-' + appId)) && !now.some(n => /^(matos|mattiverse)$/.test(n)), 'it is on its own network of the node only: ' + now.join(', '));
+      await page.goto(BASE + app + '&tab=network');
+      expectEqual(await page.locator('[data-network-not-applied]').count(), 0, 'the tab says nothing is waiting');
+      void id;
+    });
+
+    // docs/ARCHITECTURE.md "Nodes": an app on a node that sends mail gets MatSMTP at the address of this machine, port 2025, which listens there now.
+    await check('nodes: an app of the node that sends mail reaches MatSMTP at the address of this machine', async () => {
+      expectTrue(!!app, 'the app was installed');
+      const env = execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'sh', '-c', `c=$(docker ps --format '{{.Names}}' | grep -- '-${appId}-' | head -1); docker exec "$c" env`]).toString();
+      if (!/^MATSMTP_HOST=/m.test(env)) {
+        return; // the app does not send mail (or MatSMTP is not installed)
+      }
+      const host = env.match(/^MATSMTP_HOST=(.*)$/m)[1];
+      expectTrue(!/matsmtp/.test(host), 'the host is this machine, not a container of the shared network: ' + host);
+      expectTrue(/^MATSMTP_PORT=2025$/m.test(env) && /^MATSMTP_USERNAME=.+/m.test(env), 'the relay port and its relay user');
+      const published = execFileSync('docker', ['ps', '--format', '{{.Names}} {{.Ports}}']).toString().split('\n').find(l => /matsmtp-matsmtp /.test(l)) || '';
+      expectTrue(/0\.0\.0\.0:2025->2025/.test(published), 'MatSMTP listens on port 2025 of this machine now: ' + published);
+      // The relay answers on the node and takes the sign-in of the app's relay user. MATOS_E2E_THIS_HOST reaches this machine where the name of the settings does
+      // not resolve on the test node (host.docker.internal on Docker Desktop); a real node of the LAN resolves it. The script is written into the app's container.
+      const to = process.env.MATOS_E2E_THIS_HOST || '$MATSMTP_HOST';
+      const script = [
+        'a=$(printf "\\0%s\\0%s" "$MATSMTP_USERNAME" "$MATSMTP_PASSWORD" | base64 | tr -d "\\n")',
+        `(sleep 1; printf "EHLO node\\r\\n"; sleep 1; printf "AUTH PLAIN %s\\r\\n" "$a"; sleep 2; printf "QUIT\\r\\n") | nc -w 8 ${to} 2025`,
+      ].join('\n');
+      const container = execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'sh', '-c', `docker ps --format '{{.Names}}' | grep -- '-${appId}-' | head -1`]).toString().trim();
+      execFileSync('docker', ['exec', '-i', process.env.MATOS_E2E_NODE_CONTAINER, 'docker', 'exec', '-i', container, 'sh', '-c', 'cat > /tmp/relay.sh'], { input: script });
+      let talk = '';
+      try {
+        talk = execFileSync('docker', ['exec', process.env.MATOS_E2E_NODE_CONTAINER, 'docker', 'exec', container, 'sh', '/tmp/relay.sh']).toString();
+      } catch (e) {
+        talk = (e.stdout || '').toString();
+      }
+      expectTrue(/^220 /m.test(talk), 'the relay answers from the node: ' + talk.split('\n')[0]);
+      expectTrue(/^235 /m.test(talk), 'the relay user of the app signs in from the node: ' + talk.split('\n').filter(l => /^[2-5]\d\d /.test(l)).join(' | '));
     });
 
     await check('nodes: the app moves to this machine with its data and the copy on the node goes', async () => {

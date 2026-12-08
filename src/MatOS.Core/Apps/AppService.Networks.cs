@@ -10,8 +10,8 @@ namespace MatOS.Core.Apps;
 public sealed partial class AppService
 {
     /// <summary>
-    /// Saves which networks an app is on. Refused for an engine (it is on All apps and joins the networks of the apps that use it), an app on another node, a choice
-    /// without a network or with a group that does not exist, and while MatDock cannot make networks. The app is deployed again by <see cref="RunNetworksAsync"/>, which
+    /// Saves which networks an app is on (on another node: the networks of its choice on that node). Refused for an engine (it is on All apps and joins the networks of
+    /// the apps that use it), a choice without a network or with a group that does not exist, and while MatDock cannot make networks. The app is deployed again by <see cref="RunNetworksAsync"/>, which
     /// puts the choice of before back when it fails.
     /// </summary>
     public async Task<IReadOnlyList<string>> SetNetworksAsync(long appId, NetworkChoice choice, CancellationToken ct = default)
@@ -28,13 +28,8 @@ public sealed partial class AppService
             return [$"{app.Name} is a part of MatOS: it stays on All apps and joins the networks of the apps that use it by itself."];
         }
 
-        if (app.NodeId is not null)
-        {
-            return ["The app runs on another node: it keeps the networks of that node (the networks of MatOS are on this machine)."];
-        }
-
         var errors = AppNetworks.Validate(choice, await _networks.GroupsAsync(ct));
-        if (errors.Count == 0 && !choice.IsDefault && await _networks.UnavailableAsync(ct) is { } reason)
+        if (errors.Count == 0 && (!choice.IsDefault || app.NodeId is not null) && await _networks.UnavailableAsync(ct) is { } reason)
         {
             errors.Add(reason);
         }
@@ -65,18 +60,20 @@ public sealed partial class AppService
 
     /// <summary>
     /// The networks the app is deployed on now, read from its stack in the engine (the external networks of its web service and its <c>shared</c> services, without
-    /// those its catalog entry names itself); null when the stack cannot be read or names none (an app on another node, one without such a service).
+    /// those its catalog entry names itself); null when the stack cannot be read or names none (one without such a service, an app on a node deployed before its
+    /// networks there).
     /// </summary>
     public async Task<IReadOnlySet<string>?> DeployedNetworksAsync(InstalledApp app, CancellationToken ct = default)
     {
-        if (app.NodeId is not null || _catalog.Get(app.CatalogId) is not { } catalog)
+        if (_catalog.Get(app.CatalogId) is not { } catalog)
         {
             return null;
         }
 
         try
         {
-            return await ReadStackAsync(app, ct) is { } stack && NetworksIn(catalog, stack.Compose) is { Count: > 0 } deployed ? deployed : null;
+            // An app on a node deployed before it had networks there is on none of them (empty); on this machine none named is the shared network of before (null).
+            return await ReadStackAsync(app, ct) is { } stack && NetworksIn(catalog, stack.Compose) is var deployed && (deployed.Count > 0 || app.NodeId is not null) ? deployed : null;
         }
         catch (InvalidOperationException ex)
         {
@@ -97,10 +94,16 @@ public sealed partial class AppService
         var catalog = _catalog.Get(app.CatalogId) ?? throw new InvalidOperationException($"The catalog entry '{app.CatalogId}' no longer exists.");
         var groups = await _networks.GroupsAsync(ct);
         var choice = AppNetworks.ChoiceOf(app.VariablesJson);
-        log($"{app.Name} is to be on: {AppNetworks.Describe(choice, groups)}.");
+        log($"{app.Name} is to be on: {AppNetworks.Describe(choice, groups)}{(app.NodeId is null ? string.Empty : " (the networks of its node)")}.");
         if (await StackChangedAsync(app, ct))
         {
             log($"Warning: the stack of {app.Name} was changed by hand in MatDock. Deploying it again writes MatOS's version over that change.");
+        }
+
+        if (app.NodeId is { } node)
+        {
+            await RunNodeNetworksAsync(app, catalog, choice, previous, node, log, ct);
+            return;
         }
 
         var deployed = false;
@@ -164,6 +167,45 @@ public sealed partial class AppService
     }
 
     /// <summary>
+    /// The change of networks of an app on another node (docs/ARCHITECTURE.md "Networks", "Nodes"): its networks are made on its node, it is deployed again and checked,
+    /// and a network of MatOS that no app of the node uses any more goes. No system part follows: they are on this machine. All or nothing, as on this machine.
+    /// </summary>
+    private async Task RunNodeNetworksAsync(InstalledApp app, CatalogApp catalog, NetworkChoice choice, string? previous, long node, Action<string> log, CancellationToken ct)
+    {
+        var deployed = false;
+        try
+        {
+            if (await _networks.UnavailableAsync(ct) is { } reason)
+            {
+                throw new InvalidOperationException(reason);
+            }
+
+            var plan = await _networks.PlanAsync(ct);
+            await _networks.EnsureOnNodeAsync(node, plan.Of(app.Id), log, ct);
+            deployed = true;
+            var spec = await RedeployOneAsync(app.Id, log, ct);
+            var rendered = NetworksIn(catalog, spec.Compose);
+            if (!rendered.SetEquals(plan.Of(app.Id)))
+            {
+                throw new InvalidOperationException($"{app.Name} could not be put on its networks: it was deployed on {(rendered.Count == 0 ? "none of them" : string.Join(", ", rendered))}.");
+            }
+
+            var groups = await _networks.GroupsAsync(ct);
+            log(plan.Of(app.Id) is [var only] && only == plan.Shared
+                ? $"{app.Name} is on All apps of its node."
+                : $"{app.Name} is on {string.Join(", ", plan.Of(app.Id).Select(n => NetworkService.LabelOf(n, _networks.Naming, groups, [app])))} of its node.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "The networks of {App} on its node could not be applied", app.Slug);
+            await PutChoiceBackAsync(app, catalog, choice, previous, deployed, log, ct);
+            throw;
+        }
+
+        await _networks.CleanUpNodeAsync(node, log, ct);
+    }
+
+    /// <summary>
     /// After an install, a deploy of the app on its own (its data folders) or a move back to this machine: the system parts follow the networks of every app on this
     /// machine (the app's own choice, or one of an app it is bound to now). Nothing happens while every app is on All apps; a failure is a warning (the app runs).
     /// </summary>
@@ -216,6 +258,20 @@ public sealed partial class AppService
         {
             _logger.LogWarning(ex, "The networks of the system parts could not follow");
             log($"Warning: the networks could not follow everywhere: {ex.Message} Saving the app's networks again on its tab Network tries once more.");
+        }
+    }
+
+    /// <summary>The networks of MatOS on a node that no app there uses any more removed; a failure is a warning (the app was removed or moved anyway).</summary>
+    private async Task CleanUpNodeQuietlyAsync(long node, Action<string> log, CancellationToken ct)
+    {
+        try
+        {
+            await _networks.CleanUpNodeAsync(node, log, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "The networks of node {Node} could not be cleaned up", node);
+            log($"Warning: the networks nothing uses any more on the node could not be removed: {ex.Message}");
         }
     }
 

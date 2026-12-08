@@ -217,9 +217,24 @@ public sealed partial class AppService
         }
 
         var variables = AppVariables.Resolve(catalog, request.Values, existing: null, errors);
-        if (node is not null && (AppVariables.Folders(catalog, variables).Count > 0 || AppVariables.Mounts(variables).Count > 0))
+        // On another node it chooses among the volumes of that node (docs/ARCHITECTURE.md "Nodes"): each chosen one must be there.
+        if (node?.AppNodeId is { } onNode && errors.Count == 0)
         {
-            errors.Add("On another node the data folders stay the app's own volumes (the volumes of MatOS are on this machine).");
+            foreach (var volume in ChosenVolumes(catalog, variables))
+            {
+                try
+                {
+                    if (await _matDock.GetVolumeAsync(volume, size: false, ct, onNode) is null)
+                    {
+                        errors.Add($"The volume {volume} is not on {node.DisplayName}: choose a volume of that node, or leave its own.");
+                    }
+                }
+                catch (InvalidOperationException ex)
+                {
+                    _logger.LogDebug(ex, "The volume {Volume} of node {Node} could not be asked for", volume, onNode);
+                    errors.Add($"{node.DisplayName} could not be asked whether it has the volume {volume}: {Volumes.VolumeService.Reason(ex)}");
+                }
+            }
         }
 
         // The networks of its choice (docs/ARCHITECTURE.md "Networks"), checked as on the app's tab Network, whoever sends them (the store, the MCP tools, the App Builder).
@@ -228,10 +243,6 @@ public sealed partial class AppService
             if (catalog.Core)
             {
                 errors.Add($"{catalog.Name} is a part of MatOS: it stays on All apps and joins the networks of the apps that use it by itself.");
-            }
-            else if (node is not null)
-            {
-                errors.Add("On another node the app keeps the networks of that node (the networks of MatOS are on this machine).");
             }
             else
             {
@@ -580,6 +591,11 @@ public sealed partial class AppService
             if (!Networks.AppNetworks.ChoiceOf(app.VariablesJson).IsDefault && app.NodeId is null)
             {
                 await SyncNetworksQuietlyAsync(new HashSet<long>(), force: true, log, ct);
+            }
+            else if (app.NodeId is { } node)
+            {
+                // On a node its own network and a group nobody there uses any more go (the shared one of the node stays).
+                await CleanUpNodeQuietlyAsync(node, log, ct);
             }
 
             if (app.Role == AppRoles.Identity)

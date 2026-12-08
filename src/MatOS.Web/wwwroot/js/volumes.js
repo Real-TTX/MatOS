@@ -2,6 +2,7 @@
    - "A new network share…" in a list of volumes opens the dialog; the share is tested and made (POST /Volumes/Edit?handler=Quick), then it is put into every
      list of volumes of the page and chosen in the one that asked.
    - The further folders: a row is added (a copy of the last one, empty) and removed; the names Mounts[i].X are numbered again.
+   - The install form: another computer in "Where it runs" draws the form again with its volumes (the button Show its volumes, pressed here, hidden with the script).
    Without this script the page still works: the choice of a new share then says to make it on the page Volumes first, and one empty row is offered. */
 (function () {
   'use strict';
@@ -150,5 +151,14 @@
       renumber();
       add.focus();
     });
+  }
+
+  // ---- the install form: the volumes of the computer chosen (docs/ARCHITECTURE.md "Nodes")
+  var where = $('[data-install-node]');
+  var show = $('[data-install-where-show]');
+  if (where && show) {
+    show.hidden = true;
+    if (show.parentElement) { show.parentElement.hidden = true; }
+    where.addEventListener('change', function () { show.click(); });
   }
 })();
