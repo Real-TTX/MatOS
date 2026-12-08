@@ -394,7 +394,7 @@ public sealed class SystemSignals
         var hosts = failed.Select(r => r.Hostname ?? r.Id).Distinct().ToList();
         return new NotificationInput(NotificationKinds.Dns, NotificationSeverity.Error,
             hosts.Count == 1 ? $"The DNS record {hosts[0]} could not be updated" : $"{hosts.Count} DNS records could not be updated",
-            $"{MatddnsRuleState.Describe(failed)}. Matddns tries again every five minutes; if the account is wrong, correct it in Settings, General.",
+            $"{MatddnsRuleState.Describe(failed)}. Matddns tries again by itself; if the account is wrong, correct it in Settings, General.",
             $"/Engines?id={EngineIds.Matddns}", DnsRecordsKey);
     }
 

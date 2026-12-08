@@ -344,20 +344,39 @@ public sealed class MatddnsClient : EngineClient
     /// Evaluates all rules now, so a new record is written right away. apiVersion 2 answers 202 at once and runs the pass in the background; apiVersion 1 answers
     /// when the pass is over (<see cref="SynchronousRunTimeout"/>).
     /// </summary>
-    public Task RunNowAsync(CancellationToken ct = default) => PostRunAsync(ct);
+    public async Task RunNowAsync(CancellationToken ct = default) => await PostRunAsync(ct);
 
-    /// <summary>Posts <c>/run</c>; returns whether a pass started (apiVersion 2 says <c>started: false</c> while a pass runs already).</summary>
-    private async Task<bool> PostRunAsync(CancellationToken ct)
+    /// <summary>
+    /// Posts <c>/run</c> and returns <c>requestedAt</c>: the time Matddns took the request (apiVersion 2 of 2026-12-08: a whole pass starts at or after it, a
+    /// running pass is followed by one more); null when Matddns does not say it (apiVersion 1, or an earlier build of apiVersion 2).
+    /// </summary>
+    private async Task<DateTime?> PostRunAsync(CancellationToken ct)
+        => Time((await SendAsync(HttpMethod.Post, "run", new JsonObject(), SynchronousRunTimeout, ct))?["requestedAt"]);
+
+    /// <summary>
+    /// <c>lastPassStartedAt</c> of <c>GET /status</c>: when the last pass that has finished started (null before the first, or when Matddns does not answer now:
+    /// the wait goes on).
+    /// </summary>
+    private async Task<DateTime?> LastPassStartedAsync(CancellationToken ct)
     {
-        var answer = await SendAsync(HttpMethod.Post, "run", new JsonObject(), SynchronousRunTimeout, ct);
-        return answer?["started"] is not JsonValue started || !started.TryGetValue<bool>(out var value) || value;
+        try
+        {
+            return Time((await SendAsync(HttpMethod.Get, "status", null, TimeSpan.FromSeconds(5), ct))?["lastPassStartedAt"]);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            Logger.LogDebug(ex, "Matddns did not answer its status while MatOS waited for its pass");
+            return null;
+        }
     }
 
     /// <summary>
-    /// Runs the rules now and reads back what became of the rules of MatOS in the group <paramref name="groupId"/> (docs/ENGINES.md "Matddns"). With apiVersion 2
-    /// <c>POST /run</c> answers at once: the rules are read every <see cref="RunPollInterval"/> until each has run since MatOS asked (its <c>lastRun</c> moved),
-    /// at most <see cref="RunWaitLimit"/>; one with an <c>err</c> result is a failure with its reason. A pass that ran already when MatOS asked is followed by
-    /// another one. apiVersion 1 runs synchronously and cannot be read back (<see cref="MatddnsRunResult.ReadBack"/> false).
+    /// Runs the rules now and reads back what became of the rules of MatOS in the group <paramref name="groupId"/> (docs/ENGINES.md "Matddns"). <c>/run</c> is
+    /// posted <b>once</b>. With apiVersion 2 it answers at once with <c>requestedAt</c>: <c>GET /status</c> is read every <see cref="RunPollInterval"/>, at most
+    /// <see cref="RunWaitLimit"/>, until <c>lastPassStartedAt</c> is not before it (so the result of a pass that started before the change is never taken), then
+    /// the rules are read: one that ran in that pass with an <c>err</c> result is a failure with its reason, one that did not run in it (or the pass did not end in
+    /// time) is waiting. An earlier build of apiVersion 2 without <c>requestedAt</c>: the rules are read until each has run since MatOS asked (its <c>lastRun</c>
+    /// moved). apiVersion 1 runs synchronously and cannot be read back (<see cref="MatddnsRunResult.ReadBack"/> false).
     /// </summary>
     public async Task<MatddnsRunResult> RunAndReadAsync(string groupId, CancellationToken ct = default)
     {
@@ -367,22 +386,41 @@ public sealed class MatddnsClient : EngineClient
             return new MatddnsRunResult(false, [], []);
         }
 
-        var before = (await RuleStatesAsync(ct)).Where(r => r.GroupId == groupId && Owner.IsOurs(r.ManagedBy)).ToDictionary(r => r.Id, r => r.LastRun);
-        var started = await PostRunAsync(ct);
+        async Task<List<MatddnsRuleState>> OursAsync() => (await RuleStatesAsync(ct)).Where(r => r.GroupId == groupId && Owner.IsOurs(r.ManagedBy)).ToList();
+
+        var before = (await OursAsync()).ToDictionary(r => r.Id, r => r.LastRun);
+        var requestedAt = await PostRunAsync(ct);
         var deadline = DateTime.UtcNow + RunWaitLimit;
+        if (requestedAt is { } requested)
+        {
+            while (true)
+            {
+                await Task.Delay(RunPollInterval, ct);
+                if (await LastPassStartedAsync(ct) is { } passStarted && passStarted >= requested)
+                {
+                    break;
+                }
+
+                if (DateTime.UtcNow >= deadline)
+                {
+                    // The pass did not end in time: nothing is known of this change yet, so nothing failed; the rules are said as waiting.
+                    return new MatddnsRunResult(true, [], await OursAsync());
+                }
+            }
+
+            var rules = await OursAsync();
+            var notRun = rules.Where(r => r.LastRun is null || r.LastRun < requested).ToList();
+            return new MatddnsRunResult(true, rules.Where(r => r.Failed && !notRun.Contains(r)).ToList(), notRun);
+        }
+
         while (true)
         {
             await Task.Delay(RunPollInterval, ct);
-            var rules = (await RuleStatesAsync(ct)).Where(r => r.GroupId == groupId && Owner.IsOurs(r.ManagedBy)).ToList();
+            var rules = await OursAsync();
             var waiting = rules.Where(r => r.LastRun is null || (before.GetValueOrDefault(r.Id) is { } was && r.LastRun <= was)).ToList();
             if (waiting.Count == 0 || DateTime.UtcNow >= deadline)
             {
                 return new MatddnsRunResult(true, rules.Where(r => r.Failed && !waiting.Contains(r)).ToList(), waiting);
-            }
-
-            if (!started)
-            {
-                started = await PostRunAsync(ct);
             }
         }
     }

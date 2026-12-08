@@ -57,8 +57,9 @@ public sealed class MatcadClient : EngineClient
     public async Task<MatcadSettingsChange> ConfigureAsync(string? baseDomain, DnsProvider? dnsProvider, CancellationToken ct = default)
     {
         var settings = await GetAsync("settings", ct) as JsonObject ?? new JsonObject();
+        // An older Matcad has no waits in its settings: nothing to set there, and nothing is written or said about them.
         var current = new DnsPropagation(IntOf(settings["acmePropagationDelaySeconds"]), IntOf(settings["acmePropagationTimeoutSeconds"]));
-        var propagation = DnsProviders.PropagationChange(current, dnsProvider);
+        var propagation = HasPropagation(settings) ? DnsProviders.PropagationChange(current, dnsProvider) : null;
         var sameDomain = string.Equals(settings["baseDomain"]?.GetValue<string>(), baseDomain, StringComparison.OrdinalIgnoreCase);
         var done = settings["setupCompleted"] is JsonValue completed && completed.TryGetValue<bool>(out var value) && value;
         if (sameDomain && done && propagation is null)
@@ -85,6 +86,10 @@ public sealed class MatcadClient : EngineClient
     }
 
     private static int IntOf(JsonNode? node) => node is JsonValue value && value.TryGetValue<int>(out var number) ? number : 0;
+
+    /// <summary>Whether Matcad's settings know the waits of the DNS challenge (both fields present; an older Matcad has neither).</summary>
+    public static bool HasPropagation(JsonObject settings)
+        => settings.ContainsKey("acmePropagationDelaySeconds") && settings.ContainsKey("acmePropagationTimeoutSeconds");
 
     /// <summary>
     /// The error of Caddy in an answer of Matcad: <c>PUT settings</c> answers <c>{ok, error}</c>, <c>POST routes</c> <c>{route, applied: {ok, error}}</c>. Null when

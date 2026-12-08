@@ -24,7 +24,7 @@ public static class SetupEndpoints
 
     /// <summary>What the card posts (the answers of the tree as they are now).</summary>
     public sealed record TestBody(string? Reach, string? Name, string? Domain, string? Provider, string? IpMode, string? FixedIp, string? Cname,
-        Dictionary<string, string?>? Credentials = null);
+        Dictionary<string, string?>? Credentials = null, bool? TestAccount = null);
 
     public static void MapSetupApi(this WebApplication app)
     {
@@ -43,7 +43,8 @@ public static class SetupEndpoints
         }).RequireAuthorization("AdminOnly");
 
         // POST /api/setup/test (the anti-forgery token of the page in the header RequestVerificationToken), body {reach, name, domain, provider, ipMode,
-        // fixedIp, cname, credentials: {"<provider>:<field>": value}} -> {rows: [{key, label, state, advisory, text}], canContinue, ipv4, ipv6}.
+        // fixedIp, cname, credentials: {"<provider>:<field>": value}, testAccount (false: the account only from what was kept, no login at the provider)}
+        // -> {rows: [{key, label, state, advisory, text}], canContinue, ipv4, ipv6}.
         app.MapPost(TestPath, async (HttpContext http, IAntiforgery antiforgery, SetupService setup, SystemConfigService config, TestBody? body, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
@@ -62,7 +63,7 @@ public static class SetupEndpoints
             }
 
             var input = body ?? new TestBody(null, null, null, null, null, null, null);
-            var result = await setup.TestAsync(new SetupTestInput(input.Reach, input.Name, input.Domain, input.Provider, input.IpMode, input.FixedIp, input.Cname, input.Credentials), ct);
+            var result = await setup.TestAsync(new SetupTestInput(input.Reach, input.Name, input.Domain, input.Provider, input.IpMode, input.FixedIp, input.Cname, input.Credentials, input.TestAccount ?? true), ct);
             return Results.Json(new
             {
                 rows = result.Rows.Select(r => new { key = r.Key, label = r.Label, state = r.State, advisory = r.Advisory, text = r.Text }),

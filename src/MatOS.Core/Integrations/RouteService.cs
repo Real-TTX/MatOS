@@ -216,8 +216,7 @@ public sealed class RouteService
         var published = await _dns.PublishAsync(log, null, ct);
         if (!published.Ok)
         {
-            await _config.UpdateAsync(c => c.DomainRoute = DomainRoute.Direct, ct);
-            _tunnel.Refresh();
+            await BackToDirectAsync(_config, _dns, _tunnel.Refresh, log, _logger, ct);
             await _services.RemoveDomainAsync(key, domain, ct);
             await SetRegisteredDomainAsync(null, ct);
             throw new InvalidOperationException("The DNS records could not be pointed to MatOS Services" + (published.Problem is { } problem ? $": {problem}" : "."));
@@ -238,6 +237,34 @@ public sealed class RouteService
             "failed" => $"MatOS Services does not see the records of {domain} yet. They are written; it checks again by itself.",
             _ => $"The records of {domain} are written; the DNS of the internet takes a while to learn them. MatOS Services keeps checking by itself.",
         });
+    }
+
+    /// <summary>
+    /// The records could not be pointed to the tunnel: the route goes back to direct and the records are written again for it. Matddns may hold some of them
+    /// already (the group and the rules with the tunnel's source were written, then the provider refused a record): left so, its rules would keep pointing the
+    /// domain to the tunnel, by themselves, while MatOS goes direct. Returns what the second publication did (the log of the job says it either way).
+    /// </summary>
+    public static async Task<DnsPublishResult> BackToDirectAsync(SystemConfigService config, DnsPublisher dns, Action refreshTunnel, Action<string> log, ILogger logger,
+        CancellationToken ct)
+    {
+        await config.UpdateAsync(c => c.DomainRoute = DomainRoute.Direct, ct);
+        refreshTunnel();
+        log("Back to the direct route: the DNS records follow the internet address of this computer again.");
+        var again = await dns.PublishAsync(log, null, ct);
+        if (again.Ok)
+        {
+            logger.LogInformation("The tunnel could not be used: the DNS records point to this computer again");
+        }
+        else
+        {
+            logger.LogWarning("The tunnel could not be used, and the DNS records could not be pointed back to this computer: {Problem}", again.Problem ?? "nothing to write");
+            if (again.Problem is not null)
+            {
+                log($"Warning: the DNS records could not be pointed back to this computer either: {again.Problem}");
+            }
+        }
+
+        return again;
     }
 
     /// <summary>An own domain directly: the records follow the IP of this machine again, the tunnel closes, the service forgets the domain (the tunnel name stays).</summary>

@@ -68,14 +68,17 @@ Used: `GET/PUT /settings` (`baseDomain`, `setupCompleted`, `acmePropagationDelay
   Caddy's default (no wait, two minutes). Each provider of `Configuration/DnsProviders.cs` names its waits (`DnsProvider.Propagation`): **Netcup 600 and 900**
   (its name servers publish a change only every 10 to 20 minutes, caddy-dns/netcup), the others 0. `MatcadClient.ConfigureAsync` reads the settings and writes them
   back only when something differs (`DnsProviders.PropagationChange`): the provider's waits unless Matcad already waits at least as long, back to 0 only when the
-  values are exactly the waits of a provider MatOS knows (never what a person set in Matcad). Every other setting is written back as it was.
+  values are exactly the waits of a provider MatOS knows (never what a person set in Matcad). Every other setting is written back as it was. An older Matcad
+  whose settings have no waits (neither field) gets none: nothing is written or logged about them (`MatcadClient.HasPropagation`).
 - **Caddy's refusal.** Matcad stores a route or the settings and then hands the configuration to its Caddy: `PUT /settings` answers `{ok, error, setupCompleted}`,
   `POST /routes` `{route, applied: {ok, error}}`. A `200` with `ok: false` means stored but not served: MatOS reads it (`MatcadClient.ApplyErrorOf`), logs it and
   puts it into the job's log as a warning (the route stays wanted, so the next publication tries again; it is not removed as a failed one).
 - **The account tested.** `POST /providers/test {type, credentials}` answers `{ok, message}`: `ok` true or false after a login at the provider that touches no
   record (Netcup's `login`, Cloudflare's token check), null when the provider has no test (Hetzner: only a certificate shows it). MatOS calls it
   (`DnsAccountCheck`) in the test of the first start (the row *Your DNS account works*) and when Settings, General saves a new account; only when Matcad is
-  installed and answers its status. A refusal is saved all the same and said at once with Matcad's reason (the provider may only be away for a moment).
+  installed and answers its status. Matcad reports a provider it could not reach as `ok: false` too (`Could not reach the netcup API: …`): only a reason that
+  clearly says the credentials are wrong (`rejected`, `invalid`, `missing`, …; `DnsAccountCheck.SaysWrong`) counts as wrong. A refusal is saved all the same
+  and said at once with Matcad's reason. An answer is kept two minutes, a refusal 30 seconds.
 
 **Certificates through the DNS challenge.** Matcad uses a DNS provider only for a **wildcard route**: one `*.domain` certificate, and the
 single hosts below it (`app.domain`) are served from it; the `providerId` of a single host is ignored. So with a DNS account MatOS creates
@@ -124,21 +127,23 @@ Ids are the existing 32-character hex ids. Validation is the same as in the UI. 
 | `GET /api/v1/sources`, `POST /api/v1/sources`, `DELETE /api/v1/sources/{id}` | `POST` is an **upsert** by `id`, else by `name` (case-insensitive). Body = the source as the UI saves it (`name`, `kind` = `PublicIp`/`Static`/`Dns`/`Push`/..., `intervalSeconds`, the kind's settings object, `entries`), plus `managedBy`. A new `PublicIp` source gets its entry like in the UI. Response = the stored source including all ids. |
 | `GET /api/v1/domains`, `POST /api/v1/domains`, `DELETE /api/v1/domains/{id}` | A *domain group* is a provider account with its records: `name`, `kind` (`Cloudflare`/`Netcup`/`Hetzner`/`GoDaddy`/`DynDns`/...), the kind's settings object (credentials), `entries: [{id?, hostname, type: "A"|"AAAA"|"CNAME", recordName?, domain?}]`, `managedBy`. Upsert by `id`, else by `name`. **`entries` is the complete list** of the group (entries that are not in the body are removed, ids that are in it are kept), so MatOS can add and remove one host by sending the new list. Credentials are never returned (a `"credentialsSet": true` flag instead). |
 | `GET /api/v1/rules`, `POST /api/v1/rules`, `DELETE /api/v1/rules/{id}` | Upsert by `id`, else by the pair (`domainGroupId`, `domainEntryId`). Body as in the UI: `enabled`, `onChange`, `intervalSeconds`, `validatePing`, `validateTcp`, `validationPort`, `domainGroupId`, `domainEntryId`, `sourceEntryIdsInOrder`, `managedBy`. |
-| `POST /api/v1/run` | evaluates all rules now (like the periodic check). apiVersion 1: answers `{"ok":true}` when the pass is over (MatOS waits up to 120 s, `MatddnsClient.SynchronousRunTimeout`). apiVersion 2: `202 {started, running}` at once, the pass runs in the background; a pass that runs already is not started twice (`started: false`) |
+| `POST /api/v1/run` | evaluates all rules now (like the periodic check). apiVersion 1: answers `{"ok":true}` when the pass is over (MatOS waits up to 120 s, `MatddnsClient.SynchronousRunTimeout`). apiVersion 2: `202 {started, running, requestedAt}` at once, the pass runs in the background; a pass that runs already is not started twice (`started: false`) and is followed by one more. `requestedAt` (UTC) is when Matddns took the request: a whole pass starts at or after it |
 
 **apiVersion 2** (additive; everything else answers as in version 1):
 
-- `GET /status` also says `running` (a pass runs now) and `lastPassAt`.
+- `GET /status` also says `running` (a pass runs now), `lastPassAt` and `lastPassStartedAt` (UTC start of the last pass that has finished; null before the first).
 - `GET /rules`: each rule as before (`lastRun`, `lastResult` = `ok: …`, `err: …` or `error: …`, `lastValue`, `lastChange`, `failCount`) plus `lastError`, the plain
   reason of the last failure (`Netcup: login failed: wrong API password`), null after a success.
 - `GET /domains`: a Netcup group also has `zones: [{name, ttl}]` (the TTL of the zone at Netcup, read during a pass at most once an hour; null until read).
-- A record Matddns created itself at the provider is deleted there when its entry leaves its group (removed, its type changed, the group deleted); a record it did
-  not create never is.
+- A record Matddns created itself at the provider is deleted there when its entry leaves its group (removed, its type changed, the group deleted) and stayed away
+  for 1 hour (an entry that comes back within the hour takes its record back, nothing is deleted); a record it did not create never is.
 
-MatOS reads back what it wrote (`MatddnsClient.RunAndReadAsync`, in the job): with apiVersion 2 it posts `/run`, then reads `GET /rules` every 3 seconds, at most
-3 minutes, until each of its own rules of the group (`managedBy: matos`) has a `lastRun` later than before it asked (a pass that ran already is followed by
-another `/run`); an `err`/`error` result fails the publication with `lastError` (each record in the job's log). Rules that did not run within the 3 minutes
-are said, not failed. With apiVersion 1 nothing is read back. Every five minutes the watcher of the notifications reads the rules of MatOS and the TTLs of its
+MatOS reads back what it wrote (`MatddnsClient.RunAndReadAsync`, in the job): with apiVersion 2 it posts `/run` **once** and never again while it waits, reads
+`requestedAt`, then `GET /status` every 3 seconds, at most 3 minutes, until `lastPassStartedAt >= requestedAt` (so the result of a pass that started before the
+change is never taken), and only then `GET /rules`: a rule of MatOS in the group (`managedBy: matos`) that ran in that pass with an `err`/`error` result fails the
+publication with `lastError` (each record in the job's log); one that did not run in it (its back-off), or every rule when the pass did not end within the 3
+minutes, is said as waiting, not failed. An earlier build of apiVersion 2 without `requestedAt`: the rules are read every 3 seconds until each has a `lastRun`
+later than before MatOS asked, still with one `/run` only. With apiVersion 1 nothing is read back. Every five minutes the watcher of the notifications reads the rules of MatOS and the TTLs of its
 zones (docs/ARCHITECTURE.md "Notifications").
 
 The UI marks objects with `managedBy` with the badge ("Managed by matos", the value as it is) on the sources, domains and rules lists.
@@ -160,8 +165,10 @@ What was built, and where it differs from the sketch above (branch `mattiverse-i
   (`Static`, `static: {ip, ipv6}`, both sent so the other family is cleared) or `MatOS tunnel` (`Dns`, `dns: {hostname}` = the tunnel name); the group `MatOS`;
   one rule per record with that source; the CNAME `*.domain` of the tunnel route has `cnameTargets: [tunnel name]` (Matddns writes a CNAME only through a rule
   with a source that has an address; a CNAME is refused on a DynDNS group). A source of another kind is deleted only once no rule uses it. Before apiVersion 2
-  Matddns never deletes a record at the provider. The zone of the records is the one entered in the form, else the registered domain (`DnsPublisher.ZoneFor`:
-  `example.com` for `home.example.com`).
+  Matddns never deletes a record at the provider. The zone of the records is the one stored with the account (`DnsSettings.Zone`), else the base domain itself
+  (`DnsPublisher.ZoneFor`, as before). A new setup or a newly saved account (another provider, new credentials, another domain) stores it: the one entered, else
+  the registered domain (`DnsPublisher.ZoneToStore`: `example.com` for `home.example.com`). The list of records holds every app with a public address unless it is
+  being removed (`DnsPublisher.KeepsRecord`: an uninstall's app, `Removing`); an app that is Installing (a restore in place) or Failed keeps its record.
 
 ## MatDock (`ghcr.io/real-ttx/matdock`)
 

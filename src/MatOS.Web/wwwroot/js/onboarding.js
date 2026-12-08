@@ -183,13 +183,15 @@
   // The card of the test (SetupService.TestAsync): one request at a time (the button waits meanwhile), when its card is shown, after a change of an answer
   // (800 ms after the last one, while the card is shown) and on "Run the test again". Each row gets its state and its words; the polite line says the result,
   // and names the required rows that failed. "Set up the rest" stays enabled: the server tests again and keeps the person here with the reason.
+  // The account of the DNS provider is a login at the provider: it is tested only when the card is shown, a field of the account is left (change), the
+  // provider is picked or the test is run again (testAccount), never while a secret is typed; the other runs show what the server kept for it.
   var test = $('[data-ob-test]');
   if (test) {
     var testForm = test.closest('form') || document;
     var testStep = test.closest('[data-ob-step]');
     var testSay = $('[data-ob-test-say]', testForm);
     var runButton = $('[data-ob-test-run]', testForm);
-    var testBusy = false, testAgain = false, testTimer = null;
+    var testBusy = false, testAgain = false, testAgainAccount = false, testTimer = null;
 
     var answer = function (name) {
       var field = $('[name="' + name + '"]', testForm);
@@ -230,9 +232,10 @@
           : 'Ready: everything that is needed is there.';
     };
 
-    var runTest = function () {
+    var runTest = function (account) {
+      account = account === true;
       clearTimeout(testTimer);
-      if (testBusy) { testAgain = true; return; }
+      if (testBusy) { testAgain = true; testAgainAccount = testAgainAccount || account; return; }
       testBusy = true;
       testAgain = false;
       if (runButton) { runButton.disabled = true; runButton.setAttribute('aria-busy', 'true'); }
@@ -240,6 +243,7 @@
       var body = {
         reach: answer('Reach'), name: answer('Name'), domain: answer('BaseDomain'), provider: answer('DnsProvider'),
         ipMode: answer('DnsIp'), fixedIp: answer('DnsFixedIp'), cname: answer('DnsCname'), credentials: credentials(),
+        testAccount: account,
       };
       fetch(test.getAttribute('data-ob-test'), {
         method: 'POST', credentials: 'same-origin', body: JSON.stringify(body),
@@ -259,20 +263,26 @@
         .then(function () {
           testBusy = false;
           if (runButton) { runButton.disabled = false; runButton.removeAttribute('aria-busy'); }
-          if (testAgain) { runTest(); }
+          if (testAgain) { var again = testAgainAccount; testAgainAccount = false; runTest(again); }
         });
     };
 
+    var accountField = function (el) { return !!(el && el.name && el.name.indexOf('DnsCredentials[') === 0); };
     var later = function (e) {
       if (!testShown() || (e.target.closest && e.target.closest('[data-ob-test]'))) { return; }
+      if (accountField(e.target) || (e.type === 'change' && e.target.name === 'DnsProvider')) {
+        // never while a secret is typed: the account is tested when its field is left (or another provider is picked)
+        if (e.type === 'change') { runTest(true); }
+        return;
+      }
       clearTimeout(testTimer);
-      testTimer = setTimeout(runTest, 800);
+      testTimer = setTimeout(function () { runTest(false); }, 800);
     };
     testForm.addEventListener('input', later);
     testForm.addEventListener('change', later);
-    if (testStep) { testStep.addEventListener('ob-step-shown', runTest); }
-    if (runButton) { runButton.addEventListener('click', runTest); }
-    if (testStep && testStep.classList.contains('is-active')) { runTest(); }
+    if (testStep) { testStep.addEventListener('ob-step-shown', function () { runTest(true); }); }
+    if (runButton) { runButton.addEventListener('click', function () { runTest(true); }); }
+    if (testStep && testStep.classList.contains('is-active')) { runTest(true); }
   }
 
   // ------------------------------------------------------------------ the records of an own domain by hand

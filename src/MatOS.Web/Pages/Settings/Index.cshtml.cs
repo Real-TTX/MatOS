@@ -143,13 +143,19 @@ public class IndexModel : PageModel
             return Page();
         }
 
-        var dnsChanged = !string.Equals(before.Dns.Provider, provider?.Id ?? "none", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(before.Dns.Zone, string.IsNullOrWhiteSpace(DnsZone) ? null : DnsZone.Trim(), StringComparison.OrdinalIgnoreCase)
-            || credentials.Values.Any(v => !string.IsNullOrWhiteSpace(v))
-            || before.Dns.Ip != ip;
         var domainChanged = !string.Equals(before.BaseDomain, baseDomain, StringComparison.OrdinalIgnoreCase);
 
-        await _config.SetDnsAsync(provider?.Id ?? "none", DnsZone, credentials, ct);
+        // A newly saved account (another provider, new credentials) or another domain stores the zone: the one entered, else the registered domain. Saving the
+        // form of an install that never stored one keeps it empty (its records stay in the base domain, as before).
+        var newAccount = provider is not null
+            && (!string.Equals(before.Dns.Provider, provider.Id, StringComparison.OrdinalIgnoreCase) || credentials.Values.Any(v => !string.IsNullOrWhiteSpace(v)) || domainChanged);
+        var zone = provider is null ? null : DnsPublisher.ZoneToStore(DnsZone, baseDomain, newAccount, before.BaseDomain);
+        var dnsChanged = !string.Equals(before.Dns.Provider, provider?.Id ?? "none", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(before.Dns.Zone, zone, StringComparison.OrdinalIgnoreCase)
+            || credentials.Values.Any(v => !string.IsNullOrWhiteSpace(v))
+            || before.Dns.Ip != ip;
+
+        await _config.SetDnsAsync(provider?.Id ?? "none", zone, credentials, ct);
         await _config.SetDnsIpAsync(ip, ct);
         await _config.UpdateAsync(c =>
         {

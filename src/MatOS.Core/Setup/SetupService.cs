@@ -190,7 +190,7 @@ public sealed class SetupService
                 var byHand = SetupPlan.IsManual(input.Provider) || DnsProviders.Find(input.Provider) is null;
                 if (DnsProviders.Find(input.Provider) is { } provider)
                 {
-                    rows.Add(await AccountRowAsync(provider, input.Credentials, ct));
+                    rows.Add(await AccountRowAsync(provider, input.Credentials, input.TestAccount, ct));
                 }
 
                 var fixedIp = string.Equals(input.IpMode?.Trim(), DnsIp.Fixed, StringComparison.OrdinalIgnoreCase);
@@ -215,13 +215,14 @@ public sealed class SetupService
 
     /// <summary>
     /// The account of the DNS provider, tested by Matcad when it is there (<see cref="DnsAccountCheck"/>): what the form has, a secret left empty the stored one
-    /// (of the same provider).
+    /// (of the same provider). <paramref name="test"/> false (a field is being typed in): only the answer kept for this account, never a login at the provider.
     /// </summary>
-    private async Task<SetupTestRow> AccountRowAsync(DnsProvider provider, IReadOnlyDictionary<string, string?>? posted, CancellationToken ct)
+    private async Task<SetupTestRow> AccountRowAsync(DnsProvider provider, IReadOnlyDictionary<string, string?>? posted, bool test, CancellationToken ct)
     {
         var credentials = await _config.DnsCredentialsWithAsync(provider.Id, DnsForm.CredentialsOf(provider.Id, posted), ct);
         var complete = provider.Fields.All(f => !string.IsNullOrWhiteSpace(credentials.GetValueOrDefault(f.Key)));
-        return SetupTest.AccountRow(provider, complete, complete ? await _account.CheckAsync(provider, credentials, ct) : null);
+        var result = !complete ? null : test ? await _account.CheckAsync(provider, credentials, ct) : _account.Cached(provider, credentials);
+        return SetupTest.AccountRow(provider, complete, result, test);
     }
 
     /// <summary>The ports Matcad needs on this computer: free, or held by Matcad itself (it is there already), else who holds them and what to do.</summary>
@@ -502,7 +503,8 @@ public sealed class SetupService
                 }
                 else
                 {
-                    await _config.SetDnsAsync(dns.Provider, dns.Zone, dns.Credentials, ct);
+                    // A new setup stores the zone: the one entered, else the registered domain (DnsPublisher.ZoneToStore).
+                    await _config.SetDnsAsync(dns.Provider, DnsPublisher.ZoneToStore(dns.Zone, choices.BaseDomain, fresh: true, config.BaseDomain), dns.Credentials, ct);
                     await _config.SetDnsIpAsync(choices.Ip ?? DnsIp.Default, ct);
                 }
 

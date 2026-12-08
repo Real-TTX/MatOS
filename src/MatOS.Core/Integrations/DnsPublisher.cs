@@ -126,10 +126,13 @@ public sealed class DnsPublisher
             log($"The fixed IP address \"{config.Dns.FixedIp}\" is not a public one: the records follow the internet address of this machine instead.");
         }
 
-        var slugs = await _db.InstalledApps.AsNoTracking()
-            .Where(a => a.Lifecycle == AppLifecycle.Installed && a.PublicUrl != null && a.Slug != excludeSlug)
-            .Select(a => a.Slug)
+        // Every app with a public address keeps its record unless it is being removed: an app that is only for a moment not Installed (a restore in place is
+        // Installing, an interrupted job or a failed uninstall leaves it Failed) must not lose its record, or Matddns deletes it at the provider.
+        var apps = await _db.InstalledApps.AsNoTracking()
+            .Where(a => a.PublicUrl != null)
+            .Select(a => new { a.Slug, a.Lifecycle })
             .ToListAsync(ct);
+        var slugs = apps.Where(a => KeepsRecord(a.Slug, a.Lifecycle, excludeSlug)).Select(a => a.Slug).ToList();
         slugs.Add(ProxyPublisher.SelfSlug);
 
         var target = DnsTarget.For(ip, config.UsesDomainTunnel ? config.Hosted!.Address : null);
@@ -156,11 +159,40 @@ public sealed class DnsPublisher
     }
 
     /// <summary>
-    /// The zone at the provider: the one the person entered, else the registered domain (<see cref="DnsCheck.Registered"/>): <c>example.com</c> for
-    /// <c>home.example.com</c>, which is where the provider keeps the records (a zone of its own for a subdomain is entered by hand).
+    /// Whether an app with a public address keeps its record: yes unless it is being removed (<paramref name="excludeSlug"/>, the app of an uninstall, or
+    /// <see cref="AppLifecycle.Removing"/>; an app that is gone has no row any more). Installing (a restore in place) and Failed (an interrupted job, a failed
+    /// uninstall) keep it: the app comes back, and a record left out of the list would be deleted at the provider.
+    /// </summary>
+    public static bool KeepsRecord(string slug, AppLifecycle lifecycle, string? excludeSlug)
+        => lifecycle != AppLifecycle.Removing && !string.Equals(slug, excludeSlug, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The zone at the provider: the one stored (<see cref="DnsSettings.Zone"/>), else the base domain itself, as it always was (an install that never stored a
+    /// zone keeps its records where they are). A new setup or a newly saved account stores the zone explicitly (<see cref="ZoneToStore"/>).
     /// </summary>
     public static string ZoneFor(string baseDomain, string? zone)
-        => string.IsNullOrWhiteSpace(zone) ? DnsCheck.Registered(baseDomain) : zone.Trim().Trim('.').ToLowerInvariant();
+        => (string.IsNullOrWhiteSpace(zone) ? baseDomain : zone).Trim().Trim('.').ToLowerInvariant();
+
+    /// <summary>
+    /// The zone to store with the DNS account, or null for none. <paramref name="fresh"/> (a new setup, another provider, new credentials or another domain): the
+    /// zone the person entered, else the registered domain of <paramref name="baseDomain"/> (<see cref="DnsCheck.Registered"/>: <c>example.com</c> for
+    /// <c>home.example.com</c>, where the provider keeps the records), stored so the form shows it and it can be corrected; a zone that was only the registered
+    /// domain of <paramref name="previousDomain"/> follows a new domain. Not fresh: what was entered, an empty field stays empty (<see cref="ZoneFor"/>: the base
+    /// domain, as before).
+    /// </summary>
+    public static string? ZoneToStore(string? entered, string? baseDomain, bool fresh, string? previousDomain = null)
+    {
+        var zone = string.IsNullOrWhiteSpace(entered) ? null : entered.Trim().Trim('.').ToLowerInvariant();
+        var domain = string.IsNullOrWhiteSpace(baseDomain) ? null : baseDomain.Trim().Trim('.').ToLowerInvariant();
+        if (!fresh || domain is null)
+        {
+            return zone;
+        }
+
+        var previous = string.IsNullOrWhiteSpace(previousDomain) ? null : previousDomain.Trim().Trim('.').ToLowerInvariant();
+        var followsDomain = zone is not null && previous is not null && previous != domain && zone == DnsCheck.Registered(previous);
+        return zone is null || followsDomain ? DnsCheck.Registered(domain) : zone;
+    }
 
     /// <summary>
     /// The records of these apps: <c>&lt;slug&gt;.&lt;domain&gt;</c> inside the zone, each with its name at the provider (the part before the zone) and the zone
@@ -235,7 +267,7 @@ public sealed class DnsPublisher
 
         if (run.Waiting.Count > 0)
         {
-            log($"Matddns has not written {string.Join(", ", run.Waiting.Select(r => r.Hostname ?? r.Id))} yet; it tries again every five minutes, and a failure is a notification.");
+            log($"Matddns has not written {string.Join(", ", run.Waiting.Select(r => r.Hostname ?? r.Id))} yet; it tries again by itself, and a failure is a notification.");
         }
 
         var hosts = string.Join(", ", records.Select(r => r.Hostname));

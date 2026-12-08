@@ -91,6 +91,28 @@ public class MatcadDnsTests
         Assert.Equal(0, stub.Body("PUT", "settings")!["acmePropagationDelaySeconds"]!.GetValue<int>());
     }
 
+    [Fact]
+    public async Task An_older_Matcad_without_the_waits_gets_none_and_nothing_is_said_about_them()
+    {
+        // Same domain, set up: nothing differs once the waits are not Matcad's to know.
+        var same = new Stub().Answer("GET", "settings", """{"baseDomain":"example.com","setupCompleted":true}""");
+        var change = await Matcad(same).ConfigureAsync("example.com", Netcup);
+        Assert.False(change.Written);
+        Assert.Null(change.Propagation);
+        Assert.Null(same.Body("PUT", "settings"));
+
+        // Another domain: written, without the waits.
+        var other = new Stub().Answer("GET", "settings", """{"baseDomain":"old.example.com","setupCompleted":true}""").Answer("PUT", "settings", """{"ok":true}""");
+        change = await Matcad(other).ConfigureAsync("example.com", Netcup);
+        Assert.True(change.Written);
+        Assert.Null(change.Propagation);
+        var body = other.Body("PUT", "settings")!.AsObject();
+        Assert.False(body.ContainsKey("acmePropagationDelaySeconds"));
+        Assert.False(body.ContainsKey("acmePropagationTimeoutSeconds"));
+        Assert.False(MatcadClient.HasPropagation(body));
+        Assert.True(MatcadClient.HasPropagation(JsonNode.Parse("""{"acmePropagationDelaySeconds":0,"acmePropagationTimeoutSeconds":0}""")!.AsObject()));
+    }
+
     // ------------------------------------------------------------------ Caddy's refusal in Matcad's answers
 
     [Fact]
@@ -138,14 +160,50 @@ public class MatcadDnsTests
 
         Assert.Equal(DnsAccountResult.Refused, result!.State);
         Assert.Equal("Netcup login failed: The api password is wrong.", result.Message);
+        Assert.True(result.Wrong);
         var body = stub.Body("POST", "providers/test")!;
         Assert.Equal("netcup", body["type"]!.GetValue<string>());
         Assert.Equal("12345", body["credentials"]!["customer_number"]!.GetValue<string>());
         Assert.Equal("the-password", body["credentials"]!["api_password"]!.GetValue<string>());
 
-        // The same account again within two minutes (the test of the first start runs after every change): Matcad is not asked twice.
+        // The same account again (the test of the first start runs after every change): kept, Matcad is not asked twice; a refusal is kept 30 seconds only.
         await check.CheckAsync(Netcup, NetcupAccount);
         Assert.Equal(1, stub.Count("POST", "providers/test"));
+        Assert.Equal(TimeSpan.FromSeconds(30), DnsAccountCheck.KeepFor(result));
+        Assert.Equal(TimeSpan.FromMinutes(2), DnsAccountCheck.KeepFor(new DnsAccountResult(DnsAccountResult.Ok, "fine")));
+    }
+
+    [Fact]
+    public async Task While_a_field_is_typed_in_only_the_kept_answer_is_shown_and_Matcad_is_not_asked()
+    {
+        var stub = new Stub().Answer("GET", "status", """{"version":"0.15.0","apiVersion":1}""")
+            .Answer("POST", "providers/test", """{"ok":true,"message":"netcup API login succeeded - the credentials are valid."}""");
+        var check = Check(stub);
+        var partial = new Dictionary<string, string>(NetcupAccount) { ["apiPassword"] = "the-pa" };
+
+        Assert.Null(check.Cached(Netcup, partial));
+        Assert.Null(check.Cached(Netcup, NetcupAccount));
+        Assert.Equal(0, stub.Count("POST", "providers/test"));
+
+        await check.CheckAsync(Netcup, NetcupAccount);
+        Assert.Equal(DnsAccountResult.Ok, check.Cached(Netcup, NetcupAccount)!.State);
+        Assert.Null(check.Cached(Netcup, partial));
+        Assert.Equal(1, stub.Count("POST", "providers/test"));
+
+        var row = SetupTest.AccountRow(Netcup, true, null, tested: false);
+        Assert.Equal(SetupTest.Skip, row.State);
+        Assert.Contains("when you leave a field", row.Text);
+    }
+
+    [Fact]
+    public void The_card_tests_the_account_only_when_a_field_is_left_or_the_test_is_run()
+    {
+        var js = File.ReadAllText(Path.Combine(WebUiTests.WebRoot(), "wwwroot", "js", "onboarding.js"));
+        Assert.Contains("testAccount: account,", js);
+        // A field of the account starts no test while it is typed in, only when it is left (change).
+        Assert.Matches(@"if \(accountField\(e\.target\)[^\n]*\{\s*[^\n]*\n\s*if \(e\.type === 'change'\) \{ runTest\(true\); \}\s*return;", js);
+        Assert.Contains("setTimeout(function () { runTest(false); }, 800)", js);
+        Assert.Contains("runButton.addEventListener('click', function () { runTest(true); })", js);
     }
 
     [Fact]
@@ -166,13 +224,31 @@ public class MatcadDnsTests
         Assert.Equal(new DnsAccountResult(DnsAccountResult.Ok, "Netcup accepted the account."), DnsAccountCheck.Read(Netcup, true, "Login OK"));
         Assert.Equal(DnsAccountResult.Untested, DnsAccountCheck.Read(DnsProviders.Find("hetzner")!, null, "No credential test available").State);
         Assert.Equal("Netcup did not accept the account.", DnsAccountCheck.Read(Netcup, false, " ").Message);
+        Assert.False(DnsAccountCheck.Read(Netcup, false, " ").Wrong);
+        Assert.True(DnsAccountCheck.Read(Netcup, false, "netcup rejected the credentials: The login failed.").Wrong);
+        Assert.False(DnsAccountCheck.Read(Netcup, false, "Could not reach the netcup API: Connection refused").Wrong);
     }
+
+    [Theory]
+    [InlineData("netcup rejected the credentials: Api key or password is invalid.", true)]
+    [InlineData("Cloudflare rejected the token.", true)]
+    [InlineData("The Cloudflare token is expired.", true)]
+    [InlineData("Missing customer_number / api_key / api_password.", true)]
+    [InlineData("Could not reach the netcup API: The request was canceled due to the configured HttpClient.Timeout of 15 seconds elapsing.", false)]
+    [InlineData("Could not reach the Cloudflare API.", false)]
+    [InlineData("netcup rejected the credentials: The service is temporarily unavailable, try again later.", false)]
+    [InlineData("Something odd happened.", false)]
+    [InlineData(null, false)]
+    public void Only_a_reason_that_clearly_says_the_account_is_wrong_counts_as_wrong(string? message, bool wrong)
+        => Assert.Equal(wrong, DnsAccountCheck.SaysWrong(message));
 
     [Fact]
     public void Settings_General_refuses_only_an_account_the_provider_refused()
     {
         Assert.Equal("Netcup did not accept the account: wrong password. Check the fields and save again.",
-            DnsAccountCheck.Refusal(Netcup, new DnsAccountResult(DnsAccountResult.Refused, "wrong password.")));
+            DnsAccountCheck.Refusal(Netcup, new DnsAccountResult(DnsAccountResult.Refused, "wrong password.", Wrong: true)));
+        Assert.Equal("Netcup could not confirm the account: Could not reach the netcup API. If it was only away for a moment, nothing needs to be done.",
+            DnsAccountCheck.Refusal(Netcup, new DnsAccountResult(DnsAccountResult.Refused, "Could not reach the netcup API.")));
         Assert.Null(DnsAccountCheck.Refusal(Netcup, new DnsAccountResult(DnsAccountResult.Ok, "fine")));
         Assert.Null(DnsAccountCheck.Refusal(Netcup, new DnsAccountResult(DnsAccountResult.Untested, "no test")));
         Assert.Null(DnsAccountCheck.Refusal(Netcup, null));
@@ -184,11 +260,19 @@ public class MatcadDnsTests
         Assert.Equal(SetupTest.Account, SetupTest.All[SetupTest.All.ToList().IndexOf(SetupTest.Domain) + 1]);
         Assert.False(SetupTest.IsAdvisory(SetupTest.Account));
 
-        var refused = SetupTest.AccountRow(Netcup, true, new DnsAccountResult(DnsAccountResult.Refused, "Netcup login failed."));
+        var refused = SetupTest.AccountRow(Netcup, true, new DnsAccountResult(DnsAccountResult.Refused, "Netcup login failed.", Wrong: true));
         Assert.Equal(SetupTest.Failed, refused.State);
+        Assert.False(refused.Advisory);
         Assert.Equal("Your DNS account works", refused.Label);
         Assert.Equal("Netcup did not accept the account: Netcup login failed.", refused.Text);
         Assert.False(SetupTest.CanContinue([refused]));
+
+        // Netcup away for a moment (Matcad says it as a refusal too): a warning with the reason that does not keep the person.
+        var away = SetupTest.AccountRow(Netcup, true, new DnsAccountResult(DnsAccountResult.Refused, "Could not reach the netcup API: Connection refused"));
+        Assert.Equal(SetupTest.Warn, away.State);
+        Assert.True(away.Advisory);
+        Assert.Contains("Could not reach the netcup API: Connection refused", away.Text);
+        Assert.True(SetupTest.CanContinue([away]));
 
         Assert.Equal(SetupTest.Done, SetupTest.AccountRow(Netcup, true, new DnsAccountResult(DnsAccountResult.Ok, "Netcup accepted the account.")).State);
         Assert.Equal(SetupTest.Skip, SetupTest.AccountRow(Netcup, true, null).State); // Matcad is not there yet
