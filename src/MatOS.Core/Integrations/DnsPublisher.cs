@@ -6,6 +6,12 @@ using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Integrations;
 
+/// <summary>What <see cref="DnsPublisher.PublishAsync"/> did: whether Matddns holds the records now, and the reason in plain words when not (null: nothing to do).</summary>
+public sealed record DnsPublishResult(bool Ok, string? Problem)
+{
+    public static readonly DnsPublishResult Nothing = new(false, null);
+}
+
 /// <summary>
 /// Keeps the DNS records of the apps at the user's DNS provider: for every app that has a route (and MatOS itself) Matddns holds the record
 /// <c>&lt;app&gt;.&lt;domain&gt;</c>. Where it points is the setting of <see cref="DnsIp"/>: by default the public IP of this machine (a source "public IP",
@@ -95,28 +101,38 @@ public sealed class DnsPublisher
     /// the log says which).
     /// </summary>
     public async Task<bool> PublishAllAsync(Action<string> log, string? excludeSlug = null, CancellationToken ct = default)
+        => (await PublishAsync(log, excludeSlug, ct)).Ok;
+
+    /// <summary>
+    /// <see cref="PublishAllAsync"/> with the reason: Matddns is asked to write the records at once and, with apiVersion 2, read back until its rules ran
+    /// (<see cref="MatddnsClient.RunAndReadAsync"/>); a record the provider refused makes it fail with the provider's reason (the job log names each).
+    /// </summary>
+    public async Task<DnsPublishResult> PublishAsync(Action<string> log, string? excludeSlug = null, CancellationToken ct = default)
     {
         if (!await IsActiveAsync(ct))
         {
             await RemoveRecordsAsync(log, ct);
-            return false;
+            return DnsPublishResult.Nothing;
         }
 
         var config = await _config.GetAsync(ct);
         var provider = DnsProviders.Find(config.Dns.Provider)!;
         var credentials = await _config.GetDnsCredentialsAsync(ct);
         var baseDomain = config.BaseDomain!.Trim().Trim('.').ToLowerInvariant();
-        var zone = string.IsNullOrWhiteSpace(config.Dns.Zone) ? baseDomain : config.Dns.Zone!;
+        var zone = ZoneFor(baseDomain, config.Dns.Zone);
         var ip = config.Dns.Ip;
         if (string.Equals(config.Dns.IpMode, DnsIp.Fixed, StringComparison.OrdinalIgnoreCase) && !ip.IsFixed)
         {
             log($"The fixed IP address \"{config.Dns.FixedIp}\" is not a public one: the records follow the internet address of this machine instead.");
         }
 
-        var slugs = await _db.InstalledApps.AsNoTracking()
-            .Where(a => a.Lifecycle == AppLifecycle.Installed && a.PublicUrl != null && a.Slug != excludeSlug)
-            .Select(a => a.Slug)
+        // Every app with a public address keeps its record unless it is being removed: an app that is only for a moment not Installed (a restore in place is
+        // Installing, an interrupted job or a failed uninstall leaves it Failed) must not lose its record, or Matddns deletes it at the provider.
+        var apps = await _db.InstalledApps.AsNoTracking()
+            .Where(a => a.PublicUrl != null)
+            .Select(a => new { a.Slug, a.Lifecycle })
             .ToListAsync(ct);
+        var slugs = apps.Where(a => KeepsRecord(a.Slug, a.Lifecycle, excludeSlug)).Select(a => a.Slug).ToList();
         slugs.Add(ProxyPublisher.SelfSlug);
 
         var target = DnsTarget.For(ip, config.UsesDomainTunnel ? config.Hosted!.Address : null);
@@ -124,7 +140,7 @@ public sealed class DnsPublisher
         if (records.Count == 0)
         {
             log($"The domain {baseDomain} is not inside the DNS zone {zone}: no records written.");
-            return false;
+            return new DnsPublishResult(false, $"The domain {baseDomain} is not inside the DNS zone {zone}. Correct the zone in Settings, General.");
         }
 
         try
@@ -132,14 +148,50 @@ public sealed class DnsPublisher
             await ApplyAsync(_matddns, target, provider, credentials, records, log, ct);
             _logger.LogInformation("Wrote {Count} DNS record(s) of {Domain} to Matddns (zone {Zone}{Excluded})", records.Count, baseDomain, zone,
                 excludeSlug is null ? string.Empty : ", without " + excludeSlug);
-            return true;
+            return new DnsPublishResult(true, null);
         }
         catch (InvalidOperationException ex)
         {
             _logger.LogWarning(ex, "Writing the DNS records to Matddns failed.");
             log($"Could not write the DNS records to Matddns: {ex.Message}");
-            return false;
+            return new DnsPublishResult(false, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Whether an app with a public address keeps its record: yes unless it is being removed (<paramref name="excludeSlug"/>, the app of an uninstall, or
+    /// <see cref="AppLifecycle.Removing"/>; an app that is gone has no row any more). Installing (a restore in place) and Failed (an interrupted job, a failed
+    /// uninstall) keep it: the app comes back, and a record left out of the list would be deleted at the provider.
+    /// </summary>
+    public static bool KeepsRecord(string slug, AppLifecycle lifecycle, string? excludeSlug)
+        => lifecycle != AppLifecycle.Removing && !string.Equals(slug, excludeSlug, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The zone at the provider: the one stored (<see cref="DnsSettings.Zone"/>), else the base domain itself, as it always was (an install that never stored a
+    /// zone keeps its records where they are). A new setup or a newly saved account stores the zone explicitly (<see cref="ZoneToStore"/>).
+    /// </summary>
+    public static string ZoneFor(string baseDomain, string? zone)
+        => (string.IsNullOrWhiteSpace(zone) ? baseDomain : zone).Trim().Trim('.').ToLowerInvariant();
+
+    /// <summary>
+    /// The zone to store with the DNS account, or null for none. <paramref name="fresh"/> (a new setup, another provider, new credentials or another domain): the
+    /// zone the person entered, else the registered domain of <paramref name="baseDomain"/> (<see cref="DnsCheck.Registered"/>: <c>example.com</c> for
+    /// <c>home.example.com</c>, where the provider keeps the records), stored so the form shows it and it can be corrected; a zone that was only the registered
+    /// domain of <paramref name="previousDomain"/> follows a new domain. Not fresh: what was entered, an empty field stays empty (<see cref="ZoneFor"/>: the base
+    /// domain, as before).
+    /// </summary>
+    public static string? ZoneToStore(string? entered, string? baseDomain, bool fresh, string? previousDomain = null)
+    {
+        var zone = string.IsNullOrWhiteSpace(entered) ? null : entered.Trim().Trim('.').ToLowerInvariant();
+        var domain = string.IsNullOrWhiteSpace(baseDomain) ? null : baseDomain.Trim().Trim('.').ToLowerInvariant();
+        if (!fresh || domain is null)
+        {
+            return zone;
+        }
+
+        var previous = string.IsNullOrWhiteSpace(previousDomain) ? null : previousDomain.Trim().Trim('.').ToLowerInvariant();
+        var followsDomain = zone is not null && previous is not null && previous != domain && zone == DnsCheck.Registered(previous);
+        return zone is null || followsDomain ? DnsCheck.Registered(domain) : zone;
     }
 
     /// <summary>
@@ -201,7 +253,23 @@ public sealed class DnsPublisher
             }
         }
 
-        await matddns.RunNowAsync(ct);
+        // Written now, and read back (apiVersion 2): a record the provider refused is a failure with its reason, not a line that only says it is kept.
+        var run = await matddns.RunAndReadAsync(groupId, ct);
+        if (!run.Ok)
+        {
+            foreach (var rule in run.Failed)
+            {
+                log($"Matddns could not write {rule.Hostname ?? rule.Id}: {rule.Reason}");
+            }
+
+            throw new InvalidOperationException($"Matddns could not write {run.Failed.Count} record(s) at {provider.Name}: {MatddnsRuleState.Describe(run.Failed)}");
+        }
+
+        if (run.Waiting.Count > 0)
+        {
+            log($"Matddns has not written {string.Join(", ", run.Waiting.Select(r => r.Hostname ?? r.Id))} yet; it tries again by itself, and a failure is a notification.");
+        }
+
         var hosts = string.Join(", ", records.Select(r => r.Hostname));
         log(target.Kind switch
         {

@@ -270,14 +270,12 @@ public sealed class SystemConfigService
         }, ct);
 
     /// <summary>
-    /// Saves the DNS account. A credential that is left empty keeps the stored value (the form never shows secrets), and <c>none</c> removes
-    /// the credentials.
+    /// The account as it would be saved (<see cref="SetDnsAsync"/>): what was posted, the stored value where a field was left empty. The stored values belong to the
+    /// provider that is set now; a different provider starts from nothing (its "apiToken" is another token). Used to test an account before it is saved.
     /// </summary>
-    public async Task SetDnsAsync(string provider, string? zone, IReadOnlyDictionary<string, string?> credentials, CancellationToken ct = default)
+    public async Task<Dictionary<string, string>> DnsCredentialsWithAsync(string? provider, IReadOnlyDictionary<string, string?> credentials, CancellationToken ct = default)
     {
         var known = DnsProviders.Find(provider);
-
-        // The stored values belong to the provider that is set now; a different provider starts from nothing (its "apiToken" is another token).
         var sameProvider = string.Equals((await GetAsync(ct)).Dns.Provider, known?.Id, StringComparison.OrdinalIgnoreCase);
         var merged = known is null || !sameProvider ? new Dictionary<string, string>() : await GetDnsCredentialsAsync(ct);
         if (known is not null)
@@ -290,6 +288,18 @@ public sealed class SystemConfigService
                 }
             }
         }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// Saves the DNS account. A credential that is left empty keeps the stored value (the form never shows secrets), and <c>none</c> removes
+    /// the credentials.
+    /// </summary>
+    public async Task SetDnsAsync(string provider, string? zone, IReadOnlyDictionary<string, string?> credentials, CancellationToken ct = default)
+    {
+        var known = DnsProviders.Find(provider);
+        var merged = await DnsCredentialsWithAsync(provider, credentials, ct);
 
         await UpdateAsync(c =>
         {

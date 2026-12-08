@@ -9,6 +9,48 @@ namespace MatOS.Core.Integrations;
 public sealed record DnsRecord(string Hostname, string RecordName, string Zone, string Type = "A");
 
 /// <summary>
+/// A rule of Matddns as MatOS reads it back (<c>GET /rules</c>, the host name from its group): when it ran last, its result (<c>ok: …</c>, <c>err: …</c>,
+/// <c>error: …</c>) and, with apiVersion 2, <see cref="LastError"/>, the plain reason of its last failure.
+/// </summary>
+public sealed record MatddnsRuleState(string Id, string? GroupId, string? EntryId, string? Hostname, DateTime? LastRun, string? LastResult, string? LastError, int FailCount, string? ManagedBy)
+{
+    /// <summary>The last run failed: an <c>err</c> or <c>error</c> result.</summary>
+    public bool Failed => LastResult is { } result && result.StartsWith("err", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Why it failed: Matddns's <c>lastError</c>, else its result without the prefix.</summary>
+    public string Reason
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(LastError))
+            {
+                return LastError.Trim();
+            }
+
+            var result = LastResult ?? string.Empty;
+            var colon = result.IndexOf(':');
+            return (colon >= 0 ? result[(colon + 1)..] : result).Trim() is { Length: > 0 } reason ? reason : "Matddns did not say why.";
+        }
+    }
+
+    /// <summary>The failed rules in one line: the records grouped by their reason (<c>Netcup: login failed (a.example.com, b.example.com)</c>).</summary>
+    public static string Describe(IEnumerable<MatddnsRuleState> failed)
+        => string.Join("; ", failed.GroupBy(r => r.Reason).Select(g => $"{g.Key} ({string.Join(", ", g.Select(r => r.Hostname ?? r.Id).Distinct())})"));
+}
+
+/// <summary>
+/// What <see cref="MatddnsClient.RunAndReadAsync"/> saw: whether Matddns can be read back at all (apiVersion 2), the rules that failed and those that did not run within
+/// the time MatOS waits (<see cref="MatddnsClient.RunWaitLimit"/>).
+/// </summary>
+public sealed record MatddnsRunResult(bool ReadBack, IReadOnlyList<MatddnsRuleState> Failed, IReadOnlyList<MatddnsRuleState> Waiting)
+{
+    public bool Ok => Failed.Count == 0;
+}
+
+/// <summary>The TTL of a zone at the provider as Matddns reads it (apiVersion 2, Netcup: <c>zones: [{name, ttl}]</c> of a group).</summary>
+public sealed record ZoneTtl(string Zone, int Ttl);
+
+/// <summary>
 /// Client of the Matddns management API (see docs/ENGINES.md). Matddns owns the sources of the IP, the DNS records and the rules;
 /// everything MatOS writes there carries <c>managedBy: matos</c> so Matddns shows where it came from.
 /// </summary>
@@ -25,6 +67,18 @@ public sealed class MatddnsClient : EngineClient
     protected override string KeyVariable => "MATDDNS_API_KEY";
 
     protected override string DisplayName => "Matddns";
+
+    /// <summary>The apiVersion from which <c>POST /run</c> answers 202 at once and the rules tell their <c>lastError</c> (docs/ENGINES.md "Matddns").</summary>
+    public const int ReadBackApiVersion = 2;
+
+    /// <summary>How long <c>POST /run</c> of apiVersion 1 may take: it answers when the pass is over, and a provider like Netcup is slow.</summary>
+    public static readonly TimeSpan SynchronousRunTimeout = TimeSpan.FromSeconds(120);
+
+    /// <summary>How often <see cref="RunAndReadAsync"/> reads the rules while it waits for a pass.</summary>
+    public TimeSpan RunPollInterval { get; set; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>How long <see cref="RunAndReadAsync"/> waits for the rules of MatOS to run.</summary>
+    public TimeSpan RunWaitLimit { get; set; } = TimeSpan.FromMinutes(3);
 
     /// <summary>
     /// Makes sure there is a source "public IP" (the IP this host reaches the internet with) and returns the id of its entry. Without a source of this
@@ -210,6 +264,16 @@ public sealed class MatddnsClient : EngineClient
         // records that leave the list go first. Matddns matches a record by its name and its type: a record that changes its type (A to AAAA, a fixed IPv6
         // address) is a new one, and the old one leaves.
         var existing = await FindGroupAsync(name, formerName, ct);
+        if (existing is { Kind: { } was } && !string.Equals(was, kind, StringComparison.OrdinalIgnoreCase))
+        {
+            // Another DNS provider: Matddns refuses (400) to change the kind of a group. The group goes (its rules first, Matddns refuses to drop a group rules
+            // use) and comes again of the new kind with the same records; the caller makes the rules again.
+            await DeleteRulesAsync(existing.Id, _ => true, ct);
+            await SendAsync(HttpMethod.Delete, $"domains/{existing.Id}", null, null, ct);
+            Logger.LogInformation("Made the domain group {Group} again: its kind changed from {Was} to {Kind}", name, was, kind);
+            existing = null;
+        }
+
         if (existing is not null)
         {
             var staying = records.Select(r => RecordKey(r.Hostname, r.Type)).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -276,8 +340,157 @@ public sealed class MatddnsClient : EngineClient
         return SendAsync(HttpMethod.Post, "rules", body, null, ct);
     }
 
-    /// <summary>Evaluates all rules now, so a new record is written right away.</summary>
-    public Task RunNowAsync(CancellationToken ct = default) => SendAsync(HttpMethod.Post, "run", new JsonObject(), null, ct);
+    /// <summary>
+    /// Evaluates all rules now, so a new record is written right away. apiVersion 2 answers 202 at once and runs the pass in the background; apiVersion 1 answers
+    /// when the pass is over (<see cref="SynchronousRunTimeout"/>).
+    /// </summary>
+    public async Task RunNowAsync(CancellationToken ct = default) => await PostRunAsync(ct);
+
+    /// <summary>
+    /// Posts <c>/run</c> and returns <c>requestedAt</c>: the time Matddns took the request (apiVersion 2 of 2026-12-08: a whole pass starts at or after it, a
+    /// running pass is followed by one more); null when Matddns does not say it (apiVersion 1, or an earlier build of apiVersion 2).
+    /// </summary>
+    private async Task<DateTime?> PostRunAsync(CancellationToken ct)
+        => Time((await SendAsync(HttpMethod.Post, "run", new JsonObject(), SynchronousRunTimeout, ct))?["requestedAt"]);
+
+    /// <summary>
+    /// <c>lastPassStartedAt</c> of <c>GET /status</c>: when the last pass that has finished started (null before the first, or when Matddns does not answer now:
+    /// the wait goes on).
+    /// </summary>
+    private async Task<DateTime?> LastPassStartedAsync(CancellationToken ct)
+    {
+        try
+        {
+            return Time((await SendAsync(HttpMethod.Get, "status", null, TimeSpan.FromSeconds(5), ct))?["lastPassStartedAt"]);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            Logger.LogDebug(ex, "Matddns did not answer its status while MatOS waited for its pass");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Runs the rules now and reads back what became of the rules of MatOS in the group <paramref name="groupId"/> (docs/ENGINES.md "Matddns"). <c>/run</c> is
+    /// posted <b>once</b>. With apiVersion 2 it answers at once with <c>requestedAt</c>: <c>GET /status</c> is read every <see cref="RunPollInterval"/>, at most
+    /// <see cref="RunWaitLimit"/>, until <c>lastPassStartedAt</c> is not before it (so the result of a pass that started before the change is never taken), then
+    /// the rules are read: one that ran in that pass with an <c>err</c> result is a failure with its reason, one that did not run in it (or the pass did not end in
+    /// time) is waiting. An earlier build of apiVersion 2 without <c>requestedAt</c>: the rules are read until each has run since MatOS asked (its <c>lastRun</c>
+    /// moved). apiVersion 1 runs synchronously and cannot be read back (<see cref="MatddnsRunResult.ReadBack"/> false).
+    /// </summary>
+    public async Task<MatddnsRunResult> RunAndReadAsync(string groupId, CancellationToken ct = default)
+    {
+        if ((await GetStatusAsync(ct))?.ApiVersion is not >= ReadBackApiVersion)
+        {
+            await PostRunAsync(ct);
+            return new MatddnsRunResult(false, [], []);
+        }
+
+        async Task<List<MatddnsRuleState>> OursAsync() => (await RuleStatesAsync(ct)).Where(r => r.GroupId == groupId && Owner.IsOurs(r.ManagedBy)).ToList();
+
+        var before = (await OursAsync()).ToDictionary(r => r.Id, r => r.LastRun);
+        var requestedAt = await PostRunAsync(ct);
+        var deadline = DateTime.UtcNow + RunWaitLimit;
+        if (requestedAt is { } requested)
+        {
+            while (true)
+            {
+                await Task.Delay(RunPollInterval, ct);
+                if (await LastPassStartedAsync(ct) is { } passStarted && passStarted >= requested)
+                {
+                    break;
+                }
+
+                if (DateTime.UtcNow >= deadline)
+                {
+                    // The pass did not end in time: nothing is known of this change yet, so nothing failed; the rules are said as waiting.
+                    return new MatddnsRunResult(true, [], await OursAsync());
+                }
+            }
+
+            var rules = await OursAsync();
+            var notRun = rules.Where(r => r.LastRun is null || r.LastRun < requested).ToList();
+            return new MatddnsRunResult(true, rules.Where(r => r.Failed && !notRun.Contains(r)).ToList(), notRun);
+        }
+
+        while (true)
+        {
+            await Task.Delay(RunPollInterval, ct);
+            var rules = await OursAsync();
+            var waiting = rules.Where(r => r.LastRun is null || (before.GetValueOrDefault(r.Id) is { } was && r.LastRun <= was)).ToList();
+            if (waiting.Count == 0 || DateTime.UtcNow >= deadline)
+            {
+                return new MatddnsRunResult(true, rules.Where(r => r.Failed && !waiting.Contains(r)).ToList(), waiting);
+            }
+        }
+    }
+
+    /// <summary>Every rule of Matddns with the host name of its record (<c>GET /rules</c> and <c>GET /domains</c>).</summary>
+    public async Task<List<MatddnsRuleState>> RuleStatesAsync(CancellationToken ct = default)
+    {
+        var hosts = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var group in (await GetAsync("domains", ct) as JsonArray ?? []).OfType<JsonObject>())
+        {
+            foreach (var entry in (group["entries"] as JsonArray)?.OfType<JsonObject>() ?? [])
+            {
+                if (entry["id"]?.GetValue<string>() is { } id && entry["hostname"]?.GetValue<string>() is { } host)
+                {
+                    hosts[id] = host;
+                }
+            }
+        }
+
+        var rules = new List<MatddnsRuleState>();
+        foreach (var rule in (await GetAsync("rules", ct) as JsonArray ?? []).OfType<JsonObject>())
+        {
+            if (rule["id"]?.GetValue<string>() is not { } id)
+            {
+                continue;
+            }
+
+            var entryId = Text(rule["domainEntryId"]);
+            rules.Add(new MatddnsRuleState(id, Text(rule["domainGroupId"]), entryId, entryId is null ? null : hosts.GetValueOrDefault(entryId),
+                Time(rule["lastRun"]), Text(rule["lastResult"]), Text(rule["lastError"]),
+                rule["failCount"] is JsonValue count && count.TryGetValue<int>(out var fails) ? fails : 0, Text(rule["managedBy"])));
+        }
+
+        return rules;
+    }
+
+    /// <summary>
+    /// The TTLs of the zones of the group of this name (or the one MatOS made under <paramref name="formerName"/>) as Matddns read them at the provider (apiVersion 2,
+    /// a Netcup group): empty when Matddns has not read them yet, or cannot.
+    /// </summary>
+    public async Task<List<ZoneTtl>> ZoneTtlsAsync(string name, string? formerName = null, CancellationToken ct = default)
+        => FindByName(await GetAsync("domains", ct) as JsonArray, name, formerName) is { } group ? ZoneTtlsOf(group) : [];
+
+    /// <summary>The TTLs of a group of <c>GET /domains</c>: <c>zones: [{name, ttl}]</c>, or one <c>zoneTtl</c> for the zone of its records.</summary>
+    public static List<ZoneTtl> ZoneTtlsOf(JsonObject group)
+    {
+        var result = new List<ZoneTtl>();
+        foreach (var zone in (group["zones"] as JsonArray)?.OfType<JsonObject>() ?? [])
+        {
+            if (Text(zone["name"]) is { } name && zone["ttl"] is JsonValue ttl && ttl.TryGetValue<int>(out var seconds))
+            {
+                result.Add(new ZoneTtl(name, seconds));
+            }
+        }
+
+        if (result.Count == 0 && group["zoneTtl"] is JsonValue single && single.TryGetValue<int>(out var only))
+        {
+            var zone = (group["entries"] as JsonArray)?.OfType<JsonObject>().Select(e => Text(e["domain"])).FirstOrDefault(z => z is not null) ?? Text(group["name"]) ?? string.Empty;
+            result.Add(new ZoneTtl(zone, only));
+        }
+
+        return result;
+    }
+
+    private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text) ? text : null;
+
+    private static DateTime? Time(JsonNode? node)
+        => Text(node) is { } text && DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
+            ? at
+            : null;
 
     /// <summary>
     /// Removes the group of records (or the one MatOS made under <paramref name="formerName"/>). Matddns refuses (409) while rules use the group, so its
@@ -297,8 +510,8 @@ public sealed class MatddnsClient : EngineClient
 
     // ------------------------------------------------------------------ lookups
 
-    /// <summary>A domain group by name: its id and its records (host name, type, id).</summary>
-    private sealed record GroupInfo(string Id, List<(string Hostname, string Type, string Id)> Records);
+    /// <summary>A domain group by name: its id, its kind (null when Matddns does not say) and its records (host name, type, id).</summary>
+    private sealed record GroupInfo(string Id, string? Kind, List<(string Hostname, string Type, string Id)> Records);
 
     private static string RecordKey(string hostname, string type) => $"{hostname}|{type}";
 
@@ -318,7 +531,7 @@ public sealed class MatddnsClient : EngineClient
             }
         }
 
-        return new GroupInfo(id, records);
+        return new GroupInfo(id, Text(group["kind"]), records);
     }
 
     /// <summary>

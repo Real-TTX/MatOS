@@ -197,7 +197,7 @@ public class ChooseModel : PageModel
             withProvider ? DnsIp ?? MatOS.Core.Configuration.DnsIp.Unsure : MatOS.Core.Configuration.DnsIp.Unsure, CertificateMode.Normalize(Certificates));
     }
 
-    private SetupTestInput TestInput() => new(Reach, Name, BaseDomain, DnsProvider, DnsIp, DnsFixedIp, DnsCname);
+    private SetupTestInput TestInput() => new(Reach, Name, BaseDomain, DnsProvider, DnsIp, DnsFixedIp, DnsCname, DnsCredentials);
 
     private async Task LoadAsync(SystemConfig config)
     {

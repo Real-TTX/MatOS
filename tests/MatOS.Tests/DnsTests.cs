@@ -3,9 +3,18 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MatOS.Core.Configuration;
+using MatOS.Core.Data;
 using MatOS.Core.Engines;
+using MatOS.Core.Entities;
 using MatOS.Core.Integrations;
+using MatOS.Core.Jobs;
+using MatOS.Core.Notifications;
+using MatOS.Core.Security;
 using MatOS.Core.Setup;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace MatOS.Tests;
@@ -279,6 +288,360 @@ public class DnsTests
         Assert.Equal(2, fake.Sources.Count);
     }
 
+    [Fact]
+    public async Task Another_provider_makes_the_group_again_because_Matddns_refuses_to_change_its_kind()
+    {
+        var fake = new FakeMatddns();
+        await ApplyAsync(fake, DnsTarget.For(DnsIp.Default, null));
+        var before = fake.Domains.Single()["id"]!.GetValue<string>();
+
+        var cloudflare = DnsProviders.Find("cloudflare")!;
+        var target = DnsTarget.For(DnsIp.Default, null);
+        await DnsPublisher.ApplyAsync(fake.Client, target, cloudflare, new Dictionary<string, string> { ["apiToken"] = "t" }, Records(target), _ => { }, CancellationToken.None);
+
+        var group = Assert.Single(fake.Domains);
+        Assert.Equal("Cloudflare", group["kind"]!.GetValue<string>());
+        Assert.NotEqual(before, group["id"]!.GetValue<string>());
+        Assert.Equal(["files.example.com", "matos.example.com"], fake.Hostnames().Order());
+        // The rules of the old group went with it (Matddns refuses to delete a group rules use), and each record has its rule again.
+        Assert.Equal(2, fake.Rules.Count);
+        Assert.All(fake.Rules, r => Assert.Equal(group["id"]!.GetValue<string>(), r["domainGroupId"]!.GetValue<string>()));
+        fake.AssertRulesUseOnly(fake.Sources.Single());
+    }
+
+    [Fact]
+    public async Task The_fake_refuses_a_kind_change_like_Matddns()
+    {
+        var fake = new FakeMatddns();
+        await ApplyAsync(fake, DnsTarget.For(DnsIp.Default, null));
+        var group = fake.Domains.Single();
+        var answer = await new HttpClient(fake).PostAsync("http://matddns.test/api/v1/domains",
+            new StringContent($$"""{"id":"{{group["id"]}}","name":"MatOS","kind":"Cloudflare","entries":[]}""", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+    }
+
+    // ------------------------------------------------------------------ the records read back (apiVersion 2) and the zone
+
+    [Fact]
+    public async Task With_apiVersion_2_the_run_is_read_back_until_every_rule_of_MatOS_ran()
+    {
+        var fake = new FakeMatddns { ApiVersion = 2 };
+        var lines = new List<string>();
+        var target = DnsTarget.For(DnsIp.Default, null);
+        await DnsPublisher.ApplyAsync(fake.Client, target, Netcup, NetcupAccount, Records(target), lines.Add, CancellationToken.None);
+
+        Assert.Equal(1, fake.Runs);
+        // The rules were read after the run: the run answers at once, the pass is read back.
+        Assert.True(fake.RuleReadsAfterRun > 0);
+        Assert.All(fake.Rules, r => Assert.StartsWith("ok", r["lastResult"]!.GetValue<string>()));
+        Assert.Contains(lines, l => l.StartsWith("Matddns keeps 2 DNS record(s)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_record_the_provider_refused_is_a_failure_with_its_reason()
+    {
+        var fake = new FakeMatddns { ApiVersion = 2, Fail = "Netcup: login failed: wrong API password" };
+        var lines = new List<string>();
+        var target = DnsTarget.For(DnsIp.Default, null);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DnsPublisher.ApplyAsync(fake.Client, target, Netcup, NetcupAccount, Records(target), lines.Add, CancellationToken.None));
+
+        Assert.Contains("Netcup: login failed: wrong API password (files.example.com, matos.example.com)", ex.Message);
+        Assert.Contains("Matddns could not write files.example.com: Netcup: login failed: wrong API password", lines);
+        Assert.Equal(
+            "The DNS records could not be written: Matddns could not write 2 record(s) at Netcup: Netcup: login failed: wrong API password (files.example.com, matos.example.com). Check the account of your DNS provider in Settings, General, then try again.",
+            AppJobs.DomainRecordsProblem(ex.Message));
+    }
+
+    [Fact]
+    public async Task A_pass_that_runs_already_is_not_asked_for_again_Matddns_follows_it_with_one()
+    {
+        var fake = new FakeMatddns { ApiVersion = 2, Busy = 1, PassReads = 2 };
+        var target = DnsTarget.For(DnsIp.Default, null);
+        await DnsPublisher.ApplyAsync(fake.Client, target, Netcup, NetcupAccount, Records(target), _ => { }, CancellationToken.None);
+
+        Assert.Equal(1, fake.Runs); // /run is posted once, never again while MatOS waits
+        Assert.Equal(0, fake.RuleReadsBeforePass); // GET /status was asked until the pass was over, the rules only then
+        Assert.True(fake.StatusReadsAfterRun >= 3);
+        Assert.All(fake.Rules, r => Assert.NotNull(r["lastRun"]));
+    }
+
+    [Fact]
+    public async Task The_result_of_a_pass_that_started_before_the_change_is_never_taken()
+    {
+        // A pass that started before MatOS asked ends right after /run with "ok" for every rule; the pass of the change fails.
+        var fake = new FakeMatddns { ApiVersion = 2, StalePass = true, PassReads = 2, Fail = "Netcup: login failed: wrong API password" };
+        var target = DnsTarget.For(DnsIp.Default, null);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DnsPublisher.ApplyAsync(fake.Client, target, Netcup, NetcupAccount, Records(target), _ => { }, CancellationToken.None));
+
+        Assert.Contains("wrong API password", ex.Message);
+        Assert.Equal(1, fake.Runs);
+        Assert.Equal(0, fake.RuleReadsBeforePass);
+    }
+
+    [Fact]
+    public async Task A_rule_that_did_not_run_in_the_pass_is_waiting_not_failed()
+    {
+        var fake = new FakeMatddns { ApiVersion = 2, Fail = "Netcup: login failed" };
+        fake.NotRun.Add("files.example.com");
+        fake.NotRun.Add("matos.example.com");
+        var lines = new List<string>();
+        var target = DnsTarget.For(DnsIp.Default, null);
+        await DnsPublisher.ApplyAsync(fake.Client, target, Netcup, NetcupAccount, Records(target), lines.Add, CancellationToken.None);
+
+        Assert.Contains(lines, l => l.StartsWith("Matddns has not written files.example.com, matos.example.com yet; it tries again by itself", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_earlier_build_of_apiVersion_2_without_requestedAt_is_read_back_by_lastRun_and_run_is_never_posted_again()
+    {
+        var fake = new FakeMatddns { ApiVersion = 2, RequestedAt = false, Busy = 1, PassReads = 1 };
+        var target = DnsTarget.For(DnsIp.Default, null);
+        await DnsPublisher.ApplyAsync(fake.Client, target, Netcup, NetcupAccount, Records(target), _ => { }, CancellationToken.None);
+
+        Assert.Equal(1, fake.Runs);
+        Assert.Equal(0, fake.StatusReadsAfterRun);
+        Assert.All(fake.Rules, r => Assert.NotNull(r["lastRun"]));
+    }
+
+    [Fact]
+    public async Task Rules_that_do_not_run_in_time_are_said_but_are_no_failure()
+    {
+        var fake = new FakeMatddns { ApiVersion = 2, PassReads = int.MaxValue, Fail = "would fail" };
+        fake.Client.RunWaitLimit = TimeSpan.Zero;
+        var lines = new List<string>();
+        var target = DnsTarget.For(DnsIp.Default, null);
+        await DnsPublisher.ApplyAsync(fake.Client, target, Netcup, NetcupAccount, Records(target), lines.Add, CancellationToken.None);
+
+        Assert.Equal(1, fake.Runs);
+        Assert.Contains(lines, l => l.StartsWith("Matddns has not written files.example.com, matos.example.com yet; it tries again by itself", StringComparison.Ordinal));
+        Assert.DoesNotContain("every five minutes", string.Join("\n", lines));
+    }
+
+    [Fact]
+    public async Task With_apiVersion_1_the_run_is_synchronous_and_not_read_back()
+    {
+        var fake = new FakeMatddns { ApiVersion = 1, Fail = "would fail" };
+        var target = DnsTarget.For(DnsIp.Default, null);
+        await DnsPublisher.ApplyAsync(fake.Client, target, Netcup, NetcupAccount, Records(target), _ => { }, CancellationToken.None);
+
+        Assert.Equal(1, fake.Runs);
+        Assert.Equal(0, fake.RuleReadsAfterRun);
+        Assert.Equal(TimeSpan.FromSeconds(120), MatddnsClient.SynchronousRunTimeout);
+    }
+
+    [Fact]
+    public void A_failed_rule_says_why_from_lastError_or_its_result()
+    {
+        var withError = new MatddnsRuleState("r1", "g", "e", "a.example.com", null, "err: x", "Netcup: login failed", 1, "matos");
+        var fromResult = new MatddnsRuleState("r2", "g", "e", "b.example.com", null, "error: timeout", null, 1, "matos");
+        var ok = new MatddnsRuleState("r3", "g", "e", "c.example.com", null, "ok: 1.2.3.4", null, 0, "matos");
+        Assert.True(withError.Failed);
+        Assert.Equal("Netcup: login failed", withError.Reason);
+        Assert.True(fromResult.Failed);
+        Assert.Equal("timeout", fromResult.Reason);
+        Assert.False(ok.Failed);
+    }
+
+    [Theory]
+    [InlineData("example.com", null, "example.com")]
+    [InlineData("home.example.com", null, "home.example.com")] // an install that never stored a zone: the base domain, as before
+    [InlineData("example.co.ke", "", "example.co.ke")]
+    [InlineData("home.example.com", "example.com", "example.com")]
+    [InlineData("home.example.com", "Home.Example.com.", "home.example.com")]
+    public void The_zone_is_the_stored_one_else_the_base_domain_as_before(string domain, string? zone, string expected)
+        => Assert.Equal(expected, DnsPublisher.ZoneFor(domain, zone));
+
+    [Theory]
+    // a new setup or a newly saved account: the registered domain, stored
+    [InlineData(null, "home.example.com", true, null, "example.com")]
+    [InlineData("", "apps.example.co.uk", true, null, "example.co.uk")]
+    [InlineData(" Sub.Example.com. ", "home.sub.example.com", true, null, "sub.example.com")]
+    // a zone that was only the registered domain of the previous domain follows the new one; one entered by hand stays
+    [InlineData("example.com", "home.other.de", true, "home.example.com", "other.de")]
+    [InlineData("example.com", "home.example.com", true, "home.example.com", "example.com")]
+    [InlineData("zone.example.com", "a.other.de", true, "x.example.com", "zone.example.com")]
+    // an existing install saved without a new account: an empty zone stays empty (the base domain, also for example.co.ke)
+    [InlineData(null, "example.co.ke", false, "example.co.ke", null)]
+    [InlineData("example.com", "home.example.com", false, "home.example.com", "example.com")]
+    [InlineData(null, null, true, null, null)]
+    public void A_new_setup_or_account_stores_the_registered_domain_an_existing_install_keeps_an_empty_zone(
+        string? entered, string? domain, bool fresh, string? previous, string? expected)
+        => Assert.Equal(expected, DnsPublisher.ZoneToStore(entered, domain, fresh, previous));
+
+    [Fact]
+    public void A_subdomain_of_a_new_setup_gets_its_records_in_the_registered_domain()
+    {
+        var zone = DnsPublisher.ZoneFor("home.example.com", DnsPublisher.ZoneToStore(null, "home.example.com", fresh: true));
+        var record = Assert.Single(DnsPublisher.RecordsFor(["files"], "home.example.com", zone, DnsTarget.For(DnsIp.Default, null)));
+        Assert.Equal("files.home", record.RecordName);
+        Assert.Equal("example.com", record.Zone);
+
+        // The same domain of an install that never stored a zone keeps its records where they were: in the zone home.example.com.
+        var before = Assert.Single(DnsPublisher.RecordsFor(["files"], "home.example.com", DnsPublisher.ZoneFor("home.example.com", null), DnsTarget.For(DnsIp.Default, null)));
+        Assert.Equal("files", before.RecordName);
+        Assert.Equal("home.example.com", before.Zone);
+    }
+
+    // ------------------------------------------------------------------ the records of the apps, and the way back from the tunnel
+
+    [Theory]
+    [InlineData(AppLifecycle.Installed, null, true)]
+    [InlineData(AppLifecycle.Installing, null, true)] // a restore in place
+    [InlineData(AppLifecycle.Failed, null, true)] // an interrupted job, a failed uninstall
+    [InlineData(AppLifecycle.Removing, null, false)]
+    [InlineData(AppLifecycle.Installed, "files", false)] // the app of an uninstall
+    public void An_app_keeps_its_record_unless_it_is_being_removed(AppLifecycle lifecycle, string? excludeSlug, bool keeps)
+        => Assert.Equal(keeps, DnsPublisher.KeepsRecord("files", lifecycle, excludeSlug));
+
+    [Fact]
+    public async Task The_records_of_an_app_that_is_only_for_a_moment_not_installed_are_kept()
+    {
+        await using var world = await PublishWorld.CreateAsync();
+        world.Db.InstalledApps.AddRange(
+            App("files", AppLifecycle.Installed, "https://files.example.com"),
+            App("notes", AppLifecycle.Installing, "https://notes.example.com"),
+            App("paper", AppLifecycle.Failed, "https://paper.example.com"),
+            App("gone", AppLifecycle.Removing, "https://gone.example.com"),
+            App("draft", AppLifecycle.Installed, null),
+            App("old", AppLifecycle.Installed, "https://old.example.com"));
+        await world.Db.SaveChangesAsync();
+
+        var result = await world.Publisher.PublishAsync(_ => { }, excludeSlug: "old");
+
+        Assert.True(result.Ok);
+        Assert.Equal(["files.example.com", "matos.example.com", "notes.example.com", "paper.example.com"], world.Fake.Hostnames().Order());
+    }
+
+    [Fact]
+    public async Task A_failed_switch_to_the_tunnel_points_the_records_back_to_this_computer()
+    {
+        await using var world = await PublishWorld.CreateAsync();
+        world.Db.InstalledApps.Add(App("files", AppLifecycle.Installed, "https://files.example.com"));
+        await world.Db.SaveChangesAsync();
+        await world.Config.UpdateAsync(c =>
+        {
+            c.Hosted = new HostedAddress { Name = "example", ForDomain = true };
+            c.DomainRoute = DomainRoute.Tunnel;
+        });
+
+        // The records are written for the tunnel, then the provider refuses them: Matddns holds rules that point to the tunnel.
+        world.Fake.Fail = "Netcup: login failed";
+        Assert.False((await world.Publisher.PublishAsync(_ => { })).Ok);
+        Assert.Contains("*.example.com", world.Fake.Hostnames());
+
+        // Back to direct: the route, and the records written again for this computer, even while the provider still refuses them.
+        var lines = new List<string>();
+        var refreshed = 0;
+        var again = await RouteService.BackToDirectAsync(world.Config, world.Publisher, () => refreshed++, lines.Add, NullLogger.Instance, CancellationToken.None);
+
+        Assert.False(again.Ok);
+        Assert.Equal(1, refreshed);
+        Assert.Equal(DomainRoute.Direct, (await world.Config.GetAsync()).DomainRoute);
+        Assert.Contains("Back to the direct route: the DNS records follow the internet address of this computer again.", lines);
+        Assert.Contains(lines, l => l.StartsWith("Warning: the DNS records could not be pointed back to this computer either:", StringComparison.Ordinal));
+        Assert.DoesNotContain("*.example.com", world.Fake.Hostnames());
+        Assert.Equal(DnsPublisher.SourceName, Assert.Single(world.Fake.Sources)["name"]!.GetValue<string>());
+        world.Fake.AssertRulesUseOnly(world.Fake.Sources.Single());
+
+        // The provider takes them again: the way back succeeds.
+        world.Fake.Fail = null;
+        Assert.True((await RouteService.BackToDirectAsync(world.Config, world.Publisher, () => refreshed++, _ => { }, NullLogger.Instance, CancellationToken.None)).Ok);
+    }
+
+    private static InstalledApp App(string slug, AppLifecycle lifecycle, string? publicUrl)
+        => new() { Slug = slug, Name = slug, CatalogId = slug, ProjectName = "p-" + slug, Lifecycle = lifecycle, PublicUrl = publicUrl };
+
+    /// <summary>A <see cref="DnsPublisher"/> with its database (SQLite in a file), its config (example.com at Netcup) and the Matddns in memory (apiVersion 2).</summary>
+    private sealed class PublishWorld : IAsyncDisposable
+    {
+        private readonly string _file;
+
+        private PublishWorld(string file, MatOSDbContext db, SystemConfigService config, FakeMatddns fake)
+        {
+            _file = file;
+            Db = db;
+            Config = config;
+            Fake = fake;
+            Publisher = new DnsPublisher(db, config, fake.Client, NullLogger<DnsPublisher>.Instance);
+        }
+
+        public MatOSDbContext Db { get; }
+
+        public SystemConfigService Config { get; }
+
+        public FakeMatddns Fake { get; }
+
+        public DnsPublisher Publisher { get; }
+
+        public static async Task<PublishWorld> CreateAsync()
+        {
+            var file = Path.Combine(Path.GetTempPath(), "matos-dns-" + Guid.NewGuid().ToString("N") + ".db");
+            var db = new MatOSDbContext(new DbContextOptionsBuilder<MatOSDbContext>().UseSqlite("Data Source=" + file).Options, new SystemCurrentUserAccessor());
+            await db.Database.MigrateAsync();
+            var config = new SystemConfigService(new JsonConfigStore(new AppPaths(Path.Combine(Path.GetTempPath(), "matos-tests-" + Guid.NewGuid().ToString("N"))),
+                NullLogger<JsonConfigStore>.Instance), new DataProtectionSecretProtector(new EphemeralDataProtectionProvider()));
+            await config.SetDnsAsync("netcup", "example.com", NetcupAccount.ToDictionary(p => p.Key, p => (string?)p.Value));
+            await config.UpdateAsync(c => c.BaseDomain = "example.com");
+            return new PublishWorld(file, db, config, new FakeMatddns { ApiVersion = 2 });
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Db.DisposeAsync();
+            SqliteConnection.ClearAllPools();
+            File.Delete(_file);
+        }
+    }
+
+    // ------------------------------------------------------------------ the notifications of the records
+
+    [Fact]
+    public void A_record_that_failed_is_one_notification_naming_the_records_and_the_reason()
+    {
+        var rules = new[]
+        {
+            new MatddnsRuleState("r1", "g", "e1", "files.example.com", DateTime.UtcNow, "err: x", "Netcup: login failed", 3, "matos"),
+            new MatddnsRuleState("r2", "g", "e2", "matos.example.com", DateTime.UtcNow, "err: x", "Netcup: login failed", 3, "matos"),
+            new MatddnsRuleState("r3", "g", "e3", "own.example.com", DateTime.UtcNow, "err: y", "something", 3, null),
+            new MatddnsRuleState("r4", "g", "e4", "ok.example.com", DateTime.UtcNow, "ok: 1.2.3.4", null, 0, "matos"),
+        };
+
+        var signal = SystemSignals.DnsRecordsSignal(rules)!;
+        Assert.Equal(NotificationKinds.Dns, signal.Kind);
+        Assert.Equal(NotificationSeverity.Error, signal.Severity);
+        Assert.Equal("2 DNS records could not be updated", signal.Title);
+        Assert.StartsWith("Netcup: login failed (files.example.com, matos.example.com).", signal.Text);
+        Assert.Contains("Matddns tries again by itself", signal.Text);
+        Assert.DoesNotContain("own.example.com", signal.Text); // a rule someone made by hand is not MatOS's to tell
+        Assert.Equal(SystemSignals.DnsRecordsKey, signal.DedupeKey);
+
+        Assert.Equal("The DNS record files.example.com could not be updated", SystemSignals.DnsRecordsSignal(rules.Take(1))!.Title);
+        Assert.Null(SystemSignals.DnsRecordsSignal(rules.Skip(2))); // only good ones (and one not MatOS's): resolved
+    }
+
+    [Fact]
+    public void A_zone_TTL_above_an_hour_is_a_warning_that_says_where_to_set_300_seconds()
+    {
+        var zones = new[] { new ZoneTtl("example.com", 86400), new ZoneTtl("fine.de", 300), new ZoneTtl("edge.de", 3600) };
+        var signal = Assert.Single(SystemSignals.ZoneTtlSignals(zones, Netcup));
+        Assert.Equal(NotificationSeverity.Warning, signal.Severity);
+        Assert.Equal("The zone example.com keeps its addresses for 1 day", signal.Title);
+        Assert.Contains("Set the TTL of the zone to 300 seconds in Netcup's CCP", signal.Text);
+        Assert.Equal("dns.ttl:example.com", signal.DedupeKey);
+    }
+
+    [Fact]
+    public void Matddns_tells_the_TTL_of_a_zone_per_zone_or_once_for_the_group()
+    {
+        var perZone = JsonNode.Parse("""{"name":"MatOS","zones":[{"name":"example.com","ttl":86400},{"name":"other.de","ttl":null}]}""")!.AsObject();
+        Assert.Equal([new ZoneTtl("example.com", 86400)], MatddnsClient.ZoneTtlsOf(perZone));
+        var once = JsonNode.Parse("""{"name":"MatOS","zoneTtl":7200,"entries":[{"hostname":"a.example.com","domain":"example.com"}]}""")!.AsObject();
+        Assert.Equal([new ZoneTtl("example.com", 7200)], MatddnsClient.ZoneTtlsOf(once));
+        Assert.Empty(MatddnsClient.ZoneTtlsOf(JsonNode.Parse("""{"name":"MatOS","zoneTtl":null}""")!.AsObject()));
+    }
+
     // ------------------------------------------------------------------ the check and the route
 
     private static ServicesResult<PortCheck> Ports(string? web80, string? web443, string state = "open")
@@ -432,7 +795,43 @@ public class DnsTests
         private int _next;
         private readonly List<(string Path, JsonObject Body)> _posts = [];
 
-        public FakeMatddns() => Client = new MatddnsClient(new Locator(), new Factory(this));
+        public FakeMatddns() => Client = new MatddnsClient(new Locator(), new Factory(this)) { RunPollInterval = TimeSpan.Zero };
+
+        /// <summary>The apiVersion of <c>GET /status</c> (2: <c>POST /run</c> answers 202 and the rules tell their result).</summary>
+        public int ApiVersion { get; init; } = 1;
+
+        /// <summary>The reason every rule fails with in a pass (null: they succeed).</summary>
+        public string? Fail { get; set; }
+
+        /// <summary>How many posts of <c>/run</c> find a pass running already (<c>started: false</c>; Matddns follows that pass with one more).</summary>
+        public int Busy { get; set; }
+
+        /// <summary>apiVersion 2 answers <c>requestedAt</c> on <c>/run</c> and <c>lastPassStartedAt</c> on <c>/status</c> (false: an earlier build of version 2).</summary>
+        public bool RequestedAt { get; init; } = true;
+
+        /// <summary>How many reads (<c>/status</c> or <c>/rules</c>) after a <c>/run</c> come before its pass has finished (<see cref="int.MaxValue"/>: never).</summary>
+        public int PassReads { get; init; }
+
+        /// <summary>A pass that started before the change ends right after <c>/run</c>: every rule <c>ok</c>, run a second before MatOS asked.</summary>
+        public bool StalePass { get; init; }
+
+        /// <summary>Host names whose rules the pass leaves out (a rule in its back-off): they keep their old state.</summary>
+        public HashSet<string> NotRun { get; } = [];
+
+        public int Runs { get; private set; }
+
+        public int RuleReadsAfterRun { get; private set; }
+
+        /// <summary>Reads of <c>/rules</c> while the pass that serves the last <c>/run</c> had not finished.</summary>
+        public int RuleReadsBeforePass { get; private set; }
+
+        public int StatusReadsAfterRun { get; private set; }
+
+        private DateTime _clock = new(2026, 12, 8, 10, 0, 0, DateTimeKind.Utc);
+        private DateTime? _requestedAt;
+        private DateTime? _lastPassStartedAt;
+        private bool _pending;
+        private int _pendingReads;
 
         public MatddnsClient Client { get; }
 
@@ -463,8 +862,9 @@ public class DnsTests
             {
                 return request.Method.Method switch
                 {
-                    "GET" => Json(new JsonArray(List(parts[0]).Select(o => (JsonNode)o.DeepClone()).ToArray())),
-                    "POST" when path == "run" => Json(new JsonObject { ["ok"] = true }),
+                    "GET" when path == "status" => Status(),
+                    "GET" => Get(parts[0]),
+                    "POST" when path == "run" => Run(),
                     "POST" => Post(parts[0], body!),
                     "DELETE" => Delete(parts[0], parts[1]),
                     _ => new HttpResponseMessage(HttpStatusCode.MethodNotAllowed),
@@ -474,6 +874,119 @@ public class DnsTests
             {
                 return new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent($$"""{"error":"{{ex.Message}}"}""", Encoding.UTF8, "application/json") };
             }
+            catch (BadRequestException ex)
+            {
+                return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent($$"""{"error":"{{ex.Message}}"}""", Encoding.UTF8, "application/json") };
+            }
+        }
+
+        private HttpResponseMessage Status()
+        {
+            if (Runs > 0)
+            {
+                StatusReadsAfterRun++;
+            }
+
+            Read();
+            var status = new JsonObject { ["version"] = "test", ["apiVersion"] = ApiVersion };
+            if (ApiVersion >= 2 && RequestedAt)
+            {
+                status["lastPassStartedAt"] = _lastPassStartedAt?.ToString("O");
+            }
+
+            return Json(status);
+        }
+
+        private HttpResponseMessage Get(string kind)
+        {
+            if (kind == "rules")
+            {
+                if (Runs > 0)
+                {
+                    RuleReadsAfterRun++;
+                }
+
+                Read();
+                if (_pending)
+                {
+                    RuleReadsBeforePass++;
+                }
+            }
+
+            return Json(new JsonArray(List(kind).Select(o => (JsonNode)o.DeepClone()).ToArray()));
+        }
+
+        /// <summary>A read after a <c>/run</c>: the pass that serves it finishes after <see cref="PassReads"/> of them.</summary>
+        private void Read()
+        {
+            if (!_pending)
+            {
+                return;
+            }
+
+            if (_pendingReads > 0)
+            {
+                _pendingReads--;
+                return;
+            }
+
+            _pending = false;
+            Pass(_requestedAt!.Value.AddSeconds(0.5), Fail);
+        }
+
+        /// <summary>A pass that started at <paramref name="started"/>: every rule (but <see cref="NotRun"/>) gets its <c>lastRun</c>, result and <c>lastError</c>.</summary>
+        private void Pass(DateTime started, string? fail)
+        {
+            foreach (var rule in Rules.Where(r => !NotRun.Contains(HostOf(r))))
+            {
+                rule["lastRun"] = started.AddSeconds(0.5).ToString("O");
+                rule["lastResult"] = fail is null ? "ok: 93.184.216.34" : "err: " + fail;
+                rule["lastError"] = fail;
+                rule["failCount"] = fail is null ? 0 : 1;
+            }
+
+            _lastPassStartedAt = started;
+        }
+
+        private string HostOf(JsonObject rule)
+            => Domains.SelectMany(d => d["entries"]!.AsArray().OfType<JsonObject>())
+                .FirstOrDefault(e => e["id"]!.GetValue<string>() == rule["domainEntryId"]?.GetValue<string>())?["hostname"]?.GetValue<string>() ?? string.Empty;
+
+        /// <summary>
+        /// <c>POST /run</c>: apiVersion 1 runs synchronously and answers <c>{ok}</c>; apiVersion 2 answers 202 at once with <c>requestedAt</c> (unless
+        /// <see cref="RequestedAt"/> is off), and a pass that starts after it ends after <see cref="PassReads"/> reads. A busy one says <c>started: false</c> and
+        /// is followed by that pass all the same; a <see cref="StalePass"/> ends first with the results from before the change.
+        /// </summary>
+        private HttpResponseMessage Run()
+        {
+            Runs++;
+            if (ApiVersion < 2)
+            {
+                return Json(new JsonObject { ["ok"] = true });
+            }
+
+            _clock = _clock.AddSeconds(10);
+            _requestedAt = _clock;
+            if (StalePass)
+            {
+                Pass(_clock.AddSeconds(-2), null);
+            }
+
+            _pending = true;
+            _pendingReads = PassReads;
+            var started = Busy == 0;
+            if (Busy > 0)
+            {
+                Busy--;
+            }
+
+            var answer = new JsonObject { ["started"] = started, ["running"] = true };
+            if (RequestedAt)
+            {
+                answer["requestedAt"] = _clock.ToString("O");
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.Accepted) { Content = new StringContent(answer.ToJsonString(), Encoding.UTF8, "application/json") };
         }
 
         private List<JsonObject> List(string kind) => kind switch { "sources" => Sources, "domains" => Domains, _ => Rules };
@@ -520,6 +1033,12 @@ public class DnsTests
         private JsonObject UpsertDomain(JsonObject body)
         {
             var group = ByIdOrName(Domains, body);
+            if (group is not null && body["kind"] is not null && group["kind"]?.GetValue<string>() is { } kind && kind != body["kind"]!.GetValue<string>())
+            {
+                // Matddns: "The kind of an existing domain group cannot be changed (it is Netcup); delete it and create a new one."
+                throw new BadRequestException($"The kind of an existing domain group cannot be changed (it is {kind}); delete it and create a new one.");
+            }
+
             if (group is null)
             {
                 group = new JsonObject { ["id"] = Id(), ["entries"] = new JsonArray() };
@@ -616,5 +1135,7 @@ public class DnsTests
             => new(HttpStatusCode.OK) { Content = new StringContent(node.ToJsonString(), Encoding.UTF8, "application/json") };
 
         private sealed class ConflictException(string message) : Exception(message);
+
+        private sealed class BadRequestException(string message) : Exception(message);
     }
 }

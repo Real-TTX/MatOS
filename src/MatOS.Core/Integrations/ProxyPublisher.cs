@@ -111,7 +111,7 @@ public sealed class ProxyPublisher
         var upstream = AppAddresses.InternalUrlOf(app, _files.UiHost(app)) ?? $"http://{_files.UiHost(app)}:{app.UiPort}";
         try
         {
-            await _matcad.UpsertRouteAsync(host, upstream, app.Name, ct);
+            LogApplyError(await _matcad.UpsertRouteAsync(host, upstream, app.Name, ct), host, log);
         }
         catch (InvalidOperationException ex)
         {
@@ -189,7 +189,7 @@ public sealed class ProxyPublisher
 
         var config = await _config.GetAsync(ct);
         var baseDomain = config.BaseDomain!.Trim().Trim('.').ToLowerInvariant();
-        await _matcad.ConfigureAsync(baseDomain, ct);
+        await ConfigureAsync(config, baseDomain, log, ct);
         var providerId = await EnsureProviderAsync(config, log, ct);
 
         var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -262,6 +262,38 @@ public sealed class ProxyPublisher
         {
             _logger.LogWarning(ex, "The routes of MatOS could not be cleaned up in Matcad");
             log($"Could not clean up in Matcad: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Matcad's settings: the base domain, its own setup wizard marked done, and the waits of the DNS challenge the provider of the account needs (Netcup publishes
+    /// a record only after 10 to 20 minutes; Caddy checks for two by default, <see cref="DnsProviders.PropagationChange"/>). The free address uses the DNS challenge
+    /// of MatOS Services, which answers at once. Caddy refusing the settings is a warning: Matcad stored them, and the routes below say more.
+    /// </summary>
+    private async Task ConfigureAsync(SystemConfig config, string baseDomain, Action<string> log, CancellationToken ct)
+    {
+        var dnsProvider = config.UsesHostedAddress ? null : DnsProviders.Find(config.Dns.Provider);
+        var change = await _matcad.ConfigureAsync(baseDomain, dnsProvider, ct);
+        if (change.Propagation is { } propagation)
+        {
+            log(propagation.IsDefault
+                ? "Matcad checks the DNS challenge of the certificates at once again (Caddy's default)."
+                : $"Matcad waits {propagation.DelaySeconds / 60} minutes before it checks the DNS challenge of a certificate and then checks for up to {propagation.TimeoutSeconds / 60} minutes: {dnsProvider!.Name} publishes a record only after a while.");
+            _logger.LogInformation("Set Matcad's waits of the DNS challenge to {Delay} s and {Timeout} s", propagation.DelaySeconds, propagation.TimeoutSeconds);
+        }
+
+        if (change.ApplyError is { } error)
+        {
+            log($"Warning: Matcad stored its settings, but its Caddy did not take them: {error}");
+        }
+    }
+
+    /// <summary>A route Matcad stored but its Caddy refused (<see cref="MatcadClient.ApplyErrorOf"/>): said in the log of the job.</summary>
+    private static void LogApplyError(string? error, string host, Action<string> log)
+    {
+        if (error is not null)
+        {
+            log($"Warning: Matcad stored the route {host}, but its Caddy did not take the configuration: {error}");
         }
     }
 
@@ -344,7 +376,7 @@ public sealed class ProxyPublisher
         try
         {
             var target = UrlFor(SelfHost(baseDomain));
-            await _matcad.UpsertWildcardRouteAsync(baseDomain, providerId, target, "MatOS wildcard", ct);
+            LogApplyError(await _matcad.UpsertWildcardRouteAsync(baseDomain, providerId, target, "MatOS wildcard", ct), "*." + baseDomain, log);
             log($"One wildcard certificate for *.{baseDomain} (DNS challenge); other names on it lead to {target}.");
             _logger.LogInformation("Wrote the wildcard route *.{Domain} to Matcad", baseDomain);
             return true;
@@ -368,7 +400,7 @@ public sealed class ProxyPublisher
         var host = SelfHost(baseDomain);
         try
         {
-            await _matcad.UpsertRouteAsync(host, $"http://{self}:{SelfPort()}", "MatOS", ct);
+            LogApplyError(await _matcad.UpsertRouteAsync(host, $"http://{self}:{SelfPort()}", "MatOS", ct), host, log);
             log($"Published MatOS at {UrlFor(host)}");
             _logger.LogInformation("Wrote the route {Host} of MatOS to Matcad", host);
             return true;
@@ -398,7 +430,7 @@ public sealed class ProxyPublisher
         var upstream = AppAddresses.InternalUrlOf(app, _files.UiHost(app)) ?? $"http://{_files.UiHost(app)}:{app.UiPort}";
         try
         {
-            await _matcad.UpsertRouteAsync(host, upstream, app.Name, ct);
+            LogApplyError(await _matcad.UpsertRouteAsync(host, upstream, app.Name, ct), host, log);
         }
         catch (InvalidOperationException ex)
         {

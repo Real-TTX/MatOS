@@ -188,11 +188,17 @@ public static class AppJobs
                 throw new InvalidOperationException("The address updater (Matddns) is not ready yet. Try its line first, then this one.");
             }
 
-            if (!await dns.PublishAllAsync(ctx.Log, null, ctx.Cancellation))
+            var published = await dns.PublishAsync(ctx.Log, null, ctx.Cancellation);
+            if (!published.Ok)
             {
-                throw new InvalidOperationException("The DNS records could not be written. Check the account of your DNS provider in Settings, General, then try again.");
+                throw new InvalidOperationException(DomainRecordsProblem(published.Problem));
             }
         };
+
+    /// <summary>Why the line of the records failed, in plain words: the reason Matddns or the provider gave, and where to correct the account.</summary>
+    public static string DomainRecordsProblem(string? reason)
+        => "The DNS records could not be written" + (string.IsNullOrWhiteSpace(reason) ? "." : $": {reason.TrimEnd('.')}.")
+            + " Check the account of your DNS provider in Settings, General, then try again.";
 
     /// <summary>The title of the check of the reachability (the watcher queues it once at a time).</summary>
     public const string CheckReachTitle = "Check whether your apps can be reached from the internet";

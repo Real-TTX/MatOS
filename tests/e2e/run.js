@@ -3707,7 +3707,7 @@ async function appUpdates(signedIn, modes) {
         // the looks run as jobs; the page follows them and ends with the time it looked
         await page.waitForFunction(() => !document.querySelector('[data-apps-checking]') && document.querySelector('[data-apps-checked="yes"]'), null, { timeout: 300000, polling: 2000 });
         const pills = await page.locator('[data-app-updates] [data-app-update] .mat-item__end .mat-pill').allTextContents(); // (the block may be folded)
-        expectTrue(pills.every(p => /^(Up to date|Could not check|Not looked for|Not checked yet|Failed|\d+ updates?)$/.test(p.trim())), 'each app says where it is: ' + pills.join(' | '));
+        expectTrue(pills.every(p => /^(Up to date|Built here|Could not check|Not looked for|Not checked yet|Failed|\d+ updates?)$/.test(p.trim())), 'each app says where it is: ' + pills.join(' | '));
         await shot(page, 'apps-checked-light');
       });
 
@@ -5890,7 +5890,7 @@ async function homeAppMenus(page, signedIn) {
     await bar().filter({ hasText: 'View' }).click();
     expectTrue(await barMenu.isVisible(), 'View opens under its name');
     expectEqual(await barMenu.locator('[aria-checked="true"]').innerText(), 'General', 'View checks General');
-    expectEqual(await barMenu.locator('[role=menuitemcheckbox]').count(), 8, 'the eight parts of the settings (General, Address, Engines, Nodes, Store, Updates, System, Logs)');
+    expectEqual(await barMenu.locator('[role=menuitemcheckbox]').count(), 9, 'the nine parts of the settings (General, Address, Engines, Nodes, Networks, Store, Updates, System, Logs)');
     await barMenu.locator('.os-menu__item', { hasText: 'Address' }).click();
     await page.waitForFunction(() => location.hash === '#/Settings/Address');
     await page.waitForFunction(() => [...document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]')].map(b => b.textContent).join() === 'Settings,View,Help', null, { timeout: 15000 });

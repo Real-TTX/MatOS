@@ -16,7 +16,7 @@
 
     @foreach (var provider in DnsProviders.All)
     {
-        <div data-show-if="#DnsProvider" data-show-value="@provider.Id" @(Model.Provider == provider.Id ? "" : "hidden")>
+        <div class="mat-stack" data-show-if="#DnsProvider" data-show-value="@provider.Id" @(Model.Provider == provider.Id ? "" : "hidden")>
             <div class="mat-form__grid">
                 @foreach (var field in provider.Fields)
                 {
@@ -28,11 +28,15 @@
                     </mat-field>
                 }
             </div>
+            @if (provider.Note is not null)
+            {
+                <div class="mat-alert mat-alert--info" role="note"><icon name="info" /><div class="mat-alert__body">@provider.Note</div></div>
+            }
         </div>
     }
 
     <div data-show-if="#DnsProvider" @(Model.Provider == "" ? "hidden" : "")>
-        <mat-field label="Zone at the provider" for-id="DnsZone" hint="Only if it differs from your domain: the zone example.com for apps living on apps.example.com.">
+        <mat-field label="Zone at the provider" for-id="DnsZone" hint="Saved with a new account or domain, an empty field becomes the domain you registered: example.com, also for apps living on home.example.com. Only a subdomain with a zone of its own at the provider needs another one.">
             <input id="DnsZone" name="DnsZone" class="mat-input" value="@Model.Zone" placeholder="example.com" />
         </mat-field>
     </div>

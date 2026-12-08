@@ -103,6 +103,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ProxyPublisher>();
         services.AddScoped<HostedCertificates>();
         services.AddScoped<DnsPublisher>();
+        services.AddScoped<DnsAccountCheck>();
         services.AddScoped<IAppProvisioner, MatDockProvisioner>();
         services.AddScoped<IAppProvisioner, MatcadProvisioner>();
         services.AddScoped<IAppProvisioner, MatddnsProvisioner>();

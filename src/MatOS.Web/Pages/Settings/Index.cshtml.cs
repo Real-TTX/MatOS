@@ -20,10 +20,12 @@ public class IndexModel : PageModel
     private readonly DnsPublisher _dns;
     private readonly IdentityLink _identity;
     private readonly MatOSDbContext _db;
+    private readonly DnsAccountCheck _account;
 
-    public IndexModel(SystemConfigService config, JobService jobs, ProxyPublisher proxy, DnsPublisher dns, IdentityLink identity, MatOSDbContext db)
+    public IndexModel(SystemConfigService config, JobService jobs, ProxyPublisher proxy, DnsPublisher dns, IdentityLink identity, MatOSDbContext db, DnsAccountCheck account)
     {
         _db = db;
+        _account = account;
         _config = config;
         _jobs = jobs;
         _proxy = proxy;
@@ -49,6 +51,8 @@ public class IndexModel : PageModel
     public bool HasGettingStarted { get; private set; }
 
     [TempData] public string? StatusMessage { get; set; }
+
+    [TempData] public bool IsError { get; set; }
 
     public class InputModel
     {
@@ -120,19 +124,38 @@ public class IndexModel : PageModel
             ModelState.AddModelError("Input.BaseDomain", hostedProblem);
         }
 
+        // A new account (or another provider) is tested before it is saved, when Matcad is there to test it: a wrong password shows here, not as a certificate
+        // that never comes. It is saved all the same (the provider may only be away for a moment, a network may fail the test): the reason is said at once.
+        string? accountWarning = null;
+        if (ModelState.IsValid && provider is not null
+            && (!string.Equals(before.Dns.Provider, provider.Id, StringComparison.OrdinalIgnoreCase) || credentials.Values.Any(v => !string.IsNullOrWhiteSpace(v))))
+        {
+            var tested = await _account.CheckAsync(provider, await _config.DnsCredentialsWithAsync(provider.Id, credentials, ct), ct);
+            if (DnsAccountCheck.Refusal(provider, tested) is { } refusal)
+            {
+                accountWarning = refusal;
+            }
+        }
+
         if (!ModelState.IsValid)
         {
             Dns = await DnsFormAsync(before);
             return Page();
         }
 
-        var dnsChanged = !string.Equals(before.Dns.Provider, provider?.Id ?? "none", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(before.Dns.Zone, string.IsNullOrWhiteSpace(DnsZone) ? null : DnsZone.Trim(), StringComparison.OrdinalIgnoreCase)
-            || credentials.Values.Any(v => !string.IsNullOrWhiteSpace(v))
-            || before.Dns.Ip != ip;
         var domainChanged = !string.Equals(before.BaseDomain, baseDomain, StringComparison.OrdinalIgnoreCase);
 
-        await _config.SetDnsAsync(provider?.Id ?? "none", DnsZone, credentials, ct);
+        // A newly saved account (another provider, new credentials) or another domain stores the zone: the one entered, else the registered domain. Saving the
+        // form of an install that never stored one keeps it empty (its records stay in the base domain, as before).
+        var newAccount = provider is not null
+            && (!string.Equals(before.Dns.Provider, provider.Id, StringComparison.OrdinalIgnoreCase) || credentials.Values.Any(v => !string.IsNullOrWhiteSpace(v)) || domainChanged);
+        var zone = provider is null ? null : DnsPublisher.ZoneToStore(DnsZone, baseDomain, newAccount, before.BaseDomain);
+        var dnsChanged = !string.Equals(before.Dns.Provider, provider?.Id ?? "none", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(before.Dns.Zone, zone, StringComparison.OrdinalIgnoreCase)
+            || credentials.Values.Any(v => !string.IsNullOrWhiteSpace(v))
+            || before.Dns.Ip != ip;
+
+        await _config.SetDnsAsync(provider?.Id ?? "none", zone, credentials, ct);
         await _config.SetDnsIpAsync(ip, ct);
         await _config.UpdateAsync(c =>
         {
@@ -170,13 +193,19 @@ public class IndexModel : PageModel
 
         // A new domain or DNS account means new host names, certificates and records: tell Matcad and Matddns. A domain that was removed too: its routes,
         // the bindings of web.route and the public addresses of the apps go.
+        if (accountWarning is not null)
+        {
+            StatusMessage = "Saved, but " + char.ToLowerInvariant(accountWarning[0]) + accountWarning[1..];
+            IsError = true;
+        }
+
         if ((domainChanged || dnsChanged) && (await _proxy.IsActiveAsync(ct) || await _dns.IsActiveAsync(ct) || !string.IsNullOrWhiteSpace(before.BaseDomain)))
         {
             var jobId = await _jobs.EnqueueAsync(JobKind.Provision, "Hand the domain and the DNS account to the engines", null, AppJobs.ConnectEngines(), ct);
             return RedirectToPage("/Jobs/Details", new { id = jobId });
         }
 
-        StatusMessage = "Settings saved.";
+        StatusMessage ??= "Settings saved.";
         return RedirectToPage();
     }
 

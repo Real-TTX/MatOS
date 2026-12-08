@@ -1,10 +1,16 @@
 using System.Text.Json.Nodes;
+using MatOS.Core.Configuration;
 using MatOS.Core.Engines;
 using Microsoft.Extensions.Logging;
 
 namespace MatOS.Core.Integrations;
 
-/// <summary>A route of the Matcad proxy as far as MatOS needs it.</summary>
+/// <summary>
+/// What <see cref="MatcadClient.ConfigureAsync(string?, DnsProvider?, CancellationToken)"/> did: whether it wrote the settings, the waits of the DNS challenge it
+/// set (null: left as they were) and Caddy's refusal when Matcad stored the settings but could not apply them.
+/// </summary>
+public sealed record MatcadSettingsChange(bool Written, DnsPropagation? Propagation, string? ApplyError);
+
 /// <summary>A route of Matcad; <see cref="Binding"/> is the consumer when the route is a binding of <c>web.route</c> (the broker owns it), null for a route made through <c>/api/v1</c>.</summary>
 public sealed record MatcadRoute(long Id, string Host, string? Upstream, bool Wildcard, string? ManagedBy, string? Binding = null);
 
@@ -40,12 +46,89 @@ public sealed class MatcadClient : EngineClient
         => (await GetAsync("settings", ct))?["baseDomain"]?.GetValue<string>();
 
     /// <summary>Sets the base domain in Matcad's settings and marks Matcad's own setup wizard as done (all other settings stay as they are).</summary>
-    public async Task ConfigureAsync(string? baseDomain, CancellationToken ct = default)
+    public Task<MatcadSettingsChange> ConfigureAsync(string? baseDomain, CancellationToken ct = default) => ConfigureAsync(baseDomain, null, ct);
+
+    /// <summary>
+    /// Sets the base domain in Matcad's settings, marks Matcad's own setup wizard as done (MatOS skips it) and, when <paramref name="dnsProvider"/> asks for it, the
+    /// waits of the DNS challenge (<see cref="DnsProviders.PropagationChange"/>: Netcup needs 10 to 20 minutes, Caddy checks for two). Every other setting stays
+    /// as it is, and nothing is written when nothing differs. Matcad stores the settings, then hands them to its Caddy: when Caddy refuses, the answer says why
+    /// (<see cref="MatcadSettingsChange.ApplyError"/>).
+    /// </summary>
+    public async Task<MatcadSettingsChange> ConfigureAsync(string? baseDomain, DnsProvider? dnsProvider, CancellationToken ct = default)
     {
         var settings = await GetAsync("settings", ct) as JsonObject ?? new JsonObject();
+        // An older Matcad has no waits in its settings: nothing to set there, and nothing is written or said about them.
+        var current = new DnsPropagation(IntOf(settings["acmePropagationDelaySeconds"]), IntOf(settings["acmePropagationTimeoutSeconds"]));
+        var propagation = HasPropagation(settings) ? DnsProviders.PropagationChange(current, dnsProvider) : null;
+        var sameDomain = string.Equals(settings["baseDomain"]?.GetValue<string>(), baseDomain, StringComparison.OrdinalIgnoreCase);
+        var done = settings["setupCompleted"] is JsonValue completed && completed.TryGetValue<bool>(out var value) && value;
+        if (sameDomain && done && propagation is null)
+        {
+            return new MatcadSettingsChange(false, null, null);
+        }
+
         settings["baseDomain"] = baseDomain;
         settings["setupCompleted"] = true;
-        await SendAsync(HttpMethod.Put, "settings", settings, null, ct);
+        if (propagation is not null)
+        {
+            settings["acmePropagationDelaySeconds"] = propagation.DelaySeconds;
+            settings["acmePropagationTimeoutSeconds"] = propagation.TimeoutSeconds;
+        }
+
+        var answer = await SendAsync(HttpMethod.Put, "settings", settings, null, ct);
+        var error = ApplyErrorOf(answer);
+        if (error is not null)
+        {
+            Logger.LogWarning("Matcad stored its settings, but its Caddy did not take them: {Error}", error);
+        }
+
+        return new MatcadSettingsChange(true, propagation, error);
+    }
+
+    private static int IntOf(JsonNode? node) => node is JsonValue value && value.TryGetValue<int>(out var number) ? number : 0;
+
+    /// <summary>Whether Matcad's settings know the waits of the DNS challenge (both fields present; an older Matcad has neither).</summary>
+    public static bool HasPropagation(JsonObject settings)
+        => settings.ContainsKey("acmePropagationDelaySeconds") && settings.ContainsKey("acmePropagationTimeoutSeconds");
+
+    /// <summary>
+    /// The error of Caddy in an answer of Matcad: <c>PUT settings</c> answers <c>{ok, error}</c>, <c>POST routes</c> <c>{route, applied: {ok, error}}</c>. Null when
+    /// Caddy took the configuration (or an older Matcad does not say).
+    /// </summary>
+    public static string? ApplyErrorOf(JsonNode? answer)
+    {
+        var applied = answer?["applied"] as JsonObject ?? answer as JsonObject;
+        if (applied?["ok"] is not JsonValue ok || !ok.TryGetValue<bool>(out var fine) || fine)
+        {
+            return null;
+        }
+
+        return applied["error"] is JsonValue error && error.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text) ? text.Trim() : "Caddy did not take the configuration.";
+    }
+
+    /// <summary>Posts a route; Matcad stores it and hands its configuration to Caddy. Returns Caddy's refusal (logged here), or null.</summary>
+    private async Task<string?> PostRouteAsync(JsonObject body, CancellationToken ct)
+    {
+        var error = ApplyErrorOf(await SendAsync(HttpMethod.Post, "routes", body, null, ct));
+        if (error is not null)
+        {
+            Logger.LogWarning("Matcad stored the route {Host}, but its Caddy did not take the configuration: {Error}", body["host"]?.GetValue<string>(), error);
+        }
+
+        return error;
+    }
+
+    // ------------------------------------------------------------------ the DNS account tested (POST providers/test)
+
+    /// <summary>
+    /// Asks Matcad to try a DNS account without touching a record (<c>POST /providers/test</c>: Netcup's login, Cloudflare's token check). <c>Ok</c> true: the
+    /// provider took it; false: it did not, <c>Message</c> says why; null: no test for this provider (only a certificate shows it).
+    /// </summary>
+    public async Task<(bool? Ok, string Message)> TestProviderAsync(string type, IReadOnlyDictionary<string, string> credentials, CancellationToken ct = default)
+    {
+        var answer = await SendAsync(HttpMethod.Post, "providers/test", new JsonObject { ["type"] = type, ["credentials"] = JsonSerializer(credentials) }, TimeSpan.FromSeconds(30), ct);
+        bool? ok = answer?["ok"] is JsonValue value && value.TryGetValue<bool>(out var flag) ? flag : null;
+        return (ok, answer?["message"]?.GetValue<string>() ?? string.Empty);
     }
 
     // ------------------------------------------------------------------ routes
@@ -74,7 +157,8 @@ public sealed class MatcadClient : EngineClient
 
     /// <summary>Creates the route for <paramref name="host"/> or updates the existing one (Matcad upserts by id, so it is looked up first).</summary>
     /// <remarks>Matcad ignores a DNS provider on a single host; the provider belongs to the wildcard route, see <see cref="UpsertWildcardRouteAsync"/>.</remarks>
-    public async Task UpsertRouteAsync(string host, string upstream, string name, CancellationToken ct = default)
+    /// <returns>Caddy's refusal when Matcad stored the route but could not apply it (<see cref="ApplyErrorOf"/>), else null.</returns>
+    public async Task<string?> UpsertRouteAsync(string host, string upstream, string name, CancellationToken ct = default)
     {
         var existing = (await ListRoutesAsync(ct)).FirstOrDefault(r => r.Host.Equals(host, StringComparison.OrdinalIgnoreCase));
         var body = new JsonObject
@@ -92,14 +176,15 @@ public sealed class MatcadClient : EngineClient
             body["id"] = existing.Id;
         }
 
-        await SendAsync(HttpMethod.Post, "routes", body, null, ct);
+        return await PostRouteAsync(body, ct);
     }
 
     /// <summary>
     /// The route <c>*.&lt;domain&gt;</c> with the DNS provider: Matcad gets one wildcard certificate through the DNS challenge, and the routes of
     /// the single apps below it are served from it (no open port 80 needed). What no app route matches is sent on to <paramref name="redirectUrl"/>.
     /// </summary>
-    public async Task UpsertWildcardRouteAsync(string domain, long providerId, string redirectUrl, string name, CancellationToken ct = default)
+    /// <returns>Caddy's refusal when Matcad stored the route but could not apply it (<see cref="ApplyErrorOf"/>), else null.</returns>
+    public async Task<string?> UpsertWildcardRouteAsync(string domain, long providerId, string redirectUrl, string name, CancellationToken ct = default)
     {
         var host = "*." + domain.Trim().Trim('.');
         var existing = (await ListRoutesAsync(ct)).FirstOrDefault(r => r.Host.Equals(host, StringComparison.OrdinalIgnoreCase));
@@ -120,7 +205,7 @@ public sealed class MatcadClient : EngineClient
             body["id"] = existing.Id;
         }
 
-        await SendAsync(HttpMethod.Post, "routes", body, null, ct);
+        return await PostRouteAsync(body, ct);
     }
 
     public async Task DeleteRouteAsync(string host, CancellationToken ct = default)
@@ -170,7 +255,7 @@ public sealed class MatcadClient : EngineClient
                 continue;
             }
 
-            await SendAsync(HttpMethod.Post, "routes", RemarkedRoute(route), null, ct);
+            await PostRouteAsync(RemarkedRoute(route), ct);
             remarked.Add(host);
         }
 
@@ -231,7 +316,7 @@ public sealed class MatcadClient : EngineClient
     /// else stays: the fields of the route are sent as they are, and Matcad keeps what the call does not carry (access fields, options, the binding).
     /// </summary>
     public async Task SetResponseHeadersAsync(JsonObject route, IReadOnlyList<RouteHeader> headers, CancellationToken ct = default)
-        => await SendAsync(HttpMethod.Post, "routes", ResponseHeadersBody(route, headers), null, ct);
+        => await PostRouteAsync(ResponseHeadersBody(route, headers), ct);
 
     /// <summary>The body of <see cref="SetResponseHeadersAsync"/>: the route unchanged, with the mark of MatOS and <c>responseHeaders</c>.</summary>
     public static JsonObject ResponseHeadersBody(JsonObject route, IReadOnlyList<RouteHeader> headers)

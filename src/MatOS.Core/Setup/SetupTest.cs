@@ -1,7 +1,13 @@
 namespace MatOS.Core.Setup;
 
-/// <summary>What the card of the test on <c>/Setup/Choose</c> sends (<c>POST /api/setup/test</c>): the answers of the tree, as they are now.</summary>
-public sealed record SetupTestInput(string? Reach, string? Name, string? Domain, string? Provider, string? IpMode, string? FixedIp, string? Cname);
+/// <summary>
+/// What the card of the test on <c>/Setup/Choose</c> sends (<c>POST /api/setup/test</c>): the answers of the tree, as they are now, and the account of the DNS provider
+/// as the form has it (by <see cref="Configuration.DnsForm.FieldName"/>; a secret left empty is the stored one). <paramref name="TestAccount"/> false: the account
+/// is not tested at the provider now, only a kept answer is shown (the card asks for the test when a field of the account is left or the test is run again, never
+/// while a secret is typed).
+/// </summary>
+public sealed record SetupTestInput(string? Reach, string? Name, string? Domain, string? Provider, string? IpMode, string? FixedIp, string? Cname,
+    IReadOnlyDictionary<string, string?>? Credentials = null, bool TestAccount = true);
 
 /// <summary>
 /// One row of the test: its key (<see cref="SetupTest"/>), its label, its state (<see cref="SetupTest.Done"/>, <see cref="SetupTest.Failed"/>,
@@ -28,6 +34,9 @@ public static class SetupTest
     /// <summary>The own domain exists (its name servers; only "does not exist" fails). Required.</summary>
     public const string Domain = "domain";
 
+    /// <summary>The account of the DNS provider works (Matcad's test, when Matcad is there; a refusal fails). Required.</summary>
+    public const string Account = "account";
+
     /// <summary>The records of an own domain made by hand (or for a fixed IP) point to this computer. Advisory.</summary>
     public const string Records = "records";
 
@@ -40,7 +49,7 @@ public static class SetupTest
     public const string Skip = "skip";
 
     /// <summary>Every row, in the order of the card.</summary>
-    public static readonly IReadOnlyList<string> All = [Ports80, Services, Name, Domain, Records, Ports];
+    public static readonly IReadOnlyList<string> All = [Ports80, Services, Name, Domain, Account, Records, Ports];
 
     /// <summary>The label of a row.</summary>
     public static string Label(string key) => key switch
@@ -49,6 +58,7 @@ public static class SetupTest
         Services => "MatOS Services answers",
         Name => "Your free name is reserved",
         Domain => "Your domain exists",
+        Account => "Your DNS account works",
         Records => "Your records point to this computer",
         Ports => "Reached from outside on 80 and 443",
         _ => key,
@@ -59,6 +69,25 @@ public static class SetupTest
 
     /// <summary>A row with its label and whether it advises.</summary>
     public static SetupTestRow Row(string key, string state, string text) => new(key, Label(key), state, IsAdvisory(key), text);
+
+    /// <summary>
+    /// The row of the DNS account: what Matcad's test found (<see cref="Integrations.DnsAccountCheck"/>), or skipped when it could not be made (Matcad comes with
+    /// "Set up the rest" and tests the account itself then: a refusal shows in the line of the certificates). Only a refusal that clearly says the credentials are
+    /// wrong keeps the person (<see cref="Integrations.DnsAccountResult.Wrong"/>); any other refusal (the provider away for a moment) is a warning with its reason,
+    /// as Settings, General saves such an account too. <paramref name="tested"/> false: the test was not asked for (a field is being typed in), only a kept
+    /// answer is shown.
+    /// </summary>
+    public static SetupTestRow AccountRow(Configuration.DnsProvider provider, bool complete, Integrations.DnsAccountResult? result, bool tested = true) => result switch
+    {
+        { State: Integrations.DnsAccountResult.Ok } => Row(Account, Done, result.Message),
+        { State: Integrations.DnsAccountResult.Refused, Wrong: true } => Row(Account, Failed, $"{provider.Name} did not accept the account: {result.Message}"),
+        { State: Integrations.DnsAccountResult.Refused } => new SetupTestRow(Account, Label(Account), Warn, true,
+            $"{provider.Name} could not confirm the account: {result.Message.TrimEnd('.')}. You can go on; the line of the certificates shows whether it works."),
+        { State: Integrations.DnsAccountResult.Untested } => Row(Account, Skip, result.Message),
+        _ when !complete => Row(Account, Skip, $"Tested once every field of your {provider.Name} account is filled in."),
+        _ when !tested => Row(Account, Skip, "Tested when you leave a field of the account, or on \"Run the test again\"."),
+        _ => Row(Account, Skip, "Tested once Matcad is installed: it comes with \"Set up the rest\"."),
+    };
 
     /// <summary>The person can go on: no required row failed (a warning or a skipped row does not keep them).</summary>
     public static bool CanContinue(IEnumerable<SetupTestRow> rows) => !rows.Any(r => !r.Advisory && r.State == Failed);

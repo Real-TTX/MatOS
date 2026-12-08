@@ -16,6 +16,7 @@ public static class NotificationKinds
     public const string ReachFailed = "reach.failed";
     public const string Certificate = "certificate";
     public const string NodeDown = "node.down";
+    public const string Dns = "dns";
 
     /// <summary>A notification of an app (through <c>notify</c>).</summary>
     public const string App = "app";
@@ -32,6 +33,7 @@ public static class NotificationKinds
         new(ReachFailed, "Reached from anywhere", "The apps cannot be reached from the internet.", true),
         new(Certificate, "Certificates", "A certificate is close to its end, or could not be made.", true),
         new(NodeDown, "Nodes", "A node cannot be reached.", true),
+        new(Dns, "DNS records", "A record of your domain could not be updated, or its zone keeps addresses too long.", true),
         new(App, "From your apps", "What the apps tell you themselves.", false),
     ];
 
