@@ -99,9 +99,17 @@ public sealed class AppUpdateState
     [JsonIgnore]
     public bool Pending => Items.Count > 0;
 
+    /// <summary>
+    /// Its image is only on this machine (the App Builder's, a local build: <see cref="AppUpdateRules.BuiltHere"/>): no registry is asked and nothing is said
+    /// about it; the App Builder brings its new versions.
+    /// </summary>
+    [JsonIgnore]
+    public bool BuiltHere => Source == AppUpdateRules.BuiltHereSource;
+
     /// <summary>One line: <c>2 updates</c>, <c>Up to date</c>, <c>Could not check</c>, <c>Not checked yet</c>.</summary>
     [JsonIgnore]
-    public string Summary => CheckedAt is null ? "Not checked yet"
+    public string Summary => BuiltHere ? "Built here: its versions come from the App Builder"
+        : CheckedAt is null ? "Not checked yet"
         : Items.Count > 0 ? (Items.Count == 1 ? "1 update" : $"{Items.Count} updates")
         : Problems.Count > 0 ? "Could not check"
         : "Up to date";
@@ -158,6 +166,22 @@ public static class AppUpdateRules
 
         return state;
     }
+
+    /// <summary>The source of the state of an app whose image is only on this machine (<see cref="AppUpdateState.BuiltHere"/>).</summary>
+    public const string BuiltHereSource = "here";
+
+    /// <summary>
+    /// The state of an app whose image is only on this machine (owner, 2026-12-07: an app of the App Builder showed a warning of its updates): nothing to look for in a
+    /// registry, nothing waits, no problem; so neither *Update all* nor the night nor a notification takes it. Its last update stays as it was.
+    /// </summary>
+    public static AppUpdateState BuiltHere(AppUpdateState? kept, DateTime nowUtc) => new()
+    {
+        CheckedAt = nowUtc,
+        Source = BuiltHereSource,
+        UpdatedAt = kept?.UpdatedAt,
+        UpdateOk = kept?.UpdateOk,
+        UpdateMessage = kept?.UpdateMessage,
+    };
 
     /// <summary>A note of MatDock that is no problem: a pinned service is left out on purpose.</summary>
     private static bool Quiet(string note) => note.StartsWith("Pinned", StringComparison.Ordinal);

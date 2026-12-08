@@ -24,6 +24,9 @@ public static class UpdateBadges
     public const string Queued = "queued";
     public const string Unknown = "unknown";
     public const string Off = "off";
+
+    /// <summary>An app whose image is only on this machine: the App Builder brings its versions (<see cref="AppUpdateState.BuiltHere"/>).</summary>
+    public const string Here = "here";
     public const string Unsure = "unsure";
     public const string Restart = "restart";
     public const string Unavailable = "unavailable";
@@ -56,6 +59,11 @@ public static class UpdateBadges
         if (state is { UpdateOk: false })
         {
             return new(Failed, "Failed", "error");
+        }
+
+        if (state is { BuiltHere: true })
+        {
+            return new(Here, "Built here", string.Empty);
         }
 
         if (state?.CheckedAt is null)

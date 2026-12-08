@@ -528,6 +528,8 @@ public class UpdatesModel : PageModel
         var ct = HttpContext.RequestAborted;
         var now = DateTime.UtcNow;
         await _self.TakeOverResultAsync(ct);
+        // An app built on this machine is never "Could not check": its kept state is put right before anything reads it (AppUpdateState.BuiltHere).
+        await _appUpdates.KeepBuiltHereAsync(ct);
         // MatDock's answer about this computer and each node first (one after the other; a node that is offline is not asked): it is kept in the settings,
         // which Update all decides from.
         var host = await _host.ReadAsync(ct);

@@ -77,7 +77,14 @@ public sealed class AppUpdateService
         var now = DateTime.UtcNow;
         var found = new Dictionary<long, AppUpdateState>();
 
-        await FromMatDockAsync(apps.Where(a => a.Engine == _engines.MatDock.Id).ToList(), found, now, log, ct);
+        // An app whose image is only on this machine (the App Builder's, a local build) is never looked for in a registry: the App Builder brings its versions.
+        var here = apps.Where(BuiltHere).Select(a => a.Id).ToHashSet();
+        foreach (var id in here)
+        {
+            found[id] = AppUpdateRules.BuiltHere(settings.Apps.GetValueOrDefault(AppUpdatePolicy.Key(id)), now);
+        }
+
+        await FromMatDockAsync(apps.Where(a => a.Engine == _engines.MatDock.Id && !here.Contains(a.Id)).ToList(), found, now, log, ct);
         foreach (var app in apps.Where(a => !found.ContainsKey(a.Id)))
         {
             found[app.Id] = await FromRegistriesAsync(app, now, ct);
@@ -85,6 +92,12 @@ public sealed class AppUpdateService
 
         foreach (var app in apps)
         {
+            if (here.Contains(app.Id))
+            {
+                log($"{app.Name}: built on this machine, the App Builder brings its versions.");
+                continue;
+            }
+
             await AddDownloadedAsync(app, found[app.Id], ct);
             await AddDefinitionChangesAsync(app, found[app.Id], ct);
             var state = found[app.Id];
@@ -118,6 +131,36 @@ public sealed class AppUpdateService
             }
         }, ct);
         return found;
+    }
+
+    /// <summary>Whether the image of <paramref name="app"/> is only on this machine (<see cref="AppService.LocalOnly"/>): it has no updates to look for.</summary>
+    public bool BuiltHere(InstalledApp app) => _catalog.Get(app.CatalogId) is { } catalog && AppService.LocalOnly(catalog) is not null;
+
+    /// <summary>
+    /// Puts the kept state of every app whose image is only on this machine right (<see cref="AppUpdateRules.BuiltHere"/>), without a look: a state kept before this
+    /// rule (a warning "Could not check", a version of the App Builder counted as an update) would otherwise stay until the next look. Cheap: no request.
+    /// </summary>
+    public async Task KeepBuiltHereAsync(CancellationToken ct = default)
+    {
+        var settings = (await _config.GetAsync(ct)).Updates;
+        var wrong = (await _db.InstalledApps.AsNoTracking().ToListAsync(ct))
+            .Where(a => BuiltHere(a) && settings.Apps.GetValueOrDefault(AppUpdatePolicy.Key(a.Id)) is not { BuiltHere: true })
+            .Select(a => a.Id).ToList();
+        if (wrong.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        await _config.UpdateAsync(c =>
+        {
+            foreach (var id in wrong)
+            {
+                var key = AppUpdatePolicy.Key(id);
+                c.Updates.Apps[key] = AppUpdateRules.BuiltHere(c.Updates.Apps.GetValueOrDefault(key), now);
+            }
+        }, ct);
+        _logger.LogInformation("The update state of {Count} app(s) built on this machine was put right", wrong.Count);
     }
 
     /// <summary>MatDock's look at its stacks (only those of the apps with apiVersion 12, else all), read from its update overview.</summary>
