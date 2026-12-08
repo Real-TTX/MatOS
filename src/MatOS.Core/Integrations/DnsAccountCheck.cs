@@ -82,7 +82,7 @@ public sealed class DnsAccountCheck
         _ => new DnsAccountResult(DnsAccountResult.Untested, $"{provider.Name} cannot be tested beforehand: the first certificate shows whether the account works."),
     };
 
-    /// <summary>Why a form refuses the account (Settings, General), or null when it may be saved: only a refusal of the provider keeps the form.</summary>
+    /// <summary>What Settings, General says after saving an account the provider refused (it is saved all the same), or null: only a refusal of the provider is said.</summary>
     public static string? Refusal(DnsProvider provider, DnsAccountResult? result)
         => result is { State: DnsAccountResult.Refused } ? $"{provider.Name} did not accept the account: {result.Message.TrimEnd('.')}. Check the fields and save again." : null;
 

@@ -75,7 +75,7 @@ Used: `GET/PUT /settings` (`baseDomain`, `setupCompleted`, `acmePropagationDelay
 - **The account tested.** `POST /providers/test {type, credentials}` answers `{ok, message}`: `ok` true or false after a login at the provider that touches no
   record (Netcup's `login`, Cloudflare's token check), null when the provider has no test (Hetzner: only a certificate shows it). MatOS calls it
   (`DnsAccountCheck`) in the test of the first start (the row *Your DNS account works*) and when Settings, General saves a new account; only when Matcad is
-  installed and answers its status. A refusal keeps the form with Matcad's reason.
+  installed and answers its status. A refusal is saved all the same and said at once with Matcad's reason (the provider may only be away for a moment).
 
 **Certificates through the DNS challenge.** Matcad uses a DNS provider only for a **wildcard route**: one `*.domain` certificate, and the
 single hosts below it (`app.domain`) are served from it; the `providerId` of a single host is ignored. So with a DNS account MatOS creates

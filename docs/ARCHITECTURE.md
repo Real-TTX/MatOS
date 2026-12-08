@@ -455,8 +455,8 @@ Matddns support). The credentials are stored protected (Data Protection) and han
   `home.example.com` the records `files.home` go into the zone `example.com`; only a subdomain with a zone of its own at the provider needs the field.
 
 **The DNS account is tested before it is used** (`DnsAccountCheck`): when Matcad is installed and answers, its `POST /providers/test` logs in at the provider
-(Netcup, Cloudflare) without touching a record. The test of the first start has a required row for it, and Settings, General refuses to save an account the
-provider refused (the form stays, with the reason). Without Matcad, or for a provider without a test (Hetzner), nothing is refused.
+(Netcup, Cloudflare) without touching a record. The test of the first start has a required row for it, and Settings, General saves an account the
+provider refused all the same and says so at once, with the reason (the provider may only be away for a moment). Without Matcad, or for a provider without a test (Hetzner), nothing is refused.
 
 **Netcup** publishes a change of its zone only every 10 to 20 minutes. MatOS skips Matcad's own setup wizard, so `ProxyPublisher` sets what the wizard would:
 the waits of the DNS challenge in Matcad's settings (`acmePropagationDelaySeconds` 600, `acmePropagationTimeoutSeconds` 900 for Netcup,

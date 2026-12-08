@@ -52,6 +52,8 @@ public class IndexModel : PageModel
 
     [TempData] public string? StatusMessage { get; set; }
 
+    [TempData] public bool IsError { get; set; }
+
     public class InputModel
     {
         [Required(ErrorMessage = "Please enter a name.")]
@@ -123,14 +125,15 @@ public class IndexModel : PageModel
         }
 
         // A new account (or another provider) is tested before it is saved, when Matcad is there to test it: a wrong password shows here, not as a certificate
-        // that never comes.
+        // that never comes. It is saved all the same (the provider may only be away for a moment, a network may fail the test): the reason is said at once.
+        string? accountWarning = null;
         if (ModelState.IsValid && provider is not null
             && (!string.Equals(before.Dns.Provider, provider.Id, StringComparison.OrdinalIgnoreCase) || credentials.Values.Any(v => !string.IsNullOrWhiteSpace(v))))
         {
             var tested = await _account.CheckAsync(provider, await _config.DnsCredentialsWithAsync(provider.Id, credentials, ct), ct);
             if (DnsAccountCheck.Refusal(provider, tested) is { } refusal)
             {
-                ModelState.AddModelError(string.Empty, refusal);
+                accountWarning = refusal;
             }
         }
 
@@ -184,13 +187,19 @@ public class IndexModel : PageModel
 
         // A new domain or DNS account means new host names, certificates and records: tell Matcad and Matddns. A domain that was removed too: its routes,
         // the bindings of web.route and the public addresses of the apps go.
+        if (accountWarning is not null)
+        {
+            StatusMessage = "Saved, but " + char.ToLowerInvariant(accountWarning[0]) + accountWarning[1..];
+            IsError = true;
+        }
+
         if ((domainChanged || dnsChanged) && (await _proxy.IsActiveAsync(ct) || await _dns.IsActiveAsync(ct) || !string.IsNullOrWhiteSpace(before.BaseDomain)))
         {
             var jobId = await _jobs.EnqueueAsync(JobKind.Provision, "Hand the domain and the DNS account to the engines", null, AppJobs.ConnectEngines(), ct);
             return RedirectToPage("/Jobs/Details", new { id = jobId });
         }
 
-        StatusMessage = "Settings saved.";
+        StatusMessage ??= "Settings saved.";
         return RedirectToPage();
     }
 
