@@ -349,9 +349,12 @@ public sealed class SetupService
             return SetupTest.Row(SetupTest.Ports, SetupTest.Done, "Your router lets the connections in on 80 and 443.");
         }
 
+        // DS-Lite: open over IPv6, the IPv4 address shared with other customers (CGNAT), where forwarding cannot help IPv4.
         return free
             ? SetupTest.Row(SetupTest.Ports, SetupTest.Done, "Not needed: your free address goes through MatOS Services.")
-            : SetupTest.Row(SetupTest.Ports, SetupTest.Warn, "80 and 443 do not answer from outside. Forward them in your router to this computer, or let MatOS take the tunnel of MatOS Services.");
+            : Reachability.OnlyIpv6(probe.Value)
+                ? SetupTest.Row(SetupTest.Ports, SetupTest.Warn, "80 and 443 answer over IPv6 but not over IPv4: your connection probably shares its IPv4 address (DS-Lite, CGNAT), so forwarding cannot help. Let MatOS take the tunnel of MatOS Services (with your Mattiverse account), or ask your provider for a public IPv4 address.")
+                : SetupTest.Row(SetupTest.Ports, SetupTest.Warn, "80 and 443 do not answer from outside. Forward them in your router to this computer, or let MatOS take the tunnel of MatOS Services (it also works when your connection shares its IPv4 address, CGNAT).");
     }
 
     /// <summary>The name of a catalog entry, for the lines of the progress screen.</summary>

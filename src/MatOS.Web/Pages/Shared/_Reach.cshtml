@@ -29,8 +29,19 @@
                 </ol>
             </div>
         </details>
-        <p class="mat-hint" data-reach-dns hidden="@(!Model.DnsAccount)">
+        <p class="mat-hint" data-reach-dns hidden="@(!Model.CertificatesWithoutPorts)">
             With the account of your DNS provider the HTTPS certificates work even without forwarding: only reaching your apps from outside needs it.
+        </p>
+        <p class="mat-hint" data-reach-perapp hidden="@Model.CertificatesWithoutPorts">
+            Every app gets a certificate of its own, and Let's Encrypt checks each one through these ports: until they are open, the apps have no valid certificate.
+        </p>
+        <p data-reach-v6 hidden="@(!Model.OnlyIpv6)">
+            Your connection lets them in over IPv6 but not over IPv4. That is typical of DS-Lite: your provider shares one IPv4 address among many customers
+            (CGNAT), so forwarding cannot help IPv4, and visitors without IPv6 (many mobile networks) do not reach your apps. @Model.CgnatWay
+        </p>
+        <p class="mat-hint" data-reach-cgnat hidden="@Model.OnlyIpv6">
+            Forwarded them and it still says so? Your connection may share its IPv4 address with other customers (CGNAT, common with fibre, cable and mobile
+            internet), and then forwarding cannot help. @Model.CgnatWay
         </p>
     </div>
 

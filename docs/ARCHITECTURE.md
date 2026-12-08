@@ -571,7 +571,10 @@ self-hosted system that runs offline.
 The owner's rule (2026-11-27): **"The routing is different then, but the result must always be the same."** Direct or through the tunnel is MatOS's own
 business: the addresses never change when it switches, the person sees one status ("Your apps can be reached from anywhere" / "Right now your apps can only
 be reached at home", `Reachability.Sentence`), and the words tunnel, direct, CNAME and ports appear only under *Details* of Settings, Address (and in the
-forwarding help of an own domain that is reached only at home).
+forwarding help of an own domain that is reached only at home). That help (`_Reach`) also says when forwarding cannot help: open only over IPv6 (DS-Lite), or
+in general a connection that shares its IPv4 address (CGNAT); then the way is the tunnel, and `ReachView.CgnatWay` says what it still needs (the Mattiverse
+account, the DNS account, or *MatOS takes care of it*). One certificate per app (`SystemConfig.Certificates`) needs the ports as well: the help says so, and only
+the wildcard certificate of a DNS account works without them (`ReachView.CertificatesWithoutPorts`); the first start says it beside the choice.
 
 - **The check** (`RouteService.CheckAsync`): `POST <ServicesUrl>/api/v1/ports/check` (anonymous, with the key when there is one; `ServicesClient.CheckPortsAsync`,
   never an exception) says per port whether 80 and 443 answer on IPv4/IPv6 and whether Caddy answers. It runs only after Matcad is there (before, nothing
@@ -579,7 +582,9 @@ forwarding help of an own domain that is reached only at home).
   the records), *Check again* (`POST /api/reach/check` queues the job, `_Reach` and js/matos.js `data-reach` ask `GET /api/reach` until the status changed,
   in a live region), and `ReachWatcher` every day (an hour after a check that could not be made), always as the job `AppJobs.CheckReach`, one at a time. At
   home (no address on the internet) there is nothing to check. The result is `SystemConfig.Reach`.
-- **The decision** (`Reachability`, pure, tested): 80 and 443 open with Caddy behind them is **direct**; anything else (closed, filtered, another web server)
+- **The decision** (`Reachability`, pure, tested): 80 and 443 open with Caddy behind them **for every visitor** is **direct**: on IPv4 when the service saw an
+  IPv4 address of the connection, else on IPv6 (`PortState.IsCaddyForAll`). Open only over IPv6 beside a closed IPv4 is DS-Lite or CGNAT (`Reachability.OnlyIpv6`,
+  `ReachCheck.OnlyIpv6`): visitors with IPv4 only (many mobile networks) would not get in, so it is not open. Anything else (closed, filtered, another web server)
   is **the tunnel**; a service that cannot be asked (or says `too-many-checks`) changes nothing and is no error for the person (the free address of the first
   start stays in the tunnel, an own domain stays direct). The status is "from anywhere" when the route is the tunnel or the ports are open, "only at home" when
   the ports are closed and no tunnel carries the apps.

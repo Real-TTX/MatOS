@@ -229,6 +229,23 @@ public class MatcadDnsTests
         Assert.False(DnsAccountCheck.Read(Netcup, false, "Could not reach the netcup API: Connection refused").Wrong);
     }
 
+    [Fact]
+    public void Matcads_reason_wins_over_its_words()
+    {
+        // A newer Matcad says what a refusal is: its word counts, whatever the message says.
+        Assert.True(DnsAccountCheck.Read(Netcup, false, "The provider said no.", "credentials").Wrong);
+        Assert.False(DnsAccountCheck.Read(Netcup, false, "netcup rejected the request: maintenance", "unreachable").Wrong);
+        Assert.False(DnsAccountCheck.Read(Netcup, false, "The provider said no.", "unreachable").Wrong);
+
+        // An older Matcad (no reason) or a word MatOS does not know: read from the words, as before.
+        Assert.True(DnsAccountCheck.Read(Netcup, false, "netcup rejected the credentials: The login failed.", null).Wrong);
+        Assert.True(DnsAccountCheck.Read(Netcup, false, "netcup rejected the credentials: The login failed.", "something-new").Wrong);
+
+        // The settings say "did not accept" only for a wrong account.
+        Assert.StartsWith("Netcup did not accept", DnsAccountCheck.Refusal(Netcup, DnsAccountCheck.Read(Netcup, false, "The provider said no.", "credentials")));
+        Assert.StartsWith("Netcup could not confirm", DnsAccountCheck.Refusal(Netcup, DnsAccountCheck.Read(Netcup, false, "The provider said no.", "unreachable")));
+    }
+
     [Theory]
     [InlineData("netcup rejected the credentials: Api key or password is invalid.", true)]
     [InlineData("Cloudflare rejected the token.", true)]

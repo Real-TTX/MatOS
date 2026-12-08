@@ -128,9 +128,15 @@ public sealed class RouteService
             PortsOpen = result.Ok && Reachability.WebOpen(result.Value),
             PublicIpv4 = result.Value?.Ipv4,
             PublicIpv6 = result.Value?.Ipv6,
+            OnlyIpv6 = result.Ok && Reachability.OnlyIpv6(result.Value),
         };
         await _config.UpdateAsync(c => c.Reach = check, ct);
         log(Reachability.Sentence(check.Status));
+        if (check.OnlyIpv6)
+        {
+            log("The ports answer over IPv6 but not over IPv4: your connection probably shares its IPv4 address with other customers (DS-Lite, CGNAT).");
+        }
+
         return check;
     }
 

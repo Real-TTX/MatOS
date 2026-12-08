@@ -122,13 +122,15 @@ public sealed class MatcadClient : EngineClient
 
     /// <summary>
     /// Asks Matcad to try a DNS account without touching a record (<c>POST /providers/test</c>: Netcup's login, Cloudflare's token check). <c>Ok</c> true: the
-    /// provider took it; false: it did not, <c>Message</c> says why; null: no test for this provider (only a certificate shows it).
+    /// provider took it; false: it did not, <c>Message</c> says why; null: no test for this provider (only a certificate shows it). <c>Reason</c> is Matcad's
+    /// word for a refusal (<c>credentials</c>: the account is wrong, <c>unreachable</c>: the provider could not be asked; null from an older Matcad).
     /// </summary>
-    public async Task<(bool? Ok, string Message)> TestProviderAsync(string type, IReadOnlyDictionary<string, string> credentials, CancellationToken ct = default)
+    public async Task<(bool? Ok, string Message, string? Reason)> TestProviderAsync(string type, IReadOnlyDictionary<string, string> credentials, CancellationToken ct = default)
     {
         var answer = await SendAsync(HttpMethod.Post, "providers/test", new JsonObject { ["type"] = type, ["credentials"] = JsonSerializer(credentials) }, TimeSpan.FromSeconds(30), ct);
         bool? ok = answer?["ok"] is JsonValue value && value.TryGetValue<bool>(out var flag) ? flag : null;
-        return (ok, answer?["message"]?.GetValue<string>() ?? string.Empty);
+        var reason = answer?["reason"] is JsonValue r && r.TryGetValue<string>(out var word) ? word : null;
+        return (ok, answer?["message"]?.GetValue<string>() ?? string.Empty, reason);
     }
 
     // ------------------------------------------------------------------ routes
