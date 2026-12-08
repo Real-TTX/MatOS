@@ -20,10 +20,12 @@ public class IndexModel : PageModel
     private readonly DnsPublisher _dns;
     private readonly IdentityLink _identity;
     private readonly MatOSDbContext _db;
+    private readonly DnsAccountCheck _account;
 
-    public IndexModel(SystemConfigService config, JobService jobs, ProxyPublisher proxy, DnsPublisher dns, IdentityLink identity, MatOSDbContext db)
+    public IndexModel(SystemConfigService config, JobService jobs, ProxyPublisher proxy, DnsPublisher dns, IdentityLink identity, MatOSDbContext db, DnsAccountCheck account)
     {
         _db = db;
+        _account = account;
         _config = config;
         _jobs = jobs;
         _proxy = proxy;
@@ -118,6 +120,18 @@ public class IndexModel : PageModel
         if (HostedAddressService.CheckDomain(before, baseDomain, provider?.Id) is { } hostedProblem)
         {
             ModelState.AddModelError("Input.BaseDomain", hostedProblem);
+        }
+
+        // A new account (or another provider) is tested before it is saved, when Matcad is there to test it: a wrong password shows here, not as a certificate
+        // that never comes.
+        if (ModelState.IsValid && provider is not null
+            && (!string.Equals(before.Dns.Provider, provider.Id, StringComparison.OrdinalIgnoreCase) || credentials.Values.Any(v => !string.IsNullOrWhiteSpace(v))))
+        {
+            var tested = await _account.CheckAsync(provider, await _config.DnsCredentialsWithAsync(provider.Id, credentials, ct), ct);
+            if (DnsAccountCheck.Refusal(provider, tested) is { } refusal)
+            {
+                ModelState.AddModelError(string.Empty, refusal);
+            }
         }
 
         if (!ModelState.IsValid)

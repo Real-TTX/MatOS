@@ -19,7 +19,8 @@ namespace MatOS.Core.Notifications;
 /// <summary>
 /// MatOS's own notifications (docs/ARCHITECTURE.md "Notifications"): a look every few minutes at what the pages show anyway, and a notification for what needs
 /// the administrator: a backup that failed, a newer MatOS or updates of this computer, an app or engine that is down (two looks in a row, not while a job
-/// works on it), the apps not reached from the internet, a certificate Matcad warns about, a node that cannot be reached. What is over is resolved, so it
+/// works on it), the apps not reached from the internet, a certificate Matcad warns about, a node that cannot be reached, a DNS record Matddns could not update
+/// or a zone whose TTL is too long. What is over is resolved, so it
 /// comes again as a new one when it happens again. The keys are stable (<c>app.down:&lt;slug&gt;</c>), so a look that finds the same thing merges into it.
 /// </summary>
 public sealed class SystemSignals
@@ -56,7 +57,7 @@ public sealed class SystemSignals
 
         foreach (var (name, part) in new (string, Func<SystemConfig, CancellationToken, Task>)[]
                  {
-                     ("backups", BackupsAsync), ("updates", UpdatesAsync), ("apps", AppsAsync), ("reach", ReachAsync), ("certificates", CertificatesAsync), ("nodes", NodesAsync),
+                     ("backups", BackupsAsync), ("updates", UpdatesAsync), ("apps", AppsAsync), ("reach", ReachAsync), ("certificates", CertificatesAsync), ("nodes", NodesAsync), ("DNS records", DnsAsync),
                  })
         {
             try
@@ -336,6 +337,86 @@ public sealed class SystemSignals
 
         return result;
     }
+
+    /// <summary>The key of the notification about the records Matddns could not update (one for all of them; its words name them).</summary>
+    public const string DnsRecordsKey = "dns.records";
+
+    private const string ZoneTtlPrefix = "dns.ttl:";
+
+    /// <summary>
+    /// The records of MatOS in Matddns (docs/ARCHITECTURE.md "Notifications"): one notification naming every record whose last update failed and the reason the
+    /// provider gave, resolved once they all succeed again; and a warning per zone whose TTL Matddns read above <see cref="DnsProviders.MaxZoneTtl"/>
+    /// (Netcup's default is a day: a new address arrives that late). Without Matddns nothing is asked and nothing is resolved.
+    /// </summary>
+    private async Task DnsAsync(SystemConfig config, CancellationToken ct)
+    {
+        var matddns = _services.GetRequiredService<MatddnsClient>();
+        if (!await matddns.IsInstalledAsync(ct))
+        {
+            return;
+        }
+
+        if (DnsRecordsSignal(await matddns.RuleStatesAsync(ct)) is { } failed)
+        {
+            await _hub.RaiseAsync(failed, ct);
+        }
+        else
+        {
+            await _hub.ResolveAsync(NotificationHub.Self, DnsRecordsKey, ct);
+        }
+
+        var open = await _hub.OpenKeysAsync(NotificationHub.Self, ZoneTtlPrefix, ct);
+        var provider = config.UsesHostedAddress ? null : DnsProviders.Find(config.Dns.Provider);
+        foreach (var signal in ZoneTtlSignals(await matddns.ZoneTtlsAsync(DnsPublisher.GroupName, Mattiverse.GroupName, ct), provider))
+        {
+            await _hub.RaiseAsync(signal, ct);
+            open.Remove(signal.DedupeKey!);
+        }
+
+        foreach (var stale in open)
+        {
+            await _hub.ResolveAsync(NotificationHub.Self, stale, ct);
+        }
+    }
+
+    /// <summary>
+    /// What the rules of Matddns tell an administrator, pure: null when no rule of MatOS (<c>managedBy</c>) failed its last run, else one notification that names
+    /// the records with the reasons (<see cref="MatddnsRuleState.Describe"/>).
+    /// </summary>
+    public static NotificationInput? DnsRecordsSignal(IEnumerable<MatddnsRuleState> rules)
+    {
+        var failed = rules.Where(r => Owner.IsOurs(r.ManagedBy) && r.Failed).ToList();
+        if (failed.Count == 0)
+        {
+            return null;
+        }
+
+        var hosts = failed.Select(r => r.Hostname ?? r.Id).Distinct().ToList();
+        return new NotificationInput(NotificationKinds.Dns, NotificationSeverity.Error,
+            hosts.Count == 1 ? $"The DNS record {hosts[0]} could not be updated" : $"{hosts.Count} DNS records could not be updated",
+            $"{MatddnsRuleState.Describe(failed)}. Matddns tries again every five minutes; if the account is wrong, correct it in Settings, General.",
+            $"/Engines?id={EngineIds.Matddns}", DnsRecordsKey);
+    }
+
+    /// <summary>
+    /// A warning per zone whose TTL is above <see cref="DnsProviders.MaxZoneTtl"/>, pure: the records keep an old address that long after the internet address
+    /// changed. The words say where to set 300 seconds (Netcup: its CCP).
+    /// </summary>
+    public static List<NotificationInput> ZoneTtlSignals(IEnumerable<ZoneTtl> zones, DnsProvider? provider)
+    {
+        var where = provider?.Id == "netcup" ? "in Netcup's CCP (Domains, DNS)" : $"at {provider?.Name ?? "your DNS provider"}";
+        return zones.Where(z => z.Ttl > DnsProviders.MaxZoneTtl)
+            .Select(z => new NotificationInput(NotificationKinds.Dns, NotificationSeverity.Warning,
+                $"The zone {z.Zone} keeps its addresses for {Duration(z.Ttl)}",
+                $"When your internet address changes, visitors reach the old one for up to {Duration(z.Ttl)}. Set the TTL of the zone to 300 seconds {where}.",
+                "/Settings", ZoneTtlPrefix + z.Zone))
+            .ToList();
+    }
+
+    private static string Duration(int seconds)
+        => seconds % 86400 == 0 ? $"{seconds / 86400} day{(seconds == 86400 ? "" : "s")}"
+            : seconds % 3600 == 0 ? $"{seconds / 3600} hours"
+            : $"{seconds / 60} minutes";
 
     private async Task NodesAsync(SystemConfig config, CancellationToken ct)
     {

@@ -197,6 +197,14 @@
       if (field.type === 'radio') { var on = $('input[name="' + name + '"]:checked', testForm); return on ? on.value : ''; }
       return field.value.trim();
     };
+    // The account of the DNS provider as the form has it ("<provider>:<field>"); Matcad tests it (a secret left empty is the stored one).
+    var credentials = function () {
+      var values = {};
+      $$('input[name^="DnsCredentials["]', testForm).forEach(function (input) {
+        values[input.name.slice('DnsCredentials['.length, -1)] = input.value.trim();
+      });
+      return values;
+    };
     var testShown = function () { return !testStep || testStep.classList.contains('is-active'); };
 
     var applyTest = function (d) {
@@ -231,7 +239,7 @@
       $$('[data-ob-test-row]', test).forEach(function (li) { if (!li.hidden) { li.setAttribute('data-state', 'working'); } });
       var body = {
         reach: answer('Reach'), name: answer('Name'), domain: answer('BaseDomain'), provider: answer('DnsProvider'),
-        ipMode: answer('DnsIp'), fixedIp: answer('DnsFixedIp'), cname: answer('DnsCname'),
+        ipMode: answer('DnsIp'), fixedIp: answer('DnsFixedIp'), cname: answer('DnsCname'), credentials: credentials(),
       };
       fetch(test.getAttribute('data-ob-test'), {
         method: 'POST', credentials: 'same-origin', body: JSON.stringify(body),

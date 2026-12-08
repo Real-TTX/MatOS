@@ -45,6 +45,7 @@ public sealed class SetupService
     private readonly DockerService _docker;
     private readonly ServicesClient _services;
     private readonly DnsCheck _dns;
+    private readonly DnsAccountCheck _account;
     private readonly IMemoryCache _cache;
     private readonly ILogger<SetupService> _logger;
 
@@ -55,8 +56,9 @@ public sealed class SetupService
     private static readonly SemaphoreSlim ProbeGate = new(1, 1);
 
     public SetupService(SystemConfigService config, CatalogService catalog, AppService apps, JobService jobs, HostedAddressService hosted, OwnerHandover owner, MatOSDbContext db,
-        DockerService docker, ServicesClient services, DnsCheck dns, IMemoryCache cache, ILogger<SetupService> logger)
+        DockerService docker, ServicesClient services, DnsCheck dns, DnsAccountCheck account, IMemoryCache cache, ILogger<SetupService> logger)
     {
+        _account = account;
         _logger = logger;
         _config = config;
         _catalog = catalog;
@@ -186,6 +188,11 @@ public sealed class SetupService
                     : await DomainRowAsync(domain, ct));
 
                 var byHand = SetupPlan.IsManual(input.Provider) || DnsProviders.Find(input.Provider) is null;
+                if (DnsProviders.Find(input.Provider) is { } provider)
+                {
+                    rows.Add(await AccountRowAsync(provider, input.Credentials, ct));
+                }
+
                 var fixedIp = string.Equals(input.IpMode?.Trim(), DnsIp.Fixed, StringComparison.OrdinalIgnoreCase);
                 if (byHand || fixedIp)
                 {
@@ -204,6 +211,17 @@ public sealed class SetupService
 
         var seen = probe is { Ok: true } ? probe.Value : null;
         return new SetupTestResult(rows, SetupTest.CanContinue(rows), seen?.Ipv4, seen?.Ipv6);
+    }
+
+    /// <summary>
+    /// The account of the DNS provider, tested by Matcad when it is there (<see cref="DnsAccountCheck"/>): what the form has, a secret left empty the stored one
+    /// (of the same provider).
+    /// </summary>
+    private async Task<SetupTestRow> AccountRowAsync(DnsProvider provider, IReadOnlyDictionary<string, string?>? posted, CancellationToken ct)
+    {
+        var credentials = await _config.DnsCredentialsWithAsync(provider.Id, DnsForm.CredentialsOf(provider.Id, posted), ct);
+        var complete = provider.Fields.All(f => !string.IsNullOrWhiteSpace(credentials.GetValueOrDefault(f.Key)));
+        return SetupTest.AccountRow(provider, complete, complete ? await _account.CheckAsync(provider, credentials, ct) : null);
     }
 
     /// <summary>The ports Matcad needs on this computer: free, or held by Matcad itself (it is there already), else who holds them and what to do.</summary>

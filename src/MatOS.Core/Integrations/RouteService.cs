@@ -213,13 +213,14 @@ public sealed class RouteService
         await SetRegisteredDomainAsync(domain, ct);
         await _config.UpdateAsync(c => c.DomainRoute = DomainRoute.Tunnel, ct);
         _tunnel.Refresh();
-        if (!await _dns.PublishAllAsync(log, null, ct))
+        var published = await _dns.PublishAsync(log, null, ct);
+        if (!published.Ok)
         {
             await _config.UpdateAsync(c => c.DomainRoute = DomainRoute.Direct, ct);
             _tunnel.Refresh();
             await _services.RemoveDomainAsync(key, domain, ct);
             await SetRegisteredDomainAsync(null, ct);
-            throw new InvalidOperationException("The DNS records could not be pointed to MatOS Services.");
+            throw new InvalidOperationException("The DNS records could not be pointed to MatOS Services" + (published.Problem is { } problem ? $": {problem}" : "."));
         }
 
         var status = added.Value!;
