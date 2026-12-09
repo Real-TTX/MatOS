@@ -250,10 +250,11 @@ public sealed class DnsSettings
     public string? Zone { get; set; }
 
     /// <summary>
-    /// Where the records point (<see cref="DnsIp"/>): <c>dynamic</c> (they follow the internet address of this machine, the answers "No" and "I'm not sure")
-    /// or <c>fixed</c> (<see cref="FixedIp"/>). A config written before the question has none: dynamic, as before.
+    /// Where the records point (<see cref="DnsIp"/>): <c>dynamic</c> or <c>unsure</c> (they follow the internet address of this machine: the answers "No" and
+    /// "I'm not sure", kept apart only so the forms show the answer again) or <c>fixed</c> (<see cref="FixedIp"/>). A config written before the question has none:
+    /// dynamic, as before.
     /// </summary>
-    public string IpMode { get; set; } = DnsIp.Dynamic;
+    public string IpMode { get; set; } = DnsIp.Unsure;
 
     /// <summary>The fixed public IP address of the internet connection when <see cref="IpMode"/> is <c>fixed</c>.</summary>
     public string? FixedIp { get; set; }
