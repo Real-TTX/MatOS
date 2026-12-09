@@ -31,14 +31,28 @@ public sealed record DnsIp(string Mode, string? FixedIp)
 
     public static DnsIp Default { get; } = new(Dynamic, null);
 
+    /// <summary>
+    /// The answer the person gave (<see cref="Dynamic"/>, <see cref="Unsure"/> or <see cref="Fixed"/>), so the forms show it again. It changes nothing of where the
+    /// records point: "No" and "I'm not sure" are both <see cref="Dynamic"/>, and two settings that differ only in it are equal.
+    /// </summary>
+    public string Said { get; init; } = Unsure;
+
+    /// <summary>Equal when the records point to the same place (<see cref="Said"/> left out).</summary>
+    public bool Equals(DnsIp? other) => other is not null && Mode == other.Mode && FixedIp == other.FixedIp;
+
+    public override int GetHashCode() => HashCode.Combine(Mode, FixedIp);
+
     /// <summary>A fixed address that is a valid public one; anything else is <see cref="Dynamic"/>.</summary>
     public bool IsFixed => Mode == Fixed && IsPublic(FixedIp);
 
-    /// <summary>What the stored settings mean. A config of an install before the question has no mode: <see cref="Dynamic"/>, today's behaviour.</summary>
+    /// <summary>
+    /// What the stored settings mean, with the answer that was given. A config of an install before the question has no mode: <see cref="Dynamic"/>, today's
+    /// behaviour; <c>unsure</c> is stored for "I'm not sure" and means the same.
+    /// </summary>
     public static DnsIp Of(DnsSettings settings)
         => string.Equals(settings.IpMode, Fixed, StringComparison.OrdinalIgnoreCase) && IsPublic(settings.FixedIp)
-            ? new DnsIp(Fixed, Normalize(settings.FixedIp))
-            : Default;
+            ? new DnsIp(Fixed, Normalize(settings.FixedIp)) { Said = Fixed }
+            : Default with { Said = string.Equals(settings.IpMode, Dynamic, StringComparison.OrdinalIgnoreCase) ? Dynamic : Unsure };
 
     /// <summary>
     /// The answer of a form (<see cref="Dynamic"/>, <see cref="Unsure"/> or <see cref="Fixed"/>, anything else is <see cref="Unsure"/>) with the address that
@@ -48,7 +62,7 @@ public sealed record DnsIp(string Mode, string? FixedIp)
     {
         if (!string.Equals(answer?.Trim(), Fixed, StringComparison.OrdinalIgnoreCase))
         {
-            return (Default, null);
+            return (Default with { Said = string.Equals(answer?.Trim(), Dynamic, StringComparison.OrdinalIgnoreCase) ? Dynamic : Unsure }, null);
         }
 
         if (string.IsNullOrWhiteSpace(fixedIp))
@@ -62,12 +76,12 @@ public sealed record DnsIp(string Mode, string? FixedIp)
         }
 
         return IsPublic(fixedIp)
-            ? (new DnsIp(Fixed, Normalize(fixedIp)), null)
+            ? (new DnsIp(Fixed, Normalize(fixedIp)) { Said = Fixed }, null)
             : (null, "This address only works inside a home network. Enter the public IP address of your internet connection, or choose \"I'm not sure\".");
     }
 
-    /// <summary>The answer the forms preselect: "Yes" for a fixed address, else "I'm not sure" (it means the same as "No", and nothing is lost by it).</summary>
-    public string Answer => IsFixed ? Fixed : Unsure;
+    /// <summary>The answer the forms preselect: "Yes" for a fixed address, else the answer that was given ("No" or "I'm not sure", which mean the same).</summary>
+    public string Answer => IsFixed ? Fixed : Said == Dynamic ? Dynamic : Unsure;
 
     /// <summary>The setting in plain words, for the summary and the line of the progress screen.</summary>
     public string Sentence => IsFixed ? $"Your domain points to {FixedIp}" : "Your domain follows your internet address";
