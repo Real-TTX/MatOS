@@ -40,6 +40,9 @@ public sealed class BindingBroker
     private readonly ToolsLink? _tools;
     private readonly ILogger<BindingBroker> _logger;
 
+    /// <summary>The providers this pass opened for the apps of the nodes (<see cref="CatalogApp.NodeListen"/>): deployed again with the consumers.</summary>
+    private readonly HashSet<long> _opened = new();
+
     public BindingBroker(
         MatOSDbContext db,
         PlatformClient platform,
@@ -75,6 +78,7 @@ public sealed class BindingBroker
     public async Task<IReadOnlySet<long>> ConnectAsync(InstalledApp app, Action<string> log, CancellationToken ct)
     {
         var changed = new HashSet<long>();
+        _opened.Clear();
         if (app.Lifecycle != AppLifecycle.Installed)
         {
             return changed;
@@ -193,6 +197,8 @@ public sealed class BindingBroker
             await _tools.SyncAsync(app, self, apps.Select(a => a.Id).ToHashSet(), log, ct);
         }
 
+        // A provider opened for the apps of the nodes listens there only once it is deployed again.
+        changed.UnionWith(_opened);
         return changed;
     }
 
@@ -533,11 +539,20 @@ public sealed class BindingBroker
             return BindOutcome.Failed;
         }
 
-        // A consumer on another node cannot reach the shared network (docs/ARCHITECTURE.md "Nodes"): the provider's internal address becomes its public one,
-        // and a binding that still names one of the provider's containers cannot work from there: it goes again, and the app keeps its own settings.
+        // A consumer on another node cannot reach the shared network (docs/ARCHITECTURE.md "Nodes"): the provider's internal address becomes its public one, and a
+        // value that names one of the provider's containers becomes the address of this machine when the provider publishes that port for the nodes (its entry's
+        // nodeListen: MatSMTP's relay port); else the binding cannot work from there: it goes again, and the app keeps its own settings.
         if (consumer.NodeAddress is { Length: > 0 } && wanted.Capability != Capabilities.WebRoute)
         {
-            var reachable = ForNode(variables, _addresses.InternalUrl(provider), _addresses.ContainerPrefix(provider), await _addresses.KnownPublicUrlAsync(provider, ct));
+            var providerCatalog = _catalog.Get(provider.CatalogId);
+            var thisMachine = providerCatalog?.NodeListen is null ? null : NodeHost((await _config.GetAsync(ct)).PublicHost);
+            var prefix = _addresses.ContainerPrefix(provider);
+            var reachable = ForNode(variables, _addresses.InternalUrl(provider), prefix, await _addresses.KnownPublicUrlAsync(provider, ct), thisMachine);
+            if (reachable is not null && thisMachine is not null && variables.Values.Any(v => v.Contains(prefix, StringComparison.OrdinalIgnoreCase)))
+            {
+                await OpenForNodesAsync(provider, providerCatalog!, log, ct);
+            }
+
             if (reachable is null)
             {
                 await _platform.UnbindAsync(provider, wanted.Capability, consumer.Slug, ct);
@@ -594,11 +609,13 @@ public sealed class BindingBroker
     }
 
     /// <summary>
-    /// The variables of a binding for a consumer on another node: the provider's internal address (on the shared network) is replaced by its public address;
-    /// <c>null</c> when that is not possible (no public address) or a value still names a container of the provider (<paramref name="providerContainers"/>, the
-    /// common start of their names), which the node cannot resolve.
+    /// The variables of a binding for a consumer on another node: the provider's internal address (on the shared network) is replaced by its public address, and
+    /// the name of one of its containers (<paramref name="providerContainers"/>, the common start of their names) by <paramref name="thisMachine"/>, the address of
+    /// this machine, when the provider publishes that port for the nodes (<see cref="CatalogApp.NodeListen"/>). <c>null</c> when that is not possible (no public
+    /// address) or a value still names a container of the provider, which the node cannot resolve.
     /// </summary>
-    public static Dictionary<string, string>? ForNode(IReadOnlyDictionary<string, string> variables, string? providerInternalUrl, string providerContainers, string? providerPublicUrl)
+    public static Dictionary<string, string>? ForNode(IReadOnlyDictionary<string, string> variables, string? providerInternalUrl, string providerContainers, string? providerPublicUrl,
+        string? thisMachine = null)
     {
         var inside = providerInternalUrl?.TrimEnd('/');
         var outside = providerPublicUrl?.TrimEnd('/');
@@ -618,13 +635,76 @@ public sealed class BindingBroker
 
             if (text.Contains(providerContainers, StringComparison.OrdinalIgnoreCase))
             {
-                return null;
+                if (string.IsNullOrEmpty(thisMachine) || string.IsNullOrEmpty(providerContainers))
+                {
+                    return null;
+                }
+
+                text = System.Text.RegularExpressions.Regex.Replace(text, System.Text.RegularExpressions.Regex.Escape(providerContainers) + "[A-Za-z0-9_.-]*", thisMachine,
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
             }
 
             result[name] = text;
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The address of this machine an app on a node reaches it at: the name of this machine in the settings (Settings, General), never the loopback or a name only
+    /// this machine knows; null without one.
+    /// </summary>
+    public static string? NodeHost(string? publicHost)
+    {
+        var host = publicHost?.Trim();
+        if (string.IsNullOrEmpty(host) || host.Contains('/', StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        // A port of the settings (matos.lan:8030) is not part of the host.
+        if (host.Count(c => c == ':') == 1)
+        {
+            host = host[..host.IndexOf(':', StringComparison.Ordinal)];
+        }
+
+        return host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.StartsWith("127.", StringComparison.Ordinal) || host is "::1" or "[::1]" or "0.0.0.0"
+            ? null
+            : host;
+    }
+
+    /// <summary>
+    /// Opens a provider for the apps of the nodes (<see cref="CatalogApp.NodeListen"/>): its variable is set to <c>0.0.0.0</c>, so its compose file publishes the port
+    /// on every address of this machine; it is deployed again with the consumers of this pass. Nothing when it is open already.
+    /// </summary>
+    private async Task OpenForNodesAsync(InstalledApp provider, CatalogApp catalog, Action<string> log, CancellationToken ct)
+    {
+        var key = catalog.NodeListen!;
+        var existing = AppVariables.Deserialize(catalog, provider.VariablesJson, _protector);
+        if (existing.GetValueOrDefault(key) == "0.0.0.0")
+        {
+            return;
+        }
+
+        var errors = new List<string>();
+        var variables = AppVariables.Resolve(catalog, new Dictionary<string, string?> { [key] = "0.0.0.0" }, existing, errors);
+        if (errors.Count > 0)
+        {
+            _logger.LogWarning("{Provider} could not be opened for the apps of the nodes: {Errors}", provider.Slug, string.Join(" ", errors));
+            return;
+        }
+
+        if (await _db.InstalledApps.FirstOrDefaultAsync(a => a.Id == provider.Id, ct) is not { } tracked)
+        {
+            return;
+        }
+
+        tracked.VariablesJson = AppVariables.Serialize(catalog, variables, _protector);
+        provider.VariablesJson = tracked.VariablesJson;
+        await _db.SaveChangesAsync(ct);
+        _opened.Add(provider.Id);
+        log($"{provider.Name} is opened for the apps of the nodes: it is deployed again and reached at the address of this machine.");
+        _logger.LogInformation("{Provider} is opened for the apps of the nodes ({Variable})", provider.Slug, key);
     }
 
     /// <summary>Removes a binding at its provider (when it is still there) and here. False when there was none.</summary>

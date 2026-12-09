@@ -167,9 +167,48 @@ public class NodeTests
         // Without a public address of the provider the node cannot reach it.
         Assert.Null(BindingBroker.ForNode(identity, "http://matos-matidentity-matidentity:8080", "matos-matidentity-", null));
 
-        // The relay of MatSMTP is a container of the shared network: no binding from another node.
-        var mail = new Dictionary<string, string> { ["MATSMTP_HOST"] = "matos-matsmtp-matsmtp", ["MATSMTP_PORT"] = "2025" };
+        // The relay of MatSMTP is a container of the shared network: no binding from another node, unless MatSMTP publishes it for the nodes (nodeListen).
+        var mail = new Dictionary<string, string> { ["MATSMTP_HOST"] = "matos-matsmtp-matsmtp", ["MATSMTP_PORT"] = "2025", ["MATSMTP_TLS"] = "none" };
         Assert.Null(BindingBroker.ForNode(mail, "http://matos-matsmtp-matsmtp:2525", "matos-matsmtp-", "https://mail.example.com"));
+
+        var opened = BindingBroker.ForNode(mail, "http://matos-matsmtp-matsmtp:2525", "matos-matsmtp-", "https://mail.example.com", "192.168.1.10");
+        Assert.NotNull(opened);
+        Assert.Equal("192.168.1.10", opened["MATSMTP_HOST"]);
+        Assert.Equal("2025", opened["MATSMTP_PORT"]);
+        Assert.Equal("none", opened["MATSMTP_TLS"]);
+    }
+
+    [Theory]
+    [InlineData("192.168.1.10", "192.168.1.10")]
+    [InlineData("matos.lan", "matos.lan")]
+    [InlineData(" matos.lan:8030 ", "matos.lan")]
+    [InlineData("host.docker.internal", "host.docker.internal")]
+    [InlineData("localhost", null)]
+    [InlineData("127.0.0.1", null)]
+    [InlineData("::1", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    [InlineData("http://matos.lan/", null)]
+    public void The_address_of_this_machine_for_the_nodes_is_never_the_loopback(string? publicHost, string? expected)
+        => Assert.Equal(expected, BindingBroker.NodeHost(publicHost));
+
+    [Fact]
+    public void An_entry_names_a_variable_of_its_own_for_the_nodes()
+    {
+        const string entry = """
+            x-matos:
+              id: relay
+              name: Relay
+              tagline: x
+              description: x
+              category: System
+              nodeListen: LISTEN
+            services:
+              relay:
+                image: example/relay
+            """;
+        var error = Assert.Throws<FormatException>(() => CatalogParser.Parse(entry, "relay.yml"));
+        Assert.Contains("nodeListen", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

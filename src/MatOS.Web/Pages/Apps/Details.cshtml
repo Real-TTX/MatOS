@@ -469,18 +469,15 @@
                         <div class="mat-alert__body">@net.Unavailable</div>
                     </div>
                 }
-                @if (app.NodeId is not null)
+                @{ var onNode = app.NodeId is not null; }
+                @if (onNode)
                 {
-                    <div class="mat-card">
-                        <div class="mat-empty">
-                            <span class="mat-empty__icon"><icon name="server" /></span>
-                            <div class="mat-empty__title">It keeps the networks of its node</div>
-                            <p>@app.Name runs on @(Model.RunsOn ?? "another node"). The networks of MatOS are on this machine: there it is reached at the address of its node and its port.</p>
-                        </div>
+                    @* docs/ARCHITECTURE.md "Networks", "Nodes": the networks of its choice on its node; MatOS and the system parts reach it at the node's address and its port. *@
+                    <div class="mat-alert mat-alert--info" role="status" data-network-node>
+                        <icon name="server" />
+                        <div class="mat-alert__body">@app.Name runs on <strong>@(Model.RunsOn ?? "another node")</strong>: its networks are networks of that node, which only the apps there share. MatOS and the parts of the system run on this machine and reach it at the address of its node and its port.</div>
                     </div>
                 }
-                else
-                {
                     @if (net.StackChanged)
                     {
                         <div class="mat-alert mat-alert--warning" role="status" data-network-changed>
@@ -517,16 +514,23 @@
                     <section class="mat-card" aria-labelledby="network-reach">
                         <div class="mat-card__head"><icon name="link" /><h2 class="mat-card__title" id="network-reach">It can reach</h2></div>
                         <div class="mat-card__body mat-stack">
-                            <p class="mat-muted">Directly, container to container: MatOS itself and the apps that share a network with it. They reach it the same way.</p>
+                            <p class="mat-muted">@(onNode ? "Directly, container to container: the apps of its node that share a network with it. They reach it the same way." : "Directly, container to container: MatOS itself and the apps that share a network with it. They reach it the same way.")</p>
                             <div class="mat-table-wrap">
                                 <table class="mat-table" data-network-reach>
                                     <caption class="mat-sr-only">What @app.Name reaches directly</caption>
                                     <thead><tr><th scope="col">App</th><th scope="col" class="mat-hide-sm">Through</th></tr></thead>
                                     <tbody>
-                                        <tr>
-                                            <td data-label="App"><strong>@Ui.App.Name</strong> <span class="mat-pill mat-pill--info">System</span></td>
-                                            <td data-label="Through" class="mat-hide-sm">Every network</td>
-                                        </tr>
+                                        @if (!onNode)
+                                        {
+                                            <tr>
+                                                <td data-label="App"><strong>@Ui.App.Name</strong> <span class="mat-pill mat-pill--info">System</span></td>
+                                                <td data-label="Through" class="mat-hide-sm">Every network</td>
+                                            </tr>
+                                        }
+                                        else if (net.Reaches.Count == 0)
+                                        {
+                                            <tr><td data-label="App" colspan="2" class="mat-muted">No other app of its node.</td></tr>
+                                        }
                                         @foreach (var row in net.Reaches)
                                         {
                                             <tr>
@@ -553,7 +557,7 @@
                                 </div>
                             </section>
                             <div class="mat-btn-row">
-                                <button type="submit" class="mat-btn mat-btn--primary" disabled="@busy" data-confirm="Deploy @app.Name again on these networks? The parts of the system that follow it are deployed again first." data-confirm-ok="Save"><icon name="save" /><span>Save and restart the app</span></button>
+                                <button type="submit" class="mat-btn mat-btn--primary" disabled="@busy" data-confirm="@(onNode ? $"Deploy {app.Name} again on these networks of its node?" : $"Deploy {app.Name} again on these networks? The parts of the system that follow it are deployed again first.")" data-confirm-ok="Save"><icon name="save" /><span>Save and restart the app</span></button>
                                 <a href="/Settings/Networks" class="mat-btn mat-btn--ghost"><icon name="network" /><span>All networks</span></a>
                             </div>
                         </form>
@@ -562,8 +566,7 @@
                     {
                         <p class="mat-muted" data-network-core>@app.Name is a part of the system: it stays on All apps and joins the networks of the apps that use it by itself.</p>
                     }
-                    <p class="mat-hint">Networks decide only which containers reach each other directly. The ports an app publishes on this machine and its address under your domain stay reachable for every app, as for everyone in your network.</p>
-                }
+                    <p class="mat-hint">Networks decide only which containers reach each other directly. The ports an app publishes @(onNode ? "on its node" : "on this machine") and its address under your domain stay reachable for every app, as for everyone in your network.</p>
             </div>
             break;
 

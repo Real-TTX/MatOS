@@ -82,9 +82,10 @@ public sealed partial class ComposeRenderer
         var root = (YamlMappingNode)stream.Documents[0].RootNode;
         var services = (YamlMappingNode)root.Children[new YamlScalarNode("services")];
 
-        // On another node the shared network does not exist (docs/ARCHITECTURE.md "Nodes"): the app is reached at the node's address and its own port,
-        // so it joins no shared network and always publishes the port of its web page.
+        // On another node the shared network of this machine does not exist (docs/ARCHITECTURE.md "Nodes"): the app is reached at the node's address and its own
+        // port, so it always publishes the port of its web page, and joins the networks of its choice there (made on that node) only when they are given.
         var remote = app.NodeId is not null;
+        var onNetworks = !remote || networks is { Count: > 0 };
         if (remote)
         {
             ports = ports is null ? null : ports with { OwnPort = true };
@@ -95,7 +96,7 @@ public sealed partial class ComposeRenderer
             var service = (YamlMappingNode)valueNode;
             var name = ((YamlScalarNode)keyNode).Value!;
             var isUi = catalog.Ui?.Service == name;
-            var shared = !remote && (isUi || catalog.Shared.Contains(name));
+            var shared = onNetworks && (isUi || catalog.Shared.Contains(name));
 
             SetScalar(service, "container_name", ContainerName(app.Slug, name), ScalarStyle.Plain);
             var labels = new Dictionary<string, string>
@@ -158,7 +159,7 @@ public sealed partial class ComposeRenderer
             }
         }
 
-        if (!remote)
+        if (onNetworks)
         {
             foreach (var network in joined)
             {

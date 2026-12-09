@@ -173,8 +173,8 @@ public sealed partial class AppService
         log($"{app.Name} runs on {to.DisplayName}.");
         await ConnectBindingsAsync(app, log, ct);
 
-        // Networks of its own choice (docs/ARCHITECTURE.md "Networks"): back on this machine the system parts join them again; on a node the choice rests (that node
-        // has its own networks), so they leave them and its own network goes.
+        // Networks of its own choice (docs/ARCHITECTURE.md "Networks"): back on this machine the system parts join them again; on a node the app is on those of its
+        // choice there (made by the deploy), so the system parts here leave them and its own network here goes.
         if (!Networks.AppNetworks.ChoiceOf(app.VariablesJson).IsDefault)
         {
             await SyncNetworksQuietlyAsync(new HashSet<long>(), force: true, log, ct);
@@ -193,6 +193,10 @@ public sealed partial class AppService
         {
             log($"Removing the old stack on {fromName} with its volumes (backup {backupId} keeps them) ...");
             await _matDock.WaitOperationAsync(await _matDock.DeleteStackAsync(app.ProjectName, volumes: true, ct, source.Node), log, ct);
+            if (source.Node is { } oldNode)
+            {
+                await CleanUpNodeQuietlyAsync(oldNode, log, ct);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -313,7 +313,7 @@ A folder of this machine and the free space (apiVersion 13, MatDock PR #3 `featu
 | `GET /volumes/{name}/space` | `{totalBytes, usedBytes, freeBytes}` of the filesystem the volume is on (`df -kP` in a helper that mounts it read-only), every kind; `404` without the volume, `502` when it cannot be mounted |
 
 The networks (apiVersion 14; MatOS's side: docs/ARCHITECTURE.md "Networks", `MatDockClient.NetworksApiVersion`, `Core/Networks/NetworkService.cs`). Every call takes
-`?environment=` as the others; MatOS uses this machine only. MatOS gates every use on apiVersion 14: without it every app is on *All apps* and the pages say MatDock must be
+`?environment=` as the others; MatOS lists, makes and removes networks of a node with it (`NetworkService.EnsureOnNodeAsync`, `CleanUpNodeAsync`), never connects there. MatOS gates every use on apiVersion 14: without it every app is on *All apps* and the pages say MatDock must be
 updated.
 
 | Endpoint | Contract |
@@ -326,7 +326,9 @@ updated.
 | `POST /api/v1/networks/{name}/disconnect` | `{container, force?}`: the container leaves it |
 
 MatOS makes only networks `<prefix>-own-<slug>` (an app's own) and `<prefix>-net-<id>` (a group) with `managedBy: matos` and a description, puts its own container on
-them, and removes only those with its mark that no container but its own is on. The shared network (`matos`) stays MatOS's own, made by Docker directly as before.
+them, and removes only those with its mark that no container but its own is on. The shared network (`matos`) stays MatOS's own on this machine, made by Docker directly as before;
+on a node MatOS makes `matos` through this API too (*All apps* of that node, without a subnet: Docker of the node chooses), joins none of them there, and removes an own or a
+group network there that no container is on and no app of the node is planned on.
 `targetId` on `POST /stacks/{name}/backups` and on a bundle schedule chooses the target; `GET /backups` answers `targetId` and `targetName` per bundle.
 A restore reads the bundle from the target it was written to. MatOS only changes and deletes targets with its mark (`managedBy: matos` or `mattiverse`); the others can be chosen.
 

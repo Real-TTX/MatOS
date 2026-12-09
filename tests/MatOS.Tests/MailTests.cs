@@ -89,10 +89,15 @@ public class MailTests
         Assert.Contains("MATSMTP_ADMIN_PASSWORD: ${ADMIN_PASSWORD}", smtp.ComposeYaml);
         Assert.Contains("- matsmtp-data:/data", smtp.ComposeYaml);
 
-        // The apps hand in their mail on the shared network: the SMTP port of the container (2025) is never published, only the submission port for devices.
-        var published = Assert.Single(smtp.FixedPorts);
-        Assert.Equal(2587, published.HostPort);
-        Assert.DoesNotContain(smtp.FixedPorts, p => p.HostPort is 25 or 2025);
+        // The apps hand in their mail on the shared network: the SMTP port of the container (2025) is published on the loopback only, until an app on a node needs it
+        // (nodeListen: MatOS sets 0.0.0.0); the submission port for devices on every address.
+        Assert.Equal([2587, 2025], smtp.FixedPorts.Select(p => p.HostPort));
+        Assert.Contains("${NODE_LISTEN:-127.0.0.1}:2025:2025", smtp.ComposeYaml);
+        Assert.Equal("NODE_LISTEN", smtp.NodeListen);
+        var listen = Assert.Single(smtp.Variables, v => v.Key == "NODE_LISTEN");
+        Assert.True(listen.Hidden);
+        Assert.Equal("127.0.0.1", listen.Default);
+        Assert.DoesNotContain(smtp.FixedPorts, p => p.HostPort is 25);
     }
 
     [Fact]

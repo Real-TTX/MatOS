@@ -15,6 +15,9 @@ x-matos:
   recommended: true
   provision: matsmtp
   core: true
+  # The apps of the nodes reach the relay port (2025) at the address of this machine: MatOS opens it there once such an app is bound (docs/CATALOG.md
+  # "For the apps of the nodes"). Until then it listens on the loopback only.
+  nodeListen: NODE_LISTEN
   # The platform contract (/api) and the sign-in through MatIdentity: MatOS fills MAT_API_KEY, MAT_FRAME_ANCESTORS and MATIDENTITY_*.
   platform: true
   # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds each when its engine is installed.
@@ -45,9 +48,14 @@ x-matos:
       label: Time zone
       default: Europe/Berlin
       advanced: true
+    - key: NODE_LISTEN
+      label: Relay port for the nodes
+      default: 127.0.0.1
+      hidden: true
+      help: Where port 2025 of this machine listens for the apps of the nodes. MatOS sets 0.0.0.0 once an app on a node sends mail through MatSMTP.
   notes:
     - MatOS gives every app that sends mail (MatDock, MatBu, Matmon, MatCMS, ...) its own relay user in MatSMTP and its sender address. Add the account MatSMTP delivers through in its own UI.
-    - The SMTP port of the apps (2025) is only open inside Docker; it is never published, so MatSMTP is no open relay.
+    - The SMTP port of the apps (2025) is open inside Docker; on this machine it listens on the loopback only, until an app on another node sends mail through MatSMTP. Then it listens on port 2025 of this machine for them, and every client signs in with its relay user (MatSMTP relays without a sign-in only for the loopback), so MatSMTP is no open relay.
   credentials:
     - label: Username
       value: admin
@@ -64,6 +72,8 @@ services:
     ports:
       # Submission with STARTTLS for devices in the network; the apps use 2025 on the shared network.
       - "${SUBMISSION_PORT:-2587}:2587"
+      # The relay port for the apps of the nodes, who sign in with their relay user (nodeListen): on the loopback until such an app is bound.
+      - "${NODE_LISTEN:-127.0.0.1}:2025:2025"
     environment:
       TZ: ${TIMEZONE:-Europe/Berlin}
       MATSMTP_API_KEY: ${MATSMTP_API_KEY}
