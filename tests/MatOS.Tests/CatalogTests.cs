@@ -136,7 +136,7 @@ public class CatalogTests
         Assert.All(new[] { "matdo", "matdrive", "matoffice", "matboard", "matshape", "matcloud" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
         // MatFile opens its sign-in by itself (its start page sends a stranger there): it needs none.
         Assert.Null(catalog.Get("matfile")!.Ui!.SignIn);
-        Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper", "matgit", "matvote", "matroom" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
+        Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper", "matgit", "matvote", "matroom", "matdesk" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
     }
 
     [Fact]
@@ -269,6 +269,29 @@ public class CatalogTests
         Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", matroom.ComposeYaml);
         Assert.Contains(matroom.Credentials, c => c.Value == "admin@matroom.local");
         Assert.Equal(5, matroom.Screenshots.Count);
+    }
+
+    [Fact]
+    public void MatDesk_has_no_seeded_administrator_but_a_setup_code_and_signs_in_through_MatIdentity()
+    {
+        var matdesk = CreateCatalog().Get("matdesk")!;
+
+        // The Desk-API of QuickDesk and ThixDesk is HTTP on the same port 7093, so Matcad routes all of it: nothing is published beside it.
+        Assert.Empty(matdesk.FixedPorts);
+        Assert.Equal(("web", 7093, 7093, "/Account/Login"), (matdesk.Ui!.Service, matdesk.Ui.Port, matdesk.Ui.HostPort, matdesk.Ui.SignIn));
+        Assert.Equal(["db", "web"], matdesk.ServiceNames.Order());
+
+        // The contract: MAT_API_KEY, the one sign-in, the mail for a new password through MatSMTP, and MAT_FRAME_ANCESTORS for the window.
+        Assert.True(matdesk.Platform);
+        Assert.Contains(matdesk.Variables, v => v.Key == "MAT_API_KEY" && v.Generate && v.Hidden);
+        Assert.Equal([Capabilities.IdentityOidc, Capabilities.MailSmtp], matdesk.Consumes.Select(c => c.Capability));
+        Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", matdesk.ComposeYaml);
+
+        // No password is preset: the first person makes the first account; a generated setup code keeps somebody else from being first and is shown with the credentials.
+        Assert.DoesNotContain(matdesk.Variables, v => v.Key.EndsWith("ADMIN_PASSWORD", StringComparison.Ordinal));
+        Assert.Contains(matdesk.Variables, v => v.Key == "MATDESK_SETUP_CODE" && v.Generate && v.Hidden);
+        Assert.Contains(matdesk.Credentials, c => c.Secret && c.Value == "${MATDESK_SETUP_CODE}");
+        Assert.Equal(5, matdesk.Screenshots.Count);
     }
 
     private static string WebRoot()
