@@ -1,4 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MatOffice">
-  <rect width="64" height="64" rx="14" fill="#205A8E"/>
-  <path d="M30.5 30.5H12A18.5 18.5 0 0 1 30.5 12z" fill="#FFFFFF"/><path d="M33.5 30.5V12A18.5 18.5 0 0 1 52 30.5z" fill="#AAC0D4"/><path d="M33.5 33.5H52A18.5 18.5 0 0 1 33.5 52z" fill="#FFFFFF"/><path d="M30.5 33.5V52A18.5 18.5 0 0 1 12 33.5z" fill="#AAC0D4"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatOffice: ein Textblatt vor einer Tabelle und einer Folie (Docs, Sheets, Slides). Icon system (Matthix.Apps proposals/icon-system): main colour #205A8E. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#4885B4"/>
+      <stop offset="1" stop-color="#06497D"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E7F2FD"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#011226" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <rect x="44" y="70" width="96" height="72" rx="14" fill="#FFFFFF" fill-opacity="0.22" transform="rotate(-10 92 106)"/>
+  <g transform="rotate(10 168 110)">
+  <rect x="128" y="58" width="80" height="104" rx="14" fill="#FFFFFF" fill-opacity="0.4"/>
+  <path d="M174 74V146M140 98H198M140 122H198" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  <rect x="80" y="64" width="96" height="134" rx="16" fill="url(#paper)" filter="url(#lift)"/>
+  <rect x="98" y="86" width="60" height="12" rx="6" fill="#013E6D"/>
+  <rect x="98" y="112" width="60" height="9" rx="4.5" fill="#013E6D" fill-opacity="0.4"/>
+  <rect x="98" y="132" width="48" height="9" rx="4.5" fill="#013E6D" fill-opacity="0.4"/>
+  <rect x="98" y="152" width="56" height="9" rx="4.5" fill="#013E6D" fill-opacity="0.22"/>
+  <rect x="98" y="172" width="38" height="9" rx="4.5" fill="#013E6D" fill-opacity="0.22"/>
 </svg>

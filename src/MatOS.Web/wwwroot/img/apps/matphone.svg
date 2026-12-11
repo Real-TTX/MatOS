@@ -1,7 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MatPhone">
-  <!-- The small logo (favicon, 32 px icons): the handset alone, large and solid; the sound waves of the full logo are noise below 32 px. -->
-  <rect width="64" height="64" rx="14" fill="#ffd200"/>
-  <g transform="translate(9 9) scale(1.95)" fill="#1a1400" stroke="#1a1400" stroke-width="1.4" stroke-linejoin="round">
-    <path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatPhone: ein Telefonhörer mit zwei Schallwellen. Icon system (Matthix.Apps proposals/icon-system): main colour #FFD200. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#CA9E1A"/>
+      <stop offset="1" stop-color="#7E6707"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F7F0DA"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#382D00" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <g transform="translate(40 42) scale(7)" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round">
+  <path d="M14.05 2a9 9 0 0 1 8 7.94" stroke-opacity="0.4"/>
+  <path d="M14.05 6A5 5 0 0 1 18 10" stroke-opacity="0.72"/>
+  </g>
+  <g filter="url(#lift)">
+  <path transform="translate(40 42) scale(7)" d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" fill="url(#paper)" stroke="url(#paper)" stroke-width="1" stroke-linejoin="round"/>
   </g>
 </svg>

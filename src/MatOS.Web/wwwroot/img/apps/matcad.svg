@@ -1,19 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Matcad">
-  <!-- The tile in Matcad's accent (IDENT-03): a shield with a route on it (the proxy with automatic HTTPS) inside the open ring of the family.
-       The nuances are white or the accent at lower opacity, so the tile stays one flat colour: a light facet, a halo, the ring that brightens
-       towards its satellite, a layer behind the shield and the shaded left half of the shield. -->
-  <rect width="128" height="128" rx="28" fill="#9a3412"/>
-  <path d="M28 0h72a28 28 0 0 1 28 28v6L0 92V28A28 28 0 0 1 28 0z" fill="#fff" fill-opacity=".08"/>
-  <circle cx="64" cy="64" r="46" fill="#fff" fill-opacity=".07"/>
-  <path d="M64 24a40 40 0 1 0 37.6 26.3" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-opacity=".38"/>
-  <path d="M80.7 27.6a40 40 0 0 1 14.3 11.2" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-opacity=".7"/>
-  <circle cx="98.6" cy="41.5" r="6.5" fill="#fff"/>
-  <g transform="translate(43 43) scale(1.75)">
-    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="#fff" fill-opacity=".3" transform="translate(1.4 1.6)"/>
-    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="#fff"/>
-    <path d="M12 22s-8-4-8-10V5l8-3z" fill="#9a3412" fill-opacity=".09"/>
-    <path d="M10 15h4a2 2 0 0 0 0-4h-4a2 2 0 0 1 0-4h4" fill="none" stroke="#9a3412" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="10" cy="15" r="1.35" fill="#9a3412"/>
-    <circle cx="14" cy="7" r="1.35" fill="#9a3412" fill-opacity=".55"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Matcad: ein Schild mit einer S-förmigen Route (Proxy mit automatischem HTTPS) im offenen Ring der Engines. Icon system (Matthix.Apps proposals/icon-system): main colour #9A3412. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#C56150"/>
+      <stop offset="1" stop-color="#822605"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FEEBE6"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#2A0600" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <path d="M128,50 A78 78 0 1 0 203.7,109.1" fill="none" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="10" stroke-linecap="round"/>
+  <path d="M157.2,55.7 A78 78 0 0 1 182.2,71.9" fill="none" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="194.1" cy="86.7" r="10" fill="#FFFFFF"/>
+  <path d="M128 76Q131 76 134 77L164 88Q170 90 170 96V124C170 152 150 170 128 182C106 170 86 152 86 124V96Q86 90 92 88L122 77Q125 76 128 76Z" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M110 152H138A12 12 0 0 0 138 128H118A12 12 0 0 1 118 104H146" fill="none" stroke="#721E01" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="110" cy="152" r="8" fill="#721E01"/>
+  <circle cx="146" cy="104" r="8" fill="#721E01" fill-opacity="0.4"/>
 </svg>

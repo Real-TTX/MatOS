@@ -1,13 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="MatRoom">
-  <!-- MatRoom: a floor plan seen from above – the walls, an inner wall and a door with its swing – on walnut -->
-  <rect width="512" height="512" rx="112" fill="#8B5E3C"/>
-  <rect x="135" y="135" width="242" height="242" rx="10" fill="#9E6F4A"/>
-  <rect x="289" y="135" width="88" height="101" fill="#A97B55"/>
-  <g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M226 394H138a20 20 0 0 1-20-20V138a20 20 0 0 1 20-20h236a20 20 0 0 1 20 20v236a20 20 0 0 1-20 20h-48" stroke-width="34"/>
-    <path d="M272 118v118h122" stroke-width="24"/>
-    <path d="M326 394v-100" stroke-width="14"/>
-    <path d="M326 294a100 100 0 0 0-100 100" stroke-width="8" stroke-dasharray="1 15"/>
-    <path d="M118 210v60" stroke="#F6E6D3" stroke-width="10"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatRoom: ein Grundriss von oben: Außenwände, Innenwand und Tür mit Schwenkbogen. Icon system (Matthix.Apps proposals/icon-system): main colour #8B5E3C. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#B6876B"/>
+      <stop offset="1" stop-color="#794D2A"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F8EEE7"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#331801" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <rect x="50" y="50" width="156" height="156" rx="26" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M124 182V150A32 32 0 0 0 92 182Z" fill="#6D411C" fill-opacity="0.22"/>
+  <path d="M124 150A32 32 0 0 0 92 182" fill="none" stroke="#6D411C" stroke-opacity="0.4" stroke-width="5"/>
+  <path d="M92 182H74V74H182V182H124" fill="none" stroke="#6D411C" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M136 74V118H156" fill="none" stroke="#6D411C" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M124 182V150" stroke="#6D411C" stroke-opacity="0.72" stroke-width="7" stroke-linecap="round"/>
 </svg>

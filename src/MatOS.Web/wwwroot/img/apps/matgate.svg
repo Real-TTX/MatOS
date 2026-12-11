@@ -1,10 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatGate: ein Tor mit Bogen, durch den Durchgang führt ein Pfeil hinein – ein Zugang zu allem im Netz. Icon system (Matthix.Apps proposals/icon-system): main colour #0A7D57. -->
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#176b5b"/>
-      <stop offset="100%" stop-color="#2b5876"/>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#59A67A"/>
+      <stop offset="1" stop-color="#0B6949"/>
     </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E5F5EC"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#012719" flood-opacity="0.4"/>
+    </filter>
   </defs>
-  <rect width="64" height="64" rx="14" fill="url(#g)"/>
-  <path d="M17 48 V16 H47 V48 H40 V23 H24 V48 Z" fill="#fff"/>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <rect x="44" y="196" width="168" height="12" rx="6" fill="#FFFFFF" fill-opacity="0.4"/>
+  <path fill-rule="evenodd" d="M62 198V118A66 66 0 0 1 194 118V198Z M98 198V124A30 30 0 0 1 158 124V198Z" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M98 198V124A30 30 0 0 1 158 124V198Z" fill="#FFFFFF" fill-opacity="0.22"/>
+  <path d="M80 70A66 66 0 0 1 176 70" fill="none" stroke="#035C3F" stroke-opacity="0.22" stroke-width="8" stroke-linecap="round"/>
+  <path d="M108 162H146" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round"/>
+  <path d="M130 144L148 162L130 180" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

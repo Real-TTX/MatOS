@@ -1,10 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256" role="img" aria-label="MatBiz">
-  <!-- MatBiz: three module blocks and a fourth one that is being plugged in. Turquoise #17b0a7, the marks in #0b1020 (7.0:1). -->
-  <rect width="64" height="64" rx="14" fill="#17b0a7"/>
-  <g fill="#0b1020" transform="translate(8 8) scale(2)">
-    <rect x="2.5" y="12.5" width="8.5" height="8.5" rx="2.2"/>
-    <rect x="13" y="12.5" width="8.5" height="8.5" rx="2.2"/>
-    <rect x="2.5" y="2" width="8.5" height="8.5" rx="2.2"/>
-    <rect x="14.2" y="1.6" width="7.4" height="7.4" rx="1.9" fill="none" stroke="#0b1020" stroke-width="1.8" transform="rotate(12 17.9 5.3)"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatBiz: vier Module im Raster: drei stecken schon, das vierte wird gerade eingesteckt. Icon system (Matthix.Apps proposals/icon-system): main colour #17B0A7. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#47BAAA"/>
+      <stop offset="1" stop-color="#117972"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E1F5F3"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#023633" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <rect x="50" y="56" width="66" height="66" rx="18" fill="#FFFFFF" fill-opacity="0.72"/>
+  <rect x="50" y="136" width="66" height="66" rx="18" fill="#FFFFFF" fill-opacity="0.4"/>
+  <rect x="130" y="136" width="66" height="66" rx="18" fill="#FFFFFF" fill-opacity="0.72"/>
+  <rect x="130" y="56" width="66" height="66" rx="18" fill="#FFFFFF" fill-opacity="0.22"/>
+  <g transform="rotate(10 166 88)">
+  <rect x="130" y="52" width="72" height="72" rx="20" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M166 72V104M150 88H182" stroke="#015A55" stroke-width="11" stroke-linecap="round"/>
   </g>
 </svg>

@@ -1,1 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect x="2" y="2" width="60" height="60" rx="16" fill="#6d28d9"/><rect x="2" y="2" width="60" height="60" rx="16" fill="none" stroke="#3b0f7a" stroke-width="4"/><path d="M19 24h26a9 9 0 0 1 8.8 7.2l2.4 11.4a5 5 0 0 1-8.6 4.3L42 41H22l-5.6 5.9a5 5 0 0 1-8.6-4.3l2.4-11.4A9 9 0 0 1 19 24z" fill="#fff7e6" stroke="#3b0f7a" stroke-width="3" stroke-linejoin="round"/><path d="M22 29v8M18 33h8" stroke="#3b0f7a" stroke-width="3.2" stroke-linecap="round"/><circle cx="41" cy="31" r="2.6" fill="#f59e0b"/><circle cx="46" cy="36" r="2.6" fill="#ef4444"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatGame: ein Gamepad mit Steuerkreuz und zwei Knöpfen (Spieleportal). Icon system (Matthix.Apps proposals/icon-system): main colour #6D28D9. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#856EFA"/>
+      <stop offset="1" stop-color="#5D0BC1"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F0EEFF"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#1E0048" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <path d="M88 78H168Q198 78 204 110L210 156Q212 182 192 184Q180 186 170 170L162 158H94L86 170Q76 186 64 184Q44 182 46 156L52 110Q58 78 88 78Z" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M88 104V136M72 120H104" stroke="#5101AB" stroke-width="13" stroke-linecap="round"/>
+  <circle cx="176" cy="108" r="10" fill="#5101AB"/>
+  <circle cx="158" cy="130" r="10" fill="#5101AB" fill-opacity="0.72"/>
+  <rect x="116" y="100" width="24" height="9" rx="4.5" fill="#5101AB" fill-opacity="0.22"/>
+</svg>

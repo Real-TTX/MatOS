@@ -1,8 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="MatIdentity">
-  <!-- The flat tile in the accent of MatIdentity (IDENT-03): a keyhole whose top is a head, inside an open ring with one dot (the orbit of the family). -->
-  <rect width="128" height="128" rx="28" fill="#a21a50"/>
-  <path d="M64 24a40 40 0 1 0 37.6 26.3" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-opacity=".55"/>
-  <circle cx="98.6" cy="41.5" r="6.5" fill="#fff"/>
-  <circle cx="64" cy="48" r="14.5" fill="#fff"/>
-  <path d="M47 96l8.6-26.4c1.2-3.6 4.6-5.6 8.4-5.6s7.2 2 8.4 5.6L81 96z" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatIdentity: ein Schlüsselloch, dessen Oberteil ein Kopf ist, im offenen Ring der Engines. Icon system (Matthix.Apps proposals/icon-system): main colour #A21A50. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#CB5383"/>
+      <stop offset="1" stop-color="#890A41"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFEAEE"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#2C0010" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <path d="M128,50 A78 78 0 1 0 203.7,109.1" fill="none" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="10" stroke-linecap="round"/>
+  <path d="M157.2,55.7 A78 78 0 0 1 182.2,71.9" fill="none" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="194.1" cy="86.7" r="10" fill="#FFFFFF"/>
+  <path d="M128 72A26 26 0 0 1 143 119.3Q148 122 150 128L162 170Q165 182 152 182H104Q91 182 94 170L106 128Q108 122 113 119.3A26 26 0 0 1 128 72Z" fill="url(#paper)" filter="url(#lift)"/>
+  <circle cx="128" cy="98" r="9" fill="#780237" fill-opacity="0.22"/>
 </svg>

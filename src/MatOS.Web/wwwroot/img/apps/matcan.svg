@@ -1,5 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img">
-  <title>MatCan</title>
-  <defs><linearGradient id="dtlogo-mark-g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="96" y2="96"><stop offset="0" stop-color="#18d4c0"/><stop offset="0.5" stop-color="#22b8e0"/><stop offset="1" stop-color="#2f86f6"/></linearGradient></defs>
-  <path fill="url(#dtlogo-mark-g)" fill-rule="evenodd" d="M12 0H46A48 48 0 0 1 46 96H12A10 10 0 0 1 2 86V10A10 10 0 0 1 12 0ZM12 19a8 8 0 1 0 16 0a8 8 0 1 0 -16 0ZM21 47H57A5 5 0 0 1 57 57H21A5 5 0 0 1 21 47ZM21 64H39A5 5 0 0 1 39 74H21A5 5 0 0 1 21 64Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatCan: ein Anhänger-Etikett mit Stanzloch, darauf ein Bildpunkt und Textzeilen (Etiketten, Karten, Flyer). Icon system (Matthix.Apps proposals/icon-system): main colour #1FB3D6. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#34B7CF"/>
+      <stop offset="1" stop-color="#08758D"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E1F4FA"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#003440" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <g transform="rotate(-14 128 136)">
+  <path fill-rule="evenodd" d="M84 92H190Q204 92 204 106V166Q204 180 190 180H84Q76 180 70 174L52 148Q46 136 52 124L70 98Q76 92 84 92Z M80 136m-10 0a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z" fill="url(#paper)" filter="url(#lift)"/>
+  <circle cx="122" cy="122" r="14" fill="#075668"/>
+  <rect x="146" y="114" width="40" height="10" rx="5" fill="#075668" fill-opacity="0.4"/>
+  <rect x="108" y="148" width="78" height="10" rx="5" fill="#075668" fill-opacity="0.22"/>
+  </g>
 </svg>
