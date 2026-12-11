@@ -1,30 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="MatOS">
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Mattiverse: ein Planet mit schräger Umlaufbahn und Mond, zwei Sterne. Icon system (Matthix.Apps proposals/icon-system): main colour #8558EC. -->
   <defs>
-    <linearGradient id="mv-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4f46e5"/>
-      <stop offset=".55" stop-color="#7c3aed"/>
-      <stop offset="1" stop-color="#06b6d4"/>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#9F94FE"/>
+      <stop offset="1" stop-color="#7340D7"/>
     </linearGradient>
-    <radialGradient id="mv-planet" cx=".35" cy=".3" r=".95">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#c7d2fe"/>
-    </radialGradient>
-    <clipPath id="mv-front"><rect x="0" y="66" width="128" height="40"/></clipPath>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F0EEFF"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#360376" flood-opacity="0.4"/>
+    </filter>
   </defs>
-  <rect width="128" height="128" rx="30" fill="url(#mv-bg)"/>
-  <!-- stars -->
-  <circle cx="24" cy="26" r="2.2" fill="#fff" fill-opacity=".85"/>
-  <circle cx="102" cy="34" r="1.6" fill="#fff" fill-opacity=".7"/>
-  <circle cx="96" cy="100" r="2" fill="#fff" fill-opacity=".8"/>
-  <circle cx="30" cy="96" r="1.4" fill="#fff" fill-opacity=".6"/>
-  <!-- orbit, behind the planet -->
-  <g transform="rotate(-24 64 66)">
-    <ellipse cx="64" cy="66" rx="48" ry="15" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="5"/>
-  </g>
-  <circle cx="64" cy="64" r="26" fill="url(#mv-planet)"/>
-  <!-- orbit, in front of the planet -->
-  <g transform="rotate(-24 64 66)">
-    <ellipse cx="64" cy="66" rx="48" ry="15" fill="none" stroke="#fff" stroke-width="5" clip-path="url(#mv-front)"/>
-    <circle cx="112" cy="66" r="6" fill="#fff"/>
-  </g>
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#tile)"/>
+  <circle cx="64" cy="62" r="5" fill="#FFFFFF" fill-opacity="0.72"/>
+  <circle cx="186" cy="196" r="4" fill="#FFFFFF" fill-opacity="0.4"/>
+  <path d="M53.8 160 L53.4 158.4 L53.3 156.8 L53.5 155.1 L54 153.2 L54.9 151.2 L56 149.2 L57.5 147 L59.3 144.8 L61.3 142.6 L63.7 140.2 L66.3 137.9 L69.2 135.5 L72.3 133 L75.7 130.6 L79.3 128.1 L83.1 125.7 L87.1 123.3 L91.3 120.9 L95.6 118.6 L100.1 116.3 L104.7 114 L109.4 111.8 L114.2 109.8 L119 107.7 L123.9 105.8 L128.8 104 L133.7 102.3 L138.5 100.7 L143.3 99.3 L148.1 98 L152.7 96.8 L157.3 95.7 L161.7 94.8 L166 94.1 L170.1 93.5 L174.1 93.1 L177.8 92.8 L181.4 92.7 L184.7 92.7 L187.7 92.9 L190.5 93.3 L193.1 93.8 L195.3 94.5 L197.3 95.3 L199 96.3 L200.4 97.4 L201.4 98.6 L202.2 100" fill="none" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="128" cy="130" r="44" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M98 108A40 40 0 0 1 134 94" fill="none" stroke="#5911B8" stroke-opacity="0.22" stroke-width="8" stroke-linecap="round"/>
+  <path d="M202.2 100 L202.6 101.6 L202.7 103.2 L202.5 104.9 L202 106.8 L201.1 108.8 L200 110.8 L198.5 113 L196.7 115.2 L194.7 117.4 L192.3 119.8 L189.7 122.1 L186.8 124.5 L183.7 127 L180.3 129.4 L176.7 131.9 L172.9 134.3" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M172.9 134.3 L168.9 136.7 L164.7 139.1 L160.4 141.4 L155.9 143.7 L151.3 146 L146.6 148.2 L141.8 150.2 L137 152.3 L132.1 154.2 L127.2 156 L122.3 157.7 L117.5 159.3 L112.7 160.7 L107.9 162 L103.3 163.2" fill="none" stroke="#5911B8" stroke-opacity="0.72" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M103.3 163.2 L98.7 164.3 L94.3 165.2 L90 165.9 L85.9 166.5 L81.9 166.9 L78.2 167.2 L74.6 167.3 L71.3 167.3 L68.3 167.1 L65.5 166.7 L62.9 166.2 L60.7 165.5 L58.7 164.7 L57 163.7 L55.6 162.6 L54.6 161.4 L53.8 160" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="192.1" cy="93.6" r="11" fill="#FFFFFF"/>
 </svg>
