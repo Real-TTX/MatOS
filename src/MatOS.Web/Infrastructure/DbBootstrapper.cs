@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace MatOS.Web.Infrastructure;
 
 /// <summary>
-/// Removes a migration lock left behind by a stopped process, applies EF Core migrations and seeds the first administrator on an empty database
+/// Removes a migration lock left behind by a stopped process, applies EF Core migrations, puts the database into WAL (<see cref="SqliteJournal"/>) and seeds the first administrator on an empty database
 /// (headless setups only).
 /// </summary>
 public static class DbBootstrapper
@@ -25,6 +25,13 @@ public static class DbBootstrapper
         }
 
         await db.Database.MigrateAsync();
+
+        // Jobs, requests and watchers use the database at the same time: in WAL a reader never holds up a write (an older database had the rollback journal).
+        var journal = await SqliteJournal.EnsureWalAsync(db.Database);
+        if (journal is not null && journal != SqliteJournal.Wal)
+        {
+            logger.LogWarning("The database could not be switched to write-ahead logging; its journal mode is {JournalMode}.", journal);
+        }
 
         var users = provider.GetRequiredService<UserService>();
         var options = provider.GetRequiredService<IOptions<MatOSOptions>>().Value;
