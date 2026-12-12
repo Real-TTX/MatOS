@@ -2,7 +2,7 @@
 // Draws the icon of the Windows installer from the planet logo (src/MatOS.Web/wwwroot/img/logo.svg, kept as it is): src/MatOS.Installer/Assets/matos.ico (16 to 256 px, PNG
 // in the ICO: the icon of the exe, of the Start menu entry and of Installed apps) and Assets/logo-256.png (the header of the setup window). Run it again when the logo changes:
 //   cd tests/e2e && npm install && cd ../.. && node scripts/installer-icon.js
-// It renders with the installed Edge through playwright-core of tests/e2e (no other tool).
+// It renders with Playwright's headless shell through playwright-core of tests/e2e (no other tool).
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require(path.join(__dirname, '..', 'tests', 'e2e', 'node_modules', 'playwright-core'));
@@ -13,7 +13,7 @@ const assets = path.join(root, 'src', 'MatOS.Installer', 'Assets');
 const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 
 (async () => {
-  const browser = await chromium.launch({ channel: 'msedge' });
+  const browser = await chromium.launch({ ...__launchTarget('msedge') });
   const page = await browser.newPage();
   const pngs = [];
   for (const size of sizes) {
@@ -48,3 +48,20 @@ const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
   fs.writeFileSync(path.join(assets, 'logo-256.png'), pngs[sizes.indexOf(256)]);
   console.log(`wrote ${path.join(assets, 'matos.ico')} (${sizes.join(', ')} px) and logo-256.png`);
 })().catch(error => { console.error(error); process.exit(1); });
+
+// Never Edge or Chrome on Windows: Playwright gives every launch a fresh profile, and each such start
+// counts as a failed Windows sign-in (ten lock the account). There Playwright's own headless shell
+// (npx playwright-core install chromium-headless-shell); elsewhere (CI on Linux) the channel stays as it was.
+function __launchTarget(channel) {
+  if (process.platform !== 'win32') return channel ? { channel } : {};
+  const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
+  const custom = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  const root = custom && custom !== '0' ? custom : path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
+  const shells = fs.existsSync(root) ? fs.readdirSync(root).filter(d => d.startsWith('chromium_headless_shell-')) : [];
+  shells.sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+  for (const d of shells) {
+    const exe = path.join(root, d, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe');
+    if (fs.existsSync(exe)) return { executablePath: exe };
+  }
+  throw new Error(`No Playwright headless shell under ${root}: run "npx playwright-core install chromium-headless-shell" (never Edge or Chrome on Windows).`);
+}
