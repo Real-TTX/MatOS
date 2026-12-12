@@ -2,8 +2,8 @@
 x-matos:
   id: matcloud
   name: MatCloud
-  tagline: Clipboard and notes on every device
-  description: The Thix desktop apps sign their devices in here and keep their data the same on every PC and Mac. ThixClip gets its clipboard history in the browser (searchable, also the text in pictures); ThixNote and the other apps sync through the general sync. Devices sign in in the browser with a code, also with MatIdentity.
+  tagline: Sync, mail and backups for the Thix apps
+  description: The Thix desktop apps sign their devices in here and keep their data the same on every PC and Mac. ThixClip gets its clipboard history in the browser (searchable, also the text in pictures); ThixNote and the other apps sync through the general sync. Every app can send mail through the cloud (an invoice of MatBill) and keep backups in it. Devices sign in in the browser with a code, also with MatIdentity.
   category: Productivity
   role: app
   state: beta
@@ -23,6 +23,7 @@ x-matos:
   # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds it when MatIdentity is installed.
   consumes:
     - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*)
+    - capability: mail.smtp       # the mail of the apps through the cloud and its own mails (registration) through MatSMTP (MATSMTP_*); without it Administration › Mail
   ui:
     service: web
     port: 4950
@@ -46,7 +47,8 @@ x-matos:
       default: Europe/Berlin
       advanced: true
   notes:
-    - The data lies in the database volume matcloud-db; matcloud-data (/data) keeps the keys of the sessions and the bindings. Back up both.
+    - The data lies in the database volume matcloud-db; matcloud-data (/data) keeps the keys of the sessions and the bindings and the backups of the apps. Back up both.
+    - With MatSMTP installed the apps send their mail through it; without it an administrator enters a mail server under Administration › Mail.
     - Connect a Thix app in its settings under Cloud with the address of MatCloud and "Im Browser anmelden".
   credentials:
     - label: User name (without MatIdentity)
@@ -88,6 +90,12 @@ services:
       MATIDENTITY_INTERNAL_URL: ${MATIDENTITY_INTERNAL_URL:-}
       MATIDENTITY_CLIENT_ID: ${MATIDENTITY_CLIENT_ID:-}
       MATIDENTITY_CLIENT_SECRET: ${MATIDENTITY_CLIENT_SECRET:-}
+      MATSMTP_HOST: ${MATSMTP_HOST:-}
+      MATSMTP_PORT: ${MATSMTP_PORT:-}
+      MATSMTP_USERNAME: ${MATSMTP_USERNAME:-}
+      MATSMTP_PASSWORD: ${MATSMTP_PASSWORD:-}
+      MATSMTP_FROM: ${MATSMTP_FROM:-}
+      MATSMTP_TLS: ${MATSMTP_TLS:-}
     volumes:
       - matcloud-data:/data
 
