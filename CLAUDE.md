@@ -89,7 +89,7 @@ apps' launchers, quick actions and widgets on the home screen). **No code that k
 
 ```
 src/MatOS.Core        domain, no web types
-  Entities/ Data/            EF entities (AuditableEntity, soft delete), DbContext, migrations, DbBusy (a small change tried again while SQLite is busy)
+  Entities/ Data/            EF entities (AuditableEntity, soft delete), DbContext, migrations, DbBusy (a small change tried again while SQLite is busy), SqliteJournal (WAL at the start)
   Apps/                      AppService (install/update/uninstall/lifecycle; redeploys the apps first and the reverse proxy last; a failed install can always be retried or removed),
                              ImagePreflight (the images of a stack pulled before the engine gets it: a refusal stops the install with the reason, a local copy is used), ComposeRenderer (catalog entry -> the one
                              compose file; ComposePorts: a routed app publishes no port, the proxy the ports of its port routes; extra_hosts: the name of this machine of the settings
@@ -231,7 +231,7 @@ tests/e2e                    run.js: the pages in a real browser against the run
 **Database**
 - JSON for configuration (`config/system.json`), SQLite for logic. Tables are PascalCase and singular; the key is `Id` (64 bit);
   rows have `CreateDate`, `CreateUserId`, `UpdateDate`, `UpdateUserId`, `UpdateState` (0 deleted, 1 created, 2 updated);
-  security keys are a `Token` UUID (`UserSession`, `ShareLink`). Jobs and requests write at the same time: every connection has a busy timeout
+  security keys are a `Token` UUID (`UserSession`, `ShareLink`). Jobs and requests write at the same time: the database is in WAL (`Data/SqliteJournal`, set at every start: an older one had the rollback journal, where a reader held up every commit; `SqliteParallelJobsTests`) and every connection has a busy timeout
   (`Data/SqliteBusyTimeout`, `SqliteBusyTimeoutTests`), else a write fails with "database is locked" while a page is read. New schema: `dotnet ef migrations add <Name> --project src/MatOS.Core
   --startup-project src/MatOS.Web --output-dir Data/Migrations`.
 
