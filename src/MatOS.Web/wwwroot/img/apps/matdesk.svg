@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="MatDesk">
+  <!-- MatDesk: a screen with a pointer on purple -->
+  <rect width="512" height="512" rx="112" fill="#9333EA"/>
+  <rect x="84" y="108" width="344" height="244" rx="32" fill="#FFFFFF"/>
+  <rect x="112" y="136" width="288" height="188" rx="16" fill="#6B21A8"/>
+  <path d="M232 168v118l30-27 22 48 28-13-21-47 43-4z" fill="#FFFFFF" stroke="#6B21A8" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M210 352h92l14 48H196z" fill="#FFFFFF"/>
+  <rect x="158" y="394" width="196" height="22" rx="11" fill="#FFFFFF"/>
+</svg>
