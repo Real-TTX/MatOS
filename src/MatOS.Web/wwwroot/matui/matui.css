@@ -1,4 +1,4 @@
-/* MatUi 0.14.0 (1098df3321) - build local-20261203 - bundled from matui.tokens.css, matui.base.css, matui.shell.css, matui.controls.css, matui.forms.css, matui.pickers.css, matui.lists.css, matui.dialogs.css, matui.layout.css, matui.apps.css */
+/* MatUi 0.15.1 (d1f2af9c65) - build local-20261212 - bundled from matui.tokens.css, matui.base.css, matui.shell.css, matui.controls.css, matui.forms.css, matui.pickers.css, matui.lists.css, matui.dialogs.css, matui.layout.css, matui.apps.css */
 /* ==========================================================================
    MatUi · tokens
    The single source of the look of every Mat app. Components use only these custom properties, never a raw colour.
@@ -2497,6 +2497,28 @@ fieldset.mat-rating:not(.is-ready) > .mat-hint, fieldset.mat-rating:not(.is-read
 .mat-picker__clear[hidden] { display: none; }
 .mat-picker--sm .mat-picker__trigger { min-height: var(--mat-control-h-sm); font-size: var(--mat-fs-sm); padding-inline: var(--mat-space-2); }
 .mat-picker--lg .mat-picker__trigger { min-height: var(--mat-control-h-lg); font-size: var(--mat-fs-lg); padding-inline: var(--mat-space-4); }
+/* The first frame: until the script has drawn the button or the field of chips (and made the picker .is-ready), a picker is only its hidden input and has no height,
+   so everything under it would move down when the script runs (it starts at DOMContentLoaded, and a browser may paint the page before that). When scripts run, an
+   empty field of the same size and look stands in for it; its text comes with the script. As light as the field it stands for (one class), so the states of a field
+   and the rules of a look (matui.dialogs.css) apply in the same way. Without scripts nothing changes. */
+@media (scripting: enabled) {
+  .mat-picker:where([data-picker]:not(.is-ready))::before {
+    content: ""; display: block; box-sizing: border-box;
+    min-height: var(--mat-input-height, var(--mat-control-h));
+    background: var(--mat-surface);
+    border: var(--mat-input-border-width, 1px) solid var(--mat-border-strong);
+    border-radius: var(--mat-input-radius, var(--mat-radius));
+  }
+  .mat-picker--sm:where([data-picker]:not(.is-ready))::before { min-height: var(--mat-control-h-sm); }
+  .mat-picker--lg:where([data-picker]:not(.is-ready))::before { min-height: var(--mat-control-h-lg); }
+  /* the field of chips (tags) is one row of its own field (.mat-tagfield__input) in its padding; more chips than fit in a row come with the script */
+  .mat-picker:where([data-picker="tags"]:not(.is-ready))::before { min-height: max(var(--mat-input-height, var(--mat-control-h)), calc(var(--mat-control-h-sm) + 2 * var(--mat-space-1) + 2 * var(--mat-input-border-width, 1px))); }
+  .mat-picker--sm:where([data-picker="tags"]:not(.is-ready))::before { min-height: max(var(--mat-control-h-sm), calc(var(--mat-control-h-sm) + 2 * var(--mat-space-1) + 2 * var(--mat-input-border-width, 1px))); }
+  .mat-picker--lg:where([data-picker="tags"]:not(.is-ready))::before { min-height: max(var(--mat-control-h-lg), calc(var(--mat-control-h-sm) + 2 * var(--mat-space-1) + 2 * var(--mat-input-border-width, 1px))); }
+  .mat-field.is-valid .mat-picker:where([data-picker]:not(.is-ready))::before { border-color: var(--mat-success); }
+  .mat-field.is-invalid .mat-picker:where([data-picker]:not(.is-ready))::before { border-color: var(--mat-danger); }
+  .mat-picker:where([data-picker]:not(.is-ready)):has(> .mat-picker__input:disabled)::before { background: var(--mat-surface-3); }
+}
 .mat-picker__swatch { flex: none; width: 18px; height: 18px; border-radius: var(--mat-radius-xs); background: var(--mat-swatch, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mat-text) 22%, transparent); }
 
 /* ---- The panel: next to the button on a wide screen, the whole screen on a phone ---- */
@@ -3517,6 +3539,20 @@ select.mat-item__input { width: calc(100% + 4px); margin-left: -4px; cursor: poi
 .mat-itemlist.is-ready .mat-item--sliding .mat-item__options--start { right: 100%; }
 .mat-itemlist.is-ready .mat-item--sliding .mat-item__options--end { left: 100%; }
 .mat-itemlist.is-ready .mat-item--sliding.is-swiping .mat-item__options, .mat-itemlist.is-ready .mat-item--sliding.is-open .mat-item__options { visibility: visible; transition-delay: 0s; }
+/* The first frame: a browser may paint the page before the script has run (it starts at DOMContentLoaded). Until a list with data-itemlist is ready, the options of
+   its sliding rows are not drawn and the room of the More button (an icon button that the script puts first into the aside, or into an aside of its own at the end of
+   the row) is kept, so the rows look as they will and do not jump when the script takes over. Only when scripts run: without them the options stand at the end of the
+   row as buttons, and a list without data-itemlist is never made ready, so it keeps them too. */
+@media (scripting: enabled) {
+  .mat-itemlist[data-itemlist]:not(.is-ready) .mat-item--sliding .mat-item__options { display: none; }
+  .mat-itemlist[data-itemlist]:not(.is-ready) .mat-item--sliding > .mat-item__row > .mat-item__aside { padding-right: var(--mat-space-2); }
+  .mat-itemlist[data-itemlist]:not(.is-ready) .mat-item--sliding > .mat-item__row > .mat-item__aside::before {
+    content: ""; flex: none; width: var(--mat-btn-height, var(--mat-control-h)); height: var(--mat-btn-height, var(--mat-control-h));
+  }
+  .mat-itemlist[data-itemlist]:not(.is-ready) .mat-item--sliding > .mat-item__row:not(:has(> .mat-item__aside))::after {
+    content: ""; flex: none; width: var(--mat-btn-height, var(--mat-control-h)); height: var(--mat-btn-height, var(--mat-control-h)); margin-right: var(--mat-space-2);
+  }
+}
 
 /* reordering: the handle, the row that is held (it floats, so it has the shadow of what floats) and the rows that make room */
 .mat-item__handle { display: grid; flex: none; place-items: center; width: var(--mat-control-h); height: var(--mat-control-h); padding: 0; border: 0; border-radius: var(--mat-radius); background: transparent; color: var(--mat-text-muted); cursor: grab; touch-action: none; }
@@ -3995,6 +4031,8 @@ dialog.mat-dialog--start[open] { animation-name: mat-panel-in-start; }
 :where(:root:is([data-look="depth"], [data-look="airy"]):not([data-scheme="contrast"])) .mat-btn--primary { box-shadow: var(--mat-shadow-primary); }
 :where(:root:is([data-look="depth"], [data-look="airy"]):not([data-scheme="contrast"])) .mat-logo { box-shadow: var(--mat-shadow-logo); }
 :where(:root:is([data-look="depth"], [data-look="airy"]):not([data-scheme="contrast"])) :is(.mat-input, .mat-select, .mat-textarea) { box-shadow: var(--mat-shadow-field); }
+/* the empty field that stands in for a picker until the script has drawn it (matui.pickers.css) looks like the field it stands for */
+:where(:root:is([data-look="depth"], [data-look="airy"]):not([data-scheme="contrast"])) .mat-picker:where([data-picker]:not(.is-ready))::before { box-shadow: var(--mat-shadow-field); }
 :where(:root:is([data-look="depth"], [data-look="airy"]):not([data-scheme="contrast"])) .mat-switcher { background: var(--mat-surface); border-color: transparent; box-shadow: var(--mat-shadow-1); }
 :where(:root:is([data-look="depth"], [data-look="airy"])) h1 { font-weight: 700; letter-spacing: -.02em; }
 
@@ -4010,6 +4048,7 @@ dialog.mat-dialog--start[open] { animation-name: mat-panel-in-start; }
 :where(:root[data-look="airy"]:not([data-scheme="contrast"])) .mat-list > .mat-empty { border-color: transparent; }
 :where(:root[data-look="airy"]:not([data-scheme="contrast"])) .mat-stats > .mat-stat { border-color: transparent; }
 :where(:root[data-look="airy"]:not([data-scheme="contrast"])) :is(.mat-input, .mat-select, .mat-textarea) { background-color: var(--mat-surface-3); border-color: transparent; }
+:where(:root[data-look="airy"]:not([data-scheme="contrast"])) .mat-picker:where([data-picker]:not(.is-ready))::before { background-color: var(--mat-surface-3); border-color: transparent; }
 /* The menu lies on the page without a surface of its own; as a drawer (900 px and less) it keeps its solid background. */
 @media (min-width: 901px) {
   :where(:root[data-look="airy"]:not([data-scheme="contrast"])) .mat-nav { background: transparent; border-right-color: transparent; }
@@ -4513,11 +4552,11 @@ dialog.mat-dialog--start[open] { animation-name: mat-panel-in-start; }
 [data-app="schulio"]     { --mat-app-accent: #2d5fb8; }
 [data-app="matcms"]      { --mat-app-accent: #2563eb; }
 [data-app="matdo"]       { --mat-app-accent: #d03d33; }
-[data-app="matstat"]     { --mat-app-accent: #2563eb; }
+[data-app="matstat"]     { --mat-app-accent: #4338ca; }
 [data-app="matbu"]       { --mat-app-accent: #0b7f8a; }
 [data-app="mattrakr"]    { --mat-app-accent: #6c5ce7; }
 [data-app="matlan"]      { --mat-app-accent: #418251; }
-[data-app="matarchive"]  { --mat-app-accent: #4fd1c5; --mat-app-on-accent: #0b1020; --mat-app-accent-text: #1d7f77; }
+[data-app="matarchive"]  { --mat-app-accent: #14b8a6; --mat-app-on-accent: #0b1020; --mat-app-accent-text: #128477; }
 [data-app="msbi"]        { --mat-app-accent: #6d5df6; }
 [data-app="matbiz"]      { --mat-app-accent: #1b6ec2; }
 [data-app="matgate"]     { --mat-app-accent: #0a7d57; }
@@ -4526,6 +4565,7 @@ dialog.mat-dialog--start[open] { animation-name: mat-panel-in-start; }
 [data-app="matsmtp"]     { --mat-app-accent: #f5b800; --mat-app-on-accent: #0b1020; --mat-app-accent-text: #8a6100; }
 [data-app="matai"]       { --mat-app-accent: #a21caf; }
 [data-app="matgit"]      { --mat-app-accent: #7c5a00; }
+[data-app="matroom"]     { --mat-app-accent: #8b5e3c; }
 
 /* ---- A free choice of colour: matui.js (MatUi.accent.custom) writes --mat-custom-accent and --mat-custom-on-accent ---- */
 [data-accent="custom"] { --mat-app-accent: var(--mat-custom-accent, #5b5fe6); --mat-app-on-accent: var(--mat-custom-on-accent, #ffffff); --mat-app-accent-text: initial; }
