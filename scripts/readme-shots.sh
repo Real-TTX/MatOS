@@ -26,12 +26,19 @@ images="$image ghcr.io/real-ttx/matdock:release ghcr.io/real-ttx/matsmtp:latest 
   ghcr.io/real-ttx/matcad-caddy:latest ghcr.io/real-ttx/matddns:latest ghcr.io/real-ttx/matidentity:latest ghcr.io/real-ttx/matdo:latest
   ghcr.io/real-ttx/matdrive:latest louislam/uptime-kuma:2 postgres:17"
 
+# ends the ssh tunnels whose command line holds $1 (pkill where there is one; Git Bash on Windows has none)
+stop_tunnel() {
+  if command -v pkill >/dev/null 2>&1; then pkill -f "ssh -f -N .*$1" 2>/dev/null || true
+  else powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='ssh.exe'\" | Where-Object { \$_.CommandLine -like '*$1*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }" >/dev/null 2>&1 || true
+  fi
+}
+
 engine_ip() { ssh "$host" "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $engine"; }
 
 tunnel() {
   local ip forwards=""
   ip="$(engine_ip)"
-  pkill -f "ssh -f -N -o ExitOnForwardFailure=yes .*:$ip:8030" 2>/dev/null || true
+  stop_tunnel "$ip:8030"
   for p in $ports; do forwards="$forwards -L 127.0.0.1:$p:$ip:$p"; done
   # shellcheck disable=SC2086
   ssh -f -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 $forwards "$host"
@@ -92,7 +99,7 @@ REMOTE
     ;;
   down)
     ip="$(engine_ip 2>/dev/null || true)"
-    [ -n "$ip" ] && { pkill -f "ssh -f -N -o ExitOnForwardFailure=yes .*:$ip:8030" 2>/dev/null || true; }
+    [ -n "$ip" ] && stop_tunnel "$ip:8030"
     ssh "$host" "docker rm -f $engine >/dev/null 2>&1; docker volume rm mvshots-dind >/dev/null 2>&1; docker network rm mvshots-net >/dev/null 2>&1; echo removed"
     rm -f "$here/tests/e2e/.readme-shots-state.json"
     ;;
