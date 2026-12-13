@@ -270,7 +270,11 @@ tests/e2e                    run.js: the pages in a real browser against the run
   through the UI; remove it afterwards. With `MatOS__ProjectPrefix` and `MatOS__NetworkName` of its own (`mvshots`) it installs its own engines beside the dev stack's: catalog copies in
   `/data/catalog` with a subnet each, Matcad's proxy on other ports than 80/443, MatIdentity and MatSMTP from local images (`pull_policy: never`; their GHCR images are private).
   Give it a port range of its own too (`MatOS__HostPortRangeStart/End`, the dev stack's Matcad holds 8100 and up) and reach it as `http://127.0.0.1:8130` (`localhost` stops answering once the container has joined its network). The window pictures (`windows.png`) place their windows through `localStorage` (`matos.os.geo.<app>`).
-  Shoot with Edge started with `--lang=en-GB` (the clock and the dates follow the browser's language, not Playwright's `locale`) and a fixed clock (`page.clock.setFixedTime`).
+  Shoot with Playwright's headless shell started with `--lang=en-GB` (the clock and the dates follow the browser's language, not Playwright's `locale`) and a fixed clock (`page.clock.setFixedTime`).
+  The repeatable way: `./scripts/readme-shots.sh up|shoot|down [ssh-host]` (default ve-docker-2, never Docker Desktop): a throwaway `docker:dind` there (3 GB at most, only its Unix socket),
+  a fresh MatOS in it, the ports tunnelled to 127.0.0.1, then `tests/e2e/readme-shots.js` (setup: the first start as homeserver.local, "Only at home"; demo: three apps from
+  the store, the volume docs, an SFTP target and two backup tasks; shots: every picture of the README, `MATOS_SHOTS_ONLY`, `MATOS_SHOTS_DIR`), `down` removes all of it.
+  The images are pulled in the engine (a loaded image has no registry digest: MatOS then cannot check itself in Settings, Updates). `windows-setup*.png` come from `--snapshot` of the installer.
 
 **Git**
 - Commit and push **under the user's name**, never add a Claude/Anthropic co-author trailer or "generated with" line.

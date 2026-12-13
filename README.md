@@ -244,14 +244,15 @@ Every list has its toolbar on top (a search field, *Filter* and *Sort* open dial
 |---|---|
 | ![The apps list](docs/images/apps.png) | ![The filter dialog of a list](docs/images/toolbar-filter.png) |
 
-### People and the setup wizard
+### People and the setup assistant
 
-| People | The setup wizard | Its addresses |
-|---|---|---|
-| ![People: the people of MatIdentity, their role and what they may use](docs/images/people.png) | ![The setup wizard: run it again to change the addresses, the engines or the DNS account](docs/images/wizard.png) | ![The setup wizard: where your apps live](docs/images/wizard-addresses.png) |
+| People | The setup assistant |
+|---|---|
+| ![People: the people of MatIdentity, their role and what they may use](docs/images/people.png) | ![The setup assistant: every step of the first start with its state, the way on to the sign-in and the mail](docs/images/wizard.png) |
 
-*People* manages the people, groups and what each may use, kept in MatIdentity. The setup wizard changes later what the first start set up:
-the addresses, the engines and the DNS account. It warns when a port it needs is taken and leaves alone what is installed already.
+*People* manages the people, groups and what each may use, kept in MatIdentity. The *Setup assistant* (in Settings and the menu of MatOS; the old
+address /Wizard leads there too) goes back to the first start: every step with its state, *Try again* for one that did not work, and on to the
+sign-in and the mail. The address of the apps, the domain and the DNS account are changed in Settings (Address, General), the engines in Settings, Engines.
 
 ## Quick start
 
