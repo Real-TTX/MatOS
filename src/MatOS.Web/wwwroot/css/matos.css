@@ -329,7 +329,7 @@ a.mv-stat { display: flex; }
 .mv-update__s[data-state="running"]::before { background: var(--mat-accent); }
 .mv-update__s[data-state="failed"] { color: var(--mat-danger-text); font-weight: 600; }
 .mv-update__s[data-state="failed"]::before { background: var(--mat-danger); }
-.mv-update .mat-dialog__foot[hidden], .mv-update [data-us-link][hidden] { display: none; }
+.mv-update .mat-dialog__foot[hidden], .mv-update [data-us-link][hidden], .mv-update [data-us-reload][hidden] { display: none; }
 
 /* ---- Where an app keeps its data (_DataFolders: the install form, Apps/Folders) ---- */
 .mv-volumes { display: flex; flex-direction: column; gap: var(--mat-space-2); }

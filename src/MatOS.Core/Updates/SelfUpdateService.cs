@@ -47,6 +47,13 @@ public sealed class SelfUpdateService
     public const string RestartLine = "MatOS restarts on the new version";
     public const string NewVersionLine = "The new version is";
 
+    /// <summary>
+    /// How long the download of the new image may stay silent: Docker prints a line per part as it changes (without a terminal, no progress), so a long quiet
+    /// stretch is a download that hangs (a lost connection Docker keeps waiting on), not a slow one. It is stopped then; else the job, and with it the update
+    /// screen, waited for the time limit of the job (hours).
+    /// </summary>
+    public static readonly TimeSpan PullStallLimit = TimeSpan.FromMinutes(15);
+
     private readonly DockerService _docker;
     private readonly DockerCli _cli;
     private readonly RegistryClient _registry;
@@ -135,7 +142,7 @@ public sealed class SelfUpdateService
 
         log($"MatOS {AppVersion.Current} runs as {self} from {running.Reference}.");
         log($"{DownloadLine} {running.Reference} ...");
-        var exit = await _cli.StreamAsync(["pull", running.Reference], log, ct: ct);
+        var exit = await PullAsync(_cli, running.Reference, log, PullStallLimit, ct);
         if (exit != 0)
         {
             throw new InvalidOperationException($"{running.Reference} could not be downloaded. An image built on this machine is updated by building it again; else check the internet connection and try again.");
@@ -194,6 +201,41 @@ public sealed class SelfUpdateService
 
         log($"{RestartLine} in a few seconds. This page comes back once it is up again; if the new version does not start, the old one is put back by itself.");
         return true;
+    }
+
+    /// <summary>
+    /// <c>docker pull</c> of <paramref name="reference"/>, its lines into <paramref name="log"/>; stopped when Docker says nothing for <paramref name="stallLimit"/>
+    /// (every line gives it the full time again). Returns Docker's exit code; a download that hung throws with the reason.
+    /// </summary>
+    public static async Task<int> PullAsync(DockerCli cli, string reference, Action<string> log, TimeSpan stallLimit, CancellationToken ct)
+    {
+        using var quiet = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        quiet.CancelAfter(stallLimit);
+        void Line(string line)
+        {
+            try
+            {
+                quiet.CancelAfter(stallLimit);
+            }
+            catch (ObjectDisposedException)
+            {
+                // A last line after the pull ended.
+            }
+
+            log(line);
+        }
+
+        try
+        {
+            return await cli.StreamAsync(["pull", reference], Line, ct: quiet.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            var minutes = (int)Math.Round(stallLimit.TotalMinutes);
+            throw new InvalidOperationException(
+                $"The download of {reference} hung: Docker reported nothing for {(minutes >= 1 ? $"{minutes} minutes" : $"{(int)stallLimit.TotalSeconds} seconds")} and it was stopped. " +
+                "MatOS keeps running on its version; check the internet connection and try again.");
+        }
     }
 
     /// <summary>The version of MatOS an image holds (its label <see cref="VersionLabel"/>), or null for an image without it (built on this machine, or older).</summary>
