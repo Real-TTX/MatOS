@@ -1,4 +1,4 @@
-// End-to-end checks of the pages of MatOS in a real browser (the installed Edge, or Chrome) against a running stack.
+// End-to-end checks of the pages of MatOS in a real browser (Playwright's headless shell) against a running stack.
 //   ./scripts/redeploy.ps1 && cd tests/e2e && npm install && node run.js [http://localhost:8030]
 // The first start (Welcome, the account, the engines, the way to the apps) needs a MatOS without any account: a throwaway stack (./scripts/redeploy.ps1 -Fresh,
 // in Production, or a second MatOS with its own volume), then  node run.js --first-start [url]. It creates the account anna@example.com and stops on the
@@ -103,7 +103,7 @@ const pages = [
 ];
 
 (async () => {
-  const browser = await chromium.launch({ channel: 'msedge', headless: true, args: BROWSER_ARGS }).catch(() => chromium.launch({ channel: 'chrome', headless: true, args: BROWSER_ARGS }));
+  const browser = await chromium.launch({ ...__launchTarget('msedge'), headless: true, args: BROWSER_ARGS }).catch(() => chromium.launch({ ...__launchTarget('chrome'), headless: true, args: BROWSER_ARGS }));
   if (process.env.MATOS_INSECURE === '1') {
     const plain = browser.newContext.bind(browser);
     browser.newContext = options => plain({ ...options, ignoreHTTPSErrors: true });
@@ -7029,4 +7029,21 @@ async function people(page, signedIn, modes) {
       }
     });
   }
+}
+
+// Never Edge or Chrome on Windows: Playwright gives every launch a fresh profile, and each such start
+// counts as a failed Windows sign-in (ten lock the account). There Playwright's own headless shell
+// (npx playwright-core install chromium-headless-shell); elsewhere (CI on Linux) the channel stays as it was.
+function __launchTarget(channel) {
+  if (process.platform !== 'win32') return channel ? { channel } : {};
+  const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
+  const custom = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  const root = custom && custom !== '0' ? custom : path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
+  const shells = fs.existsSync(root) ? fs.readdirSync(root).filter(d => d.startsWith('chromium_headless_shell-')) : [];
+  shells.sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+  for (const d of shells) {
+    const exe = path.join(root, d, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe');
+    if (fs.existsSync(exe)) return { executablePath: exe };
+  }
+  throw new Error(`No Playwright headless shell under ${root}: run "npx playwright-core install chromium-headless-shell" (never Edge or Chrome on Windows).`);
 }

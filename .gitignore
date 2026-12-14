@@ -37,3 +37,6 @@ node_modules/
 
 # Browser checks
 **/node_modules/
+
+# the session of tests/e2e/readme-shots.js (a throwaway MatOS)
+tests/e2e/.readme-shots-state.json
