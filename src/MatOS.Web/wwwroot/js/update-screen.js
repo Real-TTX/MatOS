@@ -7,7 +7,10 @@
    - MatOS (or the whole computer) restarts in the middle: the page keeps asking while nobody answers and says it waits; the update it watched is kept in
      sessionStorage, so a reload waits too.
    - The end: a success says so and unlocks by itself (a new MatOS: the page loads again, into it); a failure says what happened, links to it (an
-     administrator: the log or Settings, Updates; on the home screen in a window) and unlocks with Close. Only a page that watched the update tells its end. */
+     administrator: the log or Settings, Updates; on the home screen in a window) and unlocks with Close. Only a page that watched the update tells its end.
+   - Stuck: nothing moves for too long (the same step for STUCK_RUN), or MatOS does not answer for longer than a restart takes (STUCK_AWAY by kind). The update
+     has often ended by then and only the way back is missing. The screen says so and offers Reload and Close (and Settings, Updates while MatOS answers);
+     it keeps asking, so a step that moves again, or an end, takes over. Close leaves this state alone until something changes. */
 (function () {
   'use strict';
 
@@ -21,6 +24,12 @@
   var BUSY = 2000;
   var AWAY = 3000;
   var OK_SHOWN = 2500;
+  // Minutes without any change before the screen says it is stuck: an update that moves changes its step within minutes; MatOS (and Docker with the updates
+  // of this computer, the whole computer with a restart) is back within a few. data-us-stuck-ms (tests) sets one time for all.
+  var MIN = 60000;
+  var forced = parseInt(box.getAttribute('data-us-stuck-ms') || '', 10);
+  var STUCK_RUN = forced > 0 ? forced : 20 * MIN;
+  var STUCK_AWAY = forced > 0 ? { matos: forced, host: forced, restart: forced } : { matos: 10 * MIN, host: 15 * MIN, restart: 20 * MIN };
   var $ = function (sel) { return box.querySelector(sel); };
   var title = $('[data-us-title]');
   var bar = $('[data-us-bar]');
@@ -31,9 +40,14 @@
   var actions = $('[data-us-actions]');
   var link = $('[data-us-link]');
   var closeBtn = $('[data-us-close]');
+  var reloadBtn = $('[data-us-reload]');
   var homeScreen = box.classList.contains('os-update');
   var timer = null;
   var ending = false;   // the end is shown: Close (or the time of a success) unlocks
+  var shown = null;     // what is shown now ('run:<title>|<step>|<percent>', 'away:<kind>') and since when: the measure of stuck
+  var since = 0;
+  var stuck = false;    // the stuck state is shown
+  var dismissed = null; // the state the person closed while stuck: not shown again until it changes
   var watching = read();
 
   function read() {
@@ -52,19 +66,43 @@
   }
   function unlock() {
     ending = false;
+    stuck = false;
+    shown = null;
     keep(null);
     if (box.open) { box.close(); }
   }
 
+  // Close while stuck: this state stays closed (the page can be used); a change, or a new update, locks again.
+  function dismiss() {
+    dismissed = shown;
+    stuck = false;
+    keep(null);
+    if (box.open) { box.close(); }
+  }
+
+  // What is shown changes: the clock of stuck starts again. True when it is the state the person closed.
+  function seen(sig) {
+    if (sig !== shown) { shown = sig; since = Date.now(); stuck = false; }
+    if (dismissed !== null && dismissed !== sig) { dismissed = null; }
+    return dismissed === sig;
+  }
+
   // Escape does not take the screen away while an update runs; the browser may close it anyway (a second Escape): it comes back at once.
-  box.addEventListener('cancel', function (e) { if (!ending) { e.preventDefault(); } });
+  box.addEventListener('cancel', function (e) {
+    if (stuck) { e.preventDefault(); dismiss(); return; }
+    if (!ending) { e.preventDefault(); }
+  });
   box.addEventListener('close', function () {
     if (ending) { ending = false; keep(null); return; }
     if (watching) { setTimeout(function () { if (watching && !box.open) { box.showModal(); } }, 0); }
   });
-  closeBtn.addEventListener('click', unlock);
+  closeBtn.addEventListener('click', function () { if (stuck) { dismiss(); } else { unlock(); } });
+  reloadBtn.addEventListener('click', function () { location.reload(); });
   // The link of what happened: on the home screen it opens in a window (js/os.js closes this dialog as it does); elsewhere the tab goes there.
-  link.addEventListener('click', function () { ending = true; });
+  link.addEventListener('click', function () {
+    if (stuck) { dismissed = shown; stuck = false; }
+    ending = true;
+  });
 
   function icon(which) {
     Array.prototype.forEach.call(box.querySelectorAll('[data-us-icon]'), function (el) { el.hidden = el.getAttribute('data-us-icon') !== which; });
@@ -123,6 +161,35 @@
     lock();
   }
 
+  // Too long without a change (away: MatOS does not answer). The update is not stopped: the page only stops pretending that it waits for something that comes.
+  function drawStuck(away, kind) {
+    stuck = true;
+    ending = false;
+    box.setAttribute('data-state', 'stuck');
+    icon(away ? 'error' : 'run');
+    var minutes = Math.max(1, Math.round((Date.now() - since) / MIN));
+    var time = minutes === 1 ? '1 minute' : minutes + ' minutes';
+    if (away) {
+      title.textContent = 'MatOS does not answer';
+      stepEl.textContent = (kind === 'restart' ? 'The computer has not come back for ' + time + '. '
+        : 'MatOS has not answered for ' + time + '. The update has probably finished already and only MatOS did not come back. ')
+        + 'Reload the page. If MatOS still does not answer, restart the computer: the update is not lost.';
+    } else {
+      title.textContent = 'This takes longer than it should';
+      stepEl.textContent = 'Nothing has changed for ' + time + '. The update goes on in the background: you can close this and look in Settings, Updates.';
+    }
+    note.textContent = '';
+    progress(null);
+    link.hidden = away;
+    if (!away) {
+      link.setAttribute('href', '/Settings/Updates');
+      if (homeScreen) { link.setAttribute('data-window', '/Settings/Updates'); link.setAttribute('data-title', 'Updates'); }
+    }
+    reloadBtn.hidden = false;
+    actions.hidden = false;
+    lock();
+  }
+
   // Nobody answers: MatOS restarts (its own update, Docker with the updates, the whole computer). The screen says it waits.
   function drawAway(kind) {
     box.setAttribute('data-state', 'away');
@@ -153,6 +220,8 @@
       // the step it stopped at
       Array.prototype.forEach.call(list.children, function (li) { if (li.getAttribute('data-state') === 'running') { li.setAttribute('data-state', 'failed'); } });
     }
+    reloadBtn.hidden = true;
+    stuck = false;
     var show = !end.success && typeof end.link === 'string' && end.link.charAt(0) === '/' && end.link.charAt(1) !== '/';
     link.hidden = !show;
     if (show) {
@@ -197,11 +266,15 @@
           return;
         }
         if (v.active) {
+          if (seen('run:' + v.title + '|' + v.step + '|' + v.percent)) { later(BUSY); return; }
           keep({ kind: v.kind });
-          draw(v);
+          if (Date.now() - since >= STUCK_RUN) { if (!stuck) { drawStuck(false, v.kind); } } else { draw(v); }
           later(BUSY);
           return;
         }
+        shown = null;
+        stuck = false;
+        dismissed = null;
         if (ending) { later(IDLE); return; }
         if (watching) {
           var end = v.ended && v.ended.kind === watching.kind ? v.ended : null;
@@ -210,7 +283,12 @@
         later(IDLE);
       })
       .catch(function () {
-        if (watching && !ending) { drawAway(watching.kind); later(AWAY); } else { later(IDLE); }
+        if (watching && !ending) {
+          var kind = watching.kind;
+          if (seen('away:' + kind)) { later(AWAY); return; }
+          if (Date.now() - since >= (STUCK_AWAY[kind] || STUCK_AWAY.matos)) { if (!stuck) { drawStuck(true, kind); } } else { drawAway(kind); }
+          later(AWAY);
+        } else { later(IDLE); }
       });
   }
 

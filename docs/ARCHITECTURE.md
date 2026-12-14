@@ -141,7 +141,8 @@ and a container cannot re-create itself: stopping it ends the process that would
   new version: an administrator sees a mark on *Settings* in the dock (it opens *Updates*) and a dot on *Updates* in the menu. An image built on this
   machine has no digest to compare: the page says so. A registry on this machine (`localhost:5000`) is asked at `host.docker.internal` too, from inside Docker.
 - **Update MatOS** is a job (`AutoUpdate.Self`, `SelfUpdateService.RunAsync`): it pulls the image of the tag (an image that is not newer ends it there,
-  nothing restarts), tags the running image `<name>:previous`, copies the database (`VACUUM INTO /data/self-update/matos-before-update-<time>.db`, the
+  nothing restarts; `SelfUpdateService.PullAsync` stops a pull that says nothing for `PullStallLimit`, 15 minutes: Docker prints a line per part as it changes,
+  so that long a silence is a lost connection Docker keeps waiting on, and without the limit the job and the update screen waited for the job's time limit, hours), tags the running image `<name>:previous`, copies the database (`VACUUM INTO /data/self-update/matos-before-update-<time>.db`, the
   last three kept) and backs up the data volume (`/data/self-update/matos-data-before-update-<time>.tar.gz`: the settings, the keys, the compose files of the
   apps and the catalog, without the backups of the apps; the last three kept; the owner's choice of 2026-11-27), notes the update in `system.json` (`Updates.Pending`) and starts **a helper**: a container of the *new* image with
   `--volumes-from` MatOS (the data volume and the Docker socket), `--rm`, no restart, running `MatOS.Web.dll --self-update <container>`
@@ -273,6 +274,12 @@ quasi das Update sehe"). The updates of apps and engines do not lock it: they ar
 - **A restart in the middle**: MatOS restarting itself, Docker restarting with the updates, the whole computer restarting. The page remembers what it watched
   (`sessionStorage`), keeps asking while nobody answers and says it waits ("MatOS is restarting. Waiting for the new version to answer"). When MatOS answers
   again the screen goes on from what it says; a session that did not survive goes to the sign-in.
+- **Stuck** (`js/update-screen.js`, after a colleague's MatOS stayed locked until the VM was restarted, though the update had ended): the screen never waits
+  for ever. Nothing changes for 20 minutes (the same title, step and progress), or MatOS does not answer for longer than its way back takes (10 minutes after its
+  own update, 15 with the updates of this computer: Docker restarts, 20 for a restart of the computer): it says so (*This takes longer than it should*, or
+  *MatOS does not answer*: the update has probably ended and only the way back is missing), with *Reload*, *Close* and, while MatOS answers, Settings, Updates.
+  It keeps asking: a step that moves again, or an end, takes over. *Close* (or Escape) leaves that state closed until something changes. `data-us-stuck-ms`
+  on the dialog sets one time for all (tests).
 - **The end**: `ended` is the newest end of the last 15 minutes (the helper's report `Updates.Last`, a job that ended, the host's run, the computer back);
   only a page that watched an update of that kind tells it. A success says so and unlocks by itself (a new MatOS: the page loads again, into it; the home
   screen brings its windows back). A failure (the job's reason, *MatOS was put back* with the helper's message) stays until *Close* and offers *Show what
