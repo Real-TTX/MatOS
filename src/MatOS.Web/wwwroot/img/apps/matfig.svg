@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatFig: eine ausgewählte Zeichenfläche mit vier Anfassern, darauf ein Vektorpfad: Ankerpunkt mit Griff und Bézierkurve. Icon system (Matthix.Apps proposals/icon-system): main colour #8F3FBF. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#AF74EF"/>
+      <stop offset="1" stop-color="#7E28AD"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F6EBFF"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#34024D" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <rect x="58" y="62" width="140" height="132" rx="20" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M88 164C88 116 128 92 172 92" fill="none" stroke="#6F099E" stroke-width="12" stroke-linecap="round"/>
+  <path d="M88 164V124" stroke="#6F099E" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="88" cy="116" r="10" fill="#FFFFFF" stroke="#6F099E" stroke-width="7"/>
+  <rect x="74" y="150" width="28" height="28" rx="6" fill="#6F099E"/>
+  <rect x="46" y="50" width="24" height="24" rx="5" fill="#FFFFFF" stroke="#6F099E" stroke-width="7"/>
+  <rect x="186" y="50" width="24" height="24" rx="5" fill="#FFFFFF" stroke="#6F099E" stroke-width="7"/>
+  <rect x="46" y="182" width="24" height="24" rx="5" fill="#FFFFFF" stroke="#6F099E" stroke-width="7"/>
+  <rect x="186" y="182" width="24" height="24" rx="5" fill="#FFFFFF" stroke="#6F099E" stroke-width="7"/>
+</svg>
