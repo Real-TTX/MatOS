@@ -316,7 +316,12 @@ public class DetailsModel : PageModel
         Net = NetworkInput.From(choice);
 
         var rows = new List<NetworkTabRow>();
-        if (App.NodeId is null)
+        if (App.NodeId is not null)
+        {
+            // On a node (docs/ARCHITECTURE.md "Networks", "Nodes"): the networks of its choice there, no system part joins them.
+            rows.AddRange(plan.Of(App.Id).Select(n => new NetworkTabRow(n, NetworkService.LabelOf(n, naming, groups, apps), null)));
+        }
+        else
         {
             var chosen = plan.Chosen.GetValueOrDefault(App.Id) ?? [naming.Shared];
             var bindings = await _db.AppBindings.AsNoTracking().Where(b => b.ProviderAppId == App.Id).Select(b => b.ConsumerAppId).ToListAsync(ct);
@@ -332,17 +337,16 @@ public class DetailsModel : PageModel
             }
         }
 
-        var reaches = App.NodeId is null
-            ? plan.Reaches(App.Id)
-                .Select(r => (App: apps.FirstOrDefault(a => a.Id == r.App), r.Through))
-                .Where(r => r.App is not null)
-                .Select(r => new NetworkReachRow(r.App!, r.Through.Select(n => NetworkService.LabelOf(n, naming, groups, apps)).ToList()))
-                .OrderBy(r => r.App.IsCore ? 0 : 1).ThenBy(r => r.App.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList()
-            : [];
-        // Without MatDock's networks the choice can still go back to All apps (an app that chose before MatDock was put back).
+        // Only apps of its computer: an app on another computer is reached at the address of its node and its port.
+        var reaches = plan.Reaches(App.Id)
+            .Select(r => (App: apps.FirstOrDefault(a => a.Id == r.App), r.Through))
+            .Where(r => r.App is not null)
+            .Select(r => new NetworkReachRow(r.App!, r.Through.Select(n => NetworkService.LabelOf(n, naming, groups, apps)).ToList()))
+            .OrderBy(r => r.App.IsCore ? 0 : 1).ThenBy(r => r.App.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        // Without MatDock's networks the choice can still go back to All apps (an app that chose before MatDock was put back); not on a node, where every network is MatDock's.
         return new NetworkTabView(unavailable, groups, rows, reaches, choice,
-            App.NodeId is null && !App.IsCore && Catalog is { Core: false } && (unavailable is null || !choice.IsDefault),
+            !App.IsCore && Catalog is { Core: false } && (unavailable is null || (!choice.IsDefault && App.NodeId is null)),
             await _apps.StackChangedAsync(App, ct), await NotAppliedAsync(plan, groups, apps, ct));
     }
 
@@ -352,14 +356,15 @@ public class DetailsModel : PageModel
     /// </summary>
     private async Task<string?> NotAppliedAsync(NetworkPlan plan, IReadOnlyCollection<NetworkGroup> groups, IReadOnlyCollection<InstalledApp> apps, CancellationToken ct)
     {
-        if (App.NodeId is not null || App.Lifecycle != AppLifecycle.Installed || await _jobs.GetActiveAsync(App.Id, ct) is not null
+        if (App.Lifecycle != AppLifecycle.Installed || await _jobs.GetActiveAsync(App.Id, ct) is not null
             || await _apps.DeployedNetworksAsync(App, ct) is not { } deployed || deployed.SetEquals(plan.Of(App.Id)))
         {
             return null;
         }
 
         var naming = _networks.Naming;
-        return $"Not applied yet: {App.Name} is deployed on {string.Join(", ", deployed.Select(n => NetworkService.LabelOf(n, naming, groups, apps)))} now, not on what is shown below. Save its networks to apply them.";
+        var now = deployed.Count == 0 ? "a network of its own on its node" : string.Join(", ", deployed.Select(n => NetworkService.LabelOf(n, naming, groups, apps)));
+        return $"Not applied yet: {App.Name} is deployed on {now} now, not on what is shown below. Save its networks to apply them.";
     }
 
     /// <summary>The choices of the catalog's home.extras the person ticked (the card "On the home screen").</summary>

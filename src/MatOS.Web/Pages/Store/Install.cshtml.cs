@@ -64,6 +64,12 @@ public class InstallModel : PageModel
     /// <summary>Where it can run: more than one only when there are other nodes and the app is no engine and its images are in a registry.</summary>
     public IReadOnlyList<MatOS.Core.Nodes.NodeInfo> Nodes { get; private set; } = [];
 
+    /// <summary>The node chosen (null: this machine), and its name for the sentences of the volumes.</summary>
+    public long? ChosenNode => Node is > 0 ? Node : null;
+
+    /// <summary>The name of the computer chosen: null for this machine (<see cref="MatOS.Core.Volumes.VolumeView.Computer"/> says so).</summary>
+    public string? ChosenNodeName { get; private set; }
+
     /// <summary>Why it runs on this machine only although there are other nodes (an image only this machine has, <see cref="AppService.LocalOnly"/>); null otherwise.</summary>
     public string? OnlyHere { get; private set; }
 
@@ -117,7 +123,7 @@ public class InstallModel : PageModel
     /// <summary>The groups an app can join.</summary>
     public IReadOnlyList<MatOS.Core.Networks.NetworkGroup> NetworkGroups { get; private set; } = [];
 
-    /// <summary>The disk of this machine that holds the new volumes (MatDock's reading of the host); null while it has none.</summary>
+    /// <summary>The disk of the computer chosen that holds the new volumes (MatDock's reading of the host); null while it has none.</summary>
     public (long Free, long Total)? Disk { get; private set; }
 
     /// <summary>What the app gets from MatOS, in plain words.</summary>
@@ -156,22 +162,15 @@ public class InstallModel : PageModel
             Values[extra.Key] = HomeExtras.Contains(extra.Id) ? "true" : "false";
         }
 
-        // A data folder and a further folder go only on a volume MatOS offers (its own, or one of this machine no app owns): docs/ARCHITECTURE.md "Volumes and the file explorer".
-        // On another node the volumes offered here (of this machine) are not there: it starts on volumes of its own and chooses others of its node on its page Data folders.
-        var node = Node is > 0 ? Node : null;
-        if (node is not null && (App.Folders.Any(f => !string.IsNullOrEmpty(Values.GetValueOrDefault(f.Key))) || Mounts.Any(m => !m.IsEmpty)))
-        {
-            Errors.Add("Where it keeps its data: the volumes offered here are of this machine. "
-                + $"On {await _nodes.NameOfAsync(node, HttpContext.RequestAborted)} it starts on volumes of its own: choose other volumes there on its page Data folders after the install.");
-        }
-
-        var choices = await _volumes.ChoicesAsync(HttpContext.RequestAborted);
+        // A data folder and a further folder go only on a volume MatOS offers (its own, or one of the computer no app owns): docs/ARCHITECTURE.md "Volumes and the file
+        // explorer". On another node those of that node (docs/ARCHITECTURE.md "Nodes"): the form shows them once the node is chosen (OnPostWhereAsync).
+        var choices = await _volumes.ChoicesAsync(HttpContext.RequestAborted, ChosenNode);
         Errors.AddRange(MatOS.Web.Support.VolumeForm.Check(App, Values, Mounts, choices));
 
-        // The networks of its choice (docs/ARCHITECTURE.md "Networks"): only what the boxes say, only for an app on this machine and only while MatDock makes networks.
+        // The networks of its choice (docs/ARCHITECTURE.md "Networks"): only what the boxes say and only while MatDock makes networks; on another node they are networks there.
         // A choice that cannot be made now (MatDock stopped answering since the page was drawn) is refused, never dropped: the app would land on All apps unasked.
         Values.Remove(MatOS.Core.Networks.AppNetworks.Key);
-        if (Net.Shown && Node is not > 0 && !App.Core)
+        if (Net.Shown && !App.Core)
         {
             var network = Net.ToChoice();
             Errors.AddRange(MatOS.Core.Networks.AppNetworks.Validate(network, await _networks.GroupsAsync(HttpContext.RequestAborted)));
@@ -207,6 +206,23 @@ public class InstallModel : PageModel
         return RedirectToPage("/Jobs/Details", new { id = jobId });
     }
 
+    /// <summary>
+    /// Another computer was chosen in "Where it runs": the form is drawn again with what it is answered so far and the volumes of that computer (the page's script
+    /// sends it on the change of the list; without the script, its button Show its volumes). Nothing is installed.
+    /// </summary>
+    public async Task<IActionResult> OnPostWhereAsync()
+    {
+        App = _catalog.Get(Id);
+        if (App is null)
+        {
+            return NotFound();
+        }
+
+        ModelState.Clear();
+        await LoadAsync();
+        return Page();
+    }
+
     /// <summary>True when the question must be answered before the install.</summary>
     public static bool MustAsk(CatalogVariable variable)
         => !variable.Hidden && !variable.Advanced && variable.Required && !variable.Generate && string.IsNullOrEmpty(variable.Default);
@@ -219,11 +235,20 @@ public class InstallModel : PageModel
         Optional = app.Variables.Where(v => !v.Hidden && !MustAsk(v)).OrderBy(v => v.Advanced).ToList();
         Installed = await _db.InstalledApps.Where(a => a.CatalogId == app.Id).OrderBy(a => a.Id).ToListAsync(ct);
         Nodes = app.Core ? [] : await _nodes.ChoicesAsync(ct);
-        FolderChoices = app.Core ? [] : await _volumes.ChoicesAsync(ct);
+        if (ChosenNode is { } chosen && Nodes.FirstOrDefault(n => !n.IsLocal && n.Id == chosen) is { } chosenNode)
+        {
+            ChosenNodeName = chosenNode.DisplayName;
+        }
+        else
+        {
+            Node = null;
+        }
+
+        FolderChoices = app.Core ? [] : await _volumes.ChoicesAsync(ct, ChosenNode);
         CanMakeFolders = !app.Core && await _volumes.CanMakeFoldersAsync(ct);
         NetworksOffered = !app.Core && await _networks.CanManageAsync(ct);
         NetworkGroups = NetworksOffered ? await _networks.GroupsAsync(ct) : [];
-        if (!app.Core && app.Folders.Count > 0 && await _runtime.GetHostAsync(ct) is { DiskTotal: { } total and > 0, DiskUsed: { } used })
+        if (!app.Core && app.Folders.Count > 0 && await _runtime.GetHostAsync(ct, ChosenNode) is { DiskTotal: { } total and > 0, DiskUsed: { } used })
         {
             Disk = (Math.Max(0, total - used), total);
         }
@@ -237,6 +262,13 @@ public class InstallModel : PageModel
             // docs/ARCHITECTURE.md "Nodes": an image only this machine has cannot be pulled by another node, so no node is offered.
             Nodes = [];
             OnlyHere = onlyHere;
+        }
+
+        if (Nodes.Count == 0 && ChosenNode is not null)
+        {
+            Node = null;
+            ChosenNodeName = null;
+            FolderChoices = app.Core ? [] : await _volumes.ChoicesAsync(ct);
         }
 
         // The defaults are enough to find the fixed ports (80/443, the mail ports ...).

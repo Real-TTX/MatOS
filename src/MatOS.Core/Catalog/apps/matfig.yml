@@ -1,0 +1,101 @@
+# MatFig – a design tool in the browser: screens, components, styles, auto layout and prototypes, handed to a client by a link with inspect and code.
+x-matos:
+  id: matfig
+  name: MatFig
+  tagline: Design screens and hand them over by a link
+  description: Design apps and websites in the browser - frames with device presets, shapes, a pen with Bézier points, text and pictures, components with instances and overrides, colour, text and effect styles, auto layout, constraints and layout grids, with smart guides that show the distances in red. Link the screens to a prototype and present it. Hand the result to a client by a link without an account - to view, inspect sizes, distances, colours and typography with CSS, HTML, React or design-token code, try the prototype, comment and download the assets. Versions, comments and exports to PNG, JPG, SVG and design tokens are built in; the AI builds a screen from a sentence or a screenshot or changes the selection - every change can be undone.
+  category: Productivity
+  role: app
+  state: beta
+  stateNote: Works with one sign-in; not yet tested end to end through MatOS.
+  icon: matfig.svg
+  homepage: https://github.com/Real-TTX/MatFig
+  # Pictures for its page in the store: files below wwwroot/img/store (taken from the app's repository).
+  screenshots:
+    - src: matfig/editor.webp
+      caption: A banking app in the editor
+    - src: matfig/inspect.webp
+      caption: The client measures distances and sees the code
+    - src: matfig/prototype.webp
+      caption: The prototype's connections between the screens
+    - src: matfig/comments.webp
+      caption: Comments on the screens, a client's among them
+    - src: matfig/ai.webp
+      caption: A new screen from a sentence with the AI
+  # The platform contract (/api): MatOS fills MAT_API_KEY.
+  platform: true
+  # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds each when its engine is installed and passes the variables
+  # of the binding to the web service by itself. MatFig on MatPlatform 2.6 says the same in its /api (all three optional).
+  consumes:
+    - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*)
+    - capability: mail.smtp       # a link sent by mail through MatSMTP (MATSMTP_*)
+    - capability: ai.openai       # the AI through MatAi (MATAI_URL, MATAI_KEY, MATAI_MODEL) while no profile of its own is active
+  ui:
+    service: web
+    port: 7053
+    hostPort: 7053
+    # With MatIdentity the app is opened here: its sign-in goes straight on to MatIdentity and back into the app.
+    # The link for a client (/s/<token>) is anonymous by design: MatFig serves it without a sign-in, and the route of MatOS puts none in front.
+    signIn: /Account/Login
+  variables:
+    # Seeds the administrator, so nothing is set up after the install: with MatIdentity nobody needs it, without it is the first sign-in.
+    - key: MATFIG_ADMIN_PASSWORD
+      label: Administrator password
+      type: secret
+      generate: true
+      hidden: true
+    - key: DB_PASSWORD
+      label: Database password
+      type: secret
+      generate: true
+      hidden: true
+    - key: TIMEZONE
+      label: Time zone
+      default: Europe/Berlin
+      advanced: true
+  notes:
+    - The AI uses MatAi by itself (a screenshot needs a model that reads pictures). A profile of its own (OpenAI, OpenRouter, Mistral, DeepSeek, an own server or a ChatGPT account) can be set up in MatFig under Administration, AI; it wins over MatAi.
+    - The link for a client names MatFig's public address. For people outside your network give MatFig a public address (your own domain, or the free address of MatOS).
+    - The PostgreSQL database is only reachable inside the stack; back up the volume matfig-db together with matfig-data (the designs and their pictures are in the database, the keys of the sessions and the encrypted AI keys in matfig-data).
+  credentials:
+    - label: E-mail (without MatIdentity)
+      value: admin@matfig.local
+    - label: Password
+      value: ${MATFIG_ADMIN_PASSWORD}
+      secret: true
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: matfig
+      POSTGRES_USER: matfig
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: ${TIMEZONE:-Europe/Berlin}
+    volumes:
+      - matfig-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U matfig -d matfig"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    image: ghcr.io/real-ttx/matfig:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=matfig;Username=matfig;Password=${DB_PASSWORD}"
+      TZ: ${TIMEZONE:-Europe/Berlin}
+      MAT_API_KEY: ${MAT_API_KEY}
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
+      MATFIG_ADMIN_PASSWORD: ${MATFIG_ADMIN_PASSWORD}
+    volumes:
+      - matfig-data:/data
+
+volumes:
+  matfig-db:
+  matfig-data:

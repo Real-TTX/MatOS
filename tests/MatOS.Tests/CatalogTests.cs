@@ -136,7 +136,7 @@ public class CatalogTests
         Assert.All(new[] { "matdo", "matdrive", "matoffice", "matboard", "matshape", "matcloud" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
         // MatFile opens its sign-in by itself (its start page sends a stranger there): it needs none.
         Assert.Null(catalog.Get("matfile")!.Ui!.SignIn);
-        Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper", "matgit", "matvote", "matroom", "matdesk" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
+        Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper", "matgit", "matvote", "matroom", "matdesk", "matfig" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
     }
 
     [Fact]
@@ -181,6 +181,7 @@ public class CatalogTests
     [InlineData("matcmscloud", "MATCMSCLOUD_ADMIN_PASSWORD")]
     [InlineData("matvote", "MATVOTE_ADMIN_PASSWORD")]
     [InlineData("matroom", "MATROOM_ADMIN_PASSWORD")]
+    [InlineData("matfig", "MATFIG_ADMIN_PASSWORD")]
     public void The_administrator_of_an_app_is_seeded_from_a_generated_password_nobody_is_asked_for(string id, string variable)
     {
         var app = CreateCatalog().Get(id)!;
@@ -292,6 +293,25 @@ public class CatalogTests
         Assert.Contains(matdesk.Variables, v => v.Key == "MATDESK_SETUP_CODE" && v.Generate && v.Hidden);
         Assert.Contains(matdesk.Credentials, c => c.Secret && c.Value == "${MATDESK_SETUP_CODE}");
         Assert.Equal(5, matdesk.Screenshots.Count);
+    }
+
+    [Fact]
+    public void MatFig_signs_in_through_MatIdentity_mails_a_link_through_MatSMTP_and_designs_with_the_AI_of_MatAi()
+    {
+        var matfig = CreateCatalog().Get("matfig")!;
+
+        // Everything is HTTP on 7053, so Matcad routes all of it, the anonymous link for a client (/s/<token>) included: nothing is published beside it.
+        Assert.Empty(matfig.FixedPorts);
+        Assert.Equal(("web", 7053, 7053, "/Account/Login"), (matfig.Ui!.Service, matfig.Ui.Port, matfig.Ui.HostPort, matfig.Ui.SignIn));
+        Assert.Equal(["db", "web"], matfig.ServiceNames.Order());
+
+        // The contract: MAT_API_KEY, the one sign-in, a link by mail through MatSMTP, the AI through MatAi, and MAT_FRAME_ANCESTORS for the window.
+        Assert.True(matfig.Platform);
+        Assert.Contains(matfig.Variables, v => v.Key == "MAT_API_KEY" && v.Generate && v.Hidden);
+        Assert.Equal([Capabilities.IdentityOidc, Capabilities.MailSmtp, Capabilities.AiOpenAi], matfig.Consumes.Select(c => c.Capability));
+        Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", matfig.ComposeYaml);
+        Assert.Contains(matfig.Credentials, c => c.Value == "admin@matfig.local");
+        Assert.Equal(5, matfig.Screenshots.Count);
     }
 
     private static string WebRoot()

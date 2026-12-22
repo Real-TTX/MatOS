@@ -158,6 +158,14 @@ public sealed class CatalogApp
     /// <summary>Key of a built-in provisioner that runs after the install (for example <c>matcad</c>).</summary>
     public string? Provision { get; set; }
 
+    /// <summary>
+    /// A provider whose bindings name one of its containers (an SMTP host on the shared network): the variable of its entry that says on which address of this
+    /// machine its compose file publishes that port (<c>127.0.0.1</c> by default, so nobody else reaches it). When an app on another node is bound to it, MatOS sets
+    /// it to <c>0.0.0.0</c> and deploys the provider again, and the app gets the address of this machine instead of the container (docs/ARCHITECTURE.md "Nodes",
+    /// docs/CATALOG.md "For the apps of the nodes"). Null: an app on a node is not bound to it and keeps its own settings.
+    /// </summary>
+    public string? NodeListen { get; set; }
+
     public List<CatalogVariable> Variables { get; set; } = new();
 
     public List<CatalogCredential> Credentials { get; set; } = new();

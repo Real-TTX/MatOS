@@ -355,7 +355,7 @@ else
                     <p class="mat-hint">Choose the folder. Between volumes it runs in the background: Activity shows how far it is.</p>
                     @if (Model.Computers.Count > 0)
                     {
-                        <p class="mat-hint" data-fm-target-computer>Only the volumes of @Model.NodeName are here: files are not copied or moved from one computer to another. Download them here and upload them there.</p>
+                        <p class="mat-hint" data-fm-target-computer>Every computer is here, @Model.NodeName first. To another computer MatOS carries the files over the network: that takes longer than within one.</p>
                     }
                     <ul class="mat-tree mat-tree--compact mv-fm__targettree" data-fm-target-tree aria-label="Folders"></ul>
                 </div>

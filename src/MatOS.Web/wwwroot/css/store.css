@@ -155,6 +155,8 @@
 .mv-storepage__choice { display: flex; flex-direction: column; gap: var(--mat-space-3); min-width: 0; margin: 0; padding: var(--mat-space-4) 0 0; border: 0; border-top: 1px solid var(--mat-border); }
 .mv-storepage__choice:first-child { padding-top: 0; border-top: 0; }
 .mv-storepage__choice > legend { float: left; width: 100%; padding: 0; margin: 0; }
+/* "Where it runs" before the choices of the computer: the button that shows its volumes sits at the foot of the list (only without the script). */
+.mv-storepage__where { justify-content: flex-end; }
 .mv-storepage__choice > legend + * { clear: both; }
 
 /* The technical notes and the options: folded, with what is in there named beside the word, so nobody has to open it to know. */

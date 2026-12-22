@@ -124,8 +124,8 @@ public class NetworkTests
 
     // ------------------------------------------------------------------ the plan (the hub rule)
 
-    private static NetworkMember Member(long id, string slug, string? choice = null, bool local = true, bool proxy = false, bool ui = true, bool system = false)
-        => new(id, slug, slug, AppNetworks.Parse(choice), local, proxy, ui, system);
+    private static NetworkMember Member(long id, string slug, string? choice = null, bool local = true, bool proxy = false, bool ui = true, bool system = false, long? node = null)
+        => new(id, slug, slug, AppNetworks.Parse(choice), local && node is null, proxy, ui, system, node);
 
     [Fact]
     public void An_app_is_on_the_networks_of_its_choice()
@@ -186,11 +186,56 @@ public class NetworkTests
         // The proxy follows every app with a page: the bindings and the rule of the proxy, without naming an app. The worker without a page it does not.
         Assert.Equal(["matos", "matos-net-media", "matos-own-paperless"], plan.Of(1));
 
-        // An app on another node has no network of MatOS.
+        // An app on another node without its node known has no network of MatOS.
         Assert.False(plan.Apps.ContainsKey(7));
 
         // MatOS is on every network, the groups among them.
         Assert.Equal(["matos", "matos-net-media", "matos-own-paperless", "matos-own-worker"], plan.Self);
+    }
+
+    [Fact]
+    public void An_app_on_a_node_is_on_the_networks_of_its_choice_there_and_reaches_only_the_apps_of_its_node()
+    {
+        var members = new[]
+        {
+            Member(1, "matcad", proxy: true, system: true),
+            Member(2, "matidentity", system: true),
+            Member(3, "paperless"),
+            Member(4, "nextcloud", node: 7),
+            Member(5, "collabora", node: 7),
+            Member(6, "secret", "own", node: 7),
+            Member(7, "jellyfin", "g:media", node: 7),
+            Member(8, "immich", "g:media", node: 9),
+        };
+
+        // Bound to the providers of this machine: they do not follow onto a node (they are not there).
+        var plan = AppNetworks.Plan(members, [(4, 2), (4, 1), (6, 1), (7, 1)], Naming, [Media]);
+
+        Assert.Equal(["matos"], plan.Of(4));
+        Assert.Equal(["matos-own-secret"], plan.Of(6));
+        Assert.Equal(["matos-net-media"], plan.Of(7));
+        Assert.Equal(7, plan.NodeOf(4));
+        Assert.Null(plan.NodeOf(3));
+
+        // The system parts stay on All apps of this machine; MatOS joins nothing of a node (the group of this machine it joins anyway).
+        Assert.Equal(["matos"], plan.Of(1));
+        Assert.Equal(["matos"], plan.Of(2));
+        Assert.Equal(["matos", "matos-net-media"], plan.Self);
+        Assert.Equal(["matos"], plan.Networks);
+        Assert.False(plan.HasChoices);
+
+        // A node has its own networks: All apps there, the own network, the group; a group spans no two computers.
+        Assert.Equal(["matos", "matos-own-secret", "matos-net-media"], plan.On(7));
+        Assert.Equal(["matos-net-media"], plan.On(9));
+        Assert.Equal([7L, 9L], plan.Nodes);
+
+        // Nextcloud reaches Collabora on its node, not Paperless on this machine (the same name, another network); Jellyfin not Immich (the same group, another node).
+        Assert.Equal([5L], plan.Reaches(4).Select(r => r.App));
+        Assert.DoesNotContain(plan.Reaches(3), r => r.App is 4 or 5);
+        Assert.Empty(plan.Reaches(7));
+        Assert.Equal([4L, 5L], plan.Members("matos", 7));
+        Assert.Equal([1L, 2L, 3L], plan.Members("matos"));
+        Assert.Empty(plan.NeededBy(7, [8]));
     }
 
     [Fact]
@@ -423,12 +468,18 @@ public class NetworkTests
     }
 
     [Fact]
-    public void An_app_on_another_node_is_rendered_without_networks_of_MatOS_whatever_is_given()
+    public void An_app_on_another_node_joins_the_networks_of_its_node_given_and_none_without()
     {
-        var text = RenderGolden(["matos-own-golden"], Golden(node: 3));
-        Assert.Equal(RenderGolden(null, Golden(node: 3)), text);
-        Assert.DoesNotContain("matos-own-golden", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("external", text, StringComparison.Ordinal);
+        // Without networks (MatDock cannot make them): the network of its own project, exactly as before.
+        var alone = RenderGolden(null, Golden(node: 3));
+        Assert.DoesNotContain("external", alone, StringComparison.Ordinal);
+        Assert.DoesNotContain("    networks:", alone, StringComparison.Ordinal);
+
+        // With them: the networks of its node as external networks, the port of its page published all the same, no host alias of this machine.
+        var text = RenderGolden(["matos", "matos-own-golden"], Golden(node: 3));
+        Assert.Equal(new HashSet<string> { "matos", "matos-own-golden" }, AppNetworks.Deployed(text, ["web", "proxy"]));
+        Assert.Contains("8100:", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("host-gateway", text, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -32,7 +32,9 @@
     var homeExtras = app.Home?.Extras ?? [];
     // Where it keeps its data: in sight for every app (an engine keeps its own, on this machine).
     var storage = !app.Core;
-    var optionNames = (Model.Nodes.Count > 0 ? new[] { "Where it runs", "Name on the home screen" } : new[] { "Name on the home screen" }).Concat(Model.Optional.Select(v => string.IsNullOrEmpty(v.Label) ? v.Key : v.Label)).ToList();
+    var optionNames = new[] { "Name on the home screen" }.Concat(Model.Optional.Select(v => string.IsNullOrEmpty(v.Label) ? v.Key : v.Label)).ToList();
+    // The computer it runs on, in the sentences of its data (docs/ARCHITECTURE.md "Nodes").
+    var here = MatOS.Core.Volumes.VolumeView.Computer(Model.ChosenNodeName);
 
     async Task InstallButton(bool another)
     {
@@ -64,7 +66,8 @@
     }
 }
 
-<form method="post" class="mat-form mv-storepage" novalidate>
+@* The address of the install itself: after Show its volumes (?handler=Where) the page is drawn at that address, and Install must not post there again. *@
+<form method="post" asp-page="/Store/Install" asp-route-id="@app.Id" class="mat-form mv-storepage" novalidate>
     <input type="hidden" name="Id" value="@app.Id" />
 
     <header class="mv-storepage__head">
@@ -167,6 +170,33 @@
         <section class="mat-card" aria-labelledby="install-ask" data-install-choices>
             <div class="mat-card__head"><icon name="sliders" /><h2 class="mat-card__title" id="install-ask">Before you install</h2></div>
             <div class="mat-card__body mat-stack">
+                @if (Model.Nodes.Count > 0)
+                {
+                    @* docs/ARCHITECTURE.md "Nodes": the computer it runs on, first, since where it keeps its data and its networks below are of that computer. A change draws
+                       the form again with the volumes there (js/volumes.js presses Show its volumes). *@
+                    <div class="mat-form__grid" data-install-where>
+                        <mat-field label="Where it runs" for-id="install-node" hint="This machine, or another node (Settings, Nodes). An app can move later on its page.">
+                            <select id="install-node" name="Node" class="mat-select" data-install-node>
+                                @foreach (var node in Model.Nodes)
+                                {
+                                    <option value="@(node.IsLocal ? string.Empty : node.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))" selected="@(node.IsLocal ? Model.ChosenNode is null : Model.ChosenNode == node.Id)">@node.DisplayName@(node.IsLocal || node.IsOnline ? string.Empty : " (offline)")</option>
+                                }
+                            </select>
+                        </mat-field>
+                        <div class="mat-field mv-storepage__where">
+                            <button type="submit" class="mat-btn mat-btn--ghost" asp-page="/Store/Install" asp-page-handler="Where" asp-route-id="@app.Id" formnovalidate data-install-where-show><icon name="refresh" /><span>Show its volumes</span></button>
+                        </div>
+                    </div>
+                }
+                else if (Model.OnlyHere is { } onlyHere)
+                {
+                    <div class="mat-field" data-install-only-here>
+                        <span class="mat-label">Where it runs</span>
+                        <span>This machine</span>
+                        <span class="mat-hint">@onlyHere</span>
+                    </div>
+                }
+
                 @if (Model.Ask.Count > 0)
                 {
                     <div class="mat-form__grid">
@@ -197,24 +227,21 @@
                     <fieldset class="mv-storepage__choice" data-storage>
                         <legend class="mat-label">Where it keeps its data</legend>
                         <p class="mat-hint" data-storage-summary>
-                            @(app.Folders.Count == 0 ? "It keeps no data of its own. Below you can show it a volume of yours as a further folder." : (app.Folders.Count == 1 ? "1 volume" : $"{app.Folders.Count} volumes") + ", each new and on this machine unless you choose another place: a volume of yours, " + (Model.CanMakeFolders ? "a folder of this machine, " : string.Empty) + "a share of your NAS.")@if (Model.Disk is { } disk) {<text> Free on this machine: <strong>@Format.Size(disk.Free)</strong> of @Format.Size(disk.Total).</text>}
+                            @(app.Folders.Count == 0 ? "It keeps no data of its own. Below you can show it a volume of yours as a further folder." : (app.Folders.Count == 1 ? "1 volume" : $"{app.Folders.Count} volumes") + $", each new and on {here} unless you choose another place: a volume of yours, " + (Model.CanMakeFolders ? $"a folder of {here}, " : string.Empty) + "a share of your NAS.")@if (Model.Disk is { } disk) {<text> Free on @here: <strong>@Format.Size(disk.Free)</strong> of @Format.Size(disk.Total).</text>}
                         </p>
-                        <partial name="_DataFolders" model="new MatOS.Web.Support.DataFoldersView(app, Model.Values, Model.FolderChoices, Model.Mounts, CanMakeFolders: Model.CanMakeFolders)" />
-                        @if (Model.Nodes.Any(n => !n.IsLocal))
-                        {
-                            @* docs/ARCHITECTURE.md "Nodes": the volumes above are of this machine; on another node it starts on volumes of its own there. *@
-                            <p class="mat-hint" data-show-if="Node" data-show-value="@string.Join(",", Model.Nodes.Where(n => !n.IsLocal).Select(n => n.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)))">
-                                On another node it starts on volumes of its own there: leave these as they are and choose volumes of that node on its page Data folders after the install.
-                            </p>
-                        }
+                        <partial name="_DataFolders" model="new MatOS.Web.Support.DataFoldersView(app, Model.Values, Model.FolderChoices, Model.Mounts, Model.ChosenNodeName, Model.CanMakeFolders)" />
                     </fieldset>
                 }
 
                 @if (Model.NetworksOffered)
                 {
-                    @* docs/ARCHITECTURE.md "Networks": which apps it reaches directly. Only for this machine: on another node (More options) it keeps the networks of that node. *@
-                    <fieldset class="mv-storepage__choice" data-networks data-show-if="Node" data-show-value="">
+                    @* docs/ARCHITECTURE.md "Networks": which apps it reaches directly; on another node the networks of that node, which only its apps there share. *@
+                    <fieldset class="mv-storepage__choice" data-networks>
                         <legend class="mat-label">Network</legend>
+                        @if (Model.ChosenNodeName is { } nodeName)
+                        {
+                            <p class="mat-hint" data-networks-node>The networks of @nodeName: only the apps there share them. MatOS reaches it at the address of the node and its port.</p>
+                        }
                         <partial name="_NetworkChoice" model="new MatOS.Web.Support.NetworkChoiceView(Model.Net, Model.NetworkGroups)" />
                     </fieldset>
                 }
@@ -334,26 +361,6 @@
                 <div class="mat-accordion__body">
                     <p class="mat-muted">The defaults are fine: change something only if you want to. You can change it later, too.</p>
                     <div class="mat-form__grid">
-                        @if (Model.Nodes.Count > 0)
-                        {
-                            @* docs/ARCHITECTURE.md "Nodes": the machine the app runs on; this machine unless another is chosen. *@
-                            <mat-field label="Where it runs" for-id="install-node" hint="This machine, or another node (Settings, Nodes). An app can move later on its page.">
-                                <select id="install-node" name="Node" class="mat-select">
-                                    @foreach (var node in Model.Nodes)
-                                    {
-                                        <option value="@(node.IsLocal ? string.Empty : node.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))" selected="@(node.IsLocal ? Model.Node is null : Model.Node == node.Id)">@node.DisplayName@(node.IsLocal || node.IsOnline ? string.Empty : " (offline)")</option>
-                                    }
-                                </select>
-                            </mat-field>
-                        }
-                        else if (Model.OnlyHere is { } onlyHere)
-                        {
-                            <div class="mat-field" data-install-only-here>
-                                <span class="mat-label">Where it runs</span>
-                                <span>This machine</span>
-                                <span class="mat-hint">@onlyHere</span>
-                            </div>
-                        }
                         <mat-field label="Name on the home screen" for-id="install-name" hint="Leave it empty to keep the app's own name.">
                             <input id="install-name" name="Name" value="@Model.Name" class="mat-input" placeholder="@app.Name" />
                         </mat-field>
@@ -392,7 +399,7 @@
 
 @if (Model.App!.Core is false)
 {
-    <partial name="_NewShareDialog" model="new MatOS.Web.Support.NewShareDialogView(Model.CanMakeFolders)" />
+    <partial name="_NewShareDialog" model="new MatOS.Web.Support.NewShareDialogView(Model.CanMakeFolders, Model.ChosenNode, Model.ChosenNodeName)" />
 }
 
 @section Scripts {

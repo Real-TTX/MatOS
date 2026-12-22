@@ -27,7 +27,8 @@ public static class FileEndpoints
 
     public sealed record RenameBody(string? Volume, string? Path, string? Name);
 
-    public sealed record TransferBody(List<ItemBody>? Items, string? ToVolume, string? ToFolder, bool Move);
+    /// <summary>What to copy or move and where; <c>toNode</c> names another computer (<c>0</c> is this machine, a number a node), none the computer of <c>?node=</c>.</summary>
+    public sealed record TransferBody(List<ItemBody>? Items, string? ToVolume, string? ToFolder, bool Move, string? ToNode = null);
 
     public sealed record DeleteBody(string? Volume, List<string>? Paths, bool Forever);
 
@@ -273,8 +274,8 @@ public static class FileEndpoints
             return await NodeRefusalAsync(node, volumes, ct) ?? Answer(await files.RenameAsync(body.Volume!, path, body.Name ?? string.Empty, ct, node));
         });
 
-        // Copy or move: within one volume at once (a rename, or a copy of files); between volumes and a copy of a folder as a job. All of it on one computer (?node=):
-        // the page offers only the volumes of the computer it shows, so files never go from one computer to another.
+        // Copy or move: within one volume at once (a rename, or a copy of files); between volumes and a copy of a folder as a job, on the computer of ?node=. To another
+        // computer (toNode) always as a job: MatOS carries the bytes from the one to the other (FileManagerService.RunAcrossAsync).
         api.MapPost("/transfer", async (HttpContext http, IAntiforgery antiforgery, TransferBody body, long? node, FileManagerService files, VolumeService volumes, JobService jobs,
             CancellationToken ct) =>
         {
@@ -296,6 +297,16 @@ public static class FileEndpoints
             }
 
             var chosen = items.Select(i => i!).ToList();
+            if (ComputerOf(body.ToNode, node) is not { } across)
+            {
+                return Results.BadRequest(new { error = "Choose a computer to copy or move to." });
+            }
+
+            if (across.Other)
+            {
+                return await AcrossAsync(body, chosen, toFolder, node, across.Node, files, volumes, jobs, ct);
+            }
+
             if (chosen.Any(i => i.Volume == body.ToVolume && VolumePaths.IsInside(toFolder, i.Path)))
             {
                 return Results.BadRequest(new { error = "A folder cannot go into itself." });
@@ -457,6 +468,65 @@ public static class FileEndpoints
         => await volumes.NodeProblemAsync(node, ct) is { } problem ? Results.Json(new { error = problem }, statusCode: StatusCodes.Status409Conflict) : null;
 
     /// <summary>" on &lt;node&gt;" for the title of a job on a node, empty on this machine.</summary>
+    /// <summary>
+    /// The computer <c>toNode</c> names (<c>0</c> this machine, a number a node) and whether it is another than that of <c>?node=</c>; none named is the same one.
+    /// Null when it is no computer at all.
+    /// </summary>
+    public static (bool Other, long? Node)? ComputerOf(string? toNode, long? node)
+    {
+        var text = toNode?.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return (false, node);
+        }
+
+        if (!long.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id))
+        {
+            return null;
+        }
+
+        long? to = id == 0 ? null : id;
+        return (to != node, to);
+    }
+
+    /// <summary>Copy or move to another computer: both computers online, the volumes there, the target writable, then a job.</summary>
+    private static async Task<IResult> AcrossAsync(TransferBody body, List<FileItem> chosen, string toFolder, long? node, long? toNode, FileManagerService files,
+        VolumeService volumes, JobService jobs, CancellationToken ct)
+    {
+        if (await NodeRefusalAsync(toNode, volumes, ct) is { } refused)
+        {
+            return refused;
+        }
+
+        foreach (var name in chosen.Select(i => i.Volume).Distinct(StringComparer.Ordinal))
+        {
+            if (await files.RootAsync(name, ct, node) is not { } from)
+            {
+                return Results.NotFound(new { error = $"The volume {name} does not exist (any more)." });
+            }
+
+            if (body.Move && !from.Writable)
+            {
+                return Results.BadRequest(new { error = "A read-only share cannot be changed: copy it instead." });
+            }
+        }
+
+        if (await files.RootAsync(body.ToVolume!, ct, toNode) is not { } to)
+        {
+            return Results.NotFound(new { error = $"The volume {body.ToVolume} does not exist (any more) on that computer." });
+        }
+
+        if (!to.Writable)
+        {
+            return Results.BadRequest(new { error = "A read-only share cannot be changed." });
+        }
+
+        var title = $"{(body.Move ? "Move" : "Copy")} {(chosen.Count == 1 ? VolumePaths.Leaf(chosen[0].Path) : $"{chosen.Count} items")}{await OnAsync(node, volumes, ct)} to {body.ToVolume}/{toFolder}"
+                    + (toNode is null ? " on this machine" : await OnAsync(toNode, volumes, ct));
+        var job = await jobs.EnqueueAsync(JobKind.Files, title, null, FileJobs.TransferAcross(chosen, node, body.ToVolume!, toFolder, toNode, body.Move), ct);
+        return Results.Json(new { job });
+    }
+
     private static async Task<string> OnAsync(long? node, VolumeService volumes, CancellationToken ct)
         => await volumes.NodeNameAsync(node, ct) is { } name ? " on " + name : string.Empty;
 

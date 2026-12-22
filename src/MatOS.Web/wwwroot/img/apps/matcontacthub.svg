@@ -1,4 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MatContactHub">
-  <rect width="64" height="64" rx="14" fill="#B81D97"/>
-  <rect x="7" y="12" width="32" height="40" rx="6" fill="#fff"/><circle cx="23" cy="26" r="6.5" fill="#B81D97"/><path d="M12 45C12 38.6 16.9 34.5 23 34.5S34 38.6 34 45Z" fill="#B81D97"/><path d="M39 32h5.5M44.5 19v26M44.5 19h4M44.5 32h4M44.5 45h4" stroke="#F6CFE9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="52.5" cy="19" r="4.5" fill="#fff"/><circle cx="52.5" cy="32" r="4.5" fill="#fff"/><circle cx="52.5" cy="45" r="4.5" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatContactHub: eine Kontaktkarte mit Person, daneben ein Verteiler mit drei Punkten (Verzeichnis für Telefone). Icon system (Matthix.Apps proposals/icon-system): main colour #B81D97. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#DD5FCC"/>
+      <stop offset="1" stop-color="#9F0F82"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFE9F7"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#430135" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <path d="M140 128H164M164 84V172M164 84H180M164 128H180M164 172H180" fill="none" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="192" cy="84" r="14" fill="#FFFFFF" fill-opacity="0.72"/>
+  <circle cx="192" cy="128" r="14" fill="#FFFFFF" fill-opacity="0.72"/>
+  <circle cx="192" cy="172" r="14" fill="#FFFFFF" fill-opacity="0.72"/>
+  <rect x="46" y="58" width="100" height="140" rx="22" fill="url(#paper)" filter="url(#lift)"/>
+  <circle cx="96" cy="104" r="20" fill="#85086C"/>
+  <path d="M64 166Q64 134 96 134Q128 134 128 166Z" fill="#85086C" stroke="#85086C" stroke-width="6" stroke-linejoin="round"/>
+  <rect x="70" y="178" width="52" height="8" rx="4" fill="#85086C" fill-opacity="0.22"/>
 </svg>

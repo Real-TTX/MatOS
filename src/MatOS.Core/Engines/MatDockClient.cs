@@ -569,9 +569,9 @@ public sealed class MatDockClient : EngineClient
 
     private static string Network(string name) => "networks/" + Uri.EscapeDataString(name);
 
-    /// <summary>Every network of this machine: <c>[{name, id, driver, subnet, builtIn, inUse, managedBy, description, composeProject, containers: [{name, ipv4}]}]</c>.</summary>
-    public async Task<JsonArray> ListNetworksAsync(CancellationToken ct = default)
-        => await SendAsync(HttpMethod.Get, "networks", null, TimeSpan.FromSeconds(20), ct) as JsonArray ?? [];
+    /// <summary>Every network of this machine (or of a node): <c>[{name, id, driver, subnet, builtIn, inUse, managedBy, description, composeProject, containers: [{name, ipv4}]}]</c>.</summary>
+    public async Task<JsonArray> ListNetworksAsync(CancellationToken ct = default, long? node = null)
+        => await SendAsync(HttpMethod.Get, At("networks", node), null, TimeSpan.FromSeconds(20), ct) as JsonArray ?? [];
 
     /// <summary>One network, or null when there is none of that name.</summary>
     public async Task<JsonObject?> GetNetworkAsync(string name, CancellationToken ct = default)
@@ -588,7 +588,7 @@ public sealed class MatDockClient : EngineClient
     }
 
     /// <summary>Makes a bridge network with the mark of MatOS; <paramref name="subnet"/> null lets Docker choose. MatDock answers 409 when the name exists.</summary>
-    public async Task<JsonObject?> CreateNetworkAsync(string name, string? description, string? subnet, CancellationToken ct = default)
+    public async Task<JsonObject?> CreateNetworkAsync(string name, string? description, string? subnet, CancellationToken ct = default, long? node = null)
     {
         var body = new JsonObject { ["name"] = name, ["managedBy"] = Owner.Name };
         if (!string.IsNullOrWhiteSpace(description))
@@ -601,17 +601,17 @@ public sealed class MatDockClient : EngineClient
             body["subnet"] = subnet;
         }
 
-        return await SendAsync(HttpMethod.Post, "networks", body, TimeSpan.FromSeconds(60), ct) as JsonObject;
+        return await SendAsync(HttpMethod.Post, At("networks", node), body, TimeSpan.FromSeconds(60), ct) as JsonObject;
     }
 
     /// <summary>
     /// Removes a network of MatOS that no container is on (MatDock refuses another, HTTP 409 with the reason). With the mark MatDock listed for it
     /// (<paramref name="managedBy"/>) only that mark is sent, so a refusal names its real reason (a container still on it), not "carries another mark".
     /// </summary>
-    public Task DeleteNetworkAsync(string name, string? managedBy = null, CancellationToken ct = default)
+    public Task DeleteNetworkAsync(string name, string? managedBy = null, CancellationToken ct = default, long? node = null)
         => Owner.All.FirstOrDefault(o => string.Equals(o, managedBy, StringComparison.OrdinalIgnoreCase)) is { } mark
-            ? SendAsync(HttpMethod.Delete, $"{Network(name)}?managedBy={mark}", null, null, ct)
-            : DeleteOwnedAsync(Network(name), ct);
+            ? SendAsync(HttpMethod.Delete, At($"{Network(name)}?managedBy={mark}", node), null, null, ct)
+            : DeleteOwnedAsync(At(Network(name), node), ct);
 
     /// <summary>Puts a container on a network (it keeps the others).</summary>
     public Task ConnectNetworkAsync(string name, string container, IReadOnlyList<string>? aliases = null, CancellationToken ct = default)

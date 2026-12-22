@@ -18,8 +18,8 @@ the same file as its favicon and in its top bar. It follows the identity rules o
 - fits the app (green for food or money, warm for something friendly, calm for work),
 - reads well with white on it (a contrast of at least 4.5:1: choose a deep shade, not a pale one),
 - is clearly different from the registered apps of the family, which already use these: #6164ec, #8558ec, #d6336c, #a21a50, #1d78be,
-  #2f6feb, #204db6, #f5b800, #a21caf, #0a7d57, #0b7f8a, #4fd1c5, #475569, #268538, #d03d33, #3472d8, #8e24aa, #205a8e, #0369a1,
-  #2563eb, #295cff, #6d5df6, #1b6ec2, #2d5fb8, #bf5610, #6c5ce7, #00819b, #418251, #9c3d12. Blues and purples are crowded: prefer
+  #2f6feb, #204db6, #f5b800, #a21caf, #0a7d57, #0b7f8a, #14b8a6, #475569, #268538, #d03d33, #3472d8, #8e24aa, #205a8e, #0369a1,
+  #2563eb, #295cff, #6d5df6, #1b6ec2, #2d5fb8, #bf5610, #6c5ce7, #00819b, #418251, #9c3d12, #4338ca. Blues and purples are crowded: prefer
   deep teal-green, olive, brown, rust, plum or pink-red hues that are not in that list.
 - never the colours of a status (pure green, amber, red or blue): those mean success, warning, error and information.
 

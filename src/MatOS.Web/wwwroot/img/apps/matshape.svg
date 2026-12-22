@@ -1,13 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="MatShape">
-  <rect width="512" height="512" rx="112" fill="#3CB764"/>
-  <!-- an isometric block with a drilled hole: a part, the way a CAD tool shows it -->
-  <path d="M256 104 398 186 256 268 114 186Z" fill="#FFFFFF"/>
-  <path d="M114 186 256 268V432L114 350Z" fill="#D9F2E1"/>
-  <path d="M398 186 256 268V432L398 350Z" fill="#0B1020"/>
-  <defs><clipPath id="ms-hole"><ellipse cx="256" cy="186" rx="54" ry="31"/></clipPath></defs>
-  <ellipse cx="256" cy="186" rx="54" ry="31" fill="#0B1020"/>
-  <path d="M190 186a66 31 0 0 1 132 0v26a66 31 0 0 0-132 0z" fill="#2E8F4E" clip-path="url(#ms-hole)"/>
-  <path d="M256 104 398 186 256 268 114 186Z M114 186 256 268V432L114 350Z" fill="none" stroke="#0B1020" stroke-width="10" stroke-linejoin="round"/>
-  <!-- a dimension along the front edge -->
-  <path d="M86 214v150M78 214h16M78 364h16" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" opacity=".9"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatShape: ein isometrischer Block mit Bohrung, daneben eine Maßlinie. Icon system (Matthix.Apps proposals/icon-system): main colour #3CB764. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#64BC66"/>
+      <stop offset="1" stop-color="#027E3A"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E3F6E6"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#033817" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <path d="M52 95V165M46 95H58M46 165H58" fill="none" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="7" stroke-linecap="round"/>
+  <path d="M136 60L196.6,95L196.6,165L136,200L75.4,165L75.4,95Z" fill="url(#paper)" stroke="url(#paper)" stroke-width="10" stroke-linejoin="round" filter="url(#lift)"/>
+  <path d="M75.4,95L136 130L136,200L75.4,165Z" fill="#045D2A" fill-opacity="0.22"/>
+  <path d="M136 130L196.6,95L196.6,165L136,200Z" fill="#045D2A" fill-opacity="0.4"/>
+  <ellipse cx="136" cy="95" rx="24" ry="14" fill="#045D2A"/>
 </svg>

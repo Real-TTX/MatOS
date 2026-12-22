@@ -129,6 +129,11 @@ public static partial class CatalogParser
             throw new FormatException($"{source}: 'platform' and 'identity.oidc' need a 'ui' (the service that answers /api and /signin-oidc).");
         }
 
+        if (app.NodeListen is { } listen && app.Variables.All(v => v.Key != listen))
+        {
+            throw new FormatException($"{source}: nodeListen names '{listen}', which is not a variable of the entry.");
+        }
+
         ReadFolders(app, yaml, source);
         ReadHome(app, source);
         AddManagedVariables(app);

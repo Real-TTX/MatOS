@@ -36,12 +36,35 @@ public class DnsTests
     public void A_config_written_before_the_question_follows_the_internet_address()
     {
         var config = JsonSerializer.Deserialize<SystemConfig>("""{"baseDomain":"example.com","dns":{"provider":"netcup"}}""", JsonConfigStore.JsonOptions)!;
-        Assert.Equal(DnsIp.Dynamic, config.Dns.IpMode);
+        Assert.Equal(DnsIp.Unsure, config.Dns.IpMode);
         Assert.False(config.Dns.Ip.IsFixed);
+        Assert.Equal(DnsIp.Default, config.Dns.Ip);
         Assert.Equal(DnsIp.Unsure, config.Dns.Ip.Answer);
         Assert.Equal(DomainRoute.Direct, config.DomainRoute);
         Assert.Equal(DomainRoute.Auto, config.RoutePolicy);
     }
+
+    [Theory]
+    [InlineData(DnsIp.Dynamic, DnsIp.Dynamic)]
+    [InlineData(DnsIp.Unsure, DnsIp.Unsure)]
+    [InlineData(null, DnsIp.Unsure)]
+    [InlineData("something", DnsIp.Unsure)]
+    public void The_answer_No_or_not_sure_is_kept_as_given_and_shown_again(string? answer, string shown)
+    {
+        // Saved as the form saves it (SystemConfigService.SetDnsIpAsync) and read back: the form preselects what the person chose, not always "I'm not sure".
+        var (ip, _) = DnsIp.FromForm(answer, null);
+        var stored = new DnsSettings { IpMode = ip!.IsFixed ? DnsIp.Fixed : ip.Answer };
+        Assert.Equal(shown, stored.Ip.Answer);
+        Assert.Equal(shown, ip.Answer);
+
+        // Both mean the same: switching between them is no change of where the records point (nothing is published again).
+        Assert.Equal(DnsIp.Default, stored.Ip);
+        Assert.False(stored.Ip.IsFixed);
+    }
+
+    [Fact]
+    public void A_config_that_saved_No_before_shows_No()
+        => Assert.Equal(DnsIp.Dynamic, new DnsSettings { IpMode = DnsIp.Dynamic }.Ip.Answer);
 
     [Theory]
     [InlineData(DnsIp.Dynamic)]

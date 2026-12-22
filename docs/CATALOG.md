@@ -286,6 +286,29 @@ An entry says nothing about what the app provides, consumes or adds to the home 
 
 Do not list these in the compose file: the entry stays the same whatever is installed beside the app. A variable the entry declares itself wins over the broker's.
 
+## For the apps of the nodes
+
+A provider whose binding names one of its containers (an SMTP host on the shared network: MatSMTP's `MATSMTP_HOST`) cannot be reached from an app on another node
+(docs/ARCHITECTURE.md "Nodes"). Its entry may publish that port on this machine for them: `nodeListen` names a variable of the entry that says on which address of this
+machine the compose file publishes the port, the loopback by default:
+
+```yaml
+x-matos:
+  nodeListen: NODE_LISTEN
+  variables:
+    - key: NODE_LISTEN
+      default: 127.0.0.1
+      hidden: true
+services:
+  relay:
+    ports:
+      - "${NODE_LISTEN:-127.0.0.1}:2025:2025"
+```
+
+When an app on a node is bound to it, MatOS sets the variable to `0.0.0.0`, deploys the provider again and gives the app the name of this machine (Settings, General)
+instead of the container; the port is published under its own number. Without `nodeListen` such a binding is not made and the app keeps its own settings. The port
+must be safe on the LAN: MatSMTP takes only the sign-in of a relay user there.
+
 ## What MatOS adds
 
 MatOS renders the entry into one compose file (`ComposeRenderer`). For every service of an app it sets:

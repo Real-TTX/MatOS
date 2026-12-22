@@ -1,15 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MatCloud">
-  <rect width="64" height="64" rx="14" fill="#0369A1"/>
-  <g transform="translate(-2.75 0.5) scale(0.25)">
-    <g fill="#fff">
-      <circle cx="100" cy="134" r="38"/>
-      <circle cx="146" cy="112" r="48"/>
-      <circle cx="186" cy="146" r="30"/>
-      <rect x="62" y="134" width="154" height="54" rx="27"/>
-    </g>
-    <g fill="none" stroke="#0369A1" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M104 140h50m-14 -14l14 14l-14 14"/>
-      <path d="M160 170h-50m14 -14l-14 14l14 14"/>
-    </g>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatCloud: eine Wolke, in ihr zwei Pfeile im Kreis (Abgleich). Icon system (Matthix.Apps proposals/icon-system): main colour #0369A1. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#3F96C6"/>
+      <stop offset="1" stop-color="#045787"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4F2FE"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#001D31" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <path d="M84 190A42 42 0 0 1 78 106A56 56 0 0 1 184 96A47 47 0 0 1 180 190Z" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M106 142A26 26 0 0 1 150 126" fill="none" stroke="#084C75" stroke-width="10" stroke-linecap="round"/>
+  <path d="M155 110V130H135" fill="none" stroke="#084C75" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M154 150A26 26 0 0 1 110 166" fill="none" stroke="#084C75" stroke-opacity="0.72" stroke-width="10" stroke-linecap="round"/>
+  <path d="M105 182V162H125" fill="none" stroke="#084C75" stroke-opacity="0.72" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

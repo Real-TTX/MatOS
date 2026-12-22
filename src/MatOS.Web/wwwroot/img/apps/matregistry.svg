@@ -1,4 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MatRegistry">
-  <rect width="64" height="64" rx="14" fill="#4D7C0F"/>
-  <rect x="21.5" y="13" width="21" height="18" rx="2.5" fill="#DCEBC0"/><path d="M26.75 17.5v9M32 17.5v9M37.25 17.5v9" stroke="#365A08" stroke-width="2" stroke-linecap="round"/><rect x="10" y="33" width="21" height="18" rx="2.5" fill="#fff"/><path d="M15.25 37.5v9M20.5 37.5v9M25.75 37.5v9" stroke="#4D7C0F" stroke-width="2" stroke-linecap="round"/><rect x="33" y="33" width="21" height="18" rx="2.5" fill="#fff"/><path d="M38.25 37.5v9M43.5 37.5v9M48.75 37.5v9" stroke="#4D7C0F" stroke-width="2" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatRegistry: drei gestapelte Kisten (Image-Schichten) mit einem Etikett. Icon system (Matthix.Apps proposals/icon-system): main colour #0F766E. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#539F92"/>
+      <stop offset="1" stop-color="#0D635C"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E5F4F2"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#012320" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <g fill="url(#paper)" filter="url(#lift)">
+  <rect x="50" y="62" width="108" height="38" rx="10"/>
+  <rect x="50" y="108" width="108" height="38" rx="10"/>
+  <rect x="50" y="154" width="108" height="38" rx="10"/>
+  </g>
+  <rect x="72" y="73" width="10" height="16" rx="5" fill="#065751" fill-opacity="0.22"/><rect x="96" y="73" width="10" height="16" rx="5" fill="#065751" fill-opacity="0.22"/><rect x="120" y="73" width="10" height="16" rx="5" fill="#065751" fill-opacity="0.22"/>
+  <rect x="72" y="119" width="10" height="16" rx="5" fill="#065751" fill-opacity="0.4"/><rect x="96" y="119" width="10" height="16" rx="5" fill="#065751" fill-opacity="0.4"/><rect x="120" y="119" width="10" height="16" rx="5" fill="#065751" fill-opacity="0.4"/>
+  <rect x="72" y="165" width="10" height="16" rx="5" fill="#065751" fill-opacity="0.72"/><rect x="96" y="165" width="10" height="16" rx="5" fill="#065751" fill-opacity="0.72"/><rect x="120" y="165" width="10" height="16" rx="5" fill="#065751" fill-opacity="0.72"/>
+  <path fill-rule="evenodd" d="M181.5,105.8 Q187,100 192.5,105.8 L200.5,114.2 Q206,120 206,128 L206,170 Q206,178 198,178 L176,178 Q168,178 168,170 L168,128 Q168,120 173.5,114.2 Z M187 112A7 7 0 1 0 187.01 112Z" fill="#FFFFFF" fill-opacity="0.72"/>
+  <path d="M158 104Q176 96 187 118" fill="none" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="5" stroke-linecap="round"/>
 </svg>

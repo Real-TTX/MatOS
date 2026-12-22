@@ -1,5 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <title>MatTicket</title>
-  <rect width="64" height="64" rx="14" fill="#a15c07"/>
-  <path fill="#ffffff" d="M12 18h40a4 4 0 0 1 4 4v4a6 6 0 0 0 0 12v4a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4v-4a6 6 0 0 0 0-12v-4a4 4 0 0 1 4-4z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatTicket: ein Ticket mit seitlichen Kerben, Haken und Perforation. Icon system (Matthix.Apps proposals/icon-system): main colour #A15C07. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#CE8650"/>
+      <stop offset="1" stop-color="#894E09"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FCEDE2"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#391D01" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <path d="M64 78H192Q208 78 208 94V114A14 14 0 0 0 208 142V162Q208 178 192 178H64Q48 178 48 162V142A14 14 0 0 0 48 114V94Q48 78 64 78Z" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M84 128L102 146L134 112" fill="none" stroke="#713F04" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="164" cy="97" r="4.5" fill="#713F04" fill-opacity="0.4"/>
+  <circle cx="164" cy="115" r="4.5" fill="#713F04" fill-opacity="0.4"/>
+  <circle cx="164" cy="133" r="4.5" fill="#713F04" fill-opacity="0.4"/>
+  <circle cx="164" cy="151" r="4.5" fill="#713F04" fill-opacity="0.4"/>
 </svg>

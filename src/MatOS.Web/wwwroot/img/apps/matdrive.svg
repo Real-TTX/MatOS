@@ -1,7 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MatDrive">
-  <rect width="64" height="64" rx="14" fill="#8E24AA"/>
-  <path d="M10.00 20.00a4.00 4.00 0 0 1 4.00-4.00H25.00l4.00 5.00H50.00a4.00 4.00 0 0 1 4.00 4.00V48.00a4.00 4.00 0 0 1-4.00 4.00H14.00a4.00 4.00 0 0 1-4.00-4.00z" fill="#fff"/>
-  <rect x="17" y="30" width="30" height="5" rx="2.5" fill="#E9D2F0"/>
-  <rect x="17" y="39" width="20" height="5" rx="2.5" fill="#8E24AA"/>
-  <circle cx="44" cy="41.5" r="3.5" fill="#6A1B7F"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatDrive: ein Ordner, darin zwei Dateizeilen und ein Punkt (die Ablage). Icon system (Matthix.Apps proposals/icon-system): main colour #8E24AA. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#AF5FDB"/>
+      <stop offset="1" stop-color="#7A0B94"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F9EAFE"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#2A0035" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <path d="M50 74Q50 58 66 58H104Q112 58 117 64L126 76H190Q206 76 206 92V182Q206 198 190 198H66Q50 198 50 182Z" fill="url(#paper)" filter="url(#lift)"/>
+  <rect x="50" y="94" width="156" height="6" fill="#6B0383" fill-opacity="0.22"/>
+  <rect x="74" y="122" width="108" height="14" rx="7" fill="#6B0383" fill-opacity="0.22"/>
+  <rect x="74" y="154" width="66" height="14" rx="7" fill="#6B0383" fill-opacity="0.72"/>
+  <circle cx="170" cy="161" r="11" fill="#6B0383"/>
 </svg>

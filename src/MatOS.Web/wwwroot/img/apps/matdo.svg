@@ -1,11 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="MatDo">
-  <title>MatDo</title>
-  <!-- App icon: a short checklist (two checks, two lines) on the red square -->
-  <rect width="512" height="512" rx="116" fill="#d03d33"/>
-  <g fill="none" stroke="#fff" stroke-width="40" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M116 190l42 42 76-80"/>
-    <path d="M286 192h112"/>
-    <path d="M116 326l42 42 76-80" opacity=".78"/>
-    <path d="M286 328h112" opacity=".78"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatDo: eine Karte mit Aufgaben: zwei abgehakt, eine offen. Icon system (Matthix.Apps proposals/icon-system): main colour #D03D33. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#FC7171"/>
+      <stop offset="1" stop-color="#BC231D"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFEBE8"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#590404" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <rect x="54" y="50" width="148" height="156" rx="26" fill="url(#paper)" filter="url(#lift)"/>
+  <rect x="74" y="74" width="28" height="28" rx="9" fill="#93080A"/>
+  <path d="M81 88L86 93L95 82" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="114" y="82" width="66" height="12" rx="6" fill="#93080A" fill-opacity="0.4"/>
+  <rect x="74" y="114" width="28" height="28" rx="9" fill="#93080A"/>
+  <path d="M81 128L86 133L95 122" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="114" y="122" width="50" height="12" rx="6" fill="#93080A" fill-opacity="0.4"/>
+  <rect x="77" y="157" width="22" height="22" rx="7" fill="none" stroke="#93080A" stroke-opacity="0.72" stroke-width="6"/>
+  <rect x="114" y="162" width="58" height="12" rx="6" fill="#93080A" fill-opacity="0.22"/>
 </svg>

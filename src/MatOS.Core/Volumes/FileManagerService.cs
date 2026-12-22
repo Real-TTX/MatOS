@@ -218,6 +218,159 @@ public sealed class FileManagerService
         log(items.Count == 1 ? "Done." : $"All {items.Count} are done.");
     }
 
+    /// <summary>
+    /// Copies or moves things of one computer (<paramref name="fromNode"/>) into a folder of a volume of another (<paramref name="toNode"/>; null is this machine);
+    /// for a job (docs/ARCHITECTURE.md "The file manager", "Nodes"). MatDock's transfer mounts both volumes on one computer, so here MatOS carries the bytes: each
+    /// file is read from the one and written in parts into the other (<see cref="UploadPartAsync"/>), a folder with everything in it. A name that is taken gets a
+    /// free one, as within a computer. A move removes the thing on the old computer only when all of it arrived.
+    /// </summary>
+    public async Task RunAcrossAsync(IReadOnlyList<FileItem> items, long? fromNode, string toVolume, string toFolder, long? toNode, bool move, Action<string> log,
+        CancellationToken ct = default)
+    {
+        var taken = (await ListAsync(toVolume, toFolder, ct, toNode) ?? throw new InvalidOperationException("The target folder does not exist (any more)."))
+            .Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+        var failed = 0;
+        var copied = new AcrossCount();
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            var entry = await _volumes.StatAsync(item.Volume, item.Path, ct, fromNode);
+            var target = VolumePaths.Combine(toFolder, FileBin.FreeName(VolumePaths.Leaf(item.Path), taken));
+            taken.Add(VolumePaths.Leaf(target));
+            log($"({i + 1}/{items.Count}) {(move ? "Moving" : "Copying")} {item.Volume}/{item.Path} to {toVolume}/{target} on the other computer ...");
+            var error = entry is null
+                ? "it is not there (any more)."
+                : await CopyAcrossAsync(item.Volume, entry, fromNode, toVolume, target, toNode, copied, ct);
+            if (error is null && move && await _volumes.DeleteFileAsync(item.Volume, item.Path, ct, fromNode) is { } left)
+            {
+                error = $"it was copied, but it could not be removed where it was: {left}";
+            }
+
+            if (error is null)
+            {
+                log("  done.");
+            }
+            else
+            {
+                failed++;
+                log($"  not {(move ? "moved" : "copied")}: {error}");
+            }
+        }
+
+        log($"{copied.Files} file{(copied.Files == 1 ? string.Empty : "s")} ({FormatBytes(copied.Bytes)}) went to the other computer.");
+        if (failed > 0)
+        {
+            throw new InvalidOperationException($"{failed} of {items.Count} could not be {(move ? "moved" : "copied")}.");
+        }
+
+        log(items.Count == 1 ? "Done." : $"All {items.Count} are done.");
+    }
+
+    /// <summary>What went from one computer to the other so far.</summary>
+    private sealed class AcrossCount
+    {
+        public int Files { get; set; }
+
+        public long Bytes { get; set; }
+    }
+
+    /// <summary>One thing to another computer: a folder made there and everything in it, or a file in parts. The reason it failed, or null.</summary>
+    private async Task<string?> CopyAcrossAsync(string fromVolume, VolumeEntry entry, long? fromNode, string toVolume, string target, long? toNode, AcrossCount count,
+        CancellationToken ct)
+    {
+        if (!entry.IsFolder)
+        {
+            return await CopyFileAcrossAsync(fromVolume, entry, fromNode, toVolume, target, toNode, count, ct);
+        }
+
+        if (await _volumes.MakeFolderAsync(toVolume, target, ct, toNode) is { } notMade)
+        {
+            return notMade;
+        }
+
+        if (await _volumes.ListFilesAsync(fromVolume, entry.Path, ct, fromNode) is not { } inside)
+        {
+            return $"the folder {entry.Path} could not be read.";
+        }
+
+        foreach (var child in inside.Where(c => !(c.IsFolder && FileBin.IsInBin(c.Path)) && !c.Name.EndsWith(PartialSuffix, StringComparison.Ordinal)))
+        {
+            if (await CopyAcrossAsync(fromVolume, child, fromNode, toVolume, VolumePaths.Combine(target, child.Name), toNode, count, ct) is { } error)
+            {
+                return error.StartsWith(child.Path, StringComparison.Ordinal) ? error : $"{child.Path}: {error}";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A file read from one computer and written in parts of <see cref="PartBytes"/> into the other. The reason it failed, or null.</summary>
+    private async Task<string?> CopyFileAcrossAsync(string fromVolume, VolumeEntry entry, long? fromNode, string toVolume, string target, long? toNode, AcrossCount count,
+        CancellationToken ct)
+    {
+        try
+        {
+            using var download = await _client.DownloadFileAsync(fromVolume, entry.Path, null, ct, fromNode);
+            var total = download.Length ?? entry.Size;
+            if (total > MaxFileBytes)
+            {
+                return $"a file of more than {MaxFileBytes / (1024L * 1024 * 1024)} GB is not copied.";
+            }
+
+            if (total == 0)
+            {
+                var empty = await UploadPartAsync(toVolume, target, 0, 0, overwrite: false, Stream.Null, 0, ct, toNode);
+                count.Files++;
+                return empty.Error;
+            }
+
+            var buffer = new byte[(int)Math.Min(PartBytes, total)];
+            long offset = 0;
+            while (offset < total)
+            {
+                var want = (int)Math.Min(buffer.Length, total - offset);
+                var read = 0;
+                while (read < want && await download.Body.ReadAsync(buffer.AsMemory(read, want - read), ct) is var n and > 0)
+                {
+                    read += n;
+                }
+
+                if (read < want)
+                {
+                    await _volumes.DeleteFileAsync(toVolume, PartialPath(target), ct, toNode);
+                    return "the file got shorter while it was copied.";
+                }
+
+                using var part = new MemoryStream(buffer, 0, read, writable: false);
+                var answer = await UploadPartAsync(toVolume, target, offset, total, overwrite: false, part, read, ct, toNode);
+                if (answer.Error is { } error)
+                {
+                    return error;
+                }
+
+                offset += read;
+            }
+
+            count.Files++;
+            count.Bytes += total;
+            return null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogWarning(ex, "A file of the volume {Volume} could not be copied to another computer", fromVolume);
+            return VolumeService.Reason(ex);
+        }
+    }
+
+    private static string FormatBytes(long bytes)
+        => bytes switch
+        {
+            < 1024 => $"{bytes} B",
+            < 1024L * 1024 => $"{bytes / 1024.0:0.#} KB",
+            < 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024):0.#} MB",
+            _ => $"{bytes / (1024.0 * 1024 * 1024):0.##} GB",
+        };
+
     // ---------------------------------------------------------------- uploads in parts
 
     /// <summary>
@@ -433,6 +586,10 @@ public static class FileJobs
 {
     public static Func<JobContext, Task> Transfer(IReadOnlyList<FileItem> items, string toVolume, string toFolder, bool move, long? node = null)
         => ctx => ctx.Services.GetRequiredService<FileManagerService>().RunTransferAsync(items, toVolume, toFolder, move, ctx.Log, ctx.Cancellation, node);
+
+    /// <summary>Copies or moves things from one computer to another (docs/ARCHITECTURE.md "The file manager").</summary>
+    public static Func<JobContext, Task> TransferAcross(IReadOnlyList<FileItem> items, long? fromNode, string toVolume, string toFolder, long? toNode, bool move)
+        => ctx => ctx.Services.GetRequiredService<FileManagerService>().RunAcrossAsync(items, fromNode, toVolume, toFolder, toNode, move, ctx.Log, ctx.Cancellation);
 
     public static Func<JobContext, Task> Delete(string volume, IReadOnlyList<string> paths, long? node = null)
         => ctx => ctx.Services.GetRequiredService<FileManagerService>().RunDeleteAsync(volume, paths, ctx.Log, ctx.Cancellation, node);

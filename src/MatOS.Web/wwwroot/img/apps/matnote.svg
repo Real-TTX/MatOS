@@ -1,6 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MatNotes">
-  <rect width="64" height="64" rx="14" fill="#c34f00"/>
-  <path d="M19 12h17l11 11v27a2 2 0 0 1-2 2H19a2 2 0 0 1-2-2V14a2 2 0 0 1 2-2z" fill="#fff"/>
-  <path d="M36 12v9a2 2 0 0 0 2 2h9z" fill="#f4c7a1"/>
-  <path d="M23.500 43V31.500l8.500 8.500 8.500-8.500V43" fill="none" stroke="#c34f00" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatNotes: ein Notizblatt mit Eselsohr, darauf das „M“ als Linienzug und eine Zeile. Icon system (Matthix.Apps proposals/icon-system): main colour #C34F00. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#F07D57"/>
+      <stop offset="1" stop-color="#A74407"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFECE3"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#4C1A00" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <path d="M72 62Q72 50 84 50H146L186 90V194Q186 206 174 206H84Q72 206 72 194Z" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M146 50V80Q146 90 156 90H186Z" fill="#803100" fill-opacity="0.22"/>
+  <path d="M96 156V112L128 142L160 112V156" fill="none" stroke="#803100" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="96" y="176" width="52" height="10" rx="5" fill="#803100" fill-opacity="0.22"/>
 </svg>

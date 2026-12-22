@@ -1,7 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="MatSMTP">
-  <!-- The flat tile in the accent of MatSMTP (IDENT-03, sun yellow, dark ink on it): a letter that leaves along an arrow, MatSMTP's own mark. -->
-  <rect width="128" height="128" rx="28" fill="#f5b800"/>
-  <g transform="translate(16 16) scale(4)" fill="none" stroke="#0b1020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="2" y="3" width="16" height="11.5" rx="2"/><path d="m2.6 4.4 7.4 5.6 7.4-5.6"/><path d="M10 19.5h11"/><path d="m17.5 16 3.5 3.5-3.5 3.5"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatSMTP: ein Briefumschlag, darunter ein Pfeil nach rechts: die Mail wird weitergeleitet. Icon system (Matthix.Apps proposals/icon-system): main colour #F5B800. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#D69712"/>
+      <stop offset="1" stop-color="#84630D"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FAEFDA"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#3C2B02" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <rect x="58" y="56" width="140" height="100" rx="18" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M76 76L128 114L180 76" fill="none" stroke="#634801" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M78 138L106 116M178 138L150 116" fill="none" stroke="#634801" stroke-opacity="0.22" stroke-width="8" stroke-linecap="round"/>
+  <path d="M82 188H170" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round"/>
+  <path d="M154 170L174 188L154 206" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

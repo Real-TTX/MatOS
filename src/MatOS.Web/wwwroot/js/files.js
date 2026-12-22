@@ -22,7 +22,8 @@
   var PART = parseInt(fm.getAttribute('data-part'), 10) || 16777216;
   var MAX = parseInt(fm.getAttribute('data-max'), 10) || 0;
   // The computer whose volumes the page shows (docs/ARCHITECTURE.md "Nodes"): '' is this machine, else the id of a node. Every call of /api/files and every
-  // address of the page names it (?node=); the recent folders and the favourites are kept per computer. Files never go from one computer to another.
+  // address of the page names it (?node=); the recent folders and the favourites are kept per computer. Copy to and Move to offer every computer that is online: to
+  // another one the call names it (toNode) and MatOS carries the files there as a job.
   var COMPUTER = fm.getAttribute('data-node') || '';
   var COMPUTER_NAME = fm.getAttribute('data-node-name') || '';
   var lang = document.documentElement.lang || navigator.language || 'en';
@@ -181,16 +182,26 @@
   function token() { var t = $('[data-fm-token] input[name="__RequestVerificationToken"]', fm); return t ? t.value : ''; }
 
   // An address with the computer of the page: ?node=<id> (or &node=) on a node, unchanged on this machine.
-  function onComputer(url) { return COMPUTER ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'node=' + encodeURIComponent(COMPUTER) : url; }
+  function onComputer(url, computer) {
+    var on = computer === undefined ? COMPUTER : computer;
+    return on ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'node=' + encodeURIComponent(on) : url;
+  }
+
+  // The computers of the sidebar that are online (one that is not carries its pill): the places Copy to and Move to offer.
+  function computers() {
+    return $('[data-fm-computer]', fm)
+      .filter(function (a) { return !a.querySelector('.mat-pill'); })
+      .map(function (a) { return { id: a.getAttribute('data-fm-computer') || '', name: a.getAttribute('title') || a.textContent.trim() }; });
+  }
 
   // A thing kept in this browser (a recent folder, a favourite) of the computer shown: one kept before there were nodes is of this machine.
   function onHere(x) { return String(x.node || '') === COMPUTER; }
 
-  function api(method, url, body) {
+  function api(method, url, body, computer) {
     var options = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
     if (method !== 'GET') { options.headers.RequestVerificationToken = token(); }
     if (body !== undefined) { options.headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body); }
-    return fetch(onComputer(url), options).then(function (r) {
+    return fetch(onComputer(url, computer), options).then(function (r) {
       return r.text().then(function (text) {
         var data = null;
         try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
@@ -1108,9 +1119,12 @@
       });
   }
 
-  function transfer(paths, fromVolume, toVolume, toFolder, move) {
+  function transfer(paths, fromVolume, toVolume, toFolder, move, toComputer) {
     var what = (move ? 'Moving ' : 'Copying ') + (paths.length === 1 ? leaf(paths[0]) : paths.length + ' items');
-    return api('POST', '/api/files/transfer', { items: paths.map(function (p) { return { volume: fromVolume, path: p }; }), toVolume: toVolume, toFolder: toFolder, move: move })
+    var body = { items: paths.map(function (p) { return { volume: fromVolume, path: p }; }), toVolume: toVolume, toFolder: toFolder, move: move };
+    // Another computer: named by its id, this machine by 0 (docs/ARCHITECTURE.md "The file manager").
+    if (toComputer !== undefined && toComputer !== COMPUTER) { body.toNode = toComputer || '0'; }
+    return api('POST', '/api/files/transfer', body)
       .then(function (answer) {
         if (answer.job) { return follow(answer.job, what); }
         if (!problems(answer, move ? 'Moved' : 'Copied')) { toast(what.replace('Moving', 'Moved').replace('Copying', 'Copied') + '.', 'success'); }
@@ -1131,12 +1145,14 @@
 
   var target = { tree: $('[data-fm-target-tree]', el.target), ok: $('[data-fm-target-ok]', el.target), chosen: null, entries: [], move: false };
 
-  function treeItem(volume, path, name, share, lazy) {
+  function treeItem(volume, path, name, share, lazy, computer) {
     var li = node('li', 'mat-tree__item');
+    var on = computer === undefined ? COMPUTER : computer;
     if (lazy) { li.setAttribute('data-lazy', ''); }
-    li.setAttribute('data-value', volume + '\u0000' + path);
+    li.setAttribute('data-value', on + '\u0000' + volume + '\u0000' + path);
     li.setAttribute('data-fm-volume', volume);
     li.setAttribute('data-fm-path', path);
+    li.setAttribute('data-fm-on', on);
     var row = node('div', 'mat-tree__row');
     var ico = node('span', 'mat-tree__icon' + (path ? ' mat-tree__icon--folder' : ''));
     if (path) { ico.appendChild(icon('folder')); ico.appendChild(icon('folder-open')); } else { ico.appendChild(icon(share ? 'server' : 'hard-drive')); }
@@ -1147,12 +1163,39 @@
     return li;
   }
 
-  function folderChildren(volume, path) {
-    return api('GET', '/api/files/list?' + q({ volume: volume, path: path })).then(function (answer) {
+  function folderChildren(volume, path, computer) {
+    return api('GET', '/api/files/list?' + q({ volume: volume, path: path }), undefined, computer).then(function (answer) {
       var frag = document.createElement('div');
-      answer.entries.filter(function (e) { return e.folder; }).forEach(function (e) { frag.appendChild(treeItem(volume, e.path, e.name, false, true)); });
+      answer.entries.filter(function (e) { return e.folder; }).forEach(function (e) { frag.appendChild(treeItem(volume, e.path, e.name, false, true, computer)); });
       return frag.innerHTML;
     });
+  }
+
+  // A computer of the dialog (with nodes): its volumes that can be written are its children.
+  function computerItem(c) {
+    var li = node('li', 'mat-tree__item');
+    li.setAttribute('data-lazy', '');
+    li.setAttribute('data-value', 'computer\u0000' + c.id);
+    li.setAttribute('data-fm-computer-item', c.id);
+    var row = node('div', 'mat-tree__row');
+    var ico = node('span', 'mat-tree__icon');
+    ico.appendChild(icon('server'));
+    row.appendChild(ico);
+    row.appendChild(node('span', 'mat-tree__label', c.name));
+    li.appendChild(row);
+    return li;
+  }
+
+  // The volumes of a computer for the dialog: those that can be written; on the computer shown with the names of the view (its app first).
+  function volumeItems(roots, computer) {
+    return roots.filter(function (r) { return r.writable; })
+      .map(function (r) {
+        var p = computer === COMPUTER ? places[r.name] : null;
+        var label = p && state.by === 'apps' && p.groupName ? p.groupName + ' \u203a ' + p.short : (r.app && r.shortName && r.shortName !== r.name ? r.app + ' \u203a ' + r.shortName : r.name);
+        return { root: r, label: label };
+      })
+      .sort(function (a, b) { return a.label.localeCompare(b.label, lang, { numeric: true, sensitivity: 'base' }); })
+      .map(function (x) { return treeItem(x.root.name, '', x.label, x.root.share, true, computer); });
   }
 
   function pickTarget(chosen, move) {
@@ -1166,12 +1209,17 @@
     target.tree.textContent = '';
     target.tree.setAttribute('data-tree', '');
     delete target.tree._matTree;
+    // With nodes every computer that is online is a place (the one shown first, open); else the volumes of this machine. A volume of the dialog says whose it is:
+    // two apps may each have a "data" (the view Apps), so its app comes first; the whole name is its tip.
+    var all = computers();
+    if (all.length > 1) {
+      all.sort(function (a, b) { return (a.id === COMPUTER ? 0 : 1) - (b.id === COMPUTER ? 0 : 1); })
+        .forEach(function (c) { target.tree.appendChild(computerItem(c)); });
+      if (window.MatUi && window.MatUi.tree) { window.MatUi.tree.init(target.tree.parentNode); }
+      return void el.target.showModal();
+    }
     api('GET', '/api/files/roots').then(function (roots) {
-      // A volume of the dialog says whose it is: two apps may each have a "data" (the view Apps), so its app comes first; the whole name is its tip.
-      roots.filter(function (r) { return r.writable; })
-        .map(function (r) { var p = places[r.name]; return { root: r, label: state.by === 'apps' && p && p.groupName ? p.groupName + ' › ' + p.short : r.name }; })
-        .sort(function (a, b) { return a.label.localeCompare(b.label, lang, { numeric: true, sensitivity: 'base' }); })
-        .forEach(function (x) { target.tree.appendChild(treeItem(x.root.name, '', x.label, x.root.share, true)); });
+      volumeItems(roots, COMPUTER).forEach(function (li) { target.tree.appendChild(li); });
       if (window.MatUi && window.MatUi.tree) { window.MatUi.tree.init(target.tree.parentNode); }
     }).catch(fail);
     el.target.showModal();
@@ -1179,20 +1227,33 @@
 
   target.tree.addEventListener('mat:tree-load', function (e) {
     var it = e.detail.item;
-    folderChildren(it.getAttribute('data-fm-volume'), it.getAttribute('data-fm-path'))
+    if (it.hasAttribute('data-fm-computer-item')) {
+      var computer = it.getAttribute('data-fm-computer-item');
+      api('GET', '/api/files/roots', undefined, computer)
+        .then(function (roots) {
+          var frag = document.createElement('div');
+          volumeItems(roots, computer).forEach(function (li) { frag.appendChild(li); });
+          window.MatUi.tree.setChildren(it, frag.innerHTML || null);
+        })
+        .catch(function () { window.MatUi.tree.setChildren(it, null); });
+      return;
+    }
+    folderChildren(it.getAttribute('data-fm-volume'), it.getAttribute('data-fm-path'), it.getAttribute('data-fm-on') || '')
       .then(function (html) { window.MatUi.tree.setChildren(it, html); })
       .catch(function () { window.MatUi.tree.setChildren(it, null); });
   });
   target.tree.addEventListener('mat:tree-select', function (e) {
     e.stopPropagation();
     var it = e.detail.item;
-    target.chosen = { volume: it.getAttribute('data-fm-volume'), path: it.getAttribute('data-fm-path') };
+    // A computer is no folder: its volumes are.
+    if (it.hasAttribute('data-fm-computer-item')) { target.chosen = null; target.ok.disabled = true; return; }
+    target.chosen = { volume: it.getAttribute('data-fm-volume'), path: it.getAttribute('data-fm-path'), on: it.getAttribute('data-fm-on') || '' };
     target.ok.disabled = false;
   });
   target.ok.addEventListener('click', function () {
     if (!target.chosen) { return; }
     el.target.close();
-    transfer(target.entries.map(function (x) { return x.path; }), state.volume, target.chosen.volume, target.chosen.path, target.move);
+    transfer(target.entries.map(function (x) { return x.path; }), state.volume, target.chosen.volume, target.chosen.path, target.move, target.chosen.on);
   });
 
   // ------------------------------------------------------------------ the places at the left

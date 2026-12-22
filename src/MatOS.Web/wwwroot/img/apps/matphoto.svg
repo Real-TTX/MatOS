@@ -1,4 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MatPhoto">
-  <rect width="64" height="64" rx="14" fill="#B81F8A"/>
-  <rect x="17" y="11" width="36" height="28" rx="4" transform="rotate(-9 35 25)" fill="#F6D5EA"/><rect x="11" y="20" width="40" height="32" rx="4" fill="#fff"/><path d="M15.5 47.5 25 36.5l6.5 7 4.5-4.5 10.5 8.5z" fill="#B81F8A"/><circle cx="40.5" cy="29" r="4" fill="#7E1560"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatPhoto: die Blende eines Objektivs: sechs Lamellen um eine dunkle Öffnung mit Glanzpunkt. Icon system (Matthix.Apps proposals/icon-system): main colour #B81F8A. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#DE5FBF"/>
+      <stop offset="1" stop-color="#9F1176"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFE9F5"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#42012F" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <circle cx="128" cy="128" r="76" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M128,104 L148.8,116 L195,139.8 A68 68 0 0 0 178.5,82.5 Z" fill="#880164" fill-opacity="0.22"/>
+  <path d="M148.8,116 L148.8,140 L151.3,191.9 A68 68 0 0 0 192.7,149 Z" fill="#880164" fill-opacity="0.4"/>
+  <path d="M148.8,140 L128,152 L84.3,180.1 A68 68 0 0 0 142.1,194.5 Z" fill="#880164" fill-opacity="0.22"/>
+  <path d="M128,152 L107.2,140 L61,116.2 A68 68 0 0 0 77.5,173.5 Z" fill="#880164" fill-opacity="0.4"/>
+  <path d="M107.2,140 L107.2,116 L104.7,64.1 A68 68 0 0 0 63.3,107 Z" fill="#880164" fill-opacity="0.22"/>
+  <path d="M107.2,116 L128,104 L171.7,75.9 A68 68 0 0 0 113.9,61.5 Z" fill="#880164" fill-opacity="0.4"/>
+  <path d="M128,104 L148.8,116 L148.8,140 L128,152 L107.2,140 L107.2,116 Z" fill="#880164"/>
+  <circle cx="120" cy="119" r="5" fill="#FFFFFF" fill-opacity="0.72"/>
 </svg>

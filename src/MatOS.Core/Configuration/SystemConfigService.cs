@@ -265,7 +265,8 @@ public sealed class SystemConfigService
     public Task SetDnsIpAsync(DnsIp ip, CancellationToken ct = default)
         => UpdateAsync(c =>
         {
-            c.Dns.IpMode = ip.IsFixed ? DnsIp.Fixed : DnsIp.Dynamic;
+            // The answer as it was given ("No": dynamic, "I'm not sure": unsure), so the forms show it again; both mean the same.
+            c.Dns.IpMode = ip.IsFixed ? DnsIp.Fixed : ip.Answer;
             c.Dns.FixedIp = ip.IsFixed ? ip.FixedIp : null;
         }, ct);
 

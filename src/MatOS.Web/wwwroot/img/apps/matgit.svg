@@ -1,4 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MatGit">
-  <rect width="64" height="64" rx="14" fill="#9C3D12"/>
-  <path d="M42 29.5C42 37.5 35 40.5 23 40.5" fill="none" stroke="#F6D2BE" stroke-width="5" stroke-linecap="round"/><circle cx="42" cy="23.5" r="6" fill="#F6D2BE"/><path d="M23 16v32" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="23" cy="16" r="6" fill="#fff"/><circle cx="23" cy="48" r="6" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatGit: ein Git-Zweig: Stamm mit zwei Commits, daneben ein abzweigender Ast mit eigenem Commit. Icon system (Matthix.Apps proposals/icon-system): main colour #7C5A00. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#A98244"/>
+      <stop offset="1" stop-color="#674A01"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F6EFE3"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#221601" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <path d="M160 98V112Q160 146 126 150Q100 153 98 178" fill="none" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="160" cy="84" r="21" fill="#FFFFFF" fill-opacity="0.72"/>
+  <g filter="url(#lift)">
+  <rect x="87" y="70" width="22" height="116" rx="11" fill="url(#paper)"/>
+  <circle cx="98" cy="70" r="24" fill="url(#paper)"/>
+  <circle cx="98" cy="186" r="24" fill="url(#paper)"/>
+  </g>
+  <circle cx="98" cy="70" r="9" fill="#594004"/>
+  <circle cx="98" cy="186" r="9" fill="#594004"/>
 </svg>

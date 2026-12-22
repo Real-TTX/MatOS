@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Version 0.14.0 of the toolkit MatUi (what changed in each version: CHANGELOG.md; how to update an app: docs/VERSIONING.md).
+   Version 0.15.1 of the toolkit MatUi (what changed in each version: CHANGELOG.md; how to update an app: docs/VERSIONING.md).
    `node tools/bump.js` writes the version here, in matui.boot.js and in MatUiVersion (Directory.Build.props); window.MatUi.version has it.
    MatUi · behaviour
    Dependency-free. Everything is wired by delegated listeners and data-attributes, so server-rendered and dynamically added
@@ -48,12 +48,14 @@
      data-itemlist                         a list of rows (.mat-itemlist of .mat-item, LIST-15): the script adds sliding actions (a row with .mat-item__options: a swipe, the More
                                             button or the arrow keys; an option sends mat:item-action, data-item-action names it) and, with data-reorder, reordering by a
                                             .mat-item__handle (pointer, or Space + arrow keys; mat:reorder, data-item-key names a row). The texts: data-il-<name> on <html>
+                                            Until the list is-ready (the first frame, before the script) the CSS draws no options and keeps the room of the More button
      data-item-filter="id"                  a search field that hides the rows of the list with that id which do not contain its text (.mat-itemlist__empty is shown when none is left;
                                             data-item-search on a row replaces the text that is searched; mat:item-filter)
      data-stepper                           a number field with a button for less and one for more (FORM-20): <div class="mat-stepper" data-stepper> around an input type=number
                                             (min, max, step). data-unit="GB" shows a suffix, data-precision="2" the number of decimals shown. The texts: data-stp-<name> on <html>
      data-picker="select|date|daterange|time|timerange|colour|tags|slot"
-                                            a field that is filled in a panel (FORM-15); the real input inside is .mat-picker__input. Options of the wrapper:
+                                            a field that is filled in a panel (FORM-15); the real input inside is .mat-picker__input. The wrapper is-ready once the script
+                                            drew it; until then (the first frame) the CSS draws an empty field of its size in its place. Options of the wrapper:
                                             data-placeholder, data-clearable (a button that clears the value), data-min / data-max / data-week-start / data-flex (dates),
                                             data-step / data-hour12 (times), data-swatches (colours), data-search / data-multiple / data-sep (select; the options are
                                             .mat-picker__option with data-value), data-select-all (select with data-multiple: a first row "Select all" with a box in three
@@ -2373,6 +2375,8 @@
     input.setAttribute('autocomplete', 'off');
     if (spec.inline) {
       spec.init(p);
+      // drawn: the empty field that stood in for it in the first frame goes (matui.pickers.css)
+      wrap.classList.add('is-ready');
       syncPicker(wrap);
       return;
     }
@@ -2385,6 +2389,7 @@
     trigger.setAttribute('aria-expanded', 'false');
     trigger.innerHTML = '<span class="mat-picker__value" id="' + trigger.id + '-value"></span>' + icon(spec.icon);
     wrap.insertBefore(trigger, input.nextSibling);
+    wrap.classList.add('is-ready');
     p.trigger = trigger;
     var lab = $('label[for="' + input.id + '"]');
     if (lab) {
@@ -8578,7 +8583,7 @@
   if (doc.readyState === 'loading') { doc.addEventListener('DOMContentLoaded', init); } else { init(); }
 
   window.MatUi = {
-    version: '0.14.0',
+    version: '0.15.1',
     dialog: { open: openDialog, close: closeDialog },
     confirm: confirmDialog,
     alert: alertDialog,

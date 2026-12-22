@@ -1,8 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="MatPaper">
-  <title>MatPaper</title>
-  <!-- The logo: a white paper clip on the accent green, one plain drawing for every size (the favicon of 16 and 32 px). -->
-  <rect width="96" height="96" rx="21" fill="#268538" />
-  <g transform="translate(9 9) scale(3.25)" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-    <path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" />
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatPaper: ein abgelegtes Blatt mit Büroklammer vor einem zweiten Blatt. Icon system (Matthix.Apps proposals/icon-system): main colour #268538. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#6AAD5D"/>
+      <stop offset="1" stop-color="#007324"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E6F5E6"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#022E0B" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <rect x="86" y="56" width="110" height="140" rx="14" fill="#FFFFFF" fill-opacity="0.4" transform="rotate(8 141 126)"/>
+  <path d="M66 62Q66 52 76 52H142L182 92V196Q182 206 172 206H76Q66 206 66 196Z" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M142 52V82Q142 92 152 92H182Z" fill="#085E1E" fill-opacity="0.22"/>
+  <rect x="86" y="118" width="76" height="10" rx="5" fill="#085E1E" fill-opacity="0.4"/>
+  <rect x="86" y="140" width="62" height="10" rx="5" fill="#085E1E" fill-opacity="0.22"/>
+  <rect x="86" y="162" width="70" height="10" rx="5" fill="#085E1E" fill-opacity="0.22"/>
+  <path d="M102 98V64Q102 54 111 54Q120 54 120 64V102Q120 116 107 116Q94 116 94 102V72" fill="none" stroke="#085E1E" stroke-width="7" stroke-linecap="round"/>
 </svg>
