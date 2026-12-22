@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MatDesk: ein Monitor, auf dessen Bild ein Mauszeiger liegt (Fernwartung). Icon system (Matthix.Apps proposals/icon-system): main colour #9333EA. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#AA81FF"/>
+      <stop offset="1" stop-color="#820AD7"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F3ECFF"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#370260" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#tile)"/>
+  <path d="M128 170V186M92 194H164" fill="none" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="12" stroke-linecap="round"/>
+  <rect x="46" y="54" width="164" height="118" rx="22" fill="url(#paper)" filter="url(#lift)"/>
+  <rect x="62" y="70" width="132" height="86" rx="10" fill="#6608AB" fill-opacity="0.22"/>
+  <path d="M114 84V134L126 123L135 142L145 137L136 119H153Z" fill="#6608AB" stroke="#6608AB" stroke-width="5" stroke-linejoin="round"/>
+</svg>
