@@ -205,12 +205,13 @@ public sealed class SelfUpdateService
 
     /// <summary>
     /// <c>docker pull</c> of <paramref name="reference"/>, its lines into <paramref name="log"/>; stopped when Docker says nothing for <paramref name="stallLimit"/>
-    /// (every line gives it the full time again). Returns Docker's exit code; a download that hung throws with the reason.
+    /// (every line gives it the full time again). Returns Docker's exit code; a download that hung throws with the reason. <paramref name="time"/> is the clock of the
+    /// limit (the tests bring their own).
     /// </summary>
-    public static async Task<int> PullAsync(DockerCli cli, string reference, Action<string> log, TimeSpan stallLimit, CancellationToken ct)
+    public static async Task<int> PullAsync(DockerCli cli, string reference, Action<string> log, TimeSpan stallLimit, CancellationToken ct, TimeProvider? time = null)
     {
-        using var quiet = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        quiet.CancelAfter(stallLimit);
+        using var quiet = new CancellationTokenSource(stallLimit, time ?? TimeProvider.System);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, quiet.Token);
         void Line(string line)
         {
             try
@@ -227,7 +228,7 @@ public sealed class SelfUpdateService
 
         try
         {
-            return await cli.StreamAsync(["pull", reference], Line, ct: quiet.Token);
+            return await cli.StreamAsync(["pull", reference], Line, ct: stop.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
