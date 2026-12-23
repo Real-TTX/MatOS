@@ -84,10 +84,11 @@ public static class Navigation
         [
             new(null,
             [
-                // the home screen (_Launcher): the other view of MatOS, this menu is the classic one (docs/ARCHITECTURE.md "The classic view")
-                new("Home screen", "/", "home"),
+                // the home of this view, the classic one (docs/ARCHITECTURE.md "The classic view"); the last item is the other view, the home screen (_Launcher)
+                new("Home", "/Home", "home"),
                 new("Apps", "/Apps", "apps"),
                 .. isAdmin ? new NavItem[] { new("Store", "/Store", "store") } : [],
+                new("Home screen", "/", "grid-small"),
             ]),
         ]);
 

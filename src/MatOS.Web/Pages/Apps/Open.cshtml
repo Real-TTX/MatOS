@@ -10,8 +10,9 @@
     var appOrigin = Uri.TryCreate(Model.OpenUrl, UriKind.Absolute, out var openUri) && openUri.Scheme is "http" or "https" ? openUri.GetLeftPart(UriPartial.Authority) : null;
 }
 
-@* data-window-tab: what "Open in a new tab" of the window of the home screen opens (the app itself, not this page). *@
-<div class="mv-appview" data-window-tab="@Model.OpenUrl">
+@* data-window-tab: what "Open in a new tab" of the window of the home screen opens (the app itself, not this page).
+   data-window-about: the page of MatOS about the app, behind the info button in the bar of the window. *@
+<div class="mv-appview" data-window-tab="@Model.OpenUrl" data-window-about="@Model.About">
     <div class="mv-appview__bar">
         <div class="mv-appview__title">
             <app-icon name="@app.Name" icon="@Model.Icon" size="sm" />
@@ -22,7 +23,7 @@
             <button type="button" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" data-frame-reload="app-frame" aria-label="Reload @app.Name" data-tip="Reload"><icon name="refresh" /></button>
         }
         <a href="@Model.OpenUrl" target="_blank" rel="noopener" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Open @app.Name in a new tab" data-tip="Open in a new tab"><icon name="external" /></a>
-        <a href="/Apps/Details?id=@app.Id" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Details of @app.Name" data-tip="Details"><icon name="info" /></a>
+        <a href="@Model.About" class="mat-btn mat-btn--ghost mat-btn--icon mat-btn--sm" aria-label="Details of @app.Name" data-tip="Details"><icon name="info" /></a>
     </div>
 
     @if (Model.Frame.Embeddable)
@@ -40,7 +41,7 @@
                     <p class="mat-muted">@Model.Frame.Reason</p>
                     <div class="mat-btn-row mat-btn-row--plain">
                         <a href="@Model.OpenUrl" target="_blank" rel="noopener" class="mat-btn mat-btn--primary"><icon name="external" /><span>Open in a new tab</span></a>
-                        <a href="/Apps/Details?id=@app.Id" class="mat-btn mat-btn--ghost"><icon name="info" /><span>Details</span></a>
+                        <a href="@Model.About" class="mat-btn mat-btn--ghost"><icon name="info" /><span>Details</span></a>
                     </div>
                 </div>
             </div>

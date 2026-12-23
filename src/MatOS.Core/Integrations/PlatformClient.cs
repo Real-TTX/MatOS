@@ -147,6 +147,28 @@ public sealed class PlatformClient
         }
     }
 
+    /// <summary>A picture the app serves (the icon of a launcher), with its type; <c>null</c> when it does not answer, is no picture or is too large.</summary>
+    public async Task<LauncherPicture?> GetPictureAsync(InstalledApp app, string path, CancellationToken ct = default)
+    {
+        try
+        {
+            using var response = await SendAsync(app, HttpMethod.Get, path, null, withKey: false, ct);
+            var type = response.Content.Headers.ContentType?.MediaType;
+            if (!response.IsSuccessStatusCode || type is null || !type.StartsWith("image/", StringComparison.OrdinalIgnoreCase) || response.Content.Headers.ContentLength > LauncherIcon.MaxBytes)
+            {
+                return null;
+            }
+
+            var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+            return bytes.Length is > 0 and <= LauncherIcon.MaxBytes ? new LauncherPicture(type.ToLowerInvariant(), bytes) : null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            _logger.LogDebug(ex, "The picture {Path} of {App} could not be read", path, app.Slug);
+            return null;
+        }
+    }
+
     /// <summary>The values of the tiles, by key (empty when the app does not answer).</summary>
     public async Task<IReadOnlyDictionary<string, PlatformValue>> GetStateAsync(InstalledApp app, CancellationToken ct = default)
         => await TryGetStateAsync(app, ct) ?? new Dictionary<string, PlatformValue>();

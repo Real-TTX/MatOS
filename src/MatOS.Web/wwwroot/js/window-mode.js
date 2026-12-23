@@ -198,6 +198,11 @@
       relaySend();
       return;
     }
+    // the app leaves its page for the next one (MatUi says so, docs/PLATFORM.md of MatDesign): the bar under the bar of the window, until the frame has loaded
+    if (e.data.type === 'mat-app-loading' && e.source === relay.frame.contentWindow && e.origin === relay.origin) {
+      window.parent.postMessage({ type: 'mv-loading', on: e.data.on !== false, soft: true }, location.origin);
+      return;
+    }
     if (e.data.type === 'mat-shell-hello' && e.source === window.parent && e.origin === location.origin) { relaySend(); return; }
     if (e.data.type === 'mat-app-command' && e.source === window.parent && e.origin === location.origin && typeof e.data.command === 'string' && AM_COMMAND.test(e.data.command)) {
       try { relay.frame.contentWindow.postMessage({ type: 'mat-app-command', version: 1, command: e.data.command }, relay.origin); } catch (err) { /* the frame went away */ }

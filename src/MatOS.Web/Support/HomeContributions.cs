@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MatOS.Core.Entities;
 using MatOS.Core.Integrations;
+using MatOS.Web.Infrastructure;
 
 namespace MatOS.Web.Support;
 
@@ -95,7 +96,7 @@ public sealed class HomeContributions
                     badge = count;
                 }
 
-                tiles.Add(new LauncherTile($"app-{app.Id}-{launcher.Id}", launcher.Id, launcher.Label, ShellRules.IsPath(launcher.Icon) && root is not null ? root + launcher.Icon : null,
+                tiles.Add(new LauncherTile($"app-{app.Id}-{launcher.Id}", launcher.Id, launcher.Label, ShellRules.IsPath(launcher.Icon) ? LauncherIconEndpoints.Url(app, launcher, definition) : null,
                     ShellRules.WindowOf(app, launcher.Url), root is null ? null : root + launcher.Url, quick, badge));
             }
 

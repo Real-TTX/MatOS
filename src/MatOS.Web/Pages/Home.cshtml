@@ -1,0 +1,216 @@
+@page
+@model MatOS.Web.Pages.HomeModel
+@using Kind = MatOS.Web.Pages.IndexModel.HomeKind
+@{
+    ViewData["Title"] = "Home";
+    ViewData["OwnHead"] = true;
+    var isAdmin = User.IsAdmin();
+
+    // One app of the page: its icon, its name, and its state only when it does not run.
+    async Task App(IndexModel.HomeItem item)
+    {
+        var (tile, l) = item.Data switch
+        {
+            ValueTuple<IndexModel.Tile, LauncherTile> pair => (pair.Item1, (LauncherTile?)pair.Item2),
+            IndexModel.Tile t => (t, null),
+            _ => (null!, null),
+        };
+        if (item.Data is IndexModel.EngineTile en)
+        {
+            await Engine(en);
+        }
+        else if (item.Data is SystemApp part)
+        {
+            await Part(part);
+        }
+        else if (tile is not null)
+        {
+            var name = l?.Label ?? tile.App.Name;
+            <li>
+                <a class="mv-homeapp" href="@(l?.Window ?? tile.Window)">
+                    @if (l?.IconUrl is not null)
+                    {
+                        <span class="mv-appicon mv-appicon--lg" aria-hidden="true"><img src="@l.IconUrl" alt="" loading="lazy" /></span>
+                    }
+                    else
+                    {
+                        <app-icon name="@name" icon="@Model.IconOf(tile.App)" size="lg" />
+                    }
+                    <span class="mv-homeapp__name">@name</span>
+                    @if (tile.Status.Css != "online")
+                    {
+                        <span class="mv-homeapp__state mv-homeapp__state--@tile.Status.Css">@tile.Status.Text</span>
+                    }
+                    else if (l?.Badge is { } count)
+                    {
+                        <span class="mv-homeapp__state">@count new</span>
+                    }
+                </a>
+            </li>
+        }
+    }
+
+    async Task Engine(IndexModel.EngineTile en)
+    {
+        <li>
+            <a class="mv-homeapp" href="@en.Row.Window">
+                <app-icon name="@en.Row.Catalog.Name" icon="@en.Row.Catalog.Icon" size="lg" />
+                <span class="mv-homeapp__name">@en.Row.Catalog.Name</span>
+                @if (en.Status?.Css != "online")
+                {
+                    <span class="mv-homeapp__state mv-homeapp__state--@(en.Status?.Css)">@(en.Status?.Text ?? "Not installed")</span>
+                }
+            </a>
+        </li>
+    }
+
+    async Task Part(SystemApp app)
+    {
+        <li>
+            <a class="mv-homeapp" href="@app.Href">
+                <span class="mv-homeapp__icon">
+                    <span class="mv-appicon mv-appicon--lg mv-homeapp__part" aria-hidden="true"><icon name="@app.Icon" /></span>
+                    @if (app.Count is { } count)
+                    {
+                        <span class="mat-badge mv-homeapp__count">@count<span class="mat-sr-only"> @app.CountLabel</span></span>
+                    }
+                </span>
+                <span class="mv-homeapp__name">@app.Name</span>
+            </a>
+        </li>
+    }
+}
+@* The home of the classic view: the home screen in a simpler form (docs/ARCHITECTURE.md "The classic view"). The same apps in the same order, a few numbers, no
+   windows and nothing to arrange: that is what the home screen is for. *@
+
+<div class="mv-homehead">
+    <h1>Hello, @User.GetDisplayName()</h1>
+</div>
+
+@if (isAdmin)
+{
+    <section class="mv-glance" aria-label="At a glance">
+        <a class="mv-glance__card" href="/Apps">
+            <span class="mv-glance__label"><icon name="apps" />Apps</span>
+            <strong>@(Model.Tiles.Count == 0 ? "None yet" : Model.NotRunning == 0 ? "All running" : $"{Model.Running} of {Model.Tiles.Count}")</strong>
+            <small class="@(Model.NotRunning > 0 ? "is-warn" : null)">@(Model.NotRunning > 0 ? $"{Model.NotRunning} {(Model.NotRunning == 1 ? "needs" : "need")} a look" : Model.Tiles.Count == 0 ? "The store has them" : $"{Model.Running} {(Model.Running == 1 ? "app" : "apps")}")</small>
+        </a>
+        <a class="mv-glance__card" href="/Backups">
+            <span class="mv-glance__label"><icon name="save" />Backups</span>
+            <strong>@Model.BackupWhen</strong>
+            <small class="@(Model.BackupNeedsLook ? "is-warn" : null)">@Model.BackupNote</small>
+        </a>
+        <a class="mv-glance__card" href="/Jobs">
+            <span class="mv-glance__label"><icon name="activity" />Activity</span>
+            <strong>@(Model.ActiveJobs == 0 ? "All quiet" : $"{Model.ActiveJobs} {(Model.ActiveJobs == 1 ? "task" : "tasks")}")</strong>
+            <small>@(Model.ActiveJobs == 0 ? "Nothing is running" : "At work now")</small>
+        </a>
+        <a class="mv-glance__card" href="/Tasks">
+            <span class="mv-glance__label"><icon name="server" />This machine</span>
+            <strong>@(Model.Engine.Available ? $"{Model.Engine.ContainersRunning} programs" : "Not reachable")</strong>
+            <small class="@(Model.Engine.Available ? null : "is-warn")">@(Model.Engine.Load is { } load ? $"CPU {load.CpuPercent:0} %" : "Open the Task Manager")</small>
+        </a>
+    </section>
+}
+
+@if (Model.SetupOpen && isAdmin && !Model.ShowChecklist)
+{
+    <div class="mat-alert mat-alert--warn"><icon name="sparkles" /><div class="mat-alert__body">The setup is not finished. <a href="@MatOS.Core.Setup.SetupFlow.ResumePage">Continue</a></div></div>
+}
+
+<section class="mat-section" aria-labelledby="home-apps">
+    <div class="mat-section__head"><h2 id="home-apps">Your apps</h2></div>
+    @if (Model.AppsInOrder.Count == 0 && Model.Folders.Count == 0)
+    {
+        <div class="mat-empty mat-empty--framed">
+            <span class="mat-empty__icon"><icon name="apps" /></span>
+            <div class="mat-empty__title">No apps yet</div>
+            @if (isAdmin)
+            {
+                <a class="mat-btn mat-btn--primary" href="/Store"><icon name="store" /><span>Open the store</span></a>
+            }
+            else
+            {
+                <p>Ask an administrator to install some.</p>
+            }
+        </div>
+    }
+    else
+    {
+        <ul class="mv-homeapps">
+            @foreach (var item in Model.AppsInOrder)
+            {
+                await App(item);
+            }
+        </ul>
+    }
+</section>
+
+@foreach (var folder in Model.Folders.Where(f => f.Items.Count > 0))
+{
+    <section class="mat-section" aria-labelledby="@folder.Id">
+        <div class="mat-section__head"><h2 id="@folder.Id">@folder.Name</h2></div>
+        <ul class="mv-homeapps">
+            @foreach (var item in folder.Items)
+            {
+                await App(item);
+            }
+        </ul>
+    </section>
+}
+
+@{ var widgets = Model.Pages.SelectMany(p => p).Where(i => i.Kind == Kind.AppWidget).Select(i => (AppWidgetView)i.Data!).Where(w => !w.Asleep).ToList(); }
+@if (widgets.Count > 0)
+{
+    <section class="mat-section" aria-labelledby="home-widgets">
+        <div class="mat-section__head"><h2 id="home-widgets">From your apps</h2></div>
+        <div class="mv-glance">
+            @foreach (var w in widgets)
+            {
+                <div class="mv-glance__card">
+                    <span class="mv-glance__label"><icon name="@w.Icon" />@w.Widget.Label · @w.App.Name</span>
+                    @if (w.Value is not null)
+                    {
+                        <strong>@w.Value</strong>
+                    }
+                    else if (w.Rows.Count == 0)
+                    {
+                        <small>Nothing here yet</small>
+                    }
+                    @foreach (var row in w.Rows.Take(4))
+                    {
+                        <span class="mv-glance__row">
+                            @if (row.Window is not null)
+                            {
+                                <a href="@row.Window">@row.Title</a>
+                            }
+                            else
+                            {
+                                <span>@row.Title</span>
+                            }
+                            <small class="@(row.Tone is "warn" or "error" ? "is-warn" : null)">@row.Text</small>
+                        </span>
+                    }
+                    @if (w.Window is not null)
+                    {
+                        <a class="mv-glance__open" href="@w.Window">Open</a>
+                    }
+                </div>
+            }
+        </div>
+    </section>
+}
+
+<section class="mat-section" aria-labelledby="home-system">
+    <div class="mat-section__head"><h2 id="home-system">System</h2></div>
+    <ul class="mv-homeapps">
+        @foreach (var part in Model.Parts)
+        {
+            await Part(part);
+        }
+        @foreach (var en in Model.OtherEngines)
+        {
+            await Engine(en);
+        }
+    </ul>
+</section>
