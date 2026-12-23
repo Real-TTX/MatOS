@@ -23,6 +23,7 @@ x-matos:
   # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds each when its engine is installed.
   consumes:
     - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*)
+    - capability: ai.openai       # a second opinion on new documents through MatAi (MATAI_*); MatPaper keeps it off until an administrator switches it on
   ui:
     service: matpaper
     port: 8080
