@@ -18,8 +18,8 @@ public class WallpaperTests
         return dir?.FullName ?? throw new InvalidOperationException("MatOS.slnx was not found above " + AppContext.BaseDirectory);
     }
 
-    /// <summary>The files of a wallpaper: Orbit has a light and a dark picture, the others one.</summary>
-    private static IEnumerable<string> PicturesOf(string id) => id == Wallpapers.Default ? ["orbit-light", "orbit-dark"] : [id];
+    /// <summary>The files of a wallpaper: Orbit has a light and a dark picture, Teal none (a colour of the stylesheet), the others one.</summary>
+    private static IEnumerable<string> PicturesOf(string id) => id == Wallpapers.Default ? ["orbit-light", "orbit-dark"] : Wallpapers.IsPicture(id) ? [id] : [];
 
     [Fact]
     public void The_default_is_orbit_and_unknown_values_fall_back_to_it()

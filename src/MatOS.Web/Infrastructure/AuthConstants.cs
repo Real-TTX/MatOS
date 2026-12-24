@@ -10,4 +10,5 @@ public static class AuthConstants
     public const string MustChangePasswordClaim = "matos:must-change-password";
     public const string ThemeClaim = "matos:theme";
     public const string WallpaperClaim = "matos:wallpaper";
+    public const string LookClaim = "matos:look";
 }

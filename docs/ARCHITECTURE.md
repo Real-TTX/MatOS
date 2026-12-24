@@ -1524,11 +1524,24 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   The default is *Orbit*, the planet of the logo, light or dark with the theme; Earth, Jungle and Lagoon are views from above; Dawn, Coast, Dunes, Mountains, City, Forest and Aurora are scenes at eye level,
   Nebula and Marble the sky and an abstract one (the motifs of the first MatOS, drawn again); *None* is the plain background.
   More scenes in `scripts/wallpapers/more.js`: Neon, Alley and Synthwave (city and cyberpunk; the signs carry made-up glyphs, never words), Roadster, Trails and Retro
-  (cars of our own shape, no make), Glass, Mesh, Chrome, Low poly and Blocks (abstract), Lake, Blossom and Ocean (nature), Planet (space).
+  (cars of our own shape, no make), Glass, Mesh, Chrome, Low poly and Blocks (abstract), Lake, Blossom and Ocean (nature), Planet (space). *Teal* is one colour of the stylesheet, without a picture (`Wallpapers.IsPicture`).
   The picker groups them (`Wallpaper.Group`, in the order of `Wallpapers.Groups`: MatOS, Nature, City and cyberpunk, Cars, Abstract, Space), four in a row, two on a phone.
   The pictures are drawn, not downloaded: `scripts/wallpapers` (`node scripts/wallpapers/render.js [names]`, Playwright's headless shell). Orbit, Earth, Nebula, Mountains, Dunes, Forest, Ocean, Aurora,
   City, Neon and Marble are computed per pixel by a shader (`shaders/<name>.frag`, `shade.js`: WebGL2 on the graphics card, in tiles, several samples per pixel, dithered; the owner, 2026-12-24: the flat
   ones "look cheap"), the others are SVG with noise filters (`views.js`, `scenes.js`, `more.js`); a shader wins over an SVG of the same name.
+- **The looks** (`Core/Users/Looks.cs`, the tab *Home screen* of the account, above the wallpapers): how MatOS is drawn for a person, apart from light and dark, which every look has.
+  The account keeps it (`User.Look`, the claim `matos:look`; `SessionValidation` brings another device up to date), every layout writes it as `data-os-look` on `<html>`
+  (`Ui.LookAttribute`; nothing for the look of MatOS, and `data-look` beside it is the toolkit's). Saved in a window, the home screen and all open windows change in place
+  (`js/window-mode.js` sends `mv-look`, `setLook()` in `js/os.js`). A look other than MatOS's own has its own wallpaper (`User.LookWallpaper`, empty = the one it comes with,
+  `Looks.WallpaperOf`), so the picture chosen before is there again on the way back.
+  - **Retro** (the owner, 2026-12-24: "like Windows 98"; no name, logo or picture of Windows): `css/retro.css` (the palette `--retro-*`, light and dark, the only place with colours; the
+    tokens of MatUi and the pages) and `css/os-retro.css` (the home screen, names the palette only). `_Head` links both last and always; everything in them applies under the attribute
+    (`LookTests`). On a larger screen the status bar and the dock are one taskbar along the bottom edge: `barBelow()` in `js/os.js` says so, and `area()`, the halves, the sheets and the menus count
+    with it. Every window has a button with its name there, the apps kept in the dock are the small icons before them, the menu of MatOS is the Start button's with
+    *Programs* (every app, filled when it opens), and the menus a page declares are in its window under the title bar (`placeBar()`), not in the status bar. A phone keeps the shape of every look.
+    The icons of the parts of MatOS are pixel pictures of 32 by 32 (`scripts/retro-icons/draw.js`, no package needed); apps and engines keep their icon, and the pages of installed apps
+    their own look.
+  - Another look needs an entry in `Looks.All`, its colours in `Ui.Chrome.Of`, its stylesheets under its attribute, its picture `img/looks/<id>.jpg` and its id in the message `mv-look`.
 - **What the apps add** (contract 2, `contributes` of their `/api`; `Support/HomeContributions.cs`, `Core/Integrations/ShellRules.cs`): an app with launchers gets
   one icon per launcher instead of its own (its picture from the app, served by MatOS at `/apps/icon/{id}/{launcher}` and cut to its tile: the margin of the app's own tile was a black frame in the
   dark theme, `LauncherIcon`; `/Apps/Open?id=&path=` in the window, its address in a tab; a badge from a key of its state), its quick

@@ -36,6 +36,10 @@ public static class ClaimsPrincipalExtensions
     public static string GetWallpaper(this ClaimsPrincipal principal)
         => MatOS.Core.Users.Wallpapers.Normalize(principal.FindFirstValue(AuthConstants.WallpaperClaim));
 
+    /// <summary>How MatOS is drawn for the person (an id of <c>Looks.All</c>); nobody signed in, and a cookie from before it existed, have the look of MatOS.</summary>
+    public static string GetLook(this ClaimsPrincipal principal)
+        => MatOS.Core.Users.Looks.Normalize(principal.FindFirstValue(AuthConstants.LookClaim));
+
     public static bool IsAdmin(this ClaimsPrincipal principal)
         => principal.IsInRole(nameof(UserRole.Admin));
 }

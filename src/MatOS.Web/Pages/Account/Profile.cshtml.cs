@@ -41,7 +41,7 @@ public class ProfileModel : PageModel
     /// <summary>The password tab is shown when a change is required or the last submit failed.</summary>
     public bool PasswordTab => MustChange || Tab == "password" || !ModelState.IsValid;
 
-    /// <summary>The tab of the home screen: the wallpaper.</summary>
+    /// <summary>The tab of the home screen: the look and the wallpaper.</summary>
     public bool HomeTab => !PasswordTab && Tab == "home";
 
     /// <summary>The tab of the second step (it lives in MatIdentity: <see cref="AccountSecurity"/>).</summary>
@@ -50,7 +50,10 @@ public class ProfileModel : PageModel
     /// <summary>How the person signs in: the second step, and which password the tab Password changes.</summary>
     public AccountSecurity Security { get; private set; } = new(AccountSignIn.NoSingleSignOn, null, null, false);
 
-    /// <summary>The wallpaper of the account (an id of <see cref="Wallpapers.All"/>).</summary>
+    /// <summary>How MatOS is drawn for the account (an id of <see cref="Looks.All"/>).</summary>
+    public string Look { get; private set; } = Looks.Default;
+
+    /// <summary>The wallpaper of the account in its look (an id of <see cref="Wallpapers.All"/>).</summary>
     public string Wallpaper { get; private set; } = Wallpapers.Default;
 
     public TabBarModel Tabs => AccountTabs.For(PasswordTab ? AccountTabs.Password : HomeTab ? AccountTabs.Home : SecurityTab ? AccountTabs.Security : AccountTabs.General);
@@ -125,6 +128,35 @@ public class ProfileModel : PageModel
         return RedirectToPage();
     }
 
+    /// <summary>Saves how MatOS is drawn for the person and refreshes the cookie, which carries it (like the theme).</summary>
+    public async Task<IActionResult> OnPostLookAsync([FromForm] string? look)
+    {
+        // The password fields are bound on every post of this page; they belong to the other form.
+        ModelState.Clear();
+        var userId = User.GetUserId();
+        if (userId is null || !await LoadAsync())
+        {
+            return Forbid();
+        }
+
+        if (!Looks.IsKnown(look))
+        {
+            StatusMessage = "Please choose one of the looks.";
+            TempData["IsError"] = true;
+            return RedirectToPage(new { tab = "home" });
+        }
+
+        var user = await _userService.SetLookAsync(userId.Value, look!, HttpContext.RequestAborted);
+        if (user is null)
+        {
+            return Forbid();
+        }
+
+        await SessionCookie.RefreshAsync(HttpContext, user);
+        StatusMessage = "Look changed.";
+        return RedirectToPage(new { tab = "home" });
+    }
+
     /// <summary>Saves the wallpaper of the home screen and refreshes the cookie, which carries it (like the theme).</summary>
     public async Task<IActionResult> OnPostWallpaperAsync([FromForm] string? wallpaper)
     {
@@ -172,7 +204,8 @@ public class ProfileModel : PageModel
         DisplayName = user.DisplayName;
         Role = user.Role;
         MustChange = user.MustChangePassword;
-        Wallpaper = Wallpapers.Normalize(user.Wallpaper);
+        Look = Looks.Normalize(user.Look);
+        Wallpaper = Looks.WallpaperOf(user);
         Security = AccountSecurity.Of((await _config.GetAsync(HttpContext.RequestAborted)).Identity, user);
         return true;
     }

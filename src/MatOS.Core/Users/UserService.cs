@@ -119,7 +119,7 @@ public sealed class UserService
         return user;
     }
 
-    /// <summary>Stores the wallpaper of the home screen (an id of <see cref="Wallpapers.All"/>). Returns the user, or <c>null</c> if it does not exist.</summary>
+    /// <summary>Stores the wallpaper of the home screen (an id of <see cref="Wallpapers.All"/>) for the look the user has now. Returns the user, or <c>null</c> if it does not exist.</summary>
     public async Task<User?> SetWallpaperAsync(long id, string wallpaper, CancellationToken ct = default)
     {
         if (!Wallpapers.IsKnown(wallpaper))
@@ -133,7 +133,34 @@ public sealed class UserService
             return null;
         }
 
-        user.Wallpaper = wallpaper;
+        if (Looks.Normalize(user.Look) == Looks.Default)
+        {
+            user.Wallpaper = wallpaper;
+        }
+        else
+        {
+            user.LookWallpaper = wallpaper;
+        }
+
+        await _db.SaveChangesAsync(ct);
+        return user;
+    }
+
+    /// <summary>Stores how MatOS is drawn for a user (an id of <see cref="Looks.All"/>); a look that is new to them starts with its own wallpaper. Returns the user, or <c>null</c> if it does not exist.</summary>
+    public async Task<User?> SetLookAsync(long id, string look, CancellationToken ct = default)
+    {
+        if (!Looks.IsKnown(look))
+        {
+            throw new ArgumentException("Unknown look: " + look, nameof(look));
+        }
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (user is null)
+        {
+            return null;
+        }
+
+        user.Look = look;
         await _db.SaveChangesAsync(ct);
         return user;
     }

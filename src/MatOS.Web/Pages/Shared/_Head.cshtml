@@ -13,14 +13,15 @@
     {
         @* The home screen: the bar of the browser (the title bar of the installed app) in the colour of its status bar, light or dark; js/os.js follows the theme from here. *@
         var osTheme = Context.User.GetTheme();
+        var chrome = Ui.Chrome.Of(Context.User.GetLook());
         if (osTheme is "light" or "dark")
         {
-            <meta name="theme-color" content="@(osTheme == "dark" ? Ui.Chrome.Dark : Ui.Chrome.Light)" />
+            <meta name="theme-color" content="@(osTheme == "dark" ? chrome.Dark : chrome.Light)" />
         }
         else
         {
-            <meta name="theme-color" media="(prefers-color-scheme: light)" content="@Ui.Chrome.Light" />
-            <meta name="theme-color" media="(prefers-color-scheme: dark)" content="@Ui.Chrome.Dark" />
+            <meta name="theme-color" media="(prefers-color-scheme: light)" content="@chrome.Light" />
+            <meta name="theme-color" media="(prefers-color-scheme: dark)" content="@chrome.Dark" />
         }
     }
     else
@@ -72,5 +73,12 @@
     {
         @* The first start and the tour of the home screen: the look of MatOS OS around the toolkit's controls (docs/ARCHITECTURE.md, "The first start"). *@
         <link rel="stylesheet" href="~/css/onboarding.css" asp-append-version="true" />
+    }
+    @* The look Retro (Looks.Retro, data-os-look on <html>): last, so it lies over the stylesheets above; it applies under that attribute only. Always there, so the
+       home screen and its open windows change their look in place (js/os.js, the message mv-look). *@
+    <link rel="stylesheet" href="~/css/retro.css" asp-append-version="true" />
+    @if (ViewData["Os"] is true)
+    {
+        <link rel="stylesheet" href="~/css/os-retro.css" asp-append-version="true" />
     }
 </head>
