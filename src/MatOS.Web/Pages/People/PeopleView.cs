@@ -160,7 +160,7 @@ public static class PeopleView
             icons[PersonApps.ClientIdOf(app)] = catalog.IconOf(app.CatalogId);
         }
 
-        icons[(await config.GetAsync(ct)).SelfClientId] = "/img/logo.svg";
+        icons[(await config.GetAsync(ct)).SelfClientId] = "/img/logo-tile.svg";
         return icons;
     }
 

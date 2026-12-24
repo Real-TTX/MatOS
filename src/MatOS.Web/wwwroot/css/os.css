@@ -243,7 +243,7 @@
 /* the heading of an app's widget: the app's own small icon, and its name at the end, quiet (two widgets alike are told apart at a glance) */
 .os-widget__head .mv-appicon { flex: none; width: 17px; height: 17px; border-radius: 5px; font-size: 7px; letter-spacing: 0; box-shadow: 0 0 0 .5px var(--os-line); }
 .os-widget__from { flex: 0 1 auto; font-weight: 500; opacity: .85; }
-.os-widget__value { margin-top: auto; font-size: 26px; font-weight: 700; line-height: 1.15; letter-spacing: -.015em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.os-widget__value { margin: auto 0 -.14em; padding-bottom: .14em; font-size: 26px; font-weight: 700; line-height: 1.15; letter-spacing: -.015em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .os-widget__value small { font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--os-fg-soft); }
 .os-widget__note { display: block; min-width: 0; font-size: 13px; color: var(--os-fg-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* a state in words gets a dot of its colour in front: all is well, or at work */
@@ -353,9 +353,8 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-ico--users { background: linear-gradient(165deg, #5ee9d0, #0b8f86); }
 .os-ico--account { background: linear-gradient(165deg, #d0b6ff, #7c3aed); }
 .os-ico--builder { background: linear-gradient(165deg, #ff9bd2, #b5179e); }
-/* MatOS itself (Launcher.MatOSKey): the planet on a deep sky. Only where there is no status bar (a phone): on a larger screen the status bar has all of it. */
-.os-ico--matos { background: radial-gradient(circle at 30% 20%, #4b3d9a, #17113a 70%); }
-.os-ico--matos img { width: 72%; height: 72%; display: block; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .35)); }
+/* MatOS itself (Launcher.MatOSKey): the logo to the edge of its icon (img/logo-tile.svg). Only where there is no status bar (a phone): on a larger screen the status bar has all of it. */
+.os-ico--matos img { width: 100%; height: 100%; display: block; border-radius: inherit; }
 .os-app--matos { border: 0; background: none; cursor: pointer; font: inherit; }
 .os-dock__app--matos { border: 0; padding: 0; background: none; cursor: pointer; }
 @media (min-width: 701px) {
