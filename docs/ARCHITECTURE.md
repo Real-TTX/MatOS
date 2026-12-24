@@ -1415,7 +1415,10 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     after a moment, so a page that comes at once does not flash), and a thin bar under the bar of the window; a page that loads in a window that shows one
     already (a link or a form in it, Back, Reload, a page of a menu) shows only the bar, the page before stays seen. A page of MatOS says when it leaves
     (`js/window-mode.js`, `beforeunload`, the message `mv-loading`; not for a download), an app of another address cannot: its window loads `Apps/Open`, whose
-    load waits for the app in it, the sign-in through MatIdentity included, and Apps/Open reports the Reload of its app and the moment it has loaded. After ten
+    load waits for the app in it, the sign-in through MatIdentity included, and Apps/Open reports the Reload of its app and the moment it has loaded. An app with a MatUi that
+    knows `mat-app-loading` (MatDesign docs/PLATFORM.md "A page that loads") says itself that it leaves for its next page; `js/window-mode.js` takes it from the app's frame and origin only and
+    passes it on with `soft` (the bar ends by itself after ten seconds: the answer may have been a download). An app without it shows no bar for its own links: no browser tells the page around
+    it. An address this device cannot reach leaves a white frame: Apps/Open asks for it (a request without CORS fails only when nothing answers) and says so instead. After ten
     seconds it says the page is still loading and offers Reload and Open in a new tab; a page that could not be loaded (the browser's own page of an error, which
     this MatOS cannot read) says so with the same two buttons, Reload asks for its address again. An app that forbids a frame has its own page in Apps/Open
     (FrameProbe), as before. A click on an icon (the home screen, the dock, the drawer, a quick action) gives it a short bounce at once, like the dock of a Mac.
@@ -1491,7 +1494,10 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   Apps and the account); each of them, and each engine, is in *All apps* and can be put on the screen or into the dock. An installed app opens in a new tab by default (its own address); its menu (a right click, a long press) opens it in the window instead
   (`/Apps/Open`, which falls back to a button when the app forbids a frame) and can make that its default in this browser (localStorage).
 - **The engines are part of the system**, not apps between the others: a widget with the six and their state (from Docker), and the folder *System* with them as apps.
-  An engine opens its own window in MatOS (`/Engines?id=`, `Support/EngineOverview.cs`): its state and version (its API), what it keeps for MatOS and which of
+  The icon of an engine opens the engine itself, like every app (the owner's wish of 2026-12-24; `EngineRow.Window`: `/Apps/Open?id=`, before it is installed the page about it). The page of
+  MatOS about it is behind the info button in the bar of its window, *About ...* in the menu of its icon and of its window (`data-about`, `data-win-about`; `data-window-about` of `Apps/Open`: an
+  engine's `/Engines?id=`, any other app's `/Apps/Details?id=`). MatAi, the one engine a person opens to use it, has its icon with the apps once it is installed; the others start off the screen.
+  The page about an engine (`/Engines?id=`, `Support/EngineOverview.cs`): its state and version (its API), what it keeps for MatOS and which of
   your apps it serves (a stack, a route, a DNS record, the sign-in, a relay user), and its own pages: **here in the window** when the engine lets MatOS frame it,
   else in a new tab. An engine allows the addresses in `MAT_FRAME_ANCESTORS` (MatDesign docs/PLATFORM.md, "Shown inside another app"), which MatOS fills before
   it deploys an app whose compose file names it (`Core/Integrations/FrameLink.cs`: the route behind the proxy, `localhost`, `127.0.0.1` and the configured address with the port
@@ -1515,14 +1521,17 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
 - **Widgets** are cards in the grid of the apps (two cells, or two by two): today (the time, the greeting: the page's h1), the engines, apps running, the last backup
   (amber after seven days or with none), the activity, Docker. The search above the dock is the way into *All apps*: what is typed there opens the drawer searching for it (key `/`).
 - **The wallpaper** is a picture of the account (`User.Wallpaper`, the claim `matos:wallpaper`, `Core/Users/Wallpapers.cs`, the tab *Home screen* of the account).
-  The default is *Orbit*, the planet of the logo, light or dark with the theme; Earth, Jungle, Lagoon and Mountains are views from above; Dawn, Coast, Dunes, City, Forest and Aurora are scenes at eye level,
-  Nebula and Marble the sky and an abstract one (the motifs of the first MatOS, drawn again: `scripts/wallpapers/scenes.js`); *None* is the plain background.
+  The default is *Orbit*, the planet of the logo, light or dark with the theme; Earth, Jungle and Lagoon are views from above; Dawn, Coast, Dunes, Mountains, City, Forest and Aurora are scenes at eye level,
+  Nebula and Marble the sky and an abstract one (the motifs of the first MatOS, drawn again); *None* is the plain background.
   More scenes in `scripts/wallpapers/more.js`: Neon, Alley and Synthwave (city and cyberpunk; the signs carry made-up glyphs, never words), Roadster, Trails and Retro
   (cars of our own shape, no make), Glass, Mesh, Chrome, Low poly and Blocks (abstract), Lake, Blossom and Ocean (nature), Planet (space).
   The picker groups them (`Wallpaper.Group`, in the order of `Wallpapers.Groups`: MatOS, Nature, City and cyberpunk, Cars, Abstract, Space), four in a row, two on a phone.
-  The pictures are drawn, not downloaded: `scripts/wallpapers` (SVG with noise filters, rendered to JPEG with Edge; `node scripts/wallpapers/render.js [names]`).
+  The pictures are drawn, not downloaded: `scripts/wallpapers` (`node scripts/wallpapers/render.js [names]`, Playwright's headless shell). Orbit, Earth, Nebula, Mountains, Dunes, Forest, Ocean, Aurora,
+  City, Neon and Marble are computed per pixel by a shader (`shaders/<name>.frag`, `shade.js`: WebGL2 on the graphics card, in tiles, several samples per pixel, dithered; the owner, 2026-12-24: the flat
+  ones "look cheap"), the others are SVG with noise filters (`views.js`, `scenes.js`, `more.js`); a shader wins over an SVG of the same name.
 - **What the apps add** (contract 2, `contributes` of their `/api`; `Support/HomeContributions.cs`, `Core/Integrations/ShellRules.cs`): an app with launchers gets
-  one icon per launcher instead of its own (its picture at the app, `/Apps/Open?id=&path=` in the window, its address in a tab; a badge from a key of its state), its quick
+  one icon per launcher instead of its own (its picture from the app, served by MatOS at `/apps/icon/{id}/{launcher}` and cut to its tile: the margin of the app's own tile was a black frame in the
+  dark theme, `LauncherIcon`; `/Apps/Open?id=&path=` in the window, its address in a tab; a badge from a key of its state), its quick
   actions are entries of the menu of the icon (`data-quick`), and its widgets stand after the ones of the system (`stat`, `meter`, `tiles` from `/api/state`, `list` from
   `/api/widgets/{id}`; `_AppWidgetBody`). Who sees what follows `audience` (`admin` for administrators); widgets with the values of the `person` who is looking are left out
   until MatOS can ask an app on a person's behalf. The definitions and values are asked with a short timeout and kept a little while (`AppManifests`, `ManifestCache`),
@@ -1622,8 +1631,10 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   the home screen and the classic view, `_Layout` with the menu of the toolkit on the left (the view of every page opened directly at its address). The switch is
   visible in both and remembers nothing (the owner's choice: signing in and `/` stay the home screen). *Classic view* in the menu of MatOS (`data-os-classic`, also in
   the panel MatOS of a phone) opens the page of the window in front in this tab when it is a page of MatOS (`classicPath()` in `js/os.js`, set each time the menu
-  opens), else Apps (no window, or an installed app's window of another origin). The classic view goes back by the house in its header bar (`data-view-home`, a
-  `mat-topbar__actions` icon of SHELL-17) or *Home screen*, the first entry of its menu (`Support/Navigation.cs`); both are `/`, where this tab's windows come back as
+  opens), else its own home, `/Home` (no window, or an installed app's window of another origin): the home screen in a simpler form (the owner's wish of 2026-12-24; `Pages/Home`, a page model on
+  top of `IndexModel`): four figures for an administrator, the apps in the person's order, their folders, the values of the apps' widgets, the parts of MatOS and the engines, as plain links with
+  nothing to arrange. The classic view goes back by *Home screen* in its header bar (`data-view-home`, a
+  `mat-topbar__actions` icon of SHELL-17) or in its menu (`Support/Navigation.cs`, below *Home*); both are `/`, where this tab's windows come back as
   they were (`sessionStorage`). In a window the header bar and the menu are hidden (`mv-in-window`), so neither opens the home screen inside a window.
 - **The menus of the window in front** (the owner's wish of 2026-11-30: "apps send a JSON in their HTML so that their commands go into the header bar, like on macOS";
   MatDesign docs/PLATFORM.md "The menus of the window in front", a proposal there): a page declares its menus in `<template data-app-menu>` with JSON (the tag helper

@@ -534,16 +534,26 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.click('.os-window.is-active .os-lights [data-win-close]');
     await noWindows();
   });
-  await check('an engine opens its own window in MatOS', async () => {
+  await check('an engine opens itself in a window, its info button the page of MatOS about it', async () => {
     await page.goto(BASE + '/');
     await page.click('[data-os-folder="os-folder-system"]');
     const first = page.locator('#os-folder-system .os-app[data-about^="/Engines?id="]').first();
     const name = await first.getAttribute('data-title');
     await first.click();
     await titled(name);
-    expectEqual(await win().locator('h1').innerText(), name, 'the page of the engine');
     expectTrue(!(await page.locator('#os-folder-system').isVisible()), 'the folder closed');
-    await page.click('.os-window.is-active .os-lights [data-win-close]');
+    const opened = await first.getAttribute('data-window');
+    if (opened.startsWith('/Apps/Open')) {
+      const about = page.locator('.os-window.is-active [data-win-about]');
+      await about.waitFor({ state: 'visible' });
+      expectEqual(await about.getAttribute('aria-label'), 'About ' + name, 'the info button of its window');
+      await about.click();
+      await titled('About ' + name);
+      expectEqual(await win().locator('h1').innerText(), name, 'the page of the engine');
+      await page.click('.os-window.is-active .os-lights [data-win-close]');
+      await page.waitForFunction(() => document.querySelectorAll('.os-window').length === 1);
+    }
+    await page.click('.os-window .os-lights [data-win-close]');
     await noWindows();
   });
   await homeFolderColour(page);
@@ -4426,6 +4436,13 @@ async function homeMenuDockFolders(page, signedIn) {
     expectTrue(!(await about.isVisible()), 'Escape closes it');
   });
 
+  await check('the home of the classic view: the figures, the apps and the parts of MatOS as plain links', async () => {
+    await page.goto(BASE + '/Home', { waitUntil: 'networkidle' });
+    expectTrue(await page.locator('.mat-nav').isVisible(), 'the menu of the toolkit on the left');
+    expectEqual(await page.locator('.mv-glance').first().locator('.mv-glance__card').count(), 4, 'the figures');
+    expectEqual(await page.locator('.mv-homeapp[data-window]').count(), 0, 'no windows here');
+    await Promise.all([page.waitForURL(u => new URL(u).pathname === '/Backups'), page.locator('.mv-homeapp[href="/Backups"]').click()]);
+  });
   await check('the classic view: Classic view in the menu of MatOS opens the page of the window in front with the menu on the left, the house goes back to the home screen and its windows', async () => {
     await page.goto(BASE + '/', { waitUntil: 'networkidle' });
     await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));

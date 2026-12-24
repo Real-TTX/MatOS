@@ -31,6 +31,19 @@
         <iframe id="app-frame" class="mv-appview__frame" src="@Model.OpenUrl" title="@app.Name" data-app-menu-relay data-app-origin="@appOrigin" data-app-window="/Apps/Open?id=@app.Id"
                 allow="clipboard-read; clipboard-write; fullscreen; camera; microphone; geolocation"
                 referrerpolicy="same-origin"></iframe>
+        @* An address this device cannot reach leaves a white frame: js/window-mode.js asks for it and shows this instead. *@
+        <div class="mv-appview__fallback" data-app-unreachable hidden>
+            <div class="mat-card">
+                <div class="mat-card__body mv-centered">
+                    <app-icon name="@app.Name" icon="@Model.Icon" size="xl" />
+                    <p class="mat-muted">This device cannot reach @app.Name.</p>
+                    <div class="mat-btn-row mat-btn-row--plain">
+                        <button type="button" class="mat-btn mat-btn--primary" data-app-retry><icon name="refresh" /><span>Try again</span></button>
+                        <a href="@Model.About" class="mat-btn mat-btn--ghost"><icon name="info" /><span>Details</span></a>
+                    </div>
+                </div>
+            </div>
+        </div>
     }
     else
     {
