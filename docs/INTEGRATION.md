@@ -175,7 +175,7 @@ MatIdentity unless `?local=1`). **Mail**: really sends mail through `MATSMTP_*` 
 | Matmon | alpha | – | – (own settings) | – | – | the kit; its entry no longer claims `mail.smtp` (the image never read `MATSMTP_*`, the binding only made a relay user) |
 | MatDesign | alpha | – | – | – | – | – |
 | MatAi (an engine since 2026-12-01) | beta | ✅ | ✅ (the reports of its automations, MatAi `main` since 2026-11-29) | ✅ (`MAT_FRAME_ANCESTORS` since 2026-12-01: MatPlatform 2.4.0 replaces the `frame-ancestors` of its own CSP; not yet seen in the window) | ✅ (MatPlatform 2.4.0, provides `ai.openai` and `ai.tools`: MatOS binds its own `/mcp` to it) | tested end to end through MatOS on 2026-11-29 with the published `ghcr.io/real-ttx/matai:latest` (installed, one sign-in, a report mailed through MatSMTP, an agent with MatOS's tools through `ai.tools`): beta; next, the first app that consumes `ai.openai` |
-| MatBiz | preview (new) | ✅ (in the code) | – | – | ✅ | `:latest` is still the old Matbiz (repository `Matbiz-old`) and there is no `:nightly`: push `main` of the new MatBiz, then make the entry a beta |
+| MatBiz | preview (the rebuild, branch `next`) | ✅ (in the code) | ✅ (in the code) | ✅ (in the code) | ✅ (MatPlatform 2.7.0) | a release: `:latest` is still the old Matbiz (repository `Matbiz-old`), the CI of `next` publishes only the preview `ghcr.io/real-ttx/matbiz-next:next`; pictures of the rebuild. Its `/api` also names `ai.openai`, which nothing in MatBiz uses yet |
 
 Not in the store: **MatHub** (its image is private), **MatGame2**, **Matarchive**, **Matlan**, **Matstat** (no image).
 
