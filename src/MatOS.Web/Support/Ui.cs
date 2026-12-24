@@ -33,7 +33,7 @@ public static partial class Ui
         => new HtmlString($"<span class=\"mat-logo mat-logo--{size} mv-logo\" role=\"img\" aria-label=\"{App.Name}\"><img src=\"/img/logo.svg\" alt=\"\" width=\"128\" height=\"128\" /></span>");
 
     /// <summary>
-    /// The look the person chose, on the <c>&lt;html&gt;</c> of every layout (<c>data-os-look</c>, <see cref="Looks"/>): the stylesheets of a look (<c>css/retro.css</c>,
+    /// The look the person chose, on the <c>&lt;html&gt;</c> of every layout but the first start's (<c>data-os-look</c>, <see cref="Looks"/>): the stylesheets of a look (<c>css/retro.css</c>,
     /// <c>css/os-retro.css</c>) apply under it only. The look of MatOS writes nothing. <c>data-look</c> beside it is the toolkit's.
     /// </summary>
     public static IHtmlContent? LookAttribute(ClaimsPrincipal user)

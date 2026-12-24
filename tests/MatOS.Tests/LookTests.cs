@@ -112,11 +112,13 @@ public class LookTests
         Assert.DoesNotMatch(colour, Regex.Replace(pages, @"--retro-[\w-]+:\s*[^;]+;", string.Empty));
 
         // Outside the attribute: only the colour of the wallpaper Teal for the picker of the account.
-        foreach (Match rule in Regex.Matches(pages + shell, @"^(?<sel>[^\s@}][^{]*)\{", RegexOptions.Multiline))
-        {
-            var sel = rule.Groups["sel"].Value.Trim();
-            Assert.True(sel.Contains("[data-os-look=\"retro\"]", StringComparison.Ordinal) || sel is ":root" or ".mv-wallthumb--teal", "outside the look: " + sel);
-        }
+        Assert.Equal([":root", ".mv-wallthumb--teal"], Leaks(pages));
+        Assert.Matches(@":root \{ --retro-desk: #[0-9a-f]{6}; \}", pages);
+        Assert.Empty(Leaks(shell));
+        // (the check itself: one selector of a list, and a rule inside an at-rule)
+        Assert.Equal([".b"], Leaks(":root[data-os-look=\"retro\"] .a, .b { color: red; }"));
+        Assert.Equal([".c"], Leaks("@media (max-width: 700px) {\n  .c { color: red; }\n}"));
+        Assert.Empty(Leaks(":root[data-os-look=\"retro\"] { .d, .e:is(.f, .g) { color: red; } @media print { .h { color: red; } } }"));
 
         var palettes = Regex.Matches(pages, @"\{(?<body>[^{}]*--retro-face:[^{}]*)\}").Select(m => Regex.Matches(m.Groups["body"].Value, @"(--retro-[\w-]+):").Select(n => n.Groups[1].Value).ToList()).ToList();
         Assert.Equal(3, palettes.Count);
@@ -126,6 +128,41 @@ public class LookTests
         var known = Regex.Matches(pages + shell, @"(--retro-[\w-]+):").Select(m => m.Groups[1].Value).ToHashSet();
         Assert.All(Regex.Matches(pages + shell, @"var\((--retro-[\w-]+)").Select(m => m.Groups[1].Value).Distinct(), name => Assert.Contains(name, known));
         Assert.All(Regex.Matches(shell, @"url\(""\.\./img/([^""]+)""\)").Select(m => m.Groups[1].Value), pic => Assert.True(File.Exists(Path.Combine(Web, "wwwroot", "img", pic)), pic));
+    }
+
+    /// <summary>The selectors that apply without the attribute of the look: every one of a list counts, a rule inside another rule belongs to it, an at-rule (a media query) to nothing.</summary>
+    private static List<string> Leaks(string css)
+    {
+        var leaks = new List<string>();
+        var open = new Stack<bool>();
+        var from = 0;
+        for (var i = 0; i < css.Length; i++)
+        {
+            switch (css[i])
+            {
+                case '{':
+                    var head = css[from..i].Trim();
+                    var rule = !head.StartsWith('@');
+                    if (rule && !open.Contains(true))
+                    {
+                        // commas between parentheses belong to the selector (:is(.a, .b))
+                        leaks.AddRange(Regex.Split(head, @",(?![^(]*\))").Select(s => s.Trim()).Where(s => !s.Contains("[data-os-look=\"retro\"]", StringComparison.Ordinal)));
+                    }
+
+                    open.Push(rule);
+                    from = i + 1;
+                    break;
+                case '}':
+                    open.Pop();
+                    from = i + 1;
+                    break;
+                case ';':
+                    from = i + 1;
+                    break;
+            }
+        }
+
+        return leaks;
     }
 
     [Fact]

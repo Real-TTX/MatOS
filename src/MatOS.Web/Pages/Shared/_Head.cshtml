@@ -13,7 +13,8 @@
     {
         @* The home screen: the bar of the browser (the title bar of the installed app) in the colour of its status bar, light or dark; js/os.js follows the theme from here. *@
         var osTheme = Context.User.GetTheme();
-        var chrome = Ui.Chrome.Of(Context.User.GetLook());
+        // (the first start always has the look of MatOS)
+        var chrome = Ui.Chrome.Of(ViewData["Onboarding"] is true ? MatOS.Core.Users.Looks.Default : Context.User.GetLook());
         if (osTheme is "light" or "dark")
         {
             <meta name="theme-color" content="@(osTheme == "dark" ? chrome.Dark : chrome.Light)" />

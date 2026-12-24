@@ -11,8 +11,8 @@
   --retro-face: #c0c0c0; --retro-light: #dfdfdf; --retro-hi: #ffffff; --retro-lt: #dfdfdf; --retro-sh: #808080; --retro-dk: #000000;
   --retro-ink: #000000; --retro-ink-soft: #303030; --retro-ink-off: #5e5e5e;
   --retro-field: #ffffff; --retro-track: #e2e2e2; --retro-hover: #d6def6; --retro-select: #000080; --retro-on-select: #ffffff; --retro-link: #0000b4;
-  --retro-title: #000080; --retro-title-2: #0a6fbe; --retro-on-title: #ffffff; --retro-off: #6e6e6e; --retro-off-2: #9a9a9a; --retro-on-off: #ffffff;
-  --retro-tip: #ffffe1; --retro-tip-ink: #000000; --retro-label: #000000; --retro-label-dark: #ffffff; --retro-dots: #ffff80; --retro-lcd: #101810; --retro-lcd-ink: #3dff6e;
+  --retro-title: #000080; --retro-title-2: #0a6fbe; --retro-on-title: #ffffff; --retro-off: #6e6e6e; --retro-off-2: #767676; --retro-on-off: #ffffff;
+  --retro-tip: #ffffe1; --retro-tip-ink: #000000; --retro-label: #000000; --retro-label-edge: #ffffff; --retro-label-dark: #ffffff; --retro-dots: #ffff80; --retro-lcd: #101810; --retro-lcd-ink: #3dff6e;
   --retro-ok: #005000; --retro-warn: #6b3a00; --retro-danger: #900000; --retro-on-danger: #ffffff; --retro-info: #00007a; --retro-snap: rgba(0, 0, 128, .28);
 }
 :root[data-os-look="retro"][data-theme="dark"] {
@@ -20,7 +20,7 @@
   --retro-ink: #f0f0f0; --retro-ink-soft: #c6c6ca; --retro-ink-off: #97979d;
   --retro-field: #232326; --retro-track: #2b2b2e; --retro-hover: #2f3a66; --retro-select: #3a52c8; --retro-on-select: #ffffff; --retro-link: #a9bcff;
   --retro-title: #1c2c8c; --retro-title-2: #2c69b8; --retro-on-title: #ffffff; --retro-off: #4a4a50; --retro-off-2: #5a5a60; --retro-on-off: #dcdce0;
-  --retro-tip: #45422a; --retro-tip-ink: #fff8d0; --retro-label: #ffffff; --retro-label-dark: #ffffff; --retro-dots: #ffff80; --retro-lcd: #0a100a; --retro-lcd-ink: #3dff6e;
+  --retro-tip: #45422a; --retro-tip-ink: #fff8d0; --retro-label: #ffffff; --retro-label-edge: #000000; --retro-label-dark: #ffffff; --retro-dots: #ffff80; --retro-lcd: #0a100a; --retro-lcd-ink: #3dff6e;
   --retro-ok: #7fe0a0; --retro-warn: #ffbd6b; --retro-danger: #ff9a9a; --retro-on-danger: #1b0710; --retro-info: #a9bcff; --retro-snap: rgba(110, 140, 255, .3);
 }
 @media (prefers-color-scheme: dark) {
@@ -29,7 +29,7 @@
   --retro-ink: #f0f0f0; --retro-ink-soft: #c6c6ca; --retro-ink-off: #97979d;
   --retro-field: #232326; --retro-track: #2b2b2e; --retro-hover: #2f3a66; --retro-select: #3a52c8; --retro-on-select: #ffffff; --retro-link: #a9bcff;
   --retro-title: #1c2c8c; --retro-title-2: #2c69b8; --retro-on-title: #ffffff; --retro-off: #4a4a50; --retro-off-2: #5a5a60; --retro-on-off: #dcdce0;
-  --retro-tip: #45422a; --retro-tip-ink: #fff8d0; --retro-label: #ffffff; --retro-label-dark: #ffffff; --retro-dots: #ffff80; --retro-lcd: #0a100a; --retro-lcd-ink: #3dff6e;
+  --retro-tip: #45422a; --retro-tip-ink: #fff8d0; --retro-label: #ffffff; --retro-label-edge: #000000; --retro-label-dark: #ffffff; --retro-dots: #ffff80; --retro-lcd: #0a100a; --retro-lcd-ink: #3dff6e;
   --retro-ok: #7fe0a0; --retro-warn: #ffbd6b; --retro-danger: #ff9a9a; --retro-on-danger: #1b0710; --retro-info: #a9bcff; --retro-snap: rgba(110, 140, 255, .3);
   }
 }
@@ -54,7 +54,7 @@
   --mat-text: var(--retro-ink); --mat-text-muted: var(--retro-ink-soft); --mat-text-faint: var(--retro-ink-soft);
   --mat-accent: var(--retro-select); --mat-on-accent: var(--retro-on-select); --mat-accent-text: var(--retro-link); --mat-accent-soft: var(--retro-hover); --mat-accent-soft-strong: var(--retro-hover);
   --mat-success-text: var(--retro-ok); --mat-warning-text: var(--retro-warn); --mat-danger-text: var(--retro-danger); --mat-info-text: var(--retro-info);
-  --mat-shadow-1: none; --mat-shadow-2: none; --mat-shadow-3: none; --mat-shadow-primary: none; --mat-shadow-logo: none; --mat-shadow-field: none;
+  --mat-shadow-1: 0 0 0 0 transparent; --mat-shadow-2: 0 0 0 0 transparent; --mat-shadow-3: 0 0 0 0 transparent; --mat-shadow-primary: 0 0 0 0 transparent; --mat-shadow-logo: 0 0 0 0 transparent; --mat-shadow-field: 0 0 0 0 transparent;
   --mat-radius-xs: 0px; --mat-radius-sm: 0px; --mat-radius: 0px; --mat-radius-lg: 0px; --mat-radius-xl: 0px; --mat-radius-pill: 0px;
   --mat-focus-ring: 0 0 0 1px var(--retro-ink);
 }
@@ -67,7 +67,9 @@
   /* the page */
   body *, body *::before, body *::after { border-radius: 0; }
   h1, h2, h3 { letter-spacing: 0; }
-  :focus-visible { outline: 1px dotted var(--retro-ink); outline-offset: -4px; box-shadow: none; }
+  /* the mark of the focus: dotted in the colour of the text, inside what has an edge, round what is only text */
+  :focus-visible { outline: 1px dotted currentColor; outline-offset: 1px; box-shadow: none; }
+  :is(.mat-tab, .mat-menu__item, .mat-nav__item, .mat-nav__link, .mat-switcher):focus-visible { outline-offset: -4px; }
   .mat-page { animation: none; }
   &::-webkit-scrollbar, ::-webkit-scrollbar { width: 16px; height: 16px; }
   ::-webkit-scrollbar-track { background: var(--retro-track); }
@@ -136,6 +138,7 @@
   .mat-dialog { padding: 3px; border: 0; background: var(--retro-face); box-shadow: var(--retro-up); }
   .mat-dialog__head { min-height: 26px; padding: 3px 4px 3px 8px; border: 0; background: linear-gradient(90deg, var(--retro-title), var(--retro-title-2)); color: var(--retro-on-title); }
   .mat-dialog__head :is(h1, h2, h3, .mat-dialog__title) { color: inherit; font-size: 12px; font-weight: 700; }
+  .mat-dialog__head .mat-icon { color: inherit; }
   .mat-dialog__foot { border-color: transparent; background: none; }
   .mat-menu, .mat-popover { padding: 3px; border: 0; background: var(--retro-face); box-shadow: var(--retro-up); }
   .mat-menu__item:hover, .mat-menu__item:focus-visible { background: var(--retro-select); color: var(--retro-on-select); outline: 0; }

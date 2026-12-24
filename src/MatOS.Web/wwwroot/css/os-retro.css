@@ -11,7 +11,7 @@
     --os-fg: var(--retro-ink);
     --os-fg-soft: var(--retro-ink-soft);
     --os-label: var(--retro-label);
-    --os-label-shadow: none;
+    --os-label-shadow: 1px 0 0 var(--retro-label-edge), -1px 0 0 var(--retro-label-edge), 0 1px 0 var(--retro-label-edge), 0 -1px 0 var(--retro-label-edge);
     --os-glass: var(--retro-face);
     --os-glass-strong: var(--retro-face);
     --os-glass-line: transparent;
@@ -37,22 +37,25 @@
     --os-tip-fg: var(--retro-tip-ink);
     --os-badge-ring: transparent;
     --os-light-off: var(--retro-face);
-    --os-shadow: none;
-    --os-shadow-window: none;
-    --os-shadow-window-back: none;
-    --os-shadow-lift: none;
-    --os-shadow-icon: none;
-    --os-shadow-icon-lift: none;
+    --os-shadow: 0 0 0 0 transparent;
+    --os-shadow-window: 0 0 0 0 transparent;
+    --os-shadow-window-back: 0 0 0 0 transparent;
+    --os-shadow-lift: 0 0 0 0 transparent;
+    --os-shadow-icon: 0 0 0 0 transparent;
+    --os-shadow-icon-lift: 0 0 0 0 transparent;
     --os-gloss: none;
     --os-gloss-edge: transparent;
     --os-blur: none;
     --os-widget-r: 0px;
     --os-taskbar-h: 40px;
     }
-  .os.os-desktop--dark-wall, .os.os-desktop--dark-wall .os-desktop { --os-label: var(--retro-label-dark); --os-label-shadow: none; --os-folder-title: var(--retro-on-title); }
+  .os.os-desktop--dark-wall, .os.os-desktop--dark-wall .os-desktop { --os-label: var(--retro-label-dark); --os-label-shadow: 1px 0 0 var(--retro-dk), -1px 0 0 var(--retro-dk), 0 1px 0 var(--retro-dk), 0 -1px 0 var(--retro-dk); --os-folder-title: var(--retro-on-title); }
+  /* (a hard edge round the names over a picture; one colour needs none) */
+  .os .os-desktop:is([data-wallpaper="teal"], [data-wallpaper="none"]) { --os-label-shadow: 0 0 0 transparent; }
   .os *, .os *::before, .os *::after { border-radius: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .os-snap { border: 2px dotted var(--retro-hi); }
   .os :focus-visible { outline: 1px dotted currentColor; outline-offset: -4px; }
+  .os :is(h1, h2, h3, a:not([class]), [data-folder-title], .os-notify__link):focus-visible { outline-offset: 1px; }
 
   /* ---- Icons on the desktop: square, the name on a bar of colour under the pointer ---- */
   .os-home { max-width: 1240px; padding: 16px 20px 0; }
@@ -60,11 +63,10 @@
   .os-app__icon { width: 64px; height: 64px; }
   .os-app__icon > .mv-appicon, .os-app__icon > .os-ico, .os-dock__app > .mv-appicon, .os-dock__app > .os-ico { border-radius: 0; }
   .os-app__label { padding: 1px 4px; font-size: 12px; font-weight: 400; letter-spacing: 0; }
-  .os-app:hover .os-app__label, .os-app:focus-visible .os-app__label { background: var(--retro-select); color: var(--retro-on-select); outline: 1px dotted var(--retro-dots); outline-offset: -1px; }
+  .os-app:hover .os-app__label, .os-app:focus-visible .os-app__label { background: var(--retro-select); color: var(--retro-on-select); text-shadow: none; outline: 1px dotted var(--retro-dots); outline-offset: -1px; }
   .os-app:focus-visible .os-app__icon { outline: 0; }
-  .os-app.is-running::after { content: none; }
   .os-badge { width: 18px; height: 18px; top: -3px; right: -3px; box-shadow: var(--retro-line); }
-  .os-count { min-width: 18px; height: 18px; top: -3px; right: -3px; padding: 0 4px; font-size: 11px; box-shadow: var(--retro-line); }
+  .os-count { background: var(--retro-danger); color: var(--retro-on-danger); min-width: 18px; height: 18px; top: -3px; right: -3px; padding: 0 4px; font-size: 11px; box-shadow: var(--retro-line); }
   .os-appupdate { top: -3px; left: -3px; box-shadow: var(--retro-line); }
   /* the parts of MatOS: pixel icons (scripts/retro-icons) in place of the coloured tiles; the engines and the apps keep their own icon */
   .os-ico:is(.os-ico--store, .os-ico--apps, .os-ico--backups, .os-ico--settings, .os-ico--activity, .os-ico--tasks, .os-ico--files, .os-ico--users, .os-ico--account, .os-ico--builder, .os-ico--matos, .os-ico--window) { background: var(--retro-pic) center / contain no-repeat; box-shadow: none; }
@@ -89,6 +91,7 @@
   .os-widget[data-window]:active { transform: none; }
   .os-widget__head { flex: none; height: 20px; margin: 0 0 6px; padding: 0 6px; background: linear-gradient(90deg, var(--retro-off), var(--retro-off-2)); color: var(--retro-on-off); font-size: 12px; font-weight: 700; }
   .os-widget__head .mat-icon { color: inherit; font-size: 13px; }
+  .os-widget__from { opacity: 1; }
   .os-widget__head :is(.mv-appicon, .os-ico) { width: 14px; height: 14px; }
   .os-widget > :not(.os-widget__head):not(.os-remove):not(.os-resize):not(.os-today__day) { margin-left: 10px; margin-right: 10px; }
   .os-widget__value { font-size: 20px; letter-spacing: 0; }
@@ -101,7 +104,9 @@
   /* ---- Menus ---- */
   .os-menu { padding: 3px; border: 0; background: var(--retro-face); box-shadow: var(--retro-up); animation: none; }
   .os-menu__head { padding: 6px 8px 8px; }
-  .os-menu__item { min-height: 28px; font-size: 12px; font-weight: 400; }
+  .os-menu__item { font-weight: 400; }
+  /* (a finger keeps the height of os.css) */
+  @media (pointer: fine) { .os-menu__item { min-height: 28px; font-size: 12px; } }
   .os-menu__item .mat-icon, .os-menu__item:hover .mat-icon { color: inherit; }
   .os-menu__item:hover, .os-menu__item:focus-visible { background: var(--retro-select); color: var(--retro-on-select); outline: 0; }
   .os-menu__item--danger:hover, .os-menu__item--danger:focus-visible { background: var(--retro-danger); color: var(--retro-on-danger); }
@@ -167,17 +172,29 @@
   .os-remove, .os-remove:hover { color: var(--retro-danger); }
   .os-remove:hover { background: var(--retro-light); }
   .os-about, .os-gallery__panel, .os-drawer__sheet, .os-center__sheet, .os-notify__sheet, .os-folder__grid, .os-folder__empty, .os-editbar { border: 0; background: var(--retro-face); box-shadow: var(--retro-up); }
+  .os-update__card { border: 0; background: var(--retro-face); box-shadow: var(--retro-up); }
+  .os-update__bar { height: 16px; background: var(--retro-field); box-shadow: var(--retro-down); }
+  .os-update__btn, .os-update__btn:hover { border: 0; background: var(--retro-face); color: var(--retro-ink); box-shadow: var(--retro-up); font-weight: 400; }
+  .os-update__btn:active { box-shadow: var(--retro-down); }
+  .os-update__btn--primary, .os-update__btn--primary:hover { box-shadow: var(--retro-up), var(--retro-line); font-weight: 700; }
   .os-about__facts, .os-restart__jobs, .os-gallery__item { background: var(--retro-field); color: var(--retro-ink); border: 0; box-shadow: var(--retro-down); }
   .os-gallery__size, .os-gallery__sizes { background: none; }
   .os-gallery__title, .os-drawer__title, .os-about__title, .os-notify__head h2 { font-size: 16px; letter-spacing: 0; }
   .os-drawer__search, .os-search { border: 0; background: var(--retro-field); box-shadow: var(--retro-down); }
   .os-drawer__search:focus-within, .os-search:focus-within { background: var(--retro-field); box-shadow: var(--retro-down); }
   :is(.os-drawer__search, .os-search) :focus-visible { outline: 0; }
-  .os-drawer .os-app__label, .os-folder__grid .os-app__label { color: var(--retro-ink); }
+  .os-drawer .os-app__label, .os-folder__grid .os-app__label { color: var(--retro-ink); text-shadow: none; }
   .os-drawer .os-app:hover .os-app__label, .os-folder__grid .os-app:hover .os-app__label, .os-drawer .os-app:focus-visible .os-app__label, .os-folder__grid .os-app:focus-visible .os-app__label { color: var(--retro-on-select); }
   .os-folderbtn__icon { border: 0; background: url("../img/retro/folder.png") center / contain no-repeat; box-shadow: none; image-rendering: pixelated; }
   .os-folderbtn__icon > * { visibility: hidden; }
   .os-folder__title { display: table; margin: 0 auto; padding: 5px 16px; background: linear-gradient(90deg, var(--retro-title), var(--retro-title-2)); color: var(--retro-on-title); font-size: 13px; letter-spacing: 0; }
+  .os-folder__title [data-folder-title]:hover { background: none; outline: 1px dotted currentColor; }
+  /* the accent of the look is the fill of a selection: words and icons take the colour of a link, words on a fill the colour made for it */
+  .os-notify__link, .os-notify__gcount, .os-notify__meta--more, .os-notify__tool:not(:last-child) .mat-icon, .os-center__tile > .mat-icon, .os-widget__empty .mat-icon { color: var(--retro-link); }
+  .os-notify { --os-notify-on-accent: var(--retro-on-select); --os-notify-on-danger: var(--retro-on-danger); }
+  .os-notify__btn:hover { color: var(--retro-on-select); }
+  .os-notify__act--read { color: var(--retro-on-select); }
+  .os-notify__act--delete { color: var(--retro-on-danger); }
   .os-notify__card, .os-notify__seg button[aria-pressed="true"] { border: 0; background: var(--retro-field); box-shadow: var(--retro-down); }
   .os-dot::before { width: 8px; height: 8px; }
 
@@ -201,7 +218,7 @@
     .os-dock__kept .os-dock__app, .os-taskbar .os-dock__kept .os-dock__app, .os-dock__slot, .os-taskbar .os-dock__slot { width: 28px; height: 28px; padding: 2px; transform: none; }
     .os-dock__kept .os-dock__app:hover { background: none; box-shadow: var(--retro-up); filter: none; transform: none; }
     .os-dock__kept .os-dock__app > .os-ico .mat-icon { font-size: 15px; }
-    .os-dock__app::before, .os-taskbar .os-dock__app.is-running::before { content: none; }
+    .os-dock__app::before, .os-taskbar .os-dock__app.is-running::before, .os-app.is-running::after { content: none; }
     .os-dock .os-count { top: -2px; right: -2px; min-width: 14px; height: 14px; padding: 0 2px; font-size: 9px; }
     .os-dock .os-badge, .os-dock .os-appupdate { width: 10px; height: 10px; top: -1px; right: -1px; }
     .os-dock .os-badge .mat-icon { display: none; }
@@ -239,7 +256,7 @@
     .os-menu--brand { top: auto; bottom: calc(var(--os-taskbar-h) - 3px + env(safe-area-inset-bottom)); left: 3px; max-height: calc(100vh - 60px); padding-left: 31px; background: linear-gradient(0deg, var(--retro-title), var(--retro-title-2)) 3px 3px / 25px calc(100% - 6px) no-repeat, var(--retro-face); transform-origin: bottom left; }
     .os-menu--brand::before { content: "MatOS"; position: absolute; left: 5px; bottom: 12px; color: var(--retro-on-title); font: 700 18px/21px var(--os-font); writing-mode: vertical-rl; transform: rotate(180deg); }
     .os-menu--user { top: auto; bottom: calc(var(--os-taskbar-h) - 3px + env(safe-area-inset-bottom)); right: 3px; transform-origin: bottom right; }
-    .os-menu--programs { max-height: calc(100vh - 64px); overflow-y: auto; }
+    .os-menu--programs, .os-menu--bar { max-height: calc(100vh - 64px); overflow-y: auto; }
     /* a sheet over the desktop ends at the bar */
     .os-drawer, .os-gallery { bottom: calc(var(--os-taskbar-h) + env(safe-area-inset-bottom)); }
     .os-gallery__panel { max-height: calc(100dvh - var(--os-status-h) - var(--os-taskbar-h) - 34px); }

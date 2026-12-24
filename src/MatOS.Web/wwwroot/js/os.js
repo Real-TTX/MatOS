@@ -163,7 +163,7 @@
     var half = Math.round(a.right / 2);
     if (mode === 'max') { return { x: 0, y: a.top, w: a.right, h: h }; }
     // (Retro: edge to edge, no air between the windows)
-    if (barBelow() && mode) { return { x: mode === 'left' ? 0 : half, y: a.top, w: mode === 'left' ? half : a.right - half, h: h }; }
+    if (barBelow() && (mode === 'left' || mode === 'right')) { return { x: mode === 'left' ? 0 : half, y: a.top, w: mode === 'left' ? half : a.right - half, h: h }; }
     if (mode === 'left') { return { x: 8, y: a.top + 8, w: half - 12, h: h - 8 }; }
     if (mode === 'right') { return { x: half + 4, y: a.top + 8, w: a.right - half - 12, h: h - 8 }; }
     return null;
@@ -307,7 +307,9 @@
     b.type = 'button';
     b.className = 'os-dock__app os-dock__win is-running';
     b.setAttribute('data-win-id', String(w.id));
-    dockOpen.appendChild(b);
+    // in a taskbar in the order the windows were opened, whichever gets its button now; a button that is there never moves (it would lose its focus)
+    var next = barBelow() ? wins.filter(function (o) { return o.entry && o.id > w.id; }).sort(function (x, y) { return x.id - y.id; })[0] : null;
+    dockOpen.insertBefore(b, next ? next.entry : null);
     w.entry = b;
     dockSep.hidden = false;
     if (!reduced && !restoring && b.animate) { b.animate([{ transform: 'scale(.3)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2, .9, .25, 1)' }); }
@@ -327,8 +329,6 @@
       if (want && !w.entry) { addEntry(w); setTitle(w, w.title); setIcon(w, w.source && body.contains(w.source) ? w.source : sourceOf(w.app)); }
       if (!want && w.entry) { removeEntry(w); }
     });
-    // in the order the windows were opened, whichever got its button now
-    wins.filter(function (w) { return w.entry; }).sort(function (a, b) { return a.id - b.id; }).forEach(function (w) { w.entry.parentNode.appendChild(w.entry); });
   }
 
   function markRunning(top) {
@@ -2476,7 +2476,7 @@
         var a = document.createElement('a');
         a.className = 'os-menu__item';
         a.setAttribute('role', 'menuitem');
-        ['href', 'target', 'rel', 'data-window', 'data-window-name', 'data-tab', 'data-about', 'data-details', 'data-app'].forEach(function (n) { if (el.hasAttribute(n)) { a.setAttribute(n, el.getAttribute(n)); } });
+        ['href', 'target', 'rel', 'data-window', 'data-window-name', 'data-tab', 'data-app-key', 'data-about', 'data-details'].forEach(function (n) { if (el.hasAttribute(n)) { a.setAttribute(n, el.getAttribute(n)); } });
         a.setAttribute('data-title', titleOf(el));
         var pic = $('.os-app__icon > .mv-appicon, .os-app__icon > .os-ico', el);
         if (pic) { a.appendChild(pic.cloneNode(true)); } else { a.innerHTML = icon('apps'); }
@@ -2502,7 +2502,7 @@
       if (show) { prepareMenu(menu); }
       menu.hidden = !show;
       toggle.setAttribute('aria-expanded', show ? 'true' : 'false');
-      if (show) { var first = $('.os-menu__item', menu); if (first) { first.focus(); } }
+      if (show) { var first = $('.os-menu__item:not([hidden])', menu); if (first) { first.focus(); } }
       return;
     }
     var sub = e.target.closest ? e.target.closest('[data-os-sub]') : null;
@@ -3428,6 +3428,8 @@
     var t = e.target;
     if (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName))) { return; }
     var to = drawerOpen() ? drawerFind : find;
+    // (Retro has no search on the desktop: the one of All apps)
+    if (!drawerOpen() && barBelow() && drawer && pagesEl) { e.preventDefault(); openDrawer({}); return; }
     if (!to || !to.getClientRects().length) { return; }
     e.preventDefault();
     to.focus();
@@ -3450,7 +3452,8 @@
     if (!menu) { return out; }
     Array.prototype.slice.call(menu.children).forEach(function (n) {
       // (the theme of the person's menu: the panel has its own control)
-      if (n.matches('.os-menu__head, .os-menu__foot, .os-menu__theme') || (skip && skip(n))) { return; }
+      // (Programs belongs to the Start button of a taskbar: on a phone the dock has All apps)
+      if (n.matches('.os-menu__head, .os-menu__foot, .os-menu__theme, [data-os-when="taskbar"]') || (skip && skip(n))) { return; }
       var sub = n.matches('[data-os-sub]') ? document.getElementById(n.getAttribute('data-os-sub')) : null;
       if (sub) {
         var head = document.createElement('div');
@@ -3645,7 +3648,8 @@
     w.menuOrigin = e.origin;
     w.menuBtn = w.menuBtn || $('[data-win-menu]', w.el);
     if (w.menuBtn) { w.menuBtn.hidden = !w.menus.length; }
-    if (w === active()) { renderBar(); }
+    // (Retro: a window behind another one has its row of names too)
+    if (w === active()) { renderBar(); } else if (barEl) { placeBar(active()); }
   });
 
   // What an item does: a link opens in the window, a command goes back into the frame (to the origin the menus came from); then the window has the focus.
@@ -3796,7 +3800,8 @@
     body.appendChild(menu);
     appMenu = menu;
     menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
-    menu.style.top = (r.bottom + (barBelow() ? 0 : 4)) + 'px';
+    // below its name; in a window low on the screen (Retro) above it, so it covers neither the names beside it nor the taskbar
+    menu.style.top = (!barBelow() ? r.bottom + 4 : r.bottom + menu.offsetHeight <= area().bottom ? r.bottom : Math.max(0, r.top - menu.offsetHeight)) + 'px';
     buttons[i].setAttribute('aria-expanded', 'true');
     barOpen = { w: top, index: i, btn: buttons[i] };
     if (focus) { var first = $('.os-menu__item', menu); if (first) { first.focus(); } }
