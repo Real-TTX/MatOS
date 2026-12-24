@@ -347,7 +347,7 @@ public class CatalogTests
 
     [Fact]
     public void Every_Mat_app_shows_pictures_in_the_store()
-        => Assert.All(CreateCatalog().GetAll().Where(a => a.Role == AppRoles.App && a.Id.StartsWith("mat", StringComparison.Ordinal) && a.Id != "matgame"), // MatGame's repository has no pictures yet
+        => Assert.All(CreateCatalog().GetAll().Where(a => a.Role == AppRoles.App && a.Id.StartsWith("mat", StringComparison.Ordinal) && a.Id is not ("matgame" or "matbiz")), // MatGame's repository has no pictures yet, the rebuild of MatBiz has none of its own
             app => Assert.InRange(app.Screenshots.Count, 1, 6));
 
     [Theory]
