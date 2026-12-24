@@ -154,8 +154,8 @@
   border: 0; font: inherit; font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; visibility: hidden;
 }
 .os-notify__act .mat-icon { flex: none; font-size: 16px; }
-.os-notify__act--read { background: var(--os-accent); color: var(--os-notify-on-accent); }
-.os-notify__act--delete { background: color-mix(in oklab, var(--os-danger) 82%, var(--os-fg)); color: var(--os-notify-on-danger); }
+.os .os-notify__act--read { background: var(--os-accent); color: var(--os-notify-on-accent); }
+.os .os-notify__act--delete { background: color-mix(in oklab, var(--os-danger) 82%, var(--os-fg)); color: var(--os-notify-on-danger); }
 .os-notify__card.is-right .os-notify__act--read { visibility: visible; width: max(0px, var(--os-notify-x, 0px)); }
 .os-notify__card.is-left .os-notify__act--delete { visibility: visible; width: max(0px, calc(-1 * var(--os-notify-x, 0px))); pointer-events: auto; }
 /* far enough: the action takes the whole gap with its words at the card */

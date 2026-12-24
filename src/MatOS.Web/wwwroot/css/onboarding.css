@@ -212,8 +212,8 @@
 .ob-tour__count { margin-right: auto; font-size: 12px; font-weight: 600; color: var(--os-fg-soft); font-variant-numeric: tabular-nums; }
 .ob-tour__btn { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--os-hover); color: var(--os-fg); font-size: 13px; font-weight: 600; cursor: pointer; }
 .ob-tour__btn:hover { background: var(--os-line); }
-.ob-tour__btn--next { background: var(--os-accent); color: var(--mat-on-accent, var(--mat-surface)); }
-.ob-tour__btn--next:hover { background: color-mix(in srgb, var(--os-accent) 85%, var(--os-fg)); }
+.ob-tour .ob-tour__btn--next { background: var(--os-accent); color: var(--os-on-accent); }
+.ob-tour .ob-tour__btn--next:hover { background: color-mix(in srgb, var(--os-accent) 85%, var(--os-fg)); }
 
 /* ---- A phone ---- */
 @media (max-width: 560px) {

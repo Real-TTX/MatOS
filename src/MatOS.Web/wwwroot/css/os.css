@@ -80,9 +80,9 @@
   background: #000;
   -webkit-font-smoothing: antialiased;
 }
-:root[data-theme="dark"] .os { --os-fg: #f5f5f7; --os-fg-soft: rgba(245, 245, 247, .66); --os-label: #ffffff; --os-label-shadow: 0 1px 2px rgba(0, 0, 0, .7), 0 1px 12px rgba(0, 0, 0, .45); --os-glass: rgba(30, 30, 36, .55); --os-glass-strong: rgba(36, 36, 42, .9); --os-glass-line: rgba(255, 255, 255, .12); --os-bar: rgba(28, 28, 32, .7); --os-line: rgba(255, 255, 255, .1); --os-hover: rgba(255, 255, 255, .1); --os-tile: rgba(255, 255, 255, .07); --os-folder-bg: rgba(40, 36, 64, .72); --os-accent: #8f92ff; --os-warn: #ffb340; --os-danger: #ff6b6b; --os-window-bg: #161616; --os-shadow: 0 12px 40px rgba(0, 0, 0, .4); --os-veil: rgba(0, 0, 0, .1); --os-shadow-window: 0 0 0 1px rgba(255, 255, 255, .14), 0 2px 6px rgba(0, 0, 0, .3), 0 28px 80px rgba(0, 0, 0, .65); --os-shadow-window-back: 0 0 0 1px rgba(255, 255, 255, .09), 0 10px 30px rgba(0, 0, 0, .45); --os-bar-solid: #232326; --os-light-off: rgba(255, 255, 255, .2); --os-shine: rgba(255, 255, 255, .1); --os-snap: rgba(143, 146, 255, .18); --os-snap-line: rgba(143, 146, 255, .6); --os-tint: rgba(143, 146, 255, .22); --os-ok: #4ade80; --os-dot-ok: #32d74b; --os-badge-ring: rgba(30, 30, 36, .9); --os-scrim: rgba(0, 0, 0, .38); --os-folder-title: #ffffff; --os-shadow-lift: 0 18px 44px rgba(0, 0, 0, .5); --os-tip: rgba(245, 245, 247, .92); --os-tip-fg: #1d1d1f; --os-chrome: #1c1c20; }
+:root[data-theme="dark"] .os { --os-fg: #f5f5f7; --os-fg-soft: rgba(245, 245, 247, .66); --os-label: #ffffff; --os-label-shadow: 0 1px 2px rgba(0, 0, 0, .7), 0 1px 12px rgba(0, 0, 0, .45); --os-glass: rgba(30, 30, 36, .55); --os-glass-strong: rgba(36, 36, 42, .9); --os-glass-line: rgba(255, 255, 255, .12); --os-bar: rgba(28, 28, 32, .7); --os-line: rgba(255, 255, 255, .1); --os-hover: rgba(255, 255, 255, .1); --os-tile: rgba(255, 255, 255, .07); --os-folder-bg: rgba(40, 36, 64, .72); --os-accent: #8f92ff; --os-on-accent: var(--os-window-bg); --os-warn: #ffb340; --os-danger: #ff6b6b; --os-window-bg: #161616; --os-shadow: 0 12px 40px rgba(0, 0, 0, .4); --os-veil: rgba(0, 0, 0, .1); --os-shadow-window: 0 0 0 1px rgba(255, 255, 255, .14), 0 2px 6px rgba(0, 0, 0, .3), 0 28px 80px rgba(0, 0, 0, .65); --os-shadow-window-back: 0 0 0 1px rgba(255, 255, 255, .09), 0 10px 30px rgba(0, 0, 0, .45); --os-bar-solid: #232326; --os-light-off: rgba(255, 255, 255, .2); --os-shine: rgba(255, 255, 255, .1); --os-snap: rgba(143, 146, 255, .18); --os-snap-line: rgba(143, 146, 255, .6); --os-tint: rgba(143, 146, 255, .22); --os-ok: #4ade80; --os-dot-ok: #32d74b; --os-badge-ring: rgba(30, 30, 36, .9); --os-scrim: rgba(0, 0, 0, .38); --os-folder-title: #ffffff; --os-shadow-lift: 0 18px 44px rgba(0, 0, 0, .5); --os-tip: rgba(245, 245, 247, .92); --os-tip-fg: #1d1d1f; --os-chrome: #1c1c20; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .os { --os-fg: #f5f5f7; --os-fg-soft: rgba(245, 245, 247, .66); --os-label: #ffffff; --os-label-shadow: 0 1px 2px rgba(0, 0, 0, .7), 0 1px 12px rgba(0, 0, 0, .45); --os-glass: rgba(30, 30, 36, .55); --os-glass-strong: rgba(36, 36, 42, .9); --os-glass-line: rgba(255, 255, 255, .12); --os-bar: rgba(28, 28, 32, .7); --os-line: rgba(255, 255, 255, .1); --os-hover: rgba(255, 255, 255, .1); --os-tile: rgba(255, 255, 255, .07); --os-folder-bg: rgba(40, 36, 64, .72); --os-accent: #8f92ff; --os-warn: #ffb340; --os-danger: #ff6b6b; --os-window-bg: #161616; --os-shadow: 0 12px 40px rgba(0, 0, 0, .4); --os-veil: rgba(0, 0, 0, .1); --os-shadow-window: 0 0 0 1px rgba(255, 255, 255, .14), 0 2px 6px rgba(0, 0, 0, .3), 0 28px 80px rgba(0, 0, 0, .65); --os-shadow-window-back: 0 0 0 1px rgba(255, 255, 255, .09), 0 10px 30px rgba(0, 0, 0, .45); --os-bar-solid: #232326; --os-light-off: rgba(255, 255, 255, .2); --os-shine: rgba(255, 255, 255, .1); --os-snap: rgba(143, 146, 255, .18); --os-snap-line: rgba(143, 146, 255, .6); --os-tint: rgba(143, 146, 255, .22); --os-ok: #4ade80; --os-dot-ok: #32d74b; --os-badge-ring: rgba(30, 30, 36, .9); --os-scrim: rgba(0, 0, 0, .38); --os-folder-title: #ffffff; --os-shadow-lift: 0 18px 44px rgba(0, 0, 0, .5); --os-tip: rgba(245, 245, 247, .92); --os-tip-fg: #1d1d1f; --os-chrome: #1c1c20; }
+  :root:not([data-theme]) .os { --os-fg: #f5f5f7; --os-fg-soft: rgba(245, 245, 247, .66); --os-label: #ffffff; --os-label-shadow: 0 1px 2px rgba(0, 0, 0, .7), 0 1px 12px rgba(0, 0, 0, .45); --os-glass: rgba(30, 30, 36, .55); --os-glass-strong: rgba(36, 36, 42, .9); --os-glass-line: rgba(255, 255, 255, .12); --os-bar: rgba(28, 28, 32, .7); --os-line: rgba(255, 255, 255, .1); --os-hover: rgba(255, 255, 255, .1); --os-tile: rgba(255, 255, 255, .07); --os-folder-bg: rgba(40, 36, 64, .72); --os-accent: #8f92ff; --os-on-accent: var(--os-window-bg); --os-warn: #ffb340; --os-danger: #ff6b6b; --os-window-bg: #161616; --os-shadow: 0 12px 40px rgba(0, 0, 0, .4); --os-veil: rgba(0, 0, 0, .1); --os-shadow-window: 0 0 0 1px rgba(255, 255, 255, .14), 0 2px 6px rgba(0, 0, 0, .3), 0 28px 80px rgba(0, 0, 0, .65); --os-shadow-window-back: 0 0 0 1px rgba(255, 255, 255, .09), 0 10px 30px rgba(0, 0, 0, .45); --os-bar-solid: #232326; --os-light-off: rgba(255, 255, 255, .2); --os-shine: rgba(255, 255, 255, .1); --os-snap: rgba(143, 146, 255, .18); --os-snap-line: rgba(143, 146, 255, .6); --os-tint: rgba(143, 146, 255, .22); --os-ok: #4ade80; --os-dot-ok: #32d74b; --os-badge-ring: rgba(30, 30, 36, .9); --os-scrim: rgba(0, 0, 0, .38); --os-folder-title: #ffffff; --os-shadow-lift: 0 18px 44px rgba(0, 0, 0, .5); --os-tip: rgba(245, 245, 247, .92); --os-tip-fg: #1d1d1f; --os-chrome: #1c1c20; }
 }
 /* A dark picture in the light theme: white labels like on a phone, the widgets stay light glass. */
 :root:not([data-theme="dark"]) .os-desktop--dark-wall { --os-label: #ffffff; --os-label-shadow: 0 1px 2px rgba(0, 0, 0, .7), 0 1px 12px rgba(0, 0, 0, .45); --os-scrim: rgba(0, 0, 0, .3); --os-folder-title: #ffffff; }
@@ -95,6 +95,7 @@
 .os:not(.ob-body) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .os:not(.ob-body) :is(input, textarea, select, [contenteditable="true"], [contenteditable=""]) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 /* a button takes the colour around it, but an app that is a button (a folder, MatOS) keeps the colour of the labels (:where keeps .os-app and its places in charge) */
+/* (stronger than one class: a button with words on a fill names its colour as .os .its-class) */
 .os button:where(:not(.os-app)) { color: inherit; }
 
 /* ---- The wallpaper: the picture of the account, in a fixed layer behind everything ---- */
@@ -188,7 +189,7 @@
 .os-bell__count[hidden] { display: none; }
 .os-status__clock { font-variant-numeric: tabular-nums; padding: 0 8px; white-space: nowrap; }
 .os-status__clock span + span { margin-left: 8px; }
-.os-avatar { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--os-accent); color: #fff; font-size: 11px; font-weight: 700; }
+.os-avatar { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--os-accent); color: var(--os-on-accent); font-size: 11px; font-weight: 700; }
 /* the theme button of the first start (_Onboarding): the icon of the state it is in (the toolkit's script sets data-theme-state); the home screen has the theme in the menu of the person */
 .os-theme [data-theme-icon] { display: none; }
 .os-theme[data-theme-state="system"] [data-theme-icon="system"],
@@ -705,7 +706,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   box-shadow: 0 2px 8px rgba(0, 0, 0, .3); cursor: pointer;
 }
 .os-remove .mat-icon { font-size: 14px; stroke-width: 3; }
-.os-remove:hover { background: var(--os-danger); color: #fff; }
+.os-remove:hover { background: var(--os-danger); color: var(--os-on-danger); }
 .os-widget > .os-remove { top: 8px; left: auto; right: 8px; }
 .os-editing .os-search { display: none; }
 .os-editbar {
@@ -720,7 +721,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-editbar__btn[hidden] { display: none; }
 .os-editbar__btn:hover { background: var(--os-hover); }
 .os-editbar__btn .mat-icon { font-size: 15px; }
-.os-editbar__btn--done, .os-editbar__btn--done:hover { background: var(--os-accent); color: #fff; }
+.os .os-editbar__btn--done, .os .os-editbar__btn--done:hover { background: var(--os-accent); color: var(--os-on-accent); }
 
 /* ---- Dragging: a copy follows the pointer, the thing waits at its new place, faint ---- */
 .os-dragging { cursor: grabbing; -webkit-user-select: none; user-select: none; }
@@ -785,7 +786,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 }
 .os-about__btn:hover { background: var(--os-tint); text-decoration: none; }
 .os-about__btn .mat-icon { font-size: 15px; }
-.os-about__btn--main, .os-about__btn--main:hover { background: var(--os-accent); color: #fff; }
+.os .os-about__btn--main, .os .os-about__btn--main:hover { background: var(--os-accent); color: var(--os-on-accent); }
 /* The red button of a question (Restart this computer…): its own text colour, dark on the light red of the dark theme (white there is 2.8:1), as the
    notification center does with its red actions (os-notify.css); the badges keep theirs. */
 .os-about { --os-about-on-danger: var(--os-on-danger); }
@@ -905,7 +906,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-gallery .os-gallery__size[aria-checked="true"] { background: var(--os-glass-strong); color: var(--os-fg); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
 .os-gallery .os-gallery__add {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; border: 0; border-radius: 10px;
-  background: var(--os-accent); color: #fff; font: 600 13px var(--os-font); cursor: pointer;
+  background: var(--os-accent); color: var(--os-on-accent); font: 600 13px var(--os-font); cursor: pointer;
 }
 .os-gallery__add .mat-icon, .os-gallery__on .mat-icon { font-size: 15px; }
 .os-gallery__on { display: none; align-items: center; justify-content: center; gap: 6px; height: 32px; color: var(--os-fg-soft); font-size: 13px; font-weight: 600; }
@@ -1107,7 +1108,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-update__btn { display: inline-flex; align-items: center; padding: 8px 18px; border: 1px solid var(--os-line); border-radius: 999px; background: var(--os-tile); color: var(--os-fg); font: inherit; font-size: .9rem; font-weight: 600; text-decoration: none; cursor: pointer; }
 .os-update__btn:hover { background: var(--os-hover); }
 .os-update__btn:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
-.os-update__btn--primary { border-color: transparent; background: var(--os-accent); color: var(--os-on-accent); }
+.os .os-update__btn--primary { border-color: transparent; background: var(--os-accent); color: var(--os-on-accent); }
 .os-update__btn--primary:hover { background: var(--os-accent); filter: brightness(1.08); }
 @keyframes os-update-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 @keyframes os-update-breathe { 50% { transform: scale(.92); opacity: .8; } }
@@ -1237,7 +1238,7 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
   background: var(--os-tile); color: var(--os-fg); font-weight: 600; font-size: 13px; cursor: pointer;
 }
 .os-loadbtn:hover { background: var(--os-hover); }
-.os-loadbtn--main { border-color: transparent; background: var(--os-accent); color: var(--os-on-accent); }
+.os .os-loadbtn--main { border-color: transparent; background: var(--os-accent); color: var(--os-on-accent); }
 .os-loadbtn--main:hover { background: var(--os-accent); filter: brightness(1.08); }
 .os-loadbtn .mat-icon { font-size: 15px; }
 /* slow, or could not be loaded: the ring stops */
