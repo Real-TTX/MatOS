@@ -6027,9 +6027,12 @@ async function homeRetro(signedIn) {
       const grip = await page.locator('.os-window.is-active .os-window__title').boundingBox();
       await page.mouse.move(grip.x + 200, grip.y + 8);
       await page.mouse.down();
-      await page.mouse.move(grip.x + 150, grip.y + 60, { steps: 5 });
+      await page.mouse.move(grip.x + 100, grip.y + 108, { steps: 10 });
       await page.mouse.up();
-      expectEqual((await place()).join(), [at[0] - 50, at[1] + 52, at[2], at[3]].join(), 'the window moved with its bar');
+      // (the first pixels only start the drag)
+      const to = await place();
+      expectTrue(at[0] - to[0] >= 80 && at[0] - to[0] <= 100 && to[1] - at[1] >= 80 && to[1] - at[1] <= 100, 'the window moved with its bar: ' + at + ' to ' + to);
+      expectEqual(to.slice(2).join(), at.slice(2).join(), 'its size stayed');
       await page.click('.os-window.is-active .os-lights [data-win-max]');
       await page.waitForFunction(() => { const w = document.querySelector('.os-window.is-active').getBoundingClientRect(), d = document.querySelector('.os-dock').getBoundingClientRect(); return w.top === 0 && Math.abs(w.bottom - d.top) <= 1; }, null, { timeout: 5000 });
       await page.click('.os-window.is-active .os-lights [data-win-close]');
