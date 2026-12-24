@@ -1,8 +1,5 @@
 using System.Net;
-using System.Security.Claims;
 using System.Text.RegularExpressions;
-using MatOS.Core.Users;
-using MatOS.Web.Infrastructure;
 using Microsoft.AspNetCore.Html;
 
 namespace MatOS.Web.Support;
@@ -32,13 +29,6 @@ public static partial class Ui
     public static IHtmlContent Logo(string size = "md")
         => new HtmlString($"<span class=\"mat-logo mat-logo--{size} mv-logo\" role=\"img\" aria-label=\"{App.Name}\"><img src=\"/img/logo.svg\" alt=\"\" width=\"128\" height=\"128\" /></span>");
 
-    /// <summary>
-    /// The look the person chose, on the <c>&lt;html&gt;</c> of every layout but the first start's (<c>data-os-look</c>, <see cref="Looks"/>): the stylesheets of a look (<c>css/retro.css</c>,
-    /// <c>css/os-retro.css</c>) apply under it only. The look of MatOS writes nothing. <c>data-look</c> beside it is the toolkit's.
-    /// </summary>
-    public static IHtmlContent? LookAttribute(ClaimsPrincipal user)
-        => user.GetLook() is var look && look != Looks.Default ? new HtmlString($"data-os-look=\"{look}\"") : null;
-
     /// <summary>The first letters of a name, for an avatar.</summary>
     public static string Initials(string name)
         => string.Concat(name.Split([' ', '-', '_'], StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
@@ -61,15 +51,9 @@ public static partial class Ui
     /// The colour of the bar of the browser on the home screen, and of the title bar of MatOS installed as an app: the colour of its status bar, so the two
     /// read as one bar (<c>--os-chrome</c> in <c>css/os.css</c>, which <c>js/os.js</c> keeps current after the first paint; a unit test holds them together).
     /// </summary>
-    public static class Chrome
+    public static partial class Chrome
     {
         public const string Light = "#f6f6f8";
         public const string Dark = "#1c1c20";
-
-        /// <summary>The look Retro: its taskbar (<c>--os-chrome</c> in <c>css/os-retro.css</c>).</summary>
-        public const string RetroLight = "#c0c0c0";
-        public const string RetroDark = "#3a3a3e";
-
-        public static (string Light, string Dark) Of(string look) => look == Looks.Retro ? (RetroLight, RetroDark) : (Light, Dark);
     }
 }

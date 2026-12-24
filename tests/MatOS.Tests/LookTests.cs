@@ -33,7 +33,7 @@ public class LookTests
     public void The_default_is_the_look_of_MatOS_and_unknown_values_fall_back_to_it()
     {
         Assert.Equal(Looks.Default, Looks.All[0].Id);
-        Assert.Equal(new User().Look, Looks.Default);
+        Assert.Equal(Looks.Default, new User().Look);
         Assert.Equal(Looks.Default, Looks.Normalize(null));
         Assert.Equal(Looks.Default, Looks.Normalize("Retro"));
         Assert.Equal(Looks.Retro, Looks.Normalize("retro"));
