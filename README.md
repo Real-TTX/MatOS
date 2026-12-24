@@ -49,6 +49,7 @@ you can edit it there, and MatOS keeps your change when it updates the app.
   offers and what it uses; MatOS connects them, and every app shows its connections on one page (and works without MatOS, connected by hand)
 - **Wallpapers** drawn for MatOS: *Orbit* (the planet of the logo, light or dark with the theme; the default) and twelve more, from the Earth seen from orbit
   to a skyline at night and northern lights, or none. Each person picks their own
+- **Looks**: MatOS with its glass and dock, or *Retro* with grey windows, a taskbar and a Start button. Each person picks their own, light or dark
 - Inside a window MatOS looks and behaves like every other Mat app: it is built on **MatUi**, the toolkit of
   [MatDesign](https://github.com/Real-TTX/MatDesign), with its lists, forms, dialogs and dark mode
 

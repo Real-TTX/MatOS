@@ -116,6 +116,13 @@
     window.top.postMessage({ type: 'mv-wallpaper', id: el.getAttribute('data-os-wallpaper'), dark: el.getAttribute('data-os-wallpaper-dark') === 'true' }, location.origin);
   }
 
+  // The saved look of the account (the same page, data-os-look-saved): the home screen and every open window take it at once (the message mv-look).
+  function look() {
+    var el = document.querySelector('[data-os-look-saved]');
+    if (!el) { return; }
+    window.top.postMessage({ type: 'mv-look', id: el.getAttribute('data-os-look-saved') }, location.origin);
+  }
+
   // The menus of the page in the status bar of the home screen (MatDesign docs/PLATFORM.md "The menus of the window in front"): the page declares them in
   // <template data-app-menu> (JSON, the tag helper app-menu). When the frame has loaded, the home screen says hello (mat-shell-hello); the page answers with its
   // menus (mat-app-menu), and a chosen command comes back (mat-app-command): the event mat:app-command on the template and a click on [data-app-command="<command>"].
@@ -233,6 +240,6 @@
   // (the message mv-update-check, js/update-screen.js), not at its next look.
   function updates() { window.top.postMessage({ type: 'mv-update-check' }, location.origin); }
 
-  function ready() { tabs(); wallpaper(); updates(); relayStart(); }
+  function ready() { tabs(); look(); wallpaper(); updates(); relayStart(); }
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', ready); } else { ready(); }
 })();

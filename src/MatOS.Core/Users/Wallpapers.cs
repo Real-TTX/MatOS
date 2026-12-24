@@ -17,6 +17,12 @@ public static class Wallpapers
     /// <summary>No picture: the plain background of the theme.</summary>
     public const string None = "none";
 
+    /// <summary>One colour, drawn by the stylesheet: the desktop the look Retro comes with.</summary>
+    public const string Teal = "teal";
+
+    /// <summary>Whether the wallpaper is a picture in <c>wwwroot/img/wallpapers</c>, not a colour of the stylesheet.</summary>
+    public static bool IsPicture(string id) => id is not (None or Teal);
+
     /// <summary>The groups of the picker, in their order: the default and no picture first.</summary>
     public static IReadOnlyList<string> Groups { get; } = ["MatOS", "Nature", "City and cyberpunk", "Cars", "Abstract", "Space"];
 
@@ -24,6 +30,7 @@ public static class Wallpapers
     [
         new(Default, "Orbit", "The planet of the logo, light or dark with the theme", Dark: false, "MatOS"),
         new(None, "None", "The plain background of the theme", Dark: false, "MatOS"),
+        new(Teal, "Teal", "One colour, like the desktops of the nineties", Dark: true, "MatOS"),
         new("jungle", "Jungle", "A river through the rainforest, from above", Dark: true, "Nature"),
         new("lagoon", "Lagoon", "An island with a reef, from above", Dark: true, "Nature"),
         new("mountains", "Mountains", "Snowy peaks above the clouds at sunrise", Dark: true, "Nature"),
@@ -41,7 +48,7 @@ public static class Wallpapers
         new("synthwave", "Synthwave", "A striped sun over a glowing grid", Dark: true, "City and cyberpunk"),
         new("roadster", "Roadster", "A sports car on the coast road at dusk", Dark: true, "Cars"),
         new("trails", "Trails", "A highway at night, its lights drawn long", Dark: true, "Cars"),
-        new("retro", "Retro", "A wedge coupe under neon", Dark: true, "Cars"),
+        new("retro", "Wedge", "A wedge coupe under neon", Dark: true, "Cars"),
         new("glass", "Glass", "Frosted panes over soft colour", Dark: false, "Abstract"),
         new("mesh", "Mesh", "A gradient of bright colours, gently bent", Dark: true, "Abstract"),
         new("chrome", "Chrome", "Twisting ribbons of liquid metal", Dark: true, "Abstract"),

@@ -1,4 +1,5 @@
 using MatOS.Core.Auth;
+using MatOS.Core.Users;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 
@@ -30,9 +31,10 @@ public static class SessionValidation
         }
 
         // Re-sync claims from the database so a role change or a forced password change takes effect
-        // on the next request instead of only after the cookie expires.
+        // on the next request instead of only after the cookie expires; the look and the wallpaper chosen on another device too.
         var user = session.User;
-        if (principal.GetRole() != user.Role || principal.MustChangePassword() != user.MustChangePassword)
+        if (principal.GetRole() != user.Role || principal.MustChangePassword() != user.MustChangePassword
+            || principal.GetLook() != Looks.Normalize(user.Look) || principal.GetWallpaper() != Looks.WallpaperOf(user))
         {
             context.ReplacePrincipal(PrincipalFactory.Build(user, token));
             context.ShouldRenew = true;

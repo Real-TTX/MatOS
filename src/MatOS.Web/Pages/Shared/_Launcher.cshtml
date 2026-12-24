@@ -34,7 +34,7 @@
 @* The look airy as in every layout, for the parts of MatUi here (the toast, the alert). data-theme-color="own" (MatUi 0.14.0, COLOR-12): the status bar is
    js/os.js's (--os-chrome, paintChrome), so matui.js leaves <meta name="theme-color"> alone instead of writing the colour of a header bar the home screen does not have. *@
 <!DOCTYPE html>
-<html lang="en" data-app="@Ui.App.Id" data-look="airy" data-theme-color="own" data-os="@name" @(theme is "light" or "dark" ? Html.Raw($"data-theme=\"{theme}\"") : null)>
+<html lang="en" data-app="@Ui.App.Id" data-look="airy" data-theme-color="own" data-os="@name" @(theme is "light" or "dark" ? Html.Raw($"data-theme=\"{theme}\"") : null) @Ui.LookAttribute(User)>
 <partial name="_Head" model="@(string.IsNullOrEmpty(title) || title == name ? name : $"{title} · {name}")" />
 <body class="os @(darkWall ? "os-desktop--dark-wall" : "")">
     <a class="mat-skip" href="#main">Skip to the content</a>
@@ -44,7 +44,7 @@
     <header class="os-status">
             @* The logo and the name open the menu of MatOS, like the menu of the apple on a Mac (the menu os-brand-menu below; the logo stays the planet). *@
             <button type="button" class="os-status__brand" data-os-menu="os-brand-menu" aria-haspopup="menu" aria-expanded="false" aria-label="@name menu@(updateNotice is null ? string.Empty : ", an update is waiting")" title="@name">
-                <img src="/img/logo.svg" alt="" width="18" height="18" /><span>@name</span>@if (updateNotice is not null) {<span class="os-status__mark" aria-hidden="true"></span>}
+                <img src="/img/logo.svg" alt="" width="18" height="18" /><span class="os-status__name">@name</span><span class="os-status__start">Start</span>@if (updateNotice is not null) {<span class="os-status__mark" aria-hidden="true"></span>}
             </button>
             <span class="os-status__app" data-os-active aria-live="polite"></span>
             <div class="os-status__end">
@@ -125,6 +125,8 @@
             <img class="os-menu__logo" src="/img/logo.svg" alt="" width="34" height="34" />
             <div><strong>@name</strong><small>Version @AppVersion.Current</small></div>
         </div>
+        @* Programs: the Start button of the look Retro has every app in a submenu (js/os.js fills it when the menu opens). *@
+        <button type="button" class="os-menu__item" role="menuitem" data-os-sub="os-programs-menu" data-os-when="taskbar" aria-haspopup="menu" aria-expanded="false" hidden>@Ui.Icon("apps")<span class="os-menu__text">Programs</span><span class="os-menu__more">@Ui.Icon("chevron-right")</span></button>
         <button type="button" class="os-menu__item" role="menuitem" data-os-about="os-about">@Ui.Icon("info")<span>About @Ui.App.Name</span></button>
         <div class="os-menu__sep" role="separator"></div>
         @if (isAdmin)
@@ -162,6 +164,7 @@
             <button type="submit" class="os-menu__item" role="menuitem">@Ui.Icon("logout")<span>Sign out @displayName</span></button>
         </form>
     </div>
+    <div class="os-menu os-menu--sub os-menu--programs" id="os-programs-menu" role="menu" aria-label="Programs" data-os-parent="os-brand-menu" hidden></div>
     @if (isAdmin)
     {
         @* The parts of the settings, a submenu of the menu of MatOS (opened beside Settings: the pointer, a click, the right arrow; the left arrow or Escape goes back). *@
@@ -233,7 +236,7 @@
             <button type="button" data-theme-set="dark" data-theme-save-url="/api/theme" aria-pressed="false">@Ui.Icon("moon")<span>Dark</span></button>
         </div>
         <a class="os-menu__item" role="menuitem" href="/Account/Profile" data-window="/Account/Profile" data-title="Account">@Ui.Icon("user")<span>Account</span></a>
-        <a class="os-menu__item" role="menuitem" href="/Account/Profile?tab=home" data-window="/Account/Profile?tab=home" data-title="Wallpaper">@Ui.Icon("image")<span>Wallpaper</span></a>
+        <a class="os-menu__item" role="menuitem" href="/Account/Profile?tab=home" data-window="/Account/Profile?tab=home" data-title="Look and wallpaper">@Ui.Icon("image")<span>Look and wallpaper</span></a>
         <a class="os-menu__item" role="menuitem" href="/Account/Notifications" data-window="/Account/Notifications" data-title="Notifications">@Ui.Icon("bell")<span>Notifications</span></a>
         <a class="os-menu__item" role="menuitem" href="/Account/Profile?tab=password" data-window="/Account/Profile?tab=password" data-title="Password">@Ui.Icon("key")<span>Change password</span></a>
         <a class="os-menu__item" role="menuitem" href="/Account/Profile?tab=security" data-window="/Account/Profile?tab=security" data-title="Security">@Ui.Icon("shield")<span>Second step</span></a>

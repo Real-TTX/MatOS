@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MatOS.Core.Entities;
+using MatOS.Core.Users;
 
 namespace MatOS.Web.Infrastructure;
 
@@ -17,7 +18,8 @@ public static class PrincipalFactory
             new(AuthConstants.SessionTokenClaim, sessionToken),
             new(AuthConstants.MustChangePasswordClaim, user.MustChangePassword ? "true" : "false"),
             new(AuthConstants.ThemeClaim, user.Theme),
-            new(AuthConstants.WallpaperClaim, user.Wallpaper),
+            new(AuthConstants.WallpaperClaim, Looks.WallpaperOf(user)),
+            new(AuthConstants.LookClaim, Looks.Normalize(user.Look)),
         };
 
         var identity = new ClaimsIdentity(claims, AuthConstants.CookieScheme);

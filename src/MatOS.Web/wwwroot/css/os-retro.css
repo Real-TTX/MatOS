@@ -1,0 +1,284 @@
+/* =====================================================================
+   MatOS: the look Retro on the home screen (Core/Users/Looks, data-os-look="retro" on <html>): the desktop, its windows and the taskbar. It lies over css/os.css and
+   css/os-notify.css and applies under its attribute only. The colours and the edges are the --retro-* of css/retro.css; this file writes none of its own.
+   On a larger screen the status bar and the dock are one taskbar along the bottom edge (js/os.js barBelow() counts with it: windows begin at the top, every one has a
+   button with its name, the menus of a page are in its window). A phone keeps the shape of every look.
+   ===================================================================== */
+:root[data-os-look="retro"] {
+  /* ---- The colours of the shell, from the palette of the look (css/retro.css) ---- */
+  .os {
+    --os-font: var(--retro-font);
+    --os-fg: var(--retro-ink);
+    --os-fg-soft: var(--retro-ink-soft);
+    --os-label: var(--retro-label);
+    --os-label-shadow: 1px 0 0 var(--retro-label-edge), -1px 0 0 var(--retro-label-edge), 0 1px 0 var(--retro-label-edge), 0 -1px 0 var(--retro-label-edge);
+    --os-glass: var(--retro-face);
+    --os-glass-strong: var(--retro-face);
+    --os-glass-line: transparent;
+    --os-bar: var(--retro-face);
+    --os-bar-solid: var(--retro-face);
+    --os-chrome: var(--retro-face);
+    --os-line: var(--retro-sh);
+    --os-hover: var(--retro-light);
+    --os-tile: var(--retro-light);
+    --os-folder-bg: var(--retro-face);
+    --os-folder-title: var(--retro-on-title);
+    --os-accent: var(--retro-select);
+    --os-on-accent: var(--retro-on-select);
+    --os-warn: var(--retro-warn);
+    --os-ok: var(--retro-ok);
+    --os-danger: var(--retro-danger);
+    --os-on-danger: var(--retro-on-danger);
+    --os-window-bg: var(--retro-face);
+    --os-tint: var(--retro-select);
+    --os-snap: var(--retro-snap);
+    --os-snap-line: var(--retro-select);
+    --os-tip: var(--retro-tip);
+    --os-tip-fg: var(--retro-tip-ink);
+    --os-badge-ring: transparent;
+    --os-light-off: var(--retro-face);
+    --os-shadow: 0 0 0 0 transparent;
+    --os-shadow-window: 0 0 0 0 transparent;
+    --os-shadow-window-back: 0 0 0 0 transparent;
+    --os-shadow-lift: 0 0 0 0 transparent;
+    --os-shadow-icon: 0 0 0 0 transparent;
+    --os-shadow-icon-lift: 0 0 0 0 transparent;
+    --os-gloss: none;
+    --os-gloss-edge: transparent;
+    --os-blur: none;
+    --os-widget-r: 0px;
+    --os-taskbar-h: 40px;
+    }
+  .os.os-desktop--dark-wall, .os.os-desktop--dark-wall .os-desktop { --os-label: var(--retro-label-dark); --os-label-shadow: 1px 0 0 var(--retro-dk), -1px 0 0 var(--retro-dk), 0 1px 0 var(--retro-dk), 0 -1px 0 var(--retro-dk); --os-folder-title: var(--retro-on-title); }
+  /* (a hard edge round the names over a picture; one colour needs none) */
+  .os .os-desktop:is([data-wallpaper="teal"], [data-wallpaper="none"]) { --os-label-shadow: 0 0 0 transparent; }
+  .os *, .os *::before, .os *::after { border-radius: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .os-snap { border: 2px dotted var(--retro-hi); }
+  .os :focus-visible { outline: 1px dotted currentColor; outline-offset: -4px; }
+  .os :is(h1, h2, h3, a:not([class]), [data-folder-title], .os-notify__link):focus-visible { outline-offset: 1px; }
+
+  /* ---- Icons on the desktop: square, the name on a bar of colour under the pointer ---- */
+  .os-home { max-width: 1240px; padding: 16px 20px 0; }
+  .os-app { gap: 6px; }
+  .os-app__icon { width: 64px; height: 64px; }
+  .os-app__icon > .mv-appicon, .os-app__icon > .os-ico, .os-dock__app > .mv-appicon, .os-dock__app > .os-ico { border-radius: 0; }
+  .os-app__label { padding: 1px 4px; font-size: 12px; font-weight: 400; letter-spacing: 0; }
+  .os-app:hover .os-app__label, .os-app:focus-visible .os-app__label { background: var(--retro-select); color: var(--retro-on-select); text-shadow: none; outline: 1px dotted var(--retro-dots); outline-offset: -1px; }
+  .os-app:focus-visible .os-app__icon { outline: 0; }
+  .os-badge { width: 18px; height: 18px; top: -3px; right: -3px; box-shadow: var(--retro-line); }
+  .os-count { background: var(--retro-danger); color: var(--retro-on-danger); min-width: 18px; height: 18px; top: -3px; right: -3px; padding: 0 4px; font-size: 11px; box-shadow: var(--retro-line); }
+  .os-appupdate { top: -3px; left: -3px; box-shadow: var(--retro-line); }
+  /* the parts of MatOS: pixel icons (scripts/retro-icons) in place of the coloured tiles; the engines and the apps keep their own icon */
+  .os-ico:is(.os-ico--store, .os-ico--apps, .os-ico--backups, .os-ico--settings, .os-ico--activity, .os-ico--tasks, .os-ico--files, .os-ico--users, .os-ico--account, .os-ico--builder, .os-ico--matos, .os-ico--window) { background: var(--retro-pic) center / contain no-repeat; box-shadow: none; }
+  /* (whole pixels where there is room for them; smoothed where the icon is smaller than its 32 pixels) */
+  :is(.os-app__icon, .os-about) > .os-ico { image-rendering: pixelated; }
+  .os-ico:is(.os-ico--store, .os-ico--apps, .os-ico--backups, .os-ico--settings, .os-ico--activity, .os-ico--tasks, .os-ico--files, .os-ico--users, .os-ico--account, .os-ico--builder, .os-ico--matos, .os-ico--window) > * { display: none; }
+  .os-ico--store { --retro-pic: url("../img/retro/store.png"); }
+  .os-ico--apps { --retro-pic: url("../img/retro/apps.png"); }
+  .os-ico--backups { --retro-pic: url("../img/retro/backups.png"); }
+  .os-ico--settings { --retro-pic: url("../img/retro/settings.png"); }
+  .os-ico--activity { --retro-pic: url("../img/retro/activity.png"); }
+  .os-ico--tasks { --retro-pic: url("../img/retro/tasks.png"); }
+  .os-ico--files { --retro-pic: url("../img/retro/files.png"); }
+  .os-ico--users { --retro-pic: url("../img/retro/users.png"); }
+  .os-ico--account { --retro-pic: url("../img/retro/account.png"); }
+  .os-ico--builder { --retro-pic: url("../img/retro/builder.png"); }
+  .os-ico--matos { --retro-pic: url("../img/retro/matos.png"); }
+  .os-ico--window { --retro-pic: url("../img/retro/window.png"); }
+
+  /* ---- Widgets: small windows, with their name in the bar ---- */
+  .os-widget { padding: 3px 3px 10px; gap: 0; border: 0; background: var(--retro-face); box-shadow: var(--retro-up); }
+  .os-widget[data-window]:active { transform: none; }
+  .os-widget__head { flex: none; height: 20px; margin: 0 0 6px; padding: 0 6px; background: linear-gradient(90deg, var(--retro-off), var(--retro-off-2)); color: var(--retro-on-off); font-size: 12px; font-weight: 700; }
+  .os-widget__head .mat-icon { color: inherit; font-size: 13px; }
+  .os-widget__from { opacity: 1; }
+  .os-widget__head :is(.mv-appicon, .os-ico) { width: 14px; height: 14px; }
+  .os-widget > :not(.os-widget__head):not(.os-remove):not(.os-resize):not(.os-today__day) { margin-left: 10px; margin-right: 10px; }
+  .os-widget__value { font-size: 20px; letter-spacing: 0; }
+  .os-widget__value small, .os-widget__note { font-size: 12px; }
+  .os-today__day { flex: none; height: 20px; margin: 0 0 6px; padding: 0 6px; background: linear-gradient(90deg, var(--retro-off), var(--retro-off-2)); color: var(--retro-on-off); font-size: 12px; line-height: 20px; text-transform: none; letter-spacing: 0; }
+  .os-today__time { align-self: flex-start; margin-top: 6px; padding: 8px 10px; background: var(--retro-lcd); color: var(--retro-lcd-ink); box-shadow: var(--retro-well); font: 700 44px/1 "Courier New", ui-monospace, monospace; letter-spacing: -1px; }
+  .os-today__greet { font-size: 14px; letter-spacing: 0; }
+  .os-today__sub { font-size: 12px; }
+
+  /* ---- Menus ---- */
+  .os-menu { padding: 3px; border: 0; background: var(--retro-face); box-shadow: var(--retro-up); animation: none; }
+  .os-menu__head { padding: 6px 8px 8px; }
+  .os-menu__item { font-weight: 400; }
+  /* (a finger keeps the height of os.css) */
+  @media (pointer: fine) { .os-menu__item { min-height: 28px; font-size: 12px; } }
+  .os-menu__item .mat-icon, .os-menu__item:hover .mat-icon { color: inherit; }
+  .os-menu__item:hover, .os-menu__item:focus-visible { background: var(--retro-select); color: var(--retro-on-select); outline: 0; }
+  .os-menu__item--danger:hover, .os-menu__item--danger:focus-visible { background: var(--retro-danger); color: var(--retro-on-danger); }
+  .os-menu__item[aria-checked="true"]::after { color: inherit; }
+  .os-menu__item[aria-disabled="true"], .os-menu__item[aria-disabled="true"]:hover { color: var(--retro-ink-off); opacity: 1; }
+  .os-menu__item > :is(.mv-appicon, .os-ico) { flex: none; width: 20px; height: 20px; }
+  .os-menu__item:hover .os-menu__key { color: inherit; }
+  .os-menu__sep { height: 2px; margin: 3px 1px; background: var(--retro-sh); box-shadow: inset 0 -1px 0 var(--retro-hi); }
+  .os-menu__label { font-size: 11px; text-transform: none; letter-spacing: 0; }
+  .os-menu__foot { font-family: var(--os-font); }
+  .os-center__theme, .os-menu__theme { gap: 2px; padding: 2px; background: none; }
+  .os-center__theme button, .os-menu__theme button { background: var(--retro-face); box-shadow: var(--retro-up); }
+  .os-center__theme button[aria-pressed="true"], .os-menu__theme button[aria-pressed="true"] { background: var(--retro-light); color: var(--retro-ink); box-shadow: var(--retro-down); }
+
+  /* ---- Windows: a bevelled frame, a bar of colour, the buttons at its right ---- */
+  .os-window { --os-win-r: 0px; padding: 3px; background: var(--retro-face); }
+  .os-window, .os-window.is-active { box-shadow: var(--retro-up); }
+  .os-window.is-max { padding: 0; box-shadow: none; }
+  .os-window__bar { height: 26px; gap: 2px; padding: 0 3px 0 5px; border: 0; background: linear-gradient(90deg, var(--retro-off), var(--retro-off-2)); color: var(--retro-on-off); }
+  .os-window.is-active .os-window__bar { background: linear-gradient(90deg, var(--retro-title), var(--retro-title-2)); color: var(--retro-on-title); }
+  .os-window:not(.is-active) .os-window__title, .os-window:not(.is-active) .os-wbtn { opacity: 1; }
+  .os-window__title { position: static; flex: 1 1 auto; min-width: 0; max-width: none; transform: none; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0; }
+  .os-window__icon { width: 16px; height: 16px; }
+  .os-window__bar > .os-wbtn { order: 1; }
+  .os-window__end { order: 2; margin: 0; gap: 0; }
+  .os-lights { order: 3; gap: 0; margin: 0 0 0 4px; }
+  .os-light, .os-wbtn, .os-wbtn:hover:not(:disabled) { width: 20px; height: 18px; background: var(--retro-face); box-shadow: var(--retro-up); color: var(--retro-ink); }
+  .os-light:active, .os-wbtn:active:not(:disabled) { box-shadow: var(--retro-down); }
+  .os-window:not(.is-active) .os-lights:not(:hover) .os-light { background: var(--retro-face); }
+  .os-light::after { content: none; }
+  .os-light .mat-icon { opacity: 1; font-size: 12px; color: var(--retro-ink); stroke-width: 3; }
+  .os-wbtn .mat-icon { font-size: 12px; }
+  .os-wbtn:disabled { opacity: 1; color: var(--retro-ink-off); }
+  .os-wbtn--menu { display: none; }
+  .os-light--min { order: 1; }
+  .os-light--max { order: 2; }
+  .os-light--close { order: 3; margin-left: 2px; }
+  .os-light--max .mat-icon { display: none; }
+  .os-light--max::before { content: ""; box-sizing: border-box; width: 10px; height: 9px; border: 1px solid; border-top-width: 2px; }
+  .os-window.is-max .os-light--max::before { width: 8px; height: 7px; box-shadow: 2px -2px 0 -1px var(--retro-face), 2px -2px 0 0 currentColor; }
+  .os-window__frame { border-radius: 0; }
+  /* the menus of the page in the window, under its bar (js/os.js placeBar) */
+  .os-window__menus { flex: none; display: flex; align-items: center; height: 24px; padding: 0 2px; overflow: hidden; }
+  .os-window__menus .os-appmenu { margin: 0; padding: 0; border: 0; }
+  .os-appmenu__btn, .os-appmenu__btn--app { height: 20px; padding: 0 7px; font-size: 12px; font-weight: 400; line-height: 20px; color: var(--retro-ink); }
+  .os-appmenu__btn:hover, .os-appmenu__btn[aria-expanded="true"] { background: var(--retro-select); color: var(--retro-on-select); }
+  /* loading: a bar of blocks, and the hour glass over an empty window */
+  .os-window__progress { top: 29px; left: 3px; right: 3px; height: 8px; background: var(--retro-field); box-shadow: var(--retro-well); }
+  .os-window.is-max .os-window__progress { top: 26px; left: 0; right: 0; }
+  .os-window__progress::before { background: repeating-linear-gradient(90deg, var(--retro-select) 0 6px, transparent 6px 8px); }
+  .os-window__loading { top: 29px; left: 3px; right: 3px; bottom: 3px; border-radius: 0; animation: none; }
+  .os-window__loadicon { width: 64px; height: 64px; background: url("../img/retro/wait.png") center / contain no-repeat; image-rendering: pixelated; }
+  .os-window__loadicon > * { display: none; }
+  .os-window__loadicon::after { content: none; }
+  .os-window__loadtext { font-size: 12px; }
+
+  /* ---- Buttons, panels and dialogs of the shell ---- */
+  .os-loadbtn, .os-about__btn, .os-gallery__add, .os-gallery__size, .os-editbar__btn, .os-notify__tool, .os-gallery__close, .os-drawer__close, .os-center__close, .os-notify__close, .os-remove, .os-center__tile { border: 0; background: var(--retro-face); color: var(--retro-ink); box-shadow: var(--retro-up); font-weight: 400; }
+  .os-loadbtn:hover, .os-about__btn:hover, .os-gallery__add:hover, .os-editbar__btn:hover, .os-notify__tool:hover:not(:disabled), .os-center__tile:hover { background: var(--retro-light); color: var(--retro-ink); }
+  .os-loadbtn:active, .os-about__btn:active, .os-gallery__add:active, .os-editbar__btn:active, .os-notify__tool:active, .os-gallery__size[aria-checked="true"] { box-shadow: var(--retro-down); }
+  .os-loadbtn--main, .os-about__btn--main, .os-editbar__btn--done, .os-about__btn--main:hover, .os-editbar__btn--done:hover, .os-loadbtn--main:hover { background: var(--retro-face); color: var(--retro-ink); box-shadow: var(--retro-up), 0 0 0 1px var(--retro-dk); font-weight: 700; filter: none; }
+  .os-about__btn--danger, .os-about__btn--danger:hover { background: var(--retro-face); color: var(--retro-danger); }
+  .os-remove, .os-remove:hover { color: var(--retro-danger); }
+  .os-remove:hover { background: var(--retro-light); }
+  .os-about, .os-gallery__panel, .os-drawer__sheet, .os-center__sheet, .os-notify__sheet, .os-folder__grid, .os-folder__empty, .os-editbar { border: 0; background: var(--retro-face); box-shadow: var(--retro-up); }
+  .os-update__card { border: 0; background: var(--retro-face); box-shadow: var(--retro-up); }
+  .os-update__bar { height: 16px; background: var(--retro-field); box-shadow: var(--retro-down); }
+  .os-update__btn, .os-update__btn:hover { border: 0; background: var(--retro-face); color: var(--retro-ink); box-shadow: var(--retro-up); font-weight: 400; }
+  .os-update__btn:active { box-shadow: var(--retro-down); }
+  .os-update__btn--primary, .os-update__btn--primary:hover { box-shadow: var(--retro-up), var(--retro-line); font-weight: 700; }
+  .os-about__facts, .os-restart__jobs, .os-gallery__item { background: var(--retro-field); color: var(--retro-ink); border: 0; box-shadow: var(--retro-down); }
+  .os-gallery__size, .os-gallery__sizes { background: none; }
+  .os-gallery__title, .os-drawer__title, .os-about__title, .os-notify__head h2 { font-size: 16px; letter-spacing: 0; }
+  .os-drawer__search, .os-search { border: 0; background: var(--retro-field); box-shadow: var(--retro-down); }
+  .os-drawer__search:focus-within, .os-search:focus-within { background: var(--retro-field); box-shadow: var(--retro-down); }
+  :is(.os-drawer__search, .os-search) :focus-visible { outline: 0; }
+  .os-drawer .os-app__label, .os-folder__grid .os-app__label { color: var(--retro-ink); text-shadow: none; }
+  .os-drawer .os-app:hover .os-app__label, .os-folder__grid .os-app:hover .os-app__label, .os-drawer .os-app:focus-visible .os-app__label, .os-folder__grid .os-app:focus-visible .os-app__label { color: var(--retro-on-select); }
+  .os-folderbtn__icon { border: 0; background: url("../img/retro/folder.png") center / contain no-repeat; box-shadow: none; image-rendering: pixelated; }
+  .os-folderbtn__icon > * { visibility: hidden; }
+  .os-folder__title { display: table; margin: 0 auto; padding: 5px 16px; background: linear-gradient(90deg, var(--retro-title), var(--retro-title-2)); color: var(--retro-on-title); font-size: 13px; letter-spacing: 0; }
+  .os-folder__title [data-folder-title]:hover { background: none; outline: 1px dotted currentColor; }
+  /* the accent of the look is the fill of a selection: words and icons take the colour of a link, words on a fill the colour made for it */
+  .os-notify__link, .os-notify__gcount, .os-notify__meta--more, .os-notify__tool:not(:last-child) .mat-icon, .os-center__tile > .mat-icon, .os-widget__empty .mat-icon { color: var(--retro-link); }
+  .os-notify { --os-notify-on-accent: var(--retro-on-select); --os-notify-on-danger: var(--retro-on-danger); }
+  .os-notify__btn:hover { color: var(--retro-on-select); }
+  .os-notify__act--read { color: var(--retro-on-select); }
+  .os-notify__act--delete { color: var(--retro-on-danger); }
+  .os-notify__card, .os-notify__seg button[aria-pressed="true"] { border: 0; background: var(--retro-field); box-shadow: var(--retro-down); }
+  .os-dot::before { width: 8px; height: 8px; }
+
+  /* ---- The taskbar: the status bar and the dock as one bar along the bottom edge, not on a phone ---- */
+  @media (min-width: 701px) {
+    .os { --os-status-h: var(--os-safe-top); }
+    .os-desktop { padding-top: var(--os-safe-top); }
+    .os-bottom, .os-taskbar .os-bottom { padding: 6px 0 calc(var(--os-taskbar-h) + 10px + env(safe-area-inset-bottom)); }
+    /* (the apps are found in the Start menu and in All apps) */
+    .os-search { display: none; }
+    .os-dock, .os-has-window .os-dock, .os-taskbar .os-dock, .os-dock.is-target, .os-taskbar .os-dock.is-target {
+      position: fixed; left: 0; right: 0; bottom: 0; max-width: none; height: calc(var(--os-taskbar-h) + env(safe-area-inset-bottom)); gap: 6px; justify-content: flex-start;
+      padding: 4px calc(var(--os-tray-w, 240px) + 8px) calc(4px + env(safe-area-inset-bottom)) 96px;
+      border: 0; background: var(--retro-face); box-shadow: inset 0 1px 0 var(--retro-lt), inset 0 2px 0 var(--retro-hi); transition: none;
+    }
+    .os-dock.is-target { box-shadow: inset 0 0 0 2px var(--retro-select); }
+    .os-dock::before { content: none; }
+    .os-dock__all, .os-dock__sep { display: none; }
+    /* the apps kept in the dock start their app: small, before the buttons of the windows */
+    .os-dock__kept, .os-taskbar .os-dock__kept { flex: none; gap: 2px; height: 30px; padding: 0 6px; border-left: 1px solid var(--retro-sh); border-right: 1px solid var(--retro-hi); box-shadow: inset 1px 0 0 var(--retro-hi), inset -1px 0 0 var(--retro-sh); }
+    .os-dock__kept .os-dock__app, .os-taskbar .os-dock__kept .os-dock__app, .os-dock__slot, .os-taskbar .os-dock__slot { width: 28px; height: 28px; padding: 2px; transform: none; }
+    .os-dock__kept .os-dock__app:hover { background: none; box-shadow: var(--retro-up); filter: none; transform: none; }
+    .os-dock__kept .os-dock__app > .os-ico .mat-icon { font-size: 15px; }
+    .os-dock__app::before, .os-taskbar .os-dock__app.is-running::before, .os-app.is-running::after { content: none; }
+    .os-dock .os-count { top: -2px; right: -2px; min-width: 14px; height: 14px; padding: 0 2px; font-size: 9px; }
+    .os-dock .os-badge, .os-dock .os-appupdate { width: 10px; height: 10px; top: -1px; right: -1px; }
+    .os-dock .os-badge .mat-icon { display: none; }
+    .os-dock .os-remove { top: -4px; left: -2px; width: 14px; height: 14px; }
+    .os-dock .os-remove .mat-icon { font-size: 9px; }
+    /* a window: a button with its name, pressed for the one in front */
+    .os-dock__open, .os-taskbar .os-dock__open { flex: 1 1 auto; min-width: 0; gap: 3px; }
+    .os-dock__win, .os-taskbar .os-dock__win { flex: 0 1 168px; display: flex; align-items: center; gap: 6px; width: auto; min-width: 34px; height: 30px; padding: 0 8px; overflow: hidden; background: var(--retro-face); color: var(--retro-ink); box-shadow: var(--retro-up); transform: none; transition: none; }
+    .os-dock__win:hover, .os-taskbar .os-dock__win:hover { filter: none; transform: none; }
+    .os-dock__win.is-front { background: repeating-conic-gradient(var(--retro-hi) 0 25%, var(--retro-face) 0 50%) 0 0 / 2px 2px; box-shadow: var(--retro-down); }
+    .os-dock__win > :is(.os-ico, .mv-appicon) { flex: none; width: 16px; height: 16px; }
+    .os-dock__win > .os-ico .mat-icon, .os-taskbar .os-dock__win > .os-ico .mat-icon { font-size: 13px; }
+    .os .os-dock__win[data-tip]::after {
+      content: attr(data-title); position: static; display: block; min-width: 0; padding: 0; overflow: hidden; background: none; box-shadow: none; color: inherit; opacity: 1; translate: none; transform: none;
+      font: 400 12px var(--os-font); letter-spacing: 0; text-align: left; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .os .os-dock__win.is-front[data-tip]::after { font-weight: 700; }
+    .os .os-dock__kept .os-dock__app[data-tip]::after { bottom: calc(100% + 8px); padding: 2px 6px; background: var(--retro-tip); color: var(--retro-tip-ink); box-shadow: 0 0 0 1px var(--retro-dk); font: 400 12px var(--os-font); }
+    /* the Start button and the tray: what the status bar has, over the ends of the bar */
+    .os-status, .os-taskbar .os-status { position: fixed; left: 0; right: 0; bottom: env(safe-area-inset-bottom); height: var(--os-taskbar-h); padding: 4px; border: 0; background: none; pointer-events: none; font-size: 12px; font-weight: 400; transition: none; }
+    .os-status > *, .os-status__end > * { pointer-events: auto; }
+    .os-status__app, .os-status .os-appmenu { display: none; }
+    .os-status__name { display: none; }
+    .os-status__start { display: inline; }
+    .os-status__brand, .os-status__brand:hover { height: 32px; margin: 0; padding: 0 9px 0 6px; gap: 6px; background: var(--retro-face); box-shadow: var(--retro-up); font-size: 14px; font-weight: 700; }
+    .os-status__brand:active, .os-status__brand[aria-expanded="true"] { background: var(--retro-face); box-shadow: var(--retro-down); }
+    .os-status__brand img { width: 22px; height: 22px; }
+    .os-status__mark { top: 4px; left: 23px; box-shadow: none; }
+    .os-status__end { height: 32px; padding: 0 4px; box-shadow: var(--retro-well); }
+    .os-status__btn { height: 26px; min-width: 26px; padding: 0 5px; font-size: 12px; font-weight: 400; }
+    .os-status__clock { padding: 0 6px; }
+    .os-avatar { width: 20px; height: 20px; font-size: 10px; }
+    .os-bell__count { height: 15px; line-height: 15px; }
+    /* what opens from the bar opens upwards */
+    .os-menu--brand { top: auto; bottom: calc(var(--os-taskbar-h) - 3px + env(safe-area-inset-bottom)); left: 3px; max-height: calc(100vh - 60px); padding-left: 31px; background: linear-gradient(0deg, var(--retro-title), var(--retro-title-2)) 3px 3px / 25px calc(100% - 6px) no-repeat, var(--retro-face); transform-origin: bottom left; }
+    .os-menu--brand::before { content: "MatOS"; position: absolute; left: 5px; bottom: 12px; color: var(--retro-on-title); font: 700 18px/21px var(--os-font); writing-mode: vertical-rl; transform: rotate(180deg); }
+    .os-menu--user { top: auto; bottom: calc(var(--os-taskbar-h) - 3px + env(safe-area-inset-bottom)); right: 3px; transform-origin: bottom right; }
+    .os-menu--programs, .os-menu--bar { max-height: calc(100vh - 64px); overflow-y: auto; }
+    /* a sheet over the desktop ends at the bar */
+    .os-drawer, .os-gallery { bottom: calc(var(--os-taskbar-h) + env(safe-area-inset-bottom)); }
+    .os-gallery__panel { max-height: calc(100dvh - var(--os-status-h) - var(--os-taskbar-h) - 34px); }
+    .os-notify { top: calc(var(--os-safe-top) + 8px); right: 3px; bottom: calc(var(--os-taskbar-h) + 3px + env(safe-area-inset-bottom)); align-items: flex-end; }
+  }
+
+  /* ---- A phone: the shape of every look (no status bar, the dock, a window fills the screen) ---- */
+  @media (max-width: 700px) {
+    .os-dock, .os-has-window .os-dock { border: 0; background: var(--retro-face); box-shadow: var(--retro-up); }
+    .os-dock__all { border: 0; background: var(--retro-face); box-shadow: var(--retro-up); }
+    .os-window { padding: 0; }
+    .os-window, .os-window.is-active { box-shadow: none; }
+    .os-window__bar { height: 40px; }
+    .os-wbtn, .os-wbtn:hover:not(:disabled) { width: 32px; height: 30px; }
+    .os-wbtn .mat-icon { font-size: 16px; }
+    .os-wbtn--menu:not([hidden]) { display: grid; }
+    .os-window__progress { top: 40px; left: 0; right: 0; height: 6px; }
+    .os-dock__app > .os-ico { image-rendering: pixelated; }
+    .os-window__loading { top: 40px; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom)); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .os-window__progress::before { background: var(--retro-select); }
+  }
+}

@@ -136,8 +136,17 @@
     return section && section[0] !== url ? sourceOf(section[0]) : null;
   }
 
+  // The look Retro (data-os-look on <html>, Core/Users/Looks; css/os-retro.css): the status bar and the dock are one taskbar at the bottom edge, always, not only
+  // while a window fills the screen, and a window begins at the top of the screen. A phone has the shape of every look: no status bar, the dock.
+  function barBelow() { return html.getAttribute('data-os-look') === 'retro' && !phone.matches; }
+
   // Where windows may be: below the status bar, and (filling the screen, or a half) above the dock; with the taskbar, right down to it.
   function area() {
+    if (barBelow() && dock) {
+      // (the top: what the device keeps for itself, the padding of the desktop there)
+      var desk = $('.os-desktop');
+      return { top: desk ? parseFloat(getComputedStyle(desk).paddingTop) || 0 : 0, right: window.innerWidth, bottom: Math.round(dock.getBoundingClientRect().top) };
+    }
     var top = statusBar ? statusBar.getBoundingClientRect().bottom : 0;
     var bottom = window.innerHeight;
     if (body.classList.contains('os-taskbar')) {
@@ -153,6 +162,8 @@
     var h = a.bottom - a.top;
     var half = Math.round(a.right / 2);
     if (mode === 'max') { return { x: 0, y: a.top, w: a.right, h: h }; }
+    // (Retro: edge to edge, no air between the windows)
+    if (barBelow() && (mode === 'left' || mode === 'right')) { return { x: mode === 'left' ? 0 : half, y: a.top, w: mode === 'left' ? half : a.right - half, h: h }; }
     if (mode === 'left') { return { x: 8, y: a.top + 8, w: half - 12, h: h - 8 }; }
     if (mode === 'right') { return { x: half + 4, y: a.top + 8, w: a.right - half - 12, h: h - 8 }; }
     return null;
@@ -169,9 +180,11 @@
     r.w = Math.round(Math.max(MINW, Math.min(r.w, a.right)));
     r.h = Math.round(Math.max(MINH, Math.min(r.h, window.innerHeight - a.top)));
     r.x = Math.round(Math.max(140 - r.w, Math.min(r.x, a.right - 140)));
-    r.y = Math.round(Math.max(a.top, Math.min(r.y, window.innerHeight - 48)));
+    r.y = Math.round(Math.max(a.top, Math.min(r.y, lowest(a))));
     return r;
   }
+  // How far down the bar of a window may go: a taskbar that is always there never covers it.
+  function lowest(a) { return barBelow() ? a.bottom - 30 : window.innerHeight - 48; }
   function validRect(r) {
     return r && [r.x, r.y, r.w, r.h].every(function (n) { return typeof n === 'number' && isFinite(n); }) ? { x: r.x, y: r.y, w: r.w, h: r.h } : null;
   }
@@ -294,7 +307,9 @@
     b.type = 'button';
     b.className = 'os-dock__app os-dock__win is-running';
     b.setAttribute('data-win-id', String(w.id));
-    dockOpen.appendChild(b);
+    // in a taskbar in the order the windows were opened, whichever gets its button now; a button that is there never moves (it would lose its focus)
+    var next = barBelow() ? wins.filter(function (o) { return o.entry && o.id > w.id; }).sort(function (x, y) { return x.id - y.id; })[0] : null;
+    dockOpen.insertBefore(b, next ? next.entry : null);
     w.entry = b;
     dockSep.hidden = false;
     if (!reduced && !restoring && b.animate) { b.animate([{ transform: 'scale(.3)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2, .9, .25, 1)' }); }
@@ -303,12 +318,13 @@
     if (w.entry) { w.entry.remove(); w.entry = null; }
     if (dockSep) { dockSep.hidden = !dockOpen.firstElementChild; }
   }
-  // The dock changed (an app kept there or taken out of it, a refresh): the first window of an app kept there has no icon of its own, every other one has.
+  // The dock changed (an app kept there or taken out of it, a refresh, another look): the first window of an app kept there has no icon of its own, every other
+  // one has. In a taskbar with the names of the windows (Retro) every window has its button, and the apps kept there only start it.
   function reconcileEntries() {
     var first = {};
     wins.forEach(function (w) {
       if (w.leaving) { return; }
-      var want = !(!first[w.app] && pinned(w.app));
+      var want = barBelow() || !(!first[w.app] && pinned(w.app));
       first[w.app] = true;
       if (want && !w.entry) { addEntry(w); setTitle(w, w.title); setIcon(w, w.source && body.contains(w.source) ? w.source : sourceOf(w.app)); }
       if (!want && w.entry) { removeEntry(w); }
@@ -363,7 +379,7 @@
   var taskbarTimer = null;
   function updateTaskbar() {
     // Any window that fills the screen and is not put away keeps the bar, not only the one in front: opening a second app over it does not take the bar away.
-    var on = !phone.matches && wins.some(function (w) { return w.mode === 'max' && !w.min && !w.leaving; });
+    var on = barBelow() || !phone.matches && wins.some(function (w) { return w.mode === 'max' && !w.min && !w.leaving; });
     if (body.classList.contains('os-taskbar') === on) { return; }
     body.classList.toggle('os-taskbar', on);
     // the status bar and the bar of the browser take the colour of the window's bar while one fills the screen (css/os.css)
@@ -391,13 +407,32 @@
     persist();
   }
 
-  // The theme of the home screen is the theme of the windows.
+  // The look of the home screen is the look of the windows too, and it changes in place: every window finds its place in the new shape of the screen.
+  function setLook(look) {
+    if ((html.getAttribute('data-os-look') || 'matos') === look) { return; }
+    closeMenus();
+    if (look === 'matos') { html.removeAttribute('data-os-look'); } else { html.setAttribute('data-os-look', look); }
+    wins.forEach(syncTheme);
+    reshape();
+  }
+  // Another shape of the bars (a look, a phone turned on its side): the taskbar, the buttons of the windows, their menus and their places.
+  function reshape() {
+    reconcileEntries();
+    sync();
+    paintChrome();
+    wins.forEach(function (w) { clampRect(w.rect); place(w); });
+    window.dispatchEvent(new Event('resize'));
+  }
+
+  // The theme and the look of the home screen are the ones of the windows.
   function syncTheme(w) {
     var doc;
     try { doc = w.frame.contentDocument; } catch (e) { return; }
     if (!doc || !doc.documentElement || !pathOf(w)) { return; }
     var t = html.getAttribute('data-theme');
     if (t) { doc.documentElement.setAttribute('data-theme', t); } else { doc.documentElement.removeAttribute('data-theme'); }
+    var look = html.getAttribute('data-os-look');
+    if (look) { doc.documentElement.setAttribute('data-os-look', look); } else { doc.documentElement.removeAttribute('data-os-look'); }
   }
   new MutationObserver(function () { wins.forEach(syncTheme); paintChrome(); }).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
 
@@ -418,7 +453,7 @@
   }
   var darkScheme = window.matchMedia('(prefers-color-scheme: dark)');
   if (darkScheme.addEventListener) { darkScheme.addEventListener('change', paintChrome); }
-  if (phone.addEventListener) { phone.addEventListener('change', paintChrome); }
+  if (phone.addEventListener) { phone.addEventListener('change', function () { if (html.getAttribute('data-os-look') === 'retro') { reshape(); } else { paintChrome(); } }); }
   paintChrome();
 
   // Fitted again to the screen: the insets of the device (the safe area of a notch, the clock of a phone, an installed app drawn edge to edge) and the height
@@ -473,7 +508,7 @@
     var first = !windowOf(app);
     wins.push(w);
     layer.appendChild(el);
-    if (!(first && pinned(app))) { addEntry(w); }
+    if (barBelow() || !(first && pinned(app))) { addEntry(w); }
     setTitle(w, w.name || opts.title || '');
     setIcon(w, opts.source || sourceOf(app));
     place(w);
@@ -792,7 +827,7 @@
     var k = mv.kind;
     if (k === 'move') {
       r.x = r0.x + dx;
-      r.y = Math.max(a.top, Math.min(r0.y + dy, window.innerHeight - 48));
+      r.y = Math.max(a.top, Math.min(r0.y + dy, lowest(a)));
       setSnap(e.clientY <= a.top + 3 ? 'max' : e.clientX <= 6 ? 'left' : e.clientX >= window.innerWidth - 7 ? 'right' : null);
     } else {
       if (k.indexOf('e') !== -1) { r.w = Math.max(MINW, r0.w + dx); }
@@ -844,14 +879,19 @@
   // A page in a window asks to go home (a link to /): its window is put away; a page that landed on the home screen closes its window.
   // A page in a window asks for a window of its own (mv-open, a link with data-window there): it opens beside it. Only from this origin and from a frame
   // of one of the windows.
-  // A page in a window names the saved wallpaper (mv-wallpaper, the page Account): the home screen takes it at once, it never reloads by itself.
+  // A page in a window names the saved wallpaper (mv-wallpaper) and the saved look (mv-look; both the page Account): the home screen takes them at once, it
+  // never reloads by itself.
   window.addEventListener('message', function (e) {
-    if (e.origin !== location.origin || !e.data || (e.data.type !== 'mv-home' && e.data.type !== 'mv-open' && e.data.type !== 'mv-wallpaper' && e.data.type !== 'mv-loading')) { return; }
+    if (e.origin !== location.origin || !e.data || (e.data.type !== 'mv-home' && e.data.type !== 'mv-open' && e.data.type !== 'mv-wallpaper' && e.data.type !== 'mv-look' && e.data.type !== 'mv-loading')) { return; }
     var w = wins.filter(function (o) { return o.frame.contentWindow === e.source; })[0];
     if (!w) { return; }
     // A page of the window leaves for the next one (a link, a form, Back), or the app in Apps/Open reloads (on: false when it has): the bar under the bar.
     if (e.data.type === 'mv-loading') {
       if (e.data.on === false) { if (w.loading === 'nav') { loaded(w); } } else if (!w.loading) { setLoading(w, 'nav', e.data.soft === true); }
+      return;
+    }
+    if (e.data.type === 'mv-look') {
+      if (e.data.id === 'matos' || e.data.id === 'retro') { setLook(e.data.id); }
       return;
     }
     if (e.data.type === 'mv-wallpaper') {
@@ -2418,11 +2458,33 @@
   function prepareMenu(menu) {
     $$('[data-os-when]', menu).forEach(function (el) {
       var when = el.getAttribute('data-os-when');
-      el.hidden = when === 'front' ? !active() : when === 'windows' ? !wins.some(function (w) { return !w.leaving; }) : when === 'home' ? !pagesEl : false;
+      el.hidden = when === 'taskbar' ? !barBelow() : when === 'front' ? !active() : when === 'windows' ? !wins.some(function (w) { return !w.leaving; }) : when === 'home' ? !pagesEl : false;
     });
     var edit = $('[data-os-do="edit"]', menu);
     if (edit) { edit.lastChild.textContent = editing ? 'Done' : 'Edit the home screen'; }
     $$('[data-os-classic]', menu).forEach(function (el) { el.setAttribute('href', classicPath()); });
+    if (barBelow() && $('[data-os-sub="os-programs-menu"]', menu)) { paintPrograms(); }
+  }
+  // Programs, in the menu of the Start button (Retro): every app the drawer All apps has, A to Z, as entries of a submenu.
+  function paintPrograms() {
+    var menu = document.getElementById('os-programs-menu');
+    if (!menu) { return; }
+    menu.innerHTML = '';
+    appThings().filter(function (el) { return el.hasAttribute('data-window'); })
+      .sort(function (a, b) { return titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: 'base' }); })
+      .forEach(function (el) {
+        var a = document.createElement('a');
+        a.className = 'os-menu__item';
+        a.setAttribute('role', 'menuitem');
+        ['href', 'target', 'rel', 'data-window', 'data-window-name', 'data-tab', 'data-app-key', 'data-about', 'data-details'].forEach(function (n) { if (el.hasAttribute(n)) { a.setAttribute(n, el.getAttribute(n)); } });
+        a.setAttribute('data-title', titleOf(el));
+        var pic = $('.os-app__icon > .mv-appicon, .os-app__icon > .os-ico', el);
+        if (pic) { a.appendChild(pic.cloneNode(true)); } else { a.innerHTML = icon('apps'); }
+        var name = document.createElement('span');
+        name.textContent = titleOf(el);
+        a.appendChild(name);
+        menu.appendChild(a);
+      });
   }
   // The classic view (the menu of the toolkit on the left, _Layout): the page of the window in front when it is one of MatOS, else its own home (/Home).
   // An installed app's window (another origin) has no page here, and the home screen itself is no page of the classic view.
@@ -2440,7 +2502,7 @@
       if (show) { prepareMenu(menu); }
       menu.hidden = !show;
       toggle.setAttribute('aria-expanded', show ? 'true' : 'false');
-      if (show) { var first = $('.os-menu__item', menu); if (first) { first.focus(); } }
+      if (show) { var first = $('.os-menu__item:not([hidden])', menu); if (first) { first.focus(); } }
       return;
     }
     var sub = e.target.closest ? e.target.closest('[data-os-sub]') : null;
@@ -2474,11 +2536,12 @@
     var r = btn.getBoundingClientRect();
     var w = m.offsetWidth, h = m.offsetHeight;
     // beside its entry; where there is no room for that (a phone), just below it, a little indented, over the entries that follow
-    var beside = r.right + 6 + w <= window.innerWidth - 8;
-    var left = beside ? r.right + 6 : r.left - w - 6 >= 8 ? r.left - w - 6 : Math.min(r.left + 24, window.innerWidth - w - 8);
+    var gap = barBelow() ? -2 : 6;
+    var beside = r.right + gap + w <= window.innerWidth - 8;
+    var left = beside ? r.right + gap : r.left - w - 6 >= 8 ? r.left - w - 6 : Math.min(r.left + 24, window.innerWidth - w - 8);
     var top = beside || r.left - w - 6 >= 8 ? r.top - 6 : r.bottom + 2;
     m.style.left = Math.max(8, left) + 'px';
-    m.style.top = Math.max(8, Math.min(top, window.innerHeight - h - 8)) + 'px';
+    m.style.top = Math.max(8, Math.min(top, (barBelow() ? area().bottom : window.innerHeight - 8) - h)) + 'px';
     if (focus) { var first = $('.os-menu__item', m); if (first) { first.focus(); } }
   }
   function closeSub(btn, focus) {
@@ -2678,7 +2741,7 @@
     if (drawer && pagesEl) { menu.appendChild(item('apps', 'All apps', { run: function () { openDrawer({}); } })); }
     hiddenEntries(menu);
     sep(menu);
-    menu.appendChild(item('image', 'Change the wallpaper', { run: function () { open('/Account/Profile?tab=home', { title: 'Wallpaper' }); } }));
+    menu.appendChild(item('image', 'Look and wallpaper', { run: function () { open('/Account/Profile?tab=home', { title: 'Look and wallpaper' }); } }));
     if (pagesEl && pagesEl.hasAttribute('data-os-admin')) {
       menu.appendChild(item('store', 'Install an app', { run: function () { open('/Store', { title: 'Store' }); } }));
       menu.appendChild(item('settings', 'Settings', { run: function () { open('/Settings', { title: 'Settings' }); } }));
@@ -3365,6 +3428,8 @@
     var t = e.target;
     if (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName))) { return; }
     var to = drawerOpen() ? drawerFind : find;
+    // (Retro has no search on the desktop: the one of All apps)
+    if (!drawerOpen() && barBelow() && drawer && pagesEl) { e.preventDefault(); openDrawer({}); return; }
     if (!to || !to.getClientRects().length) { return; }
     e.preventDefault();
     to.focus();
@@ -3387,7 +3452,8 @@
     if (!menu) { return out; }
     Array.prototype.slice.call(menu.children).forEach(function (n) {
       // (the theme of the person's menu: the panel has its own control)
-      if (n.matches('.os-menu__head, .os-menu__foot, .os-menu__theme') || (skip && skip(n))) { return; }
+      // (Programs belongs to the Start button of a taskbar: on a phone the dock has All apps)
+      if (n.matches('.os-menu__head, .os-menu__foot, .os-menu__theme, [data-os-when="taskbar"]') || (skip && skip(n))) { return; }
       var sub = n.matches('[data-os-sub]') ? document.getElementById(n.getAttribute('data-os-sub')) : null;
       if (sub) {
         var head = document.createElement('div');
@@ -3582,7 +3648,8 @@
     w.menuOrigin = e.origin;
     w.menuBtn = w.menuBtn || $('[data-win-menu]', w.el);
     if (w.menuBtn) { w.menuBtn.hidden = !w.menus.length; }
-    if (w === active()) { renderBar(); }
+    // (Retro: a window behind another one has its row of names too)
+    if (w === active()) { renderBar(); } else if (barEl) { placeBar(active()); }
   });
 
   // What an item does: a link opens in the window, a command goes back into the frame (to the origin the menus came from); then the window has the focus.
@@ -3635,6 +3702,26 @@
     if (last && last.classList.contains('os-menu__sep')) { last.remove(); }
   }
 
+  // Where the menus of the window in front are: in the status bar, or in the look Retro in the window itself, under its bar. There every window with menus keeps
+  // the row while another one is in front (its names only, nothing jumps), and the row of the window in front is the real one (barEl).
+  function placeBar(top) {
+    var inWindow = barBelow();
+    wins.forEach(function (w) {
+      var show = inWindow && !w.leaving && w.menus && w.menus.length;
+      if (!show) { if (w.menuRow) { w.menuRow.remove(); w.menuRow = null; } return; }
+      if (!w.menuRow) {
+        w.menuRow = document.createElement('div');
+        w.menuRow.className = 'os-window__menus';
+        w.el.insertBefore(w.menuRow, w.frame);
+      }
+      if (w === top) { if (barEl.parentNode !== w.menuRow) { w.menuRow.textContent = ''; w.menuRow.appendChild(barEl); } return; }
+      var names = w.menus.map(function (m) { return m.label; });
+      w.menuRow.textContent = '';
+      names.forEach(function (n) { var s = document.createElement('span'); s.className = 'os-appmenu__btn'; s.setAttribute('aria-hidden', 'true'); s.textContent = n; w.menuRow.appendChild(s); });
+    });
+    if (!inWindow || !top || !top.menuRow) { if (barEl.parentNode !== activeName.parentNode) { activeName.parentNode.insertBefore(barEl, activeName.nextSibling); } }
+  }
+
   // The menus in the status bar: after the logo, in place of the name of the window in front.
   function renderBar() {
     if (!statusBar || !activeName) { return; }
@@ -3675,6 +3762,7 @@
     }
     var top = active();
     var menus = top && top.menus && top.menus.length ? top.menus : null;
+    placeBar(top);
     if (barOpen && (!menus || barOpen.w !== top)) { closeMenus(); }
     var open = barOpen ? barOpen.index : -1;
     var had = document.activeElement && barEl.contains(document.activeElement) ? $$('[data-os-bar]', barEl).indexOf(document.activeElement) : -1;
@@ -3712,7 +3800,8 @@
     body.appendChild(menu);
     appMenu = menu;
     menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
-    menu.style.top = (r.bottom + 4) + 'px';
+    // below its name; in a window low on the screen (Retro) above it, so it covers neither the names beside it nor the taskbar
+    menu.style.top = (!barBelow() ? r.bottom + 4 : r.bottom + menu.offsetHeight <= area().bottom ? r.bottom : Math.max(0, r.top - menu.offsetHeight)) + 'px';
     buttons[i].setAttribute('aria-expanded', 'true');
     barOpen = { w: top, index: i, btn: buttons[i] };
     if (focus) { var first = $('.os-menu__item', menu); if (first) { first.focus(); } }

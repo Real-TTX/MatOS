@@ -34,12 +34,12 @@ public class SessionCookieTests
     }
 
     [Fact]
-    public void The_theme_the_wallpaper_and_the_password_refresh_the_cookie_with_what_it_carries()
+    public void The_theme_the_look_the_wallpaper_and_the_password_refresh_the_cookie_with_what_it_carries()
     {
         var web = WebUiTests.WebRoot();
         Assert.Contains("SessionCookie.RefreshAsync(http, user)", File.ReadAllText(Path.Combine(web, "Infrastructure", "ApiEndpoints.cs")));
         var profile = File.ReadAllText(Path.Combine(web, "Pages", "Account", "Profile.cshtml.cs"));
-        Assert.Equal(2, profile.Split("SessionCookie.RefreshAsync(HttpContext, user)").Length - 1);
+        Assert.Equal(3, profile.Split("SessionCookie.RefreshAsync(HttpContext, user)").Length - 1);
 
         var helper = File.ReadAllText(Path.Combine(web, "Infrastructure", "SessionCookie.cs"));
         Assert.Contains("properties.StoreTokens(tokens)", helper);

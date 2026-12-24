@@ -55,6 +55,8 @@ public class MatOSDbContext : DbContext
             e.Property(x => x.PasswordHash).HasMaxLength(512);
             e.Property(x => x.Theme).HasMaxLength(16).IsRequired();
             e.Property(x => x.Wallpaper).HasMaxLength(16).IsRequired().HasDefaultValue("orbit");
+            e.Property(x => x.Look).HasMaxLength(16).IsRequired().HasDefaultValue("matos");
+            e.Property(x => x.LookWallpaper).HasMaxLength(16);
             e.Property(x => x.ExternalSubject).HasMaxLength(64);
             e.HasIndex(x => x.ExternalSubject).IsUnique().HasFilter("\"ExternalSubject\" IS NOT NULL AND \"UpdateState\" <> 0");
             e.Property(x => x.Role).HasConversion<int>();

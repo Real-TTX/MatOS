@@ -28,6 +28,12 @@ public class User : AuditableEntity
     /// <summary>The picture behind the home screen: an id of <c>Wallpapers.All</c>.</summary>
     public string Wallpaper { get; set; } = "orbit";
 
+    /// <summary>How MatOS is drawn for the person: an id of <c>Looks.All</c>. The light and dark theme (<see cref="Theme"/>) is a choice of its own.</summary>
+    public string Look { get; set; } = "matos";
+
+    /// <summary>The wallpaper of a look other than MatOS's own (an id of <c>Wallpapers.All</c>), so <see cref="Wallpaper"/> is there again on the way back; null = the one the look comes with.</summary>
+    public string? LookWallpaper { get; set; }
+
     /// <summary>How the person arranged the home screen (the JSON of <c>MatOS.Core.Users.HomeLayout</c>: pages, what is off the screen, sizes of widgets); null = as it comes.</summary>
     public string? HomeLayout { get; set; }
 

@@ -215,6 +215,8 @@ const pages = [
       await homeFolderColour(page);
       console.log('The menus of the window in front');
       await homeAppMenus(page, signedIn);
+      console.log('The look Retro');
+      await homeRetro(signedIn);
       console.log('Installed as an app: the status bar and the theme');
       await homeInstalled(signedIn);
       console.log('Free positioning: the cells');
@@ -681,6 +683,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   await homeMenuDockFolders(page, signedIn);
   console.log('The menus of the window in front');
   await homeAppMenus(page, signedIn);
+  await homeRetro(signedIn);
   await check('the wallpaper is chosen on the account and drawn on the home screen', async () => {
     const choose = async (id) => {
       await page.goto(BASE + '/Account/Profile?tab=home');
@@ -4416,7 +4419,7 @@ async function homeMenuDockFolders(page, signedIn) {
 
     // the pointer on Settings opens its parts; one of them opens in a window
     await page.click('.os-status__brand');
-    await page.hover('#os-brand-menu [data-os-sub]');
+    await page.hover('#os-brand-menu [data-os-sub="os-settings-menu"]');
     await sub.waitFor({ state: 'visible' });
     await sub.locator('[data-window="/Settings/Engines"]').click();
     await page.waitForFunction(() => location.hash === '#/Settings/Engines');
@@ -4455,7 +4458,7 @@ async function homeMenuDockFolders(page, signedIn) {
 
     // a window in front: its page, in this tab with the menu of the toolkit
     await page.click('.os-status__brand');
-    await page.hover('#os-brand-menu [data-os-sub]');
+    await page.hover('#os-brand-menu [data-os-sub="os-settings-menu"]');
     await page.locator('#os-settings-menu [data-window="/Settings/Engines"]').click();
     await page.waitForFunction(() => {
       const f = document.querySelector('.os-window iframe');
@@ -4837,7 +4840,7 @@ async function homeMenuDockFolders(page, signedIn) {
         expectTrue(await panel.locator('.os-menu__label', { hasText: 'Settings' }).isVisible(), mode + ': the settings in the panel');
         await panel.locator('.os-center__list [data-window="/Settings/Engines"]').click();
       } else {
-        await p.click('#os-brand-menu [data-os-sub]');
+        await p.click('#os-brand-menu [data-os-sub="os-settings-menu"]');
         expectTrue(await p.locator('#os-settings-menu').isVisible() && await inside(p.locator('#os-settings-menu')), mode + ': the settings open on the screen');
         await p.click('#os-settings-menu [data-window="/Settings/Engines"]');
       }
@@ -5765,8 +5768,8 @@ async function homeInstalled(signedIn) {
     });
     expectTrue(seen.person && seen.tiles.some(t => t.startsWith('Notifications')) && seen.focus, 'the panel: the person, the notifications, the focus in it');
     expectEqual(seen.theme, ['System', 'Light', 'Dark'], 'the panel: the theme');
-    expectTrue(seen.labels.includes('Settings') && seen.labels.includes('Account'), 'the panel: the settings and the account (' + seen.labels.join(', ') + ')');
-    for (const want of ['About MatOS', 'General', 'All apps', 'Edit the home screen', 'Wallpaper']) { expectTrue(seen.items.some(t => t.includes(want)), 'the panel has ' + want); }
+    expectTrue(seen.labels.includes('Settings') && seen.labels.includes('Account') && !seen.labels.includes('Programs'), 'the panel: the settings and the account, no Programs (' + seen.labels.join(', ') + ')');
+    for (const want of ['About MatOS', 'General', 'All apps', 'Edit the home screen', 'Look and wallpaper']) { expectTrue(seen.items.some(t => t.includes(want)), 'the panel has ' + want); }
     expectEqual(seen.items.filter(t => t.startsWith('Sign out')).length, 1, 'the panel: Sign out once');
     await p.keyboard.press('Escape');
     await center.waitFor({ state: 'hidden' });
@@ -5985,6 +5988,78 @@ async function homeInstalled(signedIn) {
   });
 }
 
+// The look Retro (docs/ARCHITECTURE.md "The looks"): saved in the window of the account, the home screen changes in place; the account is put back.
+async function homeRetro(signedIn) {
+  await check('the look Retro: chosen in its window it changes the home screen in place (taskbar, Start, Programs, menus in the window, its own wallpaper) and back', async () => {
+    const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
+    const noWindows = () => page.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+    const save = async (id) => {
+      await page.goto('about:blank');
+      await page.goto(BASE + '/#/Account/Profile?tab=home');
+      const f = page.frameLocator('.os-window.is-active .os-window__frame');
+      await f.locator('form[data-os-look-saved]').waitFor();
+      await page.waitForFunction(() => { const w = document.querySelector('.os-window.is-active'); return w && !w.matches('.is-loading, .is-opening'); });
+      await page.evaluate(() => { window.mvNoReload = true; });
+      await f.locator(`input[name=look][value=${id}]`).check({ force: true });
+      await f.locator('form[data-os-look-saved] button[type=submit]').click();
+      await page.waitForFunction(look => (document.documentElement.getAttribute('data-os-look') || 'matos') === look, id, { timeout: 10000 });
+      expectTrue(await page.evaluate(() => window.mvNoReload === true), 'the home screen did not reload');
+    };
+    const wall = () => page.getAttribute('.os-desktop', 'data-wallpaper');
+    const before = await wall();
+    try {
+      await save('retro');
+      await page.waitForFunction(() => document.querySelector('.os-desktop').getAttribute('data-wallpaper') === 'teal', null, { timeout: 10000 });
+      const shape = await page.evaluate(() => {
+        const r = s => document.querySelector(s).getBoundingClientRect();
+        return { bar: Math.round(r('.os-dock').bottom), width: Math.round(r('.os-dock').width), start: Math.round(r('.os-status__brand').top), words: document.querySelector('.os-status__brand').innerText.trim(),
+          entries: Array.from(document.querySelectorAll('.os-dock__win')).map(e => e.getAttribute('data-title')), h: window.innerHeight, w: window.innerWidth, frame: document.querySelector('.os-window.is-active iframe').contentDocument.documentElement.getAttribute('data-os-look') };
+      });
+      expectEqual(shape.bar, shape.h, 'the bar is at the bottom edge');
+      expectEqual(shape.width, shape.w, 'as wide as the screen');
+      expectTrue(shape.start > shape.h - 60, 'the Start button is in it');
+      expectEqual(shape.words, 'Start', 'its word');
+      expectEqual(shape.entries.join(), 'Account', 'the window has its button');
+      expectEqual(shape.frame, 'retro', 'the page in the window has the look');
+      // a window as it opens stands free and follows its bar
+      const place = () => page.evaluate(() => { const r = document.querySelector('.os-window.is-active').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); });
+      const at = await place();
+      const grip = await page.locator('.os-window.is-active .os-window__title').boundingBox();
+      await page.mouse.move(grip.x + 200, grip.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + 100, grip.y + 108, { steps: 10 });
+      await page.mouse.up();
+      // (the first pixels only start the drag)
+      const to = await place();
+      expectTrue(at[0] - to[0] >= 80 && at[0] - to[0] <= 100 && to[1] - at[1] >= 80 && to[1] - at[1] <= 100, 'the window moved with its bar: ' + at + ' to ' + to);
+      expectEqual(to.slice(2).join(), at.slice(2).join(), 'its size stayed');
+      await page.click('.os-window.is-active .os-lights [data-win-max]');
+      await page.waitForFunction(() => { const w = document.querySelector('.os-window.is-active').getBoundingClientRect(), d = document.querySelector('.os-dock').getBoundingClientRect(); return w.top === 0 && Math.abs(w.bottom - d.top) <= 1; }, null, { timeout: 5000 });
+      await page.click('.os-window.is-active .os-lights [data-win-close]');
+      await noWindows();
+      await page.click('.os-status__brand');
+      await page.click('[data-os-sub="os-programs-menu"]');
+      await page.locator('#os-programs-menu .os-menu__item', { hasText: 'Settings' }).click();
+      await page.locator('.os-window.is-active .os-window__menus [data-os-bar]').first().waitFor();
+      await page.locator('.os-window.is-active .os-window__menus [data-os-bar]').nth(1).click();
+      expectEqual(await page.locator('.os-menu:visible').count(), 1, 'a menu of the page opens in its window');
+      await page.keyboard.press('Escape');
+      await page.click('.os-window.is-active .os-lights [data-win-close]');
+      await noWindows();
+      // a phone keeps the shape of every look
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction(() => { const d = document.querySelector('.os-dock').getBoundingClientRect(); return d.left > 0 && d.bottom < window.innerHeight; }, null, { timeout: 5000 });
+      expectTrue(!(await page.locator('.os-status__brand').isVisible()), 'no Start button on a phone');
+    } finally {
+      await page.setViewportSize({ width: 1360, height: 900 });
+      await save('matos');
+    }
+    await page.waitForFunction(id => document.querySelector('.os-desktop').getAttribute('data-wallpaper') === id, before, { timeout: 10000 });
+    expectTrue(!(await page.locator('.os-status__start').isVisible()), 'no word Start in the look of MatOS');
+    await ctx.close();
+  });
+}
+
 // The menus of the window in front in the status bar, like the menu bar of a Mac (MatDesign docs/PLATFORM.md "The menus of the window in front"): the settings
 // declare theirs (<template data-app-menu>); in front, they stand beside the logo; View checks the part shown and opens another in the window; a command runs in
 // the page (Save, offered once the form changed: its send is caught here, nothing is saved); the keys; the desktop in front has none; on a phone the window's
@@ -6003,7 +6078,7 @@ async function homeAppMenus(page, signedIn) {
     expectEqual(await bar().count(), 0, 'no menus without a window');
 
     await page.click('.os-status__brand');
-    await page.hover('#os-brand-menu [data-os-sub]');
+    await page.hover('#os-brand-menu [data-os-sub="os-settings-menu"]');
     await page.locator('#os-settings-menu').waitFor({ state: 'visible' });
     await page.locator('#os-settings-menu [data-window="/Settings"]').click();
     await page.waitForFunction(() => document.querySelectorAll('[data-os-appmenu]:not([hidden]) [data-os-bar]').length > 0, null, { timeout: 15000 });

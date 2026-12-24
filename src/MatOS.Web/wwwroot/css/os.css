@@ -108,6 +108,9 @@
 .os-desktop[data-wallpaper="orbit"] { --os-wall: url("../img/wallpapers/orbit-light.jpg"); }
 :root[data-theme="dark"] .os-desktop[data-wallpaper="orbit"] { --os-wall: url("../img/wallpapers/orbit-dark.jpg"); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) .os-desktop[data-wallpaper="orbit"] { --os-wall: url("../img/wallpapers/orbit-dark.jpg"); } }
+.os-desktop[data-wallpaper="teal"] { --os-wall: linear-gradient(#008080, #008080); }
+:root[data-theme="dark"] .os-desktop[data-wallpaper="teal"] { --os-wall: linear-gradient(#004c4c, #004c4c); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .os-desktop[data-wallpaper="teal"] { --os-wall: linear-gradient(#004c4c, #004c4c); } }
 .os-desktop[data-wallpaper="earth"] { --os-wall: url("../img/wallpapers/earth.jpg"); }
 .os-desktop[data-wallpaper="jungle"] { --os-wall: url("../img/wallpapers/jungle.jpg"); }
 .os-desktop[data-wallpaper="lagoon"] { --os-wall: url("../img/wallpapers/lagoon.jpg"); }
@@ -155,6 +158,8 @@
   background: var(--os-chrome); pointer-events: none;
 }
 /* the logo and the name open the menu of MatOS, like the apple on a Mac; a small dot on the logo while an update waits */
+/* (the word on the button of the look Retro, css/os-retro.css) */
+.os-status__start { display: none; }
 .os-status__brand {
   position: relative; display: flex; align-items: center; gap: 8px; height: 26px; margin-left: -6px; padding: 0 8px;
   border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; font: inherit; font-weight: 700; text-decoration: none;

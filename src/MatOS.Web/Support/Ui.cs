@@ -51,7 +51,7 @@ public static partial class Ui
     /// The colour of the bar of the browser on the home screen, and of the title bar of MatOS installed as an app: the colour of its status bar, so the two
     /// read as one bar (<c>--os-chrome</c> in <c>css/os.css</c>, which <c>js/os.js</c> keeps current after the first paint; a unit test holds them together).
     /// </summary>
-    public static class Chrome
+    public static partial class Chrome
     {
         public const string Light = "#f6f6f8";
         public const string Dark = "#1c1c20";

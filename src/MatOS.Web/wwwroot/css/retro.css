@@ -1,0 +1,159 @@
+/* =====================================================================
+   MatOS: the look Retro (Core/Users/Looks, data-os-look="retro" on <html>), the pages. Grey surfaces with bevelled edges, square corners, a small sans serif.
+   It lies over MatUi and css/matos.css (Pages/Shared/_Head.cshtml links it last) and applies under its attribute only, so it is always loaded and a page changes
+   its look in place. The home screen has css/os-retro.css. The colours of the look are written here only, as --retro-*, light and dark; everything else names them.
+   ===================================================================== */
+/* The wallpaper Teal in the picker of the account, in every look. */
+:root { --retro-desk: #008080; }
+.mv-wallthumb--teal { background: var(--retro-desk); }
+
+:root[data-os-look="retro"] {
+  --retro-face: #c0c0c0; --retro-light: #dfdfdf; --retro-hi: #ffffff; --retro-lt: #dfdfdf; --retro-sh: #808080; --retro-dk: #000000;
+  --retro-ink: #000000; --retro-ink-soft: #303030; --retro-ink-off: #5e5e5e;
+  --retro-field: #ffffff; --retro-track: #e2e2e2; --retro-hover: #d6def6; --retro-select: #000080; --retro-on-select: #ffffff; --retro-link: #0000b4;
+  --retro-title: #000080; --retro-title-2: #0a6fbe; --retro-on-title: #ffffff; --retro-off: #6e6e6e; --retro-off-2: #767676; --retro-on-off: #ffffff;
+  --retro-tip: #ffffe1; --retro-tip-ink: #000000; --retro-label: #000000; --retro-label-edge: #ffffff; --retro-label-dark: #ffffff; --retro-dots: #ffff80; --retro-lcd: #101810; --retro-lcd-ink: #3dff6e;
+  --retro-ok: #005000; --retro-warn: #6b3a00; --retro-danger: #900000; --retro-on-danger: #ffffff; --retro-info: #00007a; --retro-snap: rgba(0, 0, 128, .28);
+}
+:root[data-os-look="retro"][data-theme="dark"] {
+  --retro-face: #3a3a3e; --retro-light: #4b4b50; --retro-hi: #7c7c83; --retro-lt: #505056; --retro-sh: #1e1e21; --retro-dk: #000000;
+  --retro-ink: #f0f0f0; --retro-ink-soft: #c6c6ca; --retro-ink-off: #97979d;
+  --retro-field: #232326; --retro-track: #2b2b2e; --retro-hover: #2f3a66; --retro-select: #3a52c8; --retro-on-select: #ffffff; --retro-link: #a9bcff;
+  --retro-title: #1c2c8c; --retro-title-2: #2c69b8; --retro-on-title: #ffffff; --retro-off: #4a4a50; --retro-off-2: #5a5a60; --retro-on-off: #dcdce0;
+  --retro-tip: #45422a; --retro-tip-ink: #fff8d0; --retro-label: #ffffff; --retro-label-edge: #000000; --retro-label-dark: #ffffff; --retro-dots: #ffff80; --retro-lcd: #0a100a; --retro-lcd-ink: #3dff6e;
+  --retro-ok: #7fe0a0; --retro-warn: #ffbd6b; --retro-danger: #ff9a9a; --retro-on-danger: #1b0710; --retro-info: #a9bcff; --retro-snap: rgba(110, 140, 255, .3);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-os-look="retro"]:not([data-theme]) {
+  --retro-face: #3a3a3e; --retro-light: #4b4b50; --retro-hi: #7c7c83; --retro-lt: #505056; --retro-sh: #1e1e21; --retro-dk: #000000;
+  --retro-ink: #f0f0f0; --retro-ink-soft: #c6c6ca; --retro-ink-off: #97979d;
+  --retro-field: #232326; --retro-track: #2b2b2e; --retro-hover: #2f3a66; --retro-select: #3a52c8; --retro-on-select: #ffffff; --retro-link: #a9bcff;
+  --retro-title: #1c2c8c; --retro-title-2: #2c69b8; --retro-on-title: #ffffff; --retro-off: #4a4a50; --retro-off-2: #5a5a60; --retro-on-off: #dcdce0;
+  --retro-tip: #45422a; --retro-tip-ink: #fff8d0; --retro-label: #ffffff; --retro-label-edge: #000000; --retro-label-dark: #ffffff; --retro-dots: #ffff80; --retro-lcd: #0a100a; --retro-lcd-ink: #3dff6e;
+  --retro-ok: #7fe0a0; --retro-warn: #ffbd6b; --retro-danger: #ff9a9a; --retro-on-danger: #1b0710; --retro-info: #a9bcff; --retro-snap: rgba(110, 140, 255, .3);
+  }
+}
+
+/* The edges: two lines of light at the top left and two of shadow at the bottom right (raised), or the other way round (pressed, a field), and the groove of a group. */
+:root[data-os-look="retro"] {
+  --retro-up: inset -1px -1px 0 var(--retro-dk), inset 1px 1px 0 var(--retro-hi), inset -2px -2px 0 var(--retro-sh), inset 2px 2px 0 var(--retro-lt);
+  --retro-down: inset -1px -1px 0 var(--retro-hi), inset 1px 1px 0 var(--retro-sh), inset -2px -2px 0 var(--retro-lt), inset 2px 2px 0 var(--retro-dk);
+  --retro-well: inset -1px -1px 0 var(--retro-hi), inset 1px 1px 0 var(--retro-sh);
+  --retro-group: inset 0 0 0 1px var(--retro-sh), inset 2px 2px 0 var(--retro-hi), 1px 1px 0 var(--retro-hi);
+  --retro-line: 0 0 0 1px var(--retro-dk);
+  --retro-font: Tahoma, "MS Sans Serif", Geneva, Verdana, "DejaVu Sans", sans-serif;
+}
+
+/* The tokens of the toolkit (stronger than its themes and its look airy). */
+:root:root:root[data-os-look="retro"] {
+  --mat-font: var(--retro-font);
+  --mat-fs-xs: .6875rem; --mat-fs-sm: .75rem; --mat-fs-md: .8125rem; --mat-fs-lg: .875rem; --mat-fs-xl: 1rem; --mat-fs-2xl: 1.25rem;
+  --mat-bg: var(--retro-face); --mat-bg-2: var(--retro-face); --mat-canvas: none;
+  --mat-surface: var(--retro-face); --mat-surface-2: var(--retro-light); --mat-surface-3: var(--retro-light); --mat-glass: var(--retro-face); --mat-nav-bg: var(--retro-face);
+  --mat-border: var(--retro-sh); --mat-border-strong: var(--retro-sh);
+  --mat-text: var(--retro-ink); --mat-text-muted: var(--retro-ink-soft); --mat-text-faint: var(--retro-ink-soft);
+  --mat-accent: var(--retro-select); --mat-on-accent: var(--retro-on-select); --mat-accent-text: var(--retro-link); --mat-accent-soft: var(--retro-hover); --mat-accent-soft-strong: var(--retro-hover);
+  --mat-success-text: var(--retro-ok); --mat-warning-text: var(--retro-warn); --mat-danger-text: var(--retro-danger); --mat-info-text: var(--retro-info);
+  --mat-shadow-1: 0 0 0 0 transparent; --mat-shadow-2: 0 0 0 0 transparent; --mat-shadow-3: 0 0 0 0 transparent; --mat-shadow-primary: 0 0 0 0 transparent; --mat-shadow-logo: 0 0 0 0 transparent; --mat-shadow-field: 0 0 0 0 transparent;
+  --mat-radius-xs: 0px; --mat-radius-sm: 0px; --mat-radius: 0px; --mat-radius-lg: 0px; --mat-radius-xl: 0px; --mat-radius-pill: 0px;
+  --mat-focus-ring: 0 0 0 1px var(--retro-ink);
+}
+/* (a finger keeps the sizes of the toolkit) */
+@media (pointer: fine) {
+  :root:root:root[data-os-look="retro"] { --mat-control-h: 30px; --mat-control-h-sm: 26px; --mat-control-h-lg: 36px; }
+}
+
+:root[data-os-look="retro"] {
+  /* the page */
+  body *, body *::before, body *::after { border-radius: 0; }
+  h1, h2, h3 { letter-spacing: 0; }
+  /* the mark of the focus: dotted in the colour of the text, inside what has an edge, round what is only text */
+  :focus-visible { outline: 1px dotted currentColor; outline-offset: 1px; box-shadow: none; }
+  :is(.mat-tab, .mat-menu__item, .mat-nav__item, .mat-nav__link, .mat-switcher):focus-visible { outline-offset: -4px; }
+  .mat-page { animation: none; }
+  &::-webkit-scrollbar, ::-webkit-scrollbar { width: 16px; height: 16px; }
+  ::-webkit-scrollbar-track { background: var(--retro-track); }
+  ::-webkit-scrollbar-thumb, ::-webkit-scrollbar-corner { background: var(--retro-face); box-shadow: var(--retro-up); }
+  .mat-main, .mat-table-wrap { scrollbar-width: auto; scrollbar-color: auto; }
+
+  /* buttons: raised, pressed while held; the first one of a form has the dark line of a default button */
+  .mat-btn:not(.mat-btn--link), .mat-btn--icon { background: var(--retro-face); border: 0; box-shadow: var(--retro-up); color: var(--retro-ink); font-weight: 400; transform: none; }
+  .mat-btn:not(.mat-btn--link):hover { background: var(--retro-face); color: var(--retro-ink); filter: none; }
+  .mat-btn:not(.mat-btn--link):active, .mat-btn[aria-pressed="true"], .mat-btn[aria-expanded="true"] { box-shadow: var(--retro-down); }
+  .mat-btn--primary:not(.mat-btn--link) { box-shadow: var(--retro-up), 0 0 0 1px var(--retro-dk); font-weight: 700; }
+  .mat-btn--danger:not(.mat-btn--link), .mat-btn--danger:not(.mat-btn--link):hover { color: var(--mat-danger-text); }
+  .mat-btn:not(.mat-btn--link):focus-visible { outline: 1px dotted var(--retro-ink); outline-offset: -5px; box-shadow: var(--retro-up); }
+  .mat-btn:disabled, .mat-btn[aria-disabled="true"] { color: var(--retro-ink-off); opacity: 1; text-shadow: 1px 1px 0 var(--retro-hi); }
+
+  /* fields: sunken and white */
+  .mat-input, .mat-select, .mat-textarea, .mat-picker[data-picker]:not(.is-ready)::before { background-color: var(--retro-field); border-color: transparent; box-shadow: var(--retro-down); color: var(--retro-ink); }
+  .mat-input:focus, .mat-select:focus, .mat-textarea:focus { border-color: transparent; box-shadow: var(--retro-down); outline: 1px dotted var(--retro-ink); outline-offset: -4px; }
+  .mat-input[aria-invalid="true"], .mat-select[aria-invalid="true"], .mat-textarea[aria-invalid="true"] { outline: 1px solid var(--mat-danger-text); outline-offset: -3px; }
+  :is(.mat-check, .mat-choice, .mat-table, .mat-itemlist, .mv-block, .mat-item) input:is([type="checkbox"], [type="radio"]) { appearance: none; display: inline-grid; place-items: center; background: var(--retro-field); box-shadow: var(--retro-down); color: var(--retro-ink); }
+  input[type="checkbox"]::before { content: ""; width: 60%; height: 60%; background: currentColor; clip-path: polygon(0 40%, 0 70%, 36% 100%, 100% 36%, 100% 4%, 36% 68%); transform: scale(0); }
+  input[type="checkbox"]:indeterminate::before { clip-path: none; transform: scale(.8); background: var(--retro-sh); }
+  input[type="checkbox"]:checked::before { transform: none; }
+  :is(.mat-check, .mat-choice, .mat-table, .mat-itemlist, .mv-block, .mat-item) input[type="radio"] { border-radius: 50%; box-shadow: inset 1px 1px 1px var(--retro-dk), inset -1px -1px 0 var(--retro-lt), 0 0 0 1px var(--retro-sh); }
+  input[type="radio"]::before { content: ""; width: 38%; height: 38%; border-radius: 50%; background: currentColor; transform: scale(0); }
+  input[type="radio"]:checked::before { transform: none; }
+  input:is([type="checkbox"], [type="radio"]):focus-visible { outline: 1px dotted var(--retro-ink); outline-offset: 2px; }
+  .mat-switch__track { background: var(--retro-field); border: 0; box-shadow: var(--retro-down); }
+  .mat-switch__track::after { background: var(--retro-face); box-shadow: var(--retro-up); }
+  .mat-switch input:checked + .mat-switch__track { background: var(--retro-select); }
+
+  /* surfaces: a group box on the grey, a list in a sunken field */
+  .mat-card, .mat-stat, .mat-choice, .mat-itemlist, .mat-empty--framed, .mv-block { background: var(--retro-face); border-color: transparent; box-shadow: var(--retro-group); }
+  .mat-card__head { border-bottom-color: var(--retro-sh); }
+  .mat-choice { background: var(--retro-face); }
+  .mat-choice:hover { border-color: transparent; }
+  .mat-choice:has(input:checked) { border-color: transparent; background: var(--retro-light); box-shadow: var(--retro-down); }
+  .mat-toolbar { background: none; border-color: transparent; box-shadow: none; }
+  .mat-table-wrap { background: var(--retro-field); border-color: transparent; box-shadow: var(--retro-down); padding: 2px; }
+  .mat-table th, .mat-table thead th { background: var(--retro-face); box-shadow: var(--retro-up); color: var(--retro-ink); font-weight: 400; text-transform: none; letter-spacing: 0; border: 0; }
+  .mat-table td { border-color: transparent; }
+  .mat-table tbody tr:hover, .mat-table tbody tr:hover > td { background: var(--retro-hover); }
+  .mat-table tbody tr[aria-selected="true"] > td, .mat-table tbody tr.is-selected > td { background: var(--retro-select); color: var(--retro-on-select); }
+  .mat-alert { border: 0; background: var(--retro-tip); color: var(--retro-tip-ink); box-shadow: 0 0 0 1px var(--retro-dk); }
+  .mat-alert .mat-icon, .mat-alert__body, .mat-alert a:not(.mat-btn) { color: var(--retro-tip-ink); }
+
+  /* a state in words: its square of colour, no lozenge behind it */
+  .mat-pill { background: none; padding-left: 0; padding-right: 0; }
+
+  /* tabs of a property sheet */
+  .mat-tabs { gap: 0; padding: 0 2px; background: none; box-shadow: inset 0 -1px 0 var(--retro-hi); border: 0; overflow-y: hidden; }
+  .mat-tab, .mat-tab:hover { margin: 2px 0 0; padding: 0 12px; background: var(--retro-face); color: var(--retro-ink); font-weight: 400; border: 0; box-shadow: inset 1px 1px 0 var(--retro-hi), inset -1px 0 0 var(--retro-dk), inset -2px 0 0 var(--retro-sh); }
+  .mat-tab.is-active, .mat-tab[aria-selected="true"], .mat-tab.is-active:hover { margin-top: 0; background: var(--retro-face); color: var(--retro-ink); font-weight: 700; box-shadow: inset 1px 1px 0 var(--retro-hi), inset -1px 0 0 var(--retro-dk), inset -2px 0 0 var(--retro-sh), 0 1px 0 var(--retro-face); }
+  .mat-tab.is-active::after, .mat-tab[aria-selected="true"]::after { content: none; }
+  /* the sidebar of the settings (css/matos.css: a wide window only): a list in a sunken field, the chosen one in the colour of a selection */
+  @media (min-width: 720px) {
+    &.mv-in-window .mv-winnav { background: var(--retro-field); border: 0; box-shadow: var(--retro-down); padding: 12px 8px; }
+    &.mv-in-window .mv-winnav .mat-tabs { padding: 0; box-shadow: none; }
+    &.mv-in-window .mv-winnav .mat-tab, &.mv-in-window .mv-winnav .mat-tab:hover { margin: 0; background: none; box-shadow: none; padding: 0 8px; min-height: 30px; }
+    &.mv-in-window .mv-winnav .mat-tab:hover { background: var(--retro-hover); }
+    &.mv-in-window .mv-winnav .mat-tab.is-active, &.mv-in-window .mv-winnav .mat-tab.is-active:hover { background: var(--retro-select); color: var(--retro-on-select); font-weight: 400; box-shadow: none; }
+    &.mv-in-window .mv-winnav .mat-tab > .mat-icon { background: none; border: 0; box-shadow: none; color: inherit; }
+  }
+
+  /* dialogs, menus and tips */
+  .mat-dialog { padding: 3px; border: 0; background: var(--retro-face); box-shadow: var(--retro-up); }
+  .mat-dialog__head { min-height: 26px; padding: 3px 4px 3px 8px; border: 0; background: linear-gradient(90deg, var(--retro-title), var(--retro-title-2)); color: var(--retro-on-title); }
+  .mat-dialog__head :is(h1, h2, h3, .mat-dialog__title) { color: inherit; font-size: 12px; font-weight: 700; }
+  .mat-dialog__head .mat-icon { color: inherit; }
+  .mat-dialog__foot { border-color: transparent; background: none; }
+  .mat-menu, .mat-popover { padding: 3px; border: 0; background: var(--retro-face); box-shadow: var(--retro-up); }
+  .mat-menu__item:hover, .mat-menu__item:focus-visible { background: var(--retro-select); color: var(--retro-on-select); outline: 0; }
+  .mat-menu__item:hover .mat-icon, .mat-menu__item:focus-visible .mat-icon { color: inherit; }
+  [data-tip]::after { border: 0; background: var(--retro-tip); color: var(--retro-tip-ink); box-shadow: 0 0 0 1px var(--retro-dk); font-weight: 400; }
+  .mat-toast { border: 0; background: var(--retro-face); color: var(--retro-ink); box-shadow: var(--retro-up); }
+
+  /* the classic view: the menu on the left and the bar on top */
+  .mat-nav, .mat-topbar { background: var(--retro-face); border-color: transparent; box-shadow: var(--retro-group); }
+  .mat-nav__item:hover, .mat-nav__link:hover { background: var(--retro-hover); }
+  .mat-nav__item.is-active, .mat-nav__link.is-active, .mat-nav [aria-current="page"] { background: var(--retro-select); color: var(--retro-on-select); }
+  .mat-nav [aria-current="page"] .mat-icon { color: inherit; }
+  .mat-switcher { background: var(--retro-face); border-color: transparent; box-shadow: var(--retro-up); }
+
+  /* what only MatOS has */
+  .mv-appicon, .mv-icontile { box-shadow: none; }
+  .mv-wallthumb { border: 0; box-shadow: var(--retro-down); padding: 2px; }
+}
