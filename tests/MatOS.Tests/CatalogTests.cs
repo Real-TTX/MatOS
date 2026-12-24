@@ -199,7 +199,7 @@ public class CatalogTests
 
         // Its administrator is seeded from a generated password nobody is asked for (no setup page); people sign in through MatIdentity.
         Assert.Contains(matpaper.Variables, v => v.Key == "MATPAPER_ADMIN_PASSWORD" && v.Generate && v.Hidden);
-        Assert.Contains(matpaper.Consumes, c => c.Capability == Capabilities.IdentityOidc);
+        Assert.Equal([Capabilities.IdentityOidc, Capabilities.AiOpenAi], matpaper.Consumes.Select(c => c.Capability));
     }
 
     [Fact]

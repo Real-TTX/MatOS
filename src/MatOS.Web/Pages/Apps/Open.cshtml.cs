@@ -1,4 +1,5 @@
 using MatOS.Core.Catalog;
+using MatOS.Core.Engines;
 using MatOS.Core.Entities;
 using MatOS.Core.Apps;
 using MatOS.Web.Infrastructure;
@@ -32,6 +33,10 @@ public class OpenModel : PageModel
     public InstalledApp App { get; private set; } = null!;
     public string? Icon { get; private set; }
     public string? OpenUrl { get; private set; }
+
+    /// <summary>The page of MatOS about the app: an engine's own (its state, the apps it serves; an administrator's), else the app's details.</summary>
+    public string About => User.IsAdmin() && EngineIds.IsEngine(App.CatalogId) ? "/Engines?id=" + App.CatalogId : $"/Apps/Details?id={App.Id}";
+
     public FrameCheck Frame { get; private set; } = new(false, null);
 
     /// <param name="id">The app.</param>

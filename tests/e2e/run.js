@@ -94,7 +94,7 @@ function expectEqual(actual, expected, what) {
 }
 
 const pages = [
-  '/', '/Apps', '/Store', '/Store/Install?id=matfile', '/Backups', '/Backups/History', '/Backups/Restore', '/Backups/Create', '/Backups/Plan', '/Backups/Targets', '/Backups/TargetEdit', '/Volumes', '/Volumes/Edit', '/Jobs', '/Tasks',
+  '/', '/Home', '/Apps', '/Store', '/Store/Install?id=matfile', '/Backups', '/Backups/History', '/Backups/Restore', '/Backups/Create', '/Backups/Plan', '/Backups/Targets', '/Backups/TargetEdit', '/Volumes', '/Volumes/Edit', '/Jobs', '/Tasks',
   '/Users', '/Users/Edit', '/Settings', '/Settings/Address', '/Settings/Engines', '/Settings/Nodes', '/Settings/NodeAdd', '/Settings/Networks', '/Settings/NetworkEdit', '/Settings/Store', '/Settings/Source', '/Settings/Updates', '/Settings/System', '/Settings/Logs', '/Settings/Logs?view=audit', '/Settings/Logs?view=settings', '/Account/Profile', '/Account/Profile?tab=home', '/Account/Profile?tab=password', '/Account/Profile?tab=security', '/Account/Tokens', '/Account/TokenAdd', '/Account/Notifications',
   '/Notifications', '/Builder', '/Builder/New',
   '/Start',
@@ -348,7 +348,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     expectEqual(await page.locator('.os-engines .os-engine').count(), 6, 'the six engines in their widget');
     await page.click('[data-os-folder="os-folder-system"]');
     expectTrue(await page.locator('#os-folder-system').isVisible(), 'the folder opens');
-    expectEqual(await page.locator('#os-folder-system .os-app[href^="/Engines?id="]').count(), 6, 'the engines are its apps');
+    expectEqual(await page.locator('#os-folder-system .os-app[data-about^="/Engines?id="]').count(), 6, 'the engines are its apps');
     await page.keyboard.press('Escape');
     expectTrue(!(await page.locator('#os-folder-system').isVisible()), 'Escape closes it');
   });
@@ -534,16 +534,26 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.click('.os-window.is-active .os-lights [data-win-close]');
     await noWindows();
   });
-  await check('an engine opens its own window in MatOS', async () => {
+  await check('an engine opens itself in a window, its info button the page of MatOS about it', async () => {
     await page.goto(BASE + '/');
     await page.click('[data-os-folder="os-folder-system"]');
-    const first = page.locator('#os-folder-system .os-app[href^="/Engines?id="]').first();
+    const first = page.locator('#os-folder-system .os-app[data-about^="/Engines?id="]').first();
     const name = await first.getAttribute('data-title');
     await first.click();
     await titled(name);
-    expectEqual(await win().locator('h1').innerText(), name, 'the page of the engine');
     expectTrue(!(await page.locator('#os-folder-system').isVisible()), 'the folder closed');
-    await page.click('.os-window.is-active .os-lights [data-win-close]');
+    const opened = await first.getAttribute('data-window');
+    if (opened.startsWith('/Apps/Open')) {
+      const about = page.locator('.os-window.is-active [data-win-about]');
+      await about.waitFor({ state: 'visible' });
+      expectEqual(await about.getAttribute('aria-label'), 'About ' + name, 'the info button of its window');
+      await about.click();
+      await titled('About ' + name);
+      expectEqual(await win().locator('h1').innerText(), name, 'the page of the engine');
+      await page.click('.os-window.is-active .os-lights [data-win-close]');
+      await page.waitForFunction(() => document.querySelectorAll('.os-window').length === 1);
+    }
+    await page.click('.os-window .os-lights [data-win-close]');
     await noWindows();
   });
   await homeFolderColour(page);
@@ -4426,6 +4436,13 @@ async function homeMenuDockFolders(page, signedIn) {
     expectTrue(!(await about.isVisible()), 'Escape closes it');
   });
 
+  await check('the home of the classic view: the figures, the apps and the parts of MatOS as plain links', async () => {
+    await page.goto(BASE + '/Home', { waitUntil: 'networkidle' });
+    expectTrue(await page.locator('.mat-nav').isVisible(), 'the menu of the toolkit on the left');
+    expectEqual(await page.locator('.mv-glance').first().locator('.mv-glance__card').count(), 4, 'the figures');
+    expectEqual(await page.locator('.mv-homeapp[data-window]').count(), 0, 'no windows here');
+    await Promise.all([page.waitForURL(u => new URL(u).pathname === '/Backups'), page.locator('.mv-homeapp[href="/Backups"]').click()]);
+  });
   await check('the classic view: Classic view in the menu of MatOS opens the page of the window in front with the menu on the left, the house goes back to the home screen and its windows', async () => {
     await page.goto(BASE + '/', { waitUntil: 'networkidle' });
     await page.evaluate(() => sessionStorage.removeItem('matos.os.windows'));
@@ -4433,7 +4450,7 @@ async function homeMenuDockFolders(page, signedIn) {
     const classic = page.locator('#os-brand-menu [data-os-classic]');
     await page.click('.os-status__brand');
     expectTrue(await classic.isVisible(), 'Classic view in the menu of MatOS');
-    expectEqual(await classic.getAttribute('href'), '/Apps', 'without a window: Apps');
+    expectEqual(await classic.getAttribute('href'), '/Home', 'without a window: the home of the classic view');
     await page.keyboard.press('Escape');
 
     // a window in front: its page, in this tab with the menu of the toolkit
@@ -4815,7 +4832,7 @@ async function homeMenuDockFolders(page, signedIn) {
       const brandMenu = phone ? panel.locator('[data-os-center-sheet]') : p.locator('#os-brand-menu');
       expectTrue(await brandMenu.isVisible(), mode + ': the menu of MatOS');
       expectTrue(await inside(brandMenu), mode + ': the menu is on the screen');
-      expectEqual(await entry('[data-os-classic]').getAttribute('href'), '/Apps', mode + ': Classic view, without a window to Apps');
+      expectEqual(await entry('[data-os-classic]').getAttribute('href'), '/Home', mode + ': Classic view, without a window to its home');
       if (phone) {
         expectTrue(await panel.locator('.os-menu__label', { hasText: 'Settings' }).isVisible(), mode + ': the settings in the panel');
         await panel.locator('.os-center__list [data-window="/Settings/Engines"]').click();
@@ -4862,8 +4879,8 @@ async function homeMenuDockFolders(page, signedIn) {
     const keys = await inDrawer();
     expectEqual(new Set(keys).size, keys.length, 'every app once');
     for (const key of ['s:jobs', 's:tasks', 's:people', 's:store', 's:settings', 's:files']) { expectTrue(keys.includes(key), key + ' is in it'); }
-    const engines = await page.locator('#os-folder-system .os-app[href^="/Engines?id="]').count();
-    expectEqual(await drawer.locator('.os-drawer__grid > .os-app[href^="/Engines?id="]').count(), engines, 'the engines of System');
+    const engines = await page.locator('#os-folder-system .os-app[data-about^="/Engines?id="]').count();
+    expectEqual(await drawer.locator('.os-drawer__grid > .os-app[data-about^="/Engines?id="]').count(), engines, 'the engines of System');
     const all = await page.evaluate(() => [...document.querySelectorAll('.os-page > [data-home-key], [data-folder-grid] > [data-home-key], [data-os-hidden] > [data-home-key], [data-os-spare] > [data-home-key]')]
       .filter(e => /^[as]:/.test(e.getAttribute('data-home-key')) && e.matches('.os-app[data-window]')).length);
     expectEqual(keys.length, all, 'as many as the home screen has apps');
@@ -4980,7 +4997,7 @@ async function homeMenuDockFolders(page, signedIn) {
     expectEqual(await page.locator('.os-page [data-home-key="s:store"]').count(), 1, 'Store is on the page');
 
     // an engine by its menu: Keep in Dock
-    const engines = page.locator('[data-os-spare] > .os-app[href^="/Engines?id="]');
+    const engines = page.locator('[data-os-spare] > .os-app[data-about^="/Engines?id="]');
     const engine = await engines.count() ? await engines.first().getAttribute('data-home-key') : null;
     if (engine) {
       await openDrawer();

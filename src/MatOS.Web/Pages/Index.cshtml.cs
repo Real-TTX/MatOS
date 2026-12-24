@@ -408,7 +408,11 @@ public class IndexModel : PageModel
         foreach (var en in Engines)
         {
             items.Add(new HomeItem(EngineKey(en), HomeKind.EngineApp, en.Row.Catalog.Name, en));
-            offScreen.Add(EngineKey(en));
+            // MatAi is the one engine a person opens to use it (the chat, the agents): its icon is with the apps once it is installed.
+            if (en.Row.Catalog.Id != EngineIds.MatAi || !en.Row.Installed)
+            {
+                offScreen.Add(EngineKey(en));
+            }
         }
 
         foreach (var w in Additions.Widgets)

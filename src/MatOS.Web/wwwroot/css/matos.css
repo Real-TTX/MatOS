@@ -20,6 +20,8 @@
   overflow: hidden;
   user-select: none;
 }
+/* a picture is its own tile: nothing behind it, or its edge shows a frame (a dark one in the dark theme) */
+.mv-appicon:has(> img) { background: transparent; }
 .mv-appicon img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mv-appicon--sm { width: 28px; height: 28px; font-size: var(--mat-fs-xs); }
 .mv-appicon--lg { width: 56px; height: 56px; font-size: var(--mat-fs-lg); }
@@ -707,3 +709,39 @@ a.mv-taglink:hover { background: var(--mat-accent-soft-strong); text-decoration:
 /* A note with its button (the address not confirmed): the button under the text, so the text keeps the width on a phone. */
 .mv-alert-text { margin: 0; }
 .mv-alert-action { margin-top: var(--mat-space-2); }
+
+/* ---- The home of the classic view (Pages/Home): the apps of the home screen as a plain page ---- */
+.mv-homehead { margin-bottom: var(--mat-space-5); }
+.mv-homehead h1 { margin: 0; overflow-wrap: anywhere; }
+.mv-glance { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: var(--mat-space-3); margin-bottom: var(--mat-space-6); }
+.mat-section .mv-glance { margin-bottom: 0; }
+.mv-glance__card {
+  display: flex; flex-direction: column; gap: var(--mat-space-1); min-width: 0; padding: var(--mat-space-4);
+  border: 1px solid var(--mat-border); border-radius: var(--mat-radius-lg); background: var(--mat-surface); color: var(--mat-text); text-decoration: none;
+}
+a.mv-glance__card:hover { border-color: var(--mat-border-strong); background: var(--mat-surface-2); text-decoration: none; }
+.mv-glance__label { display: flex; align-items: center; gap: var(--mat-space-2); color: var(--mat-text-muted); font-size: var(--mat-fs-sm); font-weight: 600; }
+.mv-glance__card strong { font-size: var(--mat-fs-xl); line-height: 1.25; }
+.mv-glance__card small { color: var(--mat-text-muted); font-size: var(--mat-fs-sm); }
+.mv-glance__card small.is-warn { color: var(--mat-warning-text); }
+.mv-glance__row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--mat-space-3); font-size: var(--mat-fs-sm); }
+.mv-glance__row > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-glance__row > small { flex: none; }
+.mv-glance__open { margin-top: auto; padding-top: var(--mat-space-2); font-size: var(--mat-fs-sm); }
+.mv-homeapps { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--mat-space-2); margin: 0; padding: 0; list-style: none; }
+.mv-homeapp {
+  display: flex; flex-direction: column; align-items: center; gap: var(--mat-space-2); height: 100%; padding: var(--mat-space-4) var(--mat-space-2);
+  border-radius: var(--mat-radius-lg); color: var(--mat-text); text-align: center; text-decoration: none;
+}
+.mv-homeapp:hover { background: var(--mat-surface-2); text-decoration: none; }
+.mv-homeapp__name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--mat-fs-sm); font-weight: 600; }
+.mv-homeapp__state { margin-top: calc(-1 * var(--mat-space-1)); color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.mv-homeapp__state--warn, .mv-homeapp__state--offline { color: var(--mat-warning-text); }
+.mv-homeapp__icon { position: relative; display: inline-flex; }
+.mv-homeapp__count { position: absolute; top: calc(-1 * var(--mat-space-1)); right: calc(-1 * var(--mat-space-1)); }
+.mv-homeapp__part { background: var(--mat-accent-soft); color: var(--mat-accent-text); }
+@media (max-width: 560px) {
+  .mv-homeapps { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+  .mv-homeapp { padding: var(--mat-space-3) var(--mat-space-1); }
+  .mv-glance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

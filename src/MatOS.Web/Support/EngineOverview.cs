@@ -16,8 +16,11 @@ public sealed record EngineRow(CatalogApp Catalog, InstalledApp? App, EngineStat
 {
     public bool Installed => App is { Lifecycle: AppLifecycle.Installed };
 
-    /// <summary>The page of the engine in the window of the home screen.</summary>
-    public string Window => "/Engines?id=" + Catalog.Id;
+    /// <summary>What the icon of the engine opens in the window of the home screen: the engine itself; before it is installed, the page about it.</summary>
+    public string Window => Installed && OpenUrl is not null ? $"/Apps/Open?id={App!.Id}" : About;
+
+    /// <summary>The page of MatOS about the engine: its state, what it keeps and which apps it serves (the info button in the bar of its window, its menu).</summary>
+    public string About => "/Engines?id=" + Catalog.Id;
 }
 
 /// <summary>

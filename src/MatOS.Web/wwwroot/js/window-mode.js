@@ -51,6 +51,17 @@
     if (appFrame) { appFrame.addEventListener('load', function () { window.top.postMessage({ type: 'mv-loading', on: false }, location.origin); }); }
   };
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', watchApp); } else { watchApp(); }
+  // An app whose address this device cannot reach leaves a white frame, and the browser says nothing about a frame of another origin. A request without CORS tells the two
+  // apart: it fails only when nothing answers. Then the page says so (Apps/Open, data-app-unreachable).
+  var reachApp = function () {
+    var frame = document.querySelector('iframe[data-app-origin]');
+    var note = document.querySelector('[data-app-unreachable]');
+    if (!frame || !note || !/^https?:/.test(frame.getAttribute('data-app-origin'))) { return; }
+    fetch(frame.getAttribute('data-app-origin') + '/', { mode: 'no-cors', cache: 'no-store', credentials: 'include' })
+      .catch(function () { frame.hidden = true; note.hidden = false; });
+    note.querySelector('[data-app-retry]').addEventListener('click', function () { location.reload(); });
+  };
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', reachApp); } else { reachApp(); }
 
   document.addEventListener('click', function (e) {
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
@@ -196,6 +207,11 @@
       }).filter(function (m) { return m !== null; });
       relay.menus = menus;
       relaySend();
+      return;
+    }
+    // the app leaves its page for the next one (MatUi says so, docs/PLATFORM.md of MatDesign): the bar under the bar of the window, until the frame has loaded
+    if (e.data.type === 'mat-app-loading' && e.source === relay.frame.contentWindow && e.origin === relay.origin) {
+      window.parent.postMessage({ type: 'mv-loading', on: e.data.on !== false, soft: true }, location.origin);
       return;
     }
     if (e.data.type === 'mat-shell-hello' && e.source === window.parent && e.origin === location.origin) { relaySend(); return; }

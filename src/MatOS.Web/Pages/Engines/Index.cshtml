@@ -48,11 +48,11 @@
     {
         @if (Model.Frame is { Embeddable: true })
         {
-            <a class="mat-btn mat-btn--primary" href="/Apps/Open?id=@e.App.Id"><icon name="monitor" /><span>Open @e.Catalog.Name here</span></a>
+            <a class="mat-btn mat-btn--primary" href="@e.Window" data-window="@e.Window" data-title="@e.Catalog.Name"><icon name="monitor" /><span>Open @e.Catalog.Name</span></a>
         }
         @if (e.OpenUrl is not null)
         {
-            <a class="mat-btn @(Model.Frame is { Embeddable: true } ? "mat-btn--secondary" : "mat-btn--primary")" href="@e.OpenUrl" target="_blank" rel="noopener"><icon name="external" /><span>Open @e.Catalog.Name in a new tab</span></a>
+            <a class="mat-btn @(Model.Frame is { Embeddable: true } ? "mat-btn--secondary" : "mat-btn--primary")" href="@e.OpenUrl" target="_blank" rel="noopener"><icon name="external" /><span>Open in a new tab</span></a>
         }
         <a class="mat-btn mat-btn--secondary" href="/Apps/Details?id=@e.App.Id"><icon name="info" /><span>Details</span></a>
         <a class="mat-btn mat-btn--ghost" href="/Settings/Engines"><icon name="layers" /><span>All engines</span></a>

@@ -223,6 +223,7 @@ app.MapUpdateApi();
 app.MapFilesApi();
 app.MapBuilderApi();
 app.MapSourceApi();
+app.MapLauncherIcons();
 // MatIdentity ends the sessions of a person who signed out there (server to server).
 app.MapBackchannelLogout();
 // The Model Context Protocol for AI clients, signed in by an access token of the account.

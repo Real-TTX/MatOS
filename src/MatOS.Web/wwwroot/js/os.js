@@ -263,6 +263,19 @@
     if (activeName && w === active()) { activeName.textContent = w.title; }
   }
 
+  // The page of MatOS about the app in the window (its state, what an engine keeps and for whom): the info button in the bar, "About …" in the menus. It
+  // opens beside the app, in a window of its own.
+  function setAbout(w, path) {
+    w.about = ownPath(path || '');
+    if (!w.aboutBtn) { return; }
+    var text = aboutText(w.title);
+    w.aboutBtn.hidden = !w.about;
+    w.aboutBtn.setAttribute('aria-label', text);
+    w.aboutBtn.setAttribute('title', text);
+  }
+  function aboutText(name) { return 'About ' + (name || 'this app'); }
+  function openAbout(w) { if (w && w.about) { open(w.about, { title: aboutText(w.title), source: w.source && body.contains(w.source) ? w.source : null }); } }
+
   // The dock is the taskbar: a window whose app has no icon there gets one for as long as it is open.
   var dockOpen = null;
   var dockSep = null;
@@ -437,7 +450,7 @@
     var el = template.content.firstElementChild.cloneNode(true);
     var w = {
       id: ++seq, app: app, start: opts.start || url, url: url, el: el,
-      frame: $('.os-window__frame', el), titleEl: $('[data-win-title]', el), iconEl: $('[data-win-icon]', el), backBtn: $('[data-win-back]', el),
+      frame: $('.os-window__frame', el), titleEl: $('[data-win-title]', el), iconEl: $('[data-win-icon]', el), backBtn: $('[data-win-back]', el), aboutBtn: $('[data-win-about]', el),
       stack: [], tab: null, source: opts.source || null, title: '', name: windowName(app) || opts.name || null, min: false, leaving: false, z: 0, entry: null, anim: null,
       mode: 'normal', rect: null,
     };
@@ -483,6 +496,7 @@
         setTitle(w, w.name || (doc.title || '').split(' · ')[0].replace(instance, '').trim() || w.title);
         var ext = doc.querySelector('[data-window-tab]');
         w.tab = ext ? ext.getAttribute('data-window-tab') : null;
+        setAbout(w, ext ? ext.getAttribute('data-window-about') : null);
         syncTheme(w);
         // A press inside the page brings its window to the front.
         doc.addEventListener('pointerdown', function () { closeMenus(); if (active() !== w && !w.min && !w.leaving) { show(w); } }, true);
@@ -572,7 +586,8 @@
     $('[data-win-loading-actions]', box).hidden = !actions;
   }
   // kind: 'open' (the window shows nothing yet) or 'nav' (it shows the page before).
-  function setLoading(w, kind) {
+  // soft: an app said it leaves its page. It may stay after all (a download, a question answered with No), so the bar just ends instead of "Still loading".
+  function setLoading(w, kind, soft) {
     var box = loadingParts(w);
     if (!box) { return; }
     clearTimeout(w.loadTimer);
@@ -587,6 +602,7 @@
     w.progressEl.hidden = false;
     w.loadTimer = setTimeout(function () {
       if (!w.loading || w.leaving) { return; }
+      if (soft) { w.loading = null; w.el.classList.remove('is-loading'); w.progressEl.hidden = true; return; }
       box.hidden = false;
       box.classList.add('is-slow');
       loadText(w, (w.title ? w.title + ' is still loading' : 'Still loading') + '. It may take a moment, or try again.', true);
@@ -681,6 +697,7 @@
     else if (b.hasAttribute('data-win-back')) { goBack(w); }
     else if (b.hasAttribute('data-win-reload')) { reloadWindow(w); }
     else if (b.hasAttribute('data-win-tab')) { windowInTab(w); }
+    else if (b.hasAttribute('data-win-about')) { openAbout(w); }
     else if (b.hasAttribute('data-win-menu')) {
       // the menus of the window on a phone: the click must not reach the document, which closes the menus
       e.stopPropagation();
@@ -834,7 +851,7 @@
     if (!w) { return; }
     // A page of the window leaves for the next one (a link, a form, Back), or the app in Apps/Open reloads (on: false when it has): the bar under the bar.
     if (e.data.type === 'mv-loading') {
-      if (e.data.on === false) { if (w.loading === 'nav') { loaded(w); } } else if (!w.loading) { setLoading(w, 'nav'); }
+      if (e.data.on === false) { if (w.loading === 'nav') { loaded(w); } } else if (!w.loading) { setLoading(w, 'nav', e.data.soft === true); }
       return;
     }
     if (e.data.type === 'mv-wallpaper') {
@@ -2407,12 +2424,12 @@
     if (edit) { edit.lastChild.textContent = editing ? 'Done' : 'Edit the home screen'; }
     $$('[data-os-classic]', menu).forEach(function (el) { el.setAttribute('href', classicPath()); });
   }
-  // The classic view (the menu of the toolkit on the left, _Layout): the page of the window in front when it is one of MatOS, else Apps. An installed app's
-  // window (another origin) has no page here, and the home screen itself is no page of the classic view.
+  // The classic view (the menu of the toolkit on the left, _Layout): the page of the window in front when it is one of MatOS, else its own home (/Home).
+  // An installed app's window (another origin) has no page here, and the home screen itself is no page of the classic view.
   function classicPath() {
     var top = active();
     var path = top ? ownPath(pathOf(top) || top.url || '') : null;
-    return path && path.split(/[?#]/)[0] !== '/' ? path : '/Apps';
+    return path && path.split(/[?#]/)[0] !== '/' ? path : '/Home';
   }
   document.addEventListener('click', function (e) {
     var toggle = e.target.closest ? e.target.closest('[data-os-menu]') : null;
@@ -2575,9 +2592,12 @@
     }
     var details = el.getAttribute('data-details');
     var manage = el.getAttribute('data-manage');
-    if (details || manage) {
+    var about = ownPath(el.getAttribute('data-about') || '');
+    if (about === target) { about = null; }
+    if (details || manage || about) {
       sep(menu);
-      if (details) { menu.appendChild(item('info', 'Details', { run: function () { open(details, { source: el, title: name }); } })); }
+      if (about) { menu.appendChild(item('info', aboutText(name), { run: function () { open(about, { source: el, title: aboutText(name) }); } })); }
+      if (details) { menu.appendChild(item(about ? 'list' : 'info', 'Details', { run: function () { open(details, { source: el, title: name }); } })); }
       if (manage) { menu.appendChild(item('sliders', 'Manage', { run: function () { open(manage, { source: el, title: name }); } })); }
     }
   }
@@ -2679,6 +2699,7 @@
     var menu = newMenu(w.title || 'Window', w.iconEl.firstElementChild, 'Window');
     if (w.min || w !== active()) { menu.appendChild(item('monitor', 'Bring to the front', { run: function () { show(w); } })); sep(menu); }
     if (!w.backBtn.disabled) { menu.appendChild(item('chevron-left', 'Back', { run: function () { goBack(w); } })); }
+    if (w.about) { menu.appendChild(item('info', aboutText(w.title), { run: function () { openAbout(w); } })); }
     menu.appendChild(item('refresh', 'Reload', { run: function () { reloadWindow(w); } }));
     menu.appendChild(item('external', 'Open in a new tab', { run: function () { windowInTab(w); } }));
     if (!phone.matches) {

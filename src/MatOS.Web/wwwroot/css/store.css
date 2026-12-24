@@ -120,9 +120,6 @@
 /* An announced app cannot be had yet: a quiet word in the place of the button, as wide as it, so the cards still line up. */
 .mv-store-soon { flex: none; min-width: 4.75rem; text-align: center; color: var(--mat-text-faint); font-size: var(--mat-fs-sm); font-weight: 600; }
 
-/* The pictures of the apps are their own tiles: no grey behind them, which would show as a rim around art with a margin. */
-.mv-store .mv-appicon:has(> img), .mv-storepage .mv-appicon:has(> img) { background: transparent; }
-
 /* ---- Adding an app of one's own: folded under the list ---- */
 .mv-store-own { margin-top: var(--mat-space-2); }
 .mv-store-own > .mat-accordion__body { padding-top: 0; }
