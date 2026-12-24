@@ -39,6 +39,19 @@ public class LauncherIconTests
     public void Anything_else_stays_as_it_came(string svg) => Assert.Equal(svg, LauncherIcon.Fill(svg));
 
     [Fact]
+    public void The_logo_for_the_dock_of_a_phone_is_the_logo_cut_to_its_tile()
+    {
+        var img = Path.Combine(WebUiTests.WebRoot(), "wwwroot", "img");
+        var tile = File.ReadAllText(Path.Combine(img, "logo-tile.svg"));
+
+        Assert.Contains("viewBox=\"16 16 224 224\"", tile);
+        Assert.DoesNotContain("rx=\"52\"", tile);
+        Assert.Equal(Drawing(LauncherIcon.Fill(File.ReadAllText(Path.Combine(img, "logo.svg")))), Drawing(tile));
+
+        static string Drawing(string svg) => svg[svg.IndexOf("<defs>", StringComparison.Ordinal)..].Replace("\r", string.Empty).Replace(" />", "/>").TrimEnd();
+    }
+
+    [Fact]
     public void A_document_type_and_its_entities_are_never_read()
     {
         const string svg = "<!DOCTYPE svg [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"5\"/><text>&x;</text></svg>";
