@@ -228,6 +228,19 @@ public sealed class JobRunnerService : BackgroundService
             _logger.LogWarning("Marked {Jobs} job(s) and {Apps} app(s) as interrupted after a restart.", interrupted.Count, stuckApps.Count);
         }
 
+        // A backup or restore of MatOS's own runner that was cut off: its app starts again, half a restore goes back.
+        if (scope.ServiceProvider.GetService<Backups.BackupService>() is { } backups)
+        {
+            try
+            {
+                await backups.SettleInterruptedAsync(ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "A backup interrupted by a restart could not be settled; the next start tries again.");
+            }
+        }
+
         // The first start goes on by itself: its lines that were waiting or running are queued again, in the order of its plan.
         if (interrupted.Count > 0)
         {

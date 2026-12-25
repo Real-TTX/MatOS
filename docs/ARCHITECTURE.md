@@ -631,6 +631,12 @@ variables and the image digests, so a local backup restores into a fresh MatOS. 
   backup go into new volumes beside the old ones (`<volume>-copy-<date>`, MatOS's mark, MatDock refuses an existing name), which the file explorer opens; nothing
   running is touched (`BackupCopies`, `AppJobs.RestoreCopies`). MatOS's own backups only go back to their place.
 - **Download** as a `.tar` to copy a backup off the host (a bundle, or the archive of a volume).
+- **A restore changes nothing until it can finish** (MatDock and MatOS's own runner alike): every archive is checked against its SHA-256 (gzip's own checksum for a
+  backup of an older MatOS) and unpacked into a hidden folder of the volume beside today's data; then the app stops, old and new change places by renaming, and the
+  old data goes only when every volume has its new one (`Core/Backups/VolumeSwap.cs`, MatDock's `VolumeSwapCommands`). A failure on the way puts data, compose file and
+  `.env` back and starts the app. The price is room for both; MatDock falls back to replacing in place, after the check, where there is none.
+- **A stop in the middle is settled at the next start**: MatDock keeps a journal of open steps (`BackupStep`), MatOS's own runner `restoring.json` in the backup folder
+  of the app (`BackupService.SettleInterruptedAsync`, before the first job runs): the app starts again, half an archive goes, half a restore goes back.
 - Limits: backups contain secrets (the `.env`), so protect the location like the volumes; encrypted only on an S3 target (restic).
 
 ### Backup plans

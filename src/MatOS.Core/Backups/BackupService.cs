@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using MatOS.Core.Apps;
 using MatOS.Core.Catalog;
@@ -17,6 +18,7 @@ namespace MatOS.Core.Backups;
 /// Backs up and restores apps. A backup is a folder on the data volume (<c>backups/&lt;slug&gt;/&lt;timestamp&gt;/</c>) with a
 /// <c>manifest.json</c> (compose files, images, volume list) and one <c>.tar.gz</c> per volume. By default the containers are
 /// stopped while the volumes are copied, so databases are consistent; they are started again afterwards, whatever happens.
+/// A restore checks every archive first and keeps the data of today until all of the new one is there (<see cref="VolumeSwap"/>).
 /// </summary>
 public sealed class BackupService
 {
@@ -94,8 +96,8 @@ public sealed class BackupService
             if (stopContainers && wasRunning)
             {
                 log("Stopping the containers for a consistent copy ...");
+                stopped = true; // also when it fails half way: some may have stopped
                 await EnsureComposeAsync(app.Slug, ["stop"], log, ct);
-                stopped = true;
             }
 
             var manifest = await BuildManifestAsync(app, containers, stopped, ct);
@@ -128,7 +130,12 @@ public sealed class BackupService
                 }
 
                 var size = new FileInfo(target).Length;
-                manifest.Volumes.Add(new ManifestVolume { Name = logicalName, File = relative.Replace('\\', '/'), SizeBytes = size });
+                await using (var written = File.OpenRead(target))
+                {
+                    var sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(written, ct));
+                    manifest.Volumes.Add(new ManifestVolume { Name = logicalName, File = relative.Replace('\\', '/'), SizeBytes = size, Sha256 = sha256 });
+                }
+
                 log($"  {logicalName}: {FormatSize(size)}");
             }
 
@@ -225,6 +232,15 @@ public sealed class BackupService
         var manifest = JsonSerializer.Deserialize<BackupManifest>(await File.ReadAllTextAsync(manifestPath, ct), BackupManifest.JsonOptions)
             ?? throw new InvalidOperationException("The backup manifest is unreadable.");
 
+        log("Checking the backup ...");
+        foreach (var volume in manifest.Volumes)
+        {
+            if (await VolumeSwap.ProblemAsync(Path.Combine(folder, volume.File), volume.SizeBytes, volume.Sha256, ct) is { } problem)
+            {
+                throw new InvalidOperationException($"The archive of the volume '{volume.Name}' {problem}. Nothing was changed.");
+            }
+        }
+
         var app = await _db.InstalledApps.FirstOrDefaultAsync(a => a.Slug == manifest.AppSlug, ct);
         if (app is not null && backupCurrentFirst)
         {
@@ -244,16 +260,11 @@ public sealed class BackupService
             await _db.SaveChangesAsync(ct);
         }
 
+        var before = _files.Exists(app.Slug) ? await _files.ReadAsync(app.Slug, app.ProjectName, ct) : null;
+        var marker = new RestoreMarker { Id = VolumeSwap.NewId(), Compose = before?.Compose, Env = before?.Env };
         try
         {
-            if (_files.Exists(app.Slug))
-            {
-                log("Stopping and removing the containers (the data stays) ...");
-                await EnsureComposeAsync(app.Slug, ["down", "--remove-orphans"], log, ct);
-            }
-
-            await _files.WriteAsync(new StackSpec(app.ProjectName, app.Slug, manifest.Compose, manifest.Env), ct);
-
+            // Unpacked next to the data of today, while the app still runs.
             foreach (var volume in manifest.Volumes)
             {
                 var fullName = $"{app.ProjectName}_{volume.Name}";
@@ -262,24 +273,29 @@ public sealed class BackupService
                     await _docker.CreateProjectVolumeAsync(app.ProjectName, volume.Name, ct);
                 }
 
-                var archive = Path.Combine(folder, volume.File);
-                if (!File.Exists(archive))
-                {
-                    throw new InvalidOperationException($"The archive of the volume '{volume.Name}' is missing.");
-                }
-
-                log($"Restoring {volume.Name} ({FormatSize(volume.SizeBytes)}) ...");
-                await using var input = File.OpenRead(archive);
-                var result = await _cli.PipeInAsync(
-                    ["run", "--rm", "-i", "-v", $"{fullName}:/to", _options.HelperImage,
-                     "sh", "-c", "rm -rf /to/..?* /to/.[!.]* /to/* 2>/dev/null; tar xzf - -C /to"],
-                    input,
-                    ct);
-                if (!result.Success)
-                {
-                    throw new InvalidOperationException($"Could not restore the volume '{volume.Name}': {result.Message}");
-                }
+                log($"Unpacking {volume.Name} ({FormatSize(volume.SizeBytes)}) ...");
+                marker.Volumes.Add(fullName);
+                await WriteMarkerAsync(app.Slug, marker);
+                await using var input = File.OpenRead(Path.Combine(folder, volume.File));
+                Require(await _cli.PipeInAsync(VolumeSwap.Stage(fullName, _options.HelperImage, marker.Id), input, ct), $"Could not unpack the volume '{volume.Name}'");
             }
+
+            if (before is not null)
+            {
+                log("Stopping and removing the containers (the data stays) ...");
+                await EnsureComposeAsync(app.Slug, ["down", "--remove-orphans"], log, ct);
+            }
+
+            await _files.WriteAsync(new StackSpec(app.ProjectName, app.Slug, manifest.Compose, manifest.Env), ct);
+
+            foreach (var volume in marker.Volumes)
+            {
+                Require(await _cli.RunAsync(VolumeSwap.Swap(volume, _options.HelperImage, marker.Id), ct: CancellationToken.None), $"Could not exchange the data of '{volume}'");
+            }
+
+            marker.Through = true;
+            await WriteMarkerAsync(app.Slug, marker);
+            await FinishAsync(app.Slug, marker);
 
             log("Starting the app ...");
             await EnsureComposeAsync(app.Slug, ["up", "-d", "--remove-orphans"], log, ct);
@@ -294,10 +310,120 @@ public sealed class BackupService
         }
         catch (Exception ex)
         {
-            app.Lifecycle = AppLifecycle.Failed;
-            app.StatusMessage = Truncate("Restore failed: " + ex.Message, 900);
+            // Back to what was there, unless the new data was all in its place and only the start failed.
+            var back = !marker.Through && before is not null && await GoBackAsync(app, marker, log);
+            app.Lifecycle = back ? AppLifecycle.Installed : AppLifecycle.Failed;
+            app.StatusMessage = back ? null : Truncate("Restore failed: " + ex.Message, 900);
             await _db.SaveChangesAsync(CancellationToken.None);
+            if (back)
+            {
+                throw new InvalidOperationException($"{ex.Message.TrimEnd('.')}. Nothing was changed: the app runs with its data from before.", ex);
+            }
+
             throw;
+        }
+    }
+
+    // ------------------------------------------------------------------ the way back
+
+    private string MarkerPath(string slug) => Path.Combine(_paths.BackupFolder(slug), RestoreMarker.FileName);
+
+    private async Task WriteMarkerAsync(string slug, RestoreMarker marker)
+    {
+        // Whole or not at all: it is read after a crash.
+        var path = MarkerPath(slug);
+        await File.WriteAllTextAsync(path + ".new", JsonSerializer.Serialize(marker), CancellationToken.None);
+        File.Move(path + ".new", path, overwrite: true);
+    }
+
+    private static void Require(CliResult result, string what)
+    {
+        if (!result.Success)
+        {
+            throw new InvalidOperationException($"{what}: {result.Message}");
+        }
+    }
+
+    private async Task FinishAsync(string slug, RestoreMarker marker)
+    {
+        var all = true;
+        foreach (var volume in marker.Volumes)
+        {
+            all &= (await _cli.RunAsync(VolumeSwap.Finish(volume, _options.HelperImage, marker.Id), ct: CancellationToken.None)).Success;
+        }
+
+        if (all)
+        {
+            File.Delete(MarkerPath(slug));
+        }
+    }
+
+    /// <summary>Puts the data and the files from before the restore back and starts the app. False when that did not work: the marker stays for the next start.</summary>
+    private async Task<bool> GoBackAsync(InstalledApp app, RestoreMarker marker, Action<string> log)
+    {
+        try
+        {
+            log("Putting the data from before back ...");
+            await _compose.RunAsync(app.Slug, ["stop"], CancellationToken.None);
+            foreach (var volume in marker.Volumes)
+            {
+                Require(await _cli.RunAsync(VolumeSwap.Undo(volume, _options.HelperImage, marker.Id), ct: CancellationToken.None), $"Could not put '{volume}' back");
+            }
+
+            if (marker.Compose is not null)
+            {
+                await _files.WriteAsync(new StackSpec(app.ProjectName, app.Slug, marker.Compose, marker.Env ?? string.Empty), CancellationToken.None);
+                await EnsureComposeAsync(app.Slug, ["up", "-d", "--remove-orphans"], log, CancellationToken.None);
+            }
+
+            File.Delete(MarkerPath(app.Slug));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "The restore of {App} could not be taken back yet.", app.Slug);
+            log("Could not put the data back: " + ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// What a MatOS that was stopped in the middle left: a backup that still says it runs failed (its app is started again), a restore goes back or is finished.
+    /// At the start, before any job runs.
+    /// </summary>
+    public async Task SettleInterruptedAsync(CancellationToken ct = default)
+    {
+        foreach (var backup in await _db.Backups.Where(b => b.Status == BackupStatus.Running).ToListAsync(ct))
+        {
+            backup.Status = BackupStatus.Failed;
+            backup.Error = "Interrupted: MatOS was stopped while this backup ran.";
+            await _db.SaveChangesAsync(ct);
+            TryDeleteDirectory(FolderOf(backup));
+            if (_files.Exists(backup.AppSlug))
+            {
+                var start = await _compose.RunAsync(backup.AppSlug, ["start"], ct);
+                _logger.LogInformation("Started {App} again after an interrupted backup: {Result}", backup.AppSlug, start.Success ? "ok" : start.Message);
+            }
+        }
+
+        foreach (var app in await _db.InstalledApps.ToListAsync(ct))
+        {
+            var path = MarkerPath(app.Slug);
+            if (!File.Exists(path) || JsonSerializer.Deserialize<RestoreMarker>(await File.ReadAllTextAsync(path, ct)) is not { } marker)
+            {
+                continue;
+            }
+
+            if (marker.Through)
+            {
+                await FinishAsync(app.Slug, marker);
+            }
+            else if (await GoBackAsync(app, marker, line => _logger.LogInformation("Restore of {App}: {Line}", app.Slug, line)) && marker.Compose is not null)
+            {
+                app.Lifecycle = AppLifecycle.Installed;
+                app.StatusMessage = null;
+                await _db.SaveChangesAsync(ct);
+            }
         }
     }
 

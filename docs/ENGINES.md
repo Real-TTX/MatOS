@@ -237,6 +237,17 @@ Backup targets (apiVersion 5, branch `feature/backup-targets-api`; where a bundl
 | `POST /api/v1/backup-targets/{id}/test` | writes and deletes a test file: `{ok, message, sftpHostKey}`; the first success of an SFTP target saves the server's host key (trust on first use), a different key later is refused |
 | `POST /api/v1/backup-targets/test` | the same for unsaved input (the body of `POST`); `id` fills blank secrets from that target. Always `200 {ok, message}` |
 
+What a backup and a restore promise (no new endpoint, so no new apiVersion: MatDock with the migration `BackupReliability`; an older one stops volume by volume and
+empties a volume before it extracts):
+
+- `stopContainers: true` stops the **whole stack once** for all its volumes (and other containers that use them), what needs a service before that service, and
+  starts it again when the last volume is read. `consistent` is true only when everything did stop.
+- A target that does not answer is found **before** anything is stopped; `message` says so. A transfer has no time limit, it fails when no data moved for 15 minutes.
+- Every archive has a SHA-256. A restore unpacks and checks all of them **next to the data of today** while the app runs, stops it only to exchange old and new, and
+  puts everything back when one volume fails: the operation's error then ends with *Nothing was changed.* The backup made first (`backupCurrentFirst`) stops the app too.
+- A backup that MatDock was stopped in is `failed` with *Interrupted: ...*; the next start (and every minute until it worked) starts the app again, removes the half
+  archive and takes half a restore back. Meanwhile a backup or restore of those volumes is refused with the reason.
+
 Backup plans (apiVersion 10, MatDock branch `feature/backup-plans`; MatOS's side: docs/ARCHITECTURE.md "Backup plans", `PlanSchedules`, `MatDockBackupProvider`).
 A plan is a bundle schedule with more in it; an older body (the fields above) means what it meant.
 
@@ -260,8 +271,8 @@ The backup tasks (docs/ARCHITECTURE.md "Backup tasks") use only the endpoints ab
 are grouped by MatOS from `createdAt`, and *Back up now* is `/run`. **Not offered yet**, so MatOS says so instead of pretending (a later apiVersion could add them;
 nothing in MatOS calls them today):
 
-- an **integrity check** of a stored backup on demand (MatDock opens the archive and then empties the volume before it extracts: a damaged archive is only found
-  midway, with the old data gone, so MatOS offers the restore as a copy to try a version; restic's `check` runs only as a scheduled
+- an **integrity check** of a stored backup on demand (a restore checks every archive before it changes anything, below; to try a version without one MatOS offers
+  the restore as a copy; restic's `check` runs only as a scheduled
   action of its own, not per backup through the API);
 - the **files inside a backup** (a listing and a single file of a bundle's archive): MatOS offers the restore as a copy into a new volume and Files instead;
 - the **progress of a run** in percent: MatOS counts the backups of the run that are done out of what the plan holds.

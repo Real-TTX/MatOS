@@ -77,4 +77,7 @@ public sealed class ManifestVolume
     public string File { get; set; } = string.Empty;
 
     public long SizeBytes { get; set; }
+
+    /// <summary>SHA-256 of the archive (lowercase hex), checked before a restore; null in a backup of an older MatOS.</summary>
+    public string? Sha256 { get; set; }
 }
