@@ -75,11 +75,13 @@
         @* The first start and the tour of the home screen: the look of MatOS OS around the toolkit's controls (docs/ARCHITECTURE.md, "The first start"). *@
         <link rel="stylesheet" href="~/css/onboarding.css" asp-append-version="true" />
     }
-    @* The look Retro (Looks.Retro, data-os-look on <html>): last, so it lies over the stylesheets above; it applies under that attribute only. Always there, so the
+    @* The looks Retro and Modern (Looks, data-os-look on <html>): last, so they lie over the stylesheets above; each applies under that attribute only. Always there, so the
        home screen and its open windows change their look in place (js/os.js, the message mv-look). *@
     <link rel="stylesheet" href="~/css/retro.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/modern.css" asp-append-version="true" />
     @if (ViewData["Os"] is true)
     {
         <link rel="stylesheet" href="~/css/os-retro.css" asp-append-version="true" />
+        <link rel="stylesheet" href="~/css/os-modern.css" asp-append-version="true" />
     }
 </head>

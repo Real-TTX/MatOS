@@ -217,6 +217,7 @@ const pages = [
       await homeAppMenus(page, signedIn);
       console.log('The look Retro');
       await homeRetro(signedIn);
+      await homeModern(signedIn);
       console.log('Installed as an app: the status bar and the theme');
       await homeInstalled(signedIn);
       console.log('Free positioning: the cells');
@@ -684,6 +685,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
   console.log('The menus of the window in front');
   await homeAppMenus(page, signedIn);
   await homeRetro(signedIn);
+  await homeModern(signedIn);
   await check('the wallpaper is chosen on the account and drawn on the home screen', async () => {
     const choose = async (id) => {
       await page.goto(BASE + '/Account/Profile?tab=home');
@@ -5989,6 +5991,107 @@ async function homeInstalled(signedIn) {
 }
 
 // The look Retro (docs/ARCHITECTURE.md "The looks"): saved in the window of the account, the home screen changes in place; the account is put back.
+async function homeModern(signedIn) {
+  await check('the look Modern: chosen in its window it changes the home screen in place (a taskbar with its icons in the middle, the Start menu, the menu of MatOS behind it) and back', async () => {
+    const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });
+    const noWindows = () => page.waitForFunction(() => document.querySelectorAll('.os-window').length === 0);
+    const save = async (id) => {
+      await page.goto('about:blank');
+      await page.goto(BASE + '/#/Account/Profile?tab=home');
+      const f = page.frameLocator('.os-window.is-active .os-window__frame');
+      await f.locator('form[data-os-look-saved]').waitFor();
+      await page.waitForFunction(() => { const w = document.querySelector('.os-window.is-active'); return w && !w.matches('.is-loading, .is-opening'); });
+      await page.evaluate(() => { window.mvNoReload = true; });
+      await f.locator(`input[name=look][value=${id}]`).check({ force: true });
+      await f.locator('form[data-os-look-saved] button[type=submit]').click();
+      await page.waitForFunction(look => (document.documentElement.getAttribute('data-os-look') || 'matos') === look, id, { timeout: 10000 });
+      expectTrue(await page.evaluate(() => window.mvNoReload === true), 'the home screen did not reload');
+    };
+    const wall = () => page.getAttribute('.os-desktop', 'data-wallpaper');
+    const before = await wall();
+    try {
+      await save('modern');
+      await page.waitForFunction(() => document.querySelector('.os-desktop').getAttribute('data-wallpaper') === 'silk', null, { timeout: 10000 });
+      const shape = await page.evaluate(() => {
+        const r = s => document.querySelector(s).getBoundingClientRect();
+        const icons = Array.from(document.querySelectorAll('.os-dock__all, .os-dock__app')).map(e => e.getBoundingClientRect()).filter(b => b.width);
+        return { bar: Math.round(r('.os-dock').bottom), width: Math.round(r('.os-dock').width), h: window.innerHeight, w: window.innerWidth, middle: (icons[0].left + icons[icons.length - 1].right) / 2,
+          clock: r('.os-status__clock').top, brand: r('.os-status__brand').width, frame: document.querySelector('.os-window.is-active iframe').contentDocument.documentElement.getAttribute('data-os-look') };
+      });
+      expectEqual(shape.bar, shape.h, 'the bar is at the bottom edge');
+      expectEqual(shape.width, shape.w, 'as wide as the screen');
+      expectTrue(Math.abs(shape.middle - shape.w / 2) <= 4, 'its icons are in the middle: ' + shape.middle);
+      expectTrue(shape.clock > shape.h - 60, 'the clock is in it');
+      expectEqual(shape.brand, 0, 'the button of the status bar is not there');
+      expectEqual(shape.frame, 'modern', 'the page in the window has the look');
+      await page.click('.os-window.is-active .os-lights [data-win-max]');
+      await page.waitForFunction(() => { const w = document.querySelector('.os-window.is-active').getBoundingClientRect(), d = document.querySelector('.os-dock').getBoundingClientRect(); return w.top === 0 && Math.abs(w.bottom - d.top) <= 1; }, null, { timeout: 5000 });
+      await page.click('.os-window.is-active .os-lights [data-win-close]');
+      await noWindows();
+      // the Start button opens the Start menu and closes it
+      await page.click('[data-os-drawer-open]');
+      await page.waitForFunction(() => { const s = document.querySelector('.os-drawer__sheet').getBoundingClientRect(), d = document.querySelector('.os-dock').getBoundingClientRect(); return s.width > 0 && s.width < 700 && s.bottom <= d.top && d.top - s.bottom < 30; }, null, { timeout: 5000 });
+      await page.click('[data-os-drawer-open]');
+      await page.waitForFunction(() => document.querySelector('.os-drawer').hidden, null, { timeout: 5000 });
+      // the menu of MatOS: the button in its foot, a right click on the Start button
+      await page.click('[data-os-drawer-open]');
+      await page.click('.os-drawer__more');
+      await page.locator('#os-brand-menu').waitFor();
+      expectTrue(!(await page.isVisible('.os-drawer')), 'the menu takes the place of the Start menu');
+      await page.keyboard.press('Escape');
+      await page.click('[data-os-drawer-open]', { button: 'right' });
+      await page.locator('#os-brand-menu').waitFor();
+      await page.keyboard.press('Escape');
+      expectTrue(!(await page.isVisible('#os-brand-menu')), 'Escape closes it');
+      expectEqual(await page.getAttribute('[data-os-drawer-open]', 'aria-expanded'), 'false', 'and the Start button is not pressed any more');
+      // the keys reach the foot of the Start menu; a click on the empty bar closes it, and so does a menu of the tray
+      await page.click('[data-os-drawer-open]');
+      const stops = [];
+      for (let i = 0; i < 4; i++) { stops.push(await page.evaluate(() => { const a = document.activeElement; return a.matches('[data-os-drawer-find]') ? 'find' : a.closest('.os-drawer__grid') ? 'app' : a.className; })); await page.keyboard.press('Tab'); }
+      expectEqual(stops.join(), 'find,app,os-drawer__me,os-drawer__more', 'Tab goes through the Start menu');
+      await page.mouse.click(60, 880);
+      await page.waitForFunction(() => document.querySelector('.os-drawer').hidden, null, { timeout: 5000 });
+      await page.click('[data-os-drawer-open]');
+      await page.click('.os-status [data-os-menu="os-user-menu"]');
+      expectTrue(await page.isVisible('#os-user-menu') && !(await page.isVisible('.os-drawer')), 'the menu of the person in place of the Start menu');
+      await page.keyboard.press('Escape');
+      // an app dragged out of the Start menu is under the pointer (Escape takes the drag back)
+      await page.click('[data-os-drawer-open]');
+      const app = await page.locator('.os-drawer__grid > .os-app:visible').first().boundingBox();
+      await page.mouse.move(app.x + app.width / 2, app.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(app.x + app.width / 2 + 30, app.y + 60, { steps: 5 });
+      await page.mouse.move(300, 600, { steps: 8 });
+      const ghost = await page.evaluate(() => { const g = document.querySelector('.os-ghost').getBoundingClientRect(); return 300 >= g.left - 4 && 300 <= g.right + 4 && 600 >= g.top - 4 && 600 <= g.bottom + 4; });
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      expectTrue(ghost, 'its picture is under the pointer');
+      // an app out of the Start menu, found by its name
+      await page.click('[data-os-drawer-open]');
+      await page.keyboard.type('Settings');
+      await page.keyboard.press('Enter');
+      await page.locator('.os-window.is-active .os-window__menus [data-os-bar]').first().waitFor();
+      expectEqual(await page.locator('.os-dock .is-front').count(), 1, 'its icon in the bar is marked');
+      // its icon beside the open Start menu puts the window away and closes the menu
+      await page.click('[data-os-drawer-open]');
+      await page.click('.os-dock .is-front');
+      await page.waitForFunction(() => document.querySelector('.os-drawer').hidden && !document.querySelector('.os-window:not([hidden])'), null, { timeout: 5000 });
+      await page.click('.os-dock .is-running');
+      await page.locator('.os-window.is-active').waitFor();
+      await page.click('.os-window.is-active .os-lights [data-win-close]');
+      await noWindows();
+      // a phone keeps the shape of every look
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction(() => { const d = document.querySelector('.os-dock').getBoundingClientRect(); return d.left > 0 && d.bottom < window.innerHeight; }, null, { timeout: 5000 });
+    } finally {
+      await page.setViewportSize({ width: 1360, height: 900 });
+      await save('matos');
+    }
+    await page.waitForFunction(w => document.querySelector('.os-desktop').getAttribute('data-wallpaper') === w, before, { timeout: 10000 });
+    await ctx.close();
+  });
+}
+
 async function homeRetro(signedIn) {
   await check('the look Retro: chosen in its window it changes the home screen in place (taskbar, Start, Programs, menus in the window, its own wallpaper) and back', async () => {
     const { ctx, page } = await signedIn({ viewport: { width: 1360, height: 900 } });

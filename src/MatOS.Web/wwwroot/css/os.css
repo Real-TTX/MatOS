@@ -109,6 +109,9 @@
 .os-desktop[data-wallpaper="orbit"] { --os-wall: url("../img/wallpapers/orbit-light.jpg"); }
 :root[data-theme="dark"] .os-desktop[data-wallpaper="orbit"] { --os-wall: url("../img/wallpapers/orbit-dark.jpg"); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) .os-desktop[data-wallpaper="orbit"] { --os-wall: url("../img/wallpapers/orbit-dark.jpg"); } }
+.os-desktop[data-wallpaper="silk"] { --os-wall: url("../img/wallpapers/silk-light.jpg"); }
+:root[data-theme="dark"] .os-desktop[data-wallpaper="silk"] { --os-wall: url("../img/wallpapers/silk-dark.jpg"); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .os-desktop[data-wallpaper="silk"] { --os-wall: url("../img/wallpapers/silk-dark.jpg"); } }
 .os-desktop[data-wallpaper="teal"] { --os-wall: linear-gradient(#008080, #008080); }
 :root[data-theme="dark"] .os-desktop[data-wallpaper="teal"] { --os-wall: linear-gradient(#004c4c, #004c4c); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) .os-desktop[data-wallpaper="teal"] { --os-wall: linear-gradient(#004c4c, #004c4c); } }
@@ -1001,6 +1004,8 @@ a.os-wlist__item:hover { background: var(--os-hover); text-decoration: none; }
 .os-drawer__none { margin: 0; padding: 24px 0; color: var(--os-fg-soft); font-size: 14px; }
 .os-drawer__none[hidden] { display: none; }
 .os-drawer__hint { flex: none; margin: 0; color: var(--os-fg-soft); font-size: 12.5px; text-align: center; }
+/* (the foot of the Start menu: the look Modern, css/os-modern.css) */
+.os-drawer__foot { display: none; }
 @keyframes os-drawer-up { from { opacity: 0; transform: translateY(38vh); } 35% { opacity: 1; } to { opacity: 1; transform: none; } }
 @keyframes os-drawer-down { to { opacity: 0; transform: translateY(30vh); } }
 @keyframes os-fade-out { to { opacity: 0; } }

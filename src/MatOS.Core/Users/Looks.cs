@@ -21,9 +21,13 @@ public static class Looks
     /// <summary>Grey windows with bevelled edges, a taskbar with a Start button at the bottom, like the desktops of the nineties.</summary>
     public const string Retro = "retro";
 
+    /// <summary>Rounded windows on a quiet surface, a taskbar with its icons in the middle and a Start menu, like the desktops of today.</summary>
+    public const string Modern = "modern";
+
     public static IReadOnlyList<Look> All { get; } =
     [
         new(Default, "MatOS", "Glass, a bar on top and a dock", Wallpapers.Default),
+        new(Modern, "Modern", "Rounded windows, a centred taskbar and a Start menu", Wallpapers.Silk),
         new(Retro, "Retro", "Grey windows, a taskbar and a Start button", Wallpapers.Teal),
     ];
 

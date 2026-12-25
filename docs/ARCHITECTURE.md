@@ -1521,12 +1521,12 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
 - **Widgets** are cards in the grid of the apps (two cells, or two by two): today (the time, the greeting: the page's h1), the engines, apps running, the last backup
   (amber after seven days or with none), the activity, Docker. The search above the dock is the way into *All apps*: what is typed there opens the drawer searching for it (key `/`).
 - **The wallpaper** is a picture of the account (`User.Wallpaper`, the claim `matos:wallpaper`, `Core/Users/Wallpapers.cs`, the tab *Home screen* of the account).
-  The default is *Orbit*, the planet of the logo, light or dark with the theme; Earth, Jungle and Lagoon are views from above; Dawn, Coast, Dunes, Mountains, City, Forest and Aurora are scenes at eye level,
+  The default is *Orbit*, the planet of the logo, light or dark with the theme; *Silk* follows the theme too; Earth, Jungle and Lagoon are views from above; Dawn, Coast, Dunes, Mountains, City, Forest and Aurora are scenes at eye level,
   Nebula and Marble the sky and an abstract one (the motifs of the first MatOS, drawn again); *None* is the plain background.
   More scenes in `scripts/wallpapers/more.js`: Neon, Alley and Synthwave (city and cyberpunk; the signs carry made-up glyphs, never words), Roadster, Trails and Wedge
   (its id is still `retro`; cars of our own shape, no make), Glass, Mesh, Chrome, Low poly and Blocks (abstract), Lake, Blossom and Ocean (nature), Planet (space). *Teal* is one colour of the stylesheet, without a picture (`Wallpapers.IsPicture`).
   The picker groups them (`Wallpaper.Group`, in the order of `Wallpapers.Groups`: MatOS, Nature, City and cyberpunk, Cars, Abstract, Space), four in a row, two on a phone.
-  The pictures are drawn, not downloaded: `scripts/wallpapers` (`node scripts/wallpapers/render.js [names]`, Playwright's headless shell). Orbit, Earth, Nebula, Mountains, Dunes, Forest, Ocean, Aurora,
+  The pictures are drawn, not downloaded: `scripts/wallpapers` (`node scripts/wallpapers/render.js [names]`, Playwright's headless shell). Orbit, Silk, Earth, Nebula, Mountains, Dunes, Forest, Ocean, Aurora,
   City, Neon and Marble are computed per pixel by a shader (`shaders/<name>.frag`, `shade.js`: WebGL2 on the graphics card, in tiles, several samples per pixel, dithered; the owner, 2026-12-24: the flat
   ones "look cheap"), the others are SVG with noise filters (`views.js`, `scenes.js`, `more.js`); a shader wins over an SVG of the same name.
 - **The looks** (`Core/Users/Looks.cs`, the tab *Home screen* of the account, above the wallpapers): how MatOS is drawn for a person, apart from light and dark, which every look has.
@@ -1541,7 +1541,13 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     *Programs* (every app, filled when it opens), and the menus a page declares are in its window under the title bar (`placeBar()`), not in the status bar. A phone keeps the shape of every look.
     The icons of the parts of MatOS are pixel pictures of 32 by 32 (`scripts/retro-icons/draw.js`, no package needed); apps and engines keep their icon, and the pages of installed apps
     their own look.
-  - Another look needs an entry in `Looks.All`, its colours in `Ui.Chrome.Of`, its stylesheets under its attribute, its picture `img/looks/<id>.jpg` and its id in the message `mv-look`.
+  - **Modern** (the owner, 2026-12-25: "windows 11 style theme"; no name, logo or picture of Windows): `css/modern.css` (the palette `--modern-*` and the pages) and `css/os-modern.css` (the home
+    screen), built like Retro. The taskbar has its icons in the middle and the tray at the right; an app has one icon there as in the dock, with a line while it has a window. The button of *All apps*
+    is the Start button and the drawer its menu: a panel over it with the search, every app, and at the foot (`.os-drawer__foot`) the person and the menu of MatOS, which a right click on the Start
+    button opens too. The icons of the parts of MatOS are SVGs (`img/modern`), its wallpaper is *Silk* (`shaders/silk-*.frag`, light or dark with the theme).
+  - What a look changes in the shape is in `SHAPES` of `js/os.js`: `below` (the taskbar at the bottom), `buttons` (a button for every window, *Programs* in the menu: Retro), `start` (the drawer is the
+    Start menu: Modern).
+  - Another look needs an entry in `Looks.All` and in `SHAPES`, its colours in `Ui.Chrome.Of`, its stylesheets under its attribute (`_Head`) and its picture `img/looks/<id>.jpg` (`LookTests`).
 - **What the apps add** (contract 2, `contributes` of their `/api`; `Support/HomeContributions.cs`, `Core/Integrations/ShellRules.cs`): an app with launchers gets
   one icon per launcher instead of its own (its picture from the app, served by MatOS at `/apps/icon/{id}/{launcher}` and cut to its tile: the margin of the app's own tile was a black frame in the
   dark theme, `LauncherIcon`; `/Apps/Open?id=&path=` in the window, its address in a tab; a badge from a key of its state), its quick

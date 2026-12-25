@@ -136,9 +136,14 @@
     return section && section[0] !== url ? sourceOf(section[0]) : null;
   }
 
-  // The look Retro (data-os-look on <html>, Core/Users/Looks; css/os-retro.css): the status bar and the dock are one taskbar at the bottom edge, always, not only
+  // The looks Retro and Modern (data-os-look on <html>, Core/Users/Looks; css/os-retro.css, css/os-modern.css): the status bar and the dock are one taskbar at the bottom edge, always, not only
   // while a window fills the screen, and a window begins at the top of the screen. A phone has the shape of every look: no status bar, the dock.
-  function barBelow() { return html.getAttribute('data-os-look') === 'retro' && !phone.matches; }
+  // What a look changes in the shape: below (the taskbar is at the bottom), buttons (every window has a button with its name, the apps stand under Programs in the
+  // menu of the Start button: Retro), start (the button of All apps is the Start button, the drawer its menu: Modern, css/os-modern.css).
+  var SHAPES = { matos: {}, retro: { below: true, buttons: true }, modern: { below: true, start: true } };
+  function lookNow() { return html.getAttribute('data-os-look') || 'matos'; }
+  function shape() { return (!phone.matches && SHAPES[lookNow()]) || SHAPES.matos; }
+  function barBelow() { return !!shape().below; }
 
   // Where windows may be: below the status bar, and (filling the screen, or a half) above the dock; with the taskbar, right down to it.
   function area() {
@@ -162,7 +167,7 @@
     var h = a.bottom - a.top;
     var half = Math.round(a.right / 2);
     if (mode === 'max') { return { x: 0, y: a.top, w: a.right, h: h }; }
-    // (Retro: edge to edge, no air between the windows)
+    // (a taskbar that is always there: edge to edge, no air between the windows)
     if (barBelow() && (mode === 'left' || mode === 'right')) { return { x: mode === 'left' ? 0 : half, y: a.top, w: mode === 'left' ? half : a.right - half, h: h }; }
     if (mode === 'left') { return { x: 8, y: a.top + 8, w: half - 12, h: h - 8 }; }
     if (mode === 'right') { return { x: half + 4, y: a.top + 8, w: a.right - half - 12, h: h - 8 }; }
@@ -308,7 +313,7 @@
     b.className = 'os-dock__app os-dock__win is-running';
     b.setAttribute('data-win-id', String(w.id));
     // in a taskbar in the order the windows were opened, whichever gets its button now; a button that is there never moves (it would lose its focus)
-    var next = barBelow() ? wins.filter(function (o) { return o.entry && o.id > w.id; }).sort(function (x, y) { return x.id - y.id; })[0] : null;
+    var next = shape().buttons ? wins.filter(function (o) { return o.entry && o.id > w.id; }).sort(function (x, y) { return x.id - y.id; })[0] : null;
     dockOpen.insertBefore(b, next ? next.entry : null);
     w.entry = b;
     dockSep.hidden = false;
@@ -324,7 +329,7 @@
     var first = {};
     wins.forEach(function (w) {
       if (w.leaving) { return; }
-      var want = barBelow() || !(!first[w.app] && pinned(w.app));
+      var want = shape().buttons || !(!first[w.app] && pinned(w.app));
       first[w.app] = true;
       if (want && !w.entry) { addEntry(w); setTitle(w, w.title); setIcon(w, w.source && body.contains(w.source) ? w.source : sourceOf(w.app)); }
       if (!want && w.entry) { removeEntry(w); }
@@ -409,7 +414,7 @@
 
   // The look of the home screen is the look of the windows too, and it changes in place: every window finds its place in the new shape of the screen.
   function setLook(look) {
-    if ((html.getAttribute('data-os-look') || 'matos') === look) { return; }
+    if (lookNow() === look) { return; }
     closeMenus();
     if (look === 'matos') { html.removeAttribute('data-os-look'); } else { html.setAttribute('data-os-look', look); }
     wins.forEach(syncTheme);
@@ -453,7 +458,7 @@
   }
   var darkScheme = window.matchMedia('(prefers-color-scheme: dark)');
   if (darkScheme.addEventListener) { darkScheme.addEventListener('change', paintChrome); }
-  if (phone.addEventListener) { phone.addEventListener('change', function () { if (html.getAttribute('data-os-look') === 'retro') { reshape(); } else { paintChrome(); } }); }
+  if (phone.addEventListener) { phone.addEventListener('change', function () { if (SHAPES[lookNow()] && SHAPES[lookNow()].below) { reshape(); } else { paintChrome(); } }); }
   paintChrome();
 
   // Fitted again to the screen: the insets of the device (the safe area of a notch, the clock of a phone, an installed app drawn edge to edge) and the height
@@ -508,7 +513,7 @@
     var first = !windowOf(app);
     wins.push(w);
     layer.appendChild(el);
-    if (barBelow() || !(first && pinned(app))) { addEntry(w); }
+    if (shape().buttons || !(first && pinned(app))) { addEntry(w); }
     setTitle(w, w.name || opts.title || '');
     setIcon(w, opts.source || sourceOf(app));
     place(w);
@@ -863,6 +868,7 @@
     var entry = e.target.closest ? e.target.closest('.os-dock__win') : null;
     var w = entry ? byId(entry.getAttribute('data-win-id')) : null;
     if (!w) { return; }
+    closeDrawer('open');
     if (w === active()) { minimize(w); } else { show(w); }
   });
 
@@ -891,7 +897,7 @@
       return;
     }
     if (e.data.type === 'mv-look') {
-      if (e.data.id === 'matos' || e.data.id === 'retro') { setLook(e.data.id); }
+      if (typeof e.data.id === 'string' && Object.prototype.hasOwnProperty.call(SHAPES, e.data.id)) { setLook(e.data.id); }
       return;
     }
     if (e.data.type === 'mv-wallpaper') {
@@ -2427,7 +2433,7 @@
     var url = el.getAttribute('data-window');
     // The dock is the taskbar too: a click on the app whose window is in front puts that window away.
     var has = el.classList.contains('os-dock__app') ? windowOf(url) : null;
-    if (has && has === active()) { minimize(has); return; }
+    if (has && has === active()) { closeDrawer('open'); minimize(has); return; }
     // About MatOS leads to the updates: the dialog closes as the window opens.
     var dialog = el.closest('dialog');
     if (dialog && dialog.open) { dialog.close(); }
@@ -2442,6 +2448,8 @@
   function closeMenus() {
     $$('.os-menu').forEach(function (m) { if (m !== appMenu) { m.hidden = true; } });
     $$('[data-os-menu], [data-os-sub], [data-os-bar], [data-win-menu]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+    // (Modern: the Start button had the menu of MatOS)
+    if (drawerButton && !drawerOpen()) { drawerButton.setAttribute('aria-expanded', 'false'); }
     // the submenus of the menus of a window (the status bar) are made for each opening
     $$('[data-os-barsub]').forEach(function (m) { m.remove(); });
     barOpen = null;
@@ -2451,19 +2459,21 @@
   function toggleOf(menu) {
     if (!menu || !menu.id) { return null; }
     var parent = menu.getAttribute('data-os-parent');
-    return parent ? toggleOf(document.getElementById(parent)) : $('[data-os-menu="' + menu.id + '"]');
+    if (parent) { return toggleOf(document.getElementById(parent)); }
+    // (Modern: the menu of MatOS belongs to the Start button, the one of the status bar is not there)
+    return shape().start && menu.id === 'os-brand-menu' && drawerButton ? drawerButton : $('[data-os-menu="' + menu.id + '"]');
   }
   // What a menu of the status bar offers only now (the menu of MatOS): Show the desktop while a window is in front, Close all while windows are open,
   // editing on the home screen (Done while editing).
   function prepareMenu(menu) {
     $$('[data-os-when]', menu).forEach(function (el) {
       var when = el.getAttribute('data-os-when');
-      el.hidden = when === 'taskbar' ? !barBelow() : when === 'front' ? !active() : when === 'windows' ? !wins.some(function (w) { return !w.leaving; }) : when === 'home' ? !pagesEl : false;
+      el.hidden = when === 'taskbar' ? !shape().buttons : when === 'front' ? !active() : when === 'windows' ? !wins.some(function (w) { return !w.leaving; }) : when === 'home' ? !pagesEl : false;
     });
     var edit = $('[data-os-do="edit"]', menu);
     if (edit) { edit.lastChild.textContent = editing ? 'Done' : 'Edit the home screen'; }
     $$('[data-os-classic]', menu).forEach(function (el) { el.setAttribute('href', classicPath()); });
-    if (barBelow() && $('[data-os-sub="os-programs-menu"]', menu)) { paintPrograms(); }
+    if (shape().buttons && $('[data-os-sub="os-programs-menu"]', menu)) { paintPrograms(); }
   }
   // Programs, in the menu of the Start button (Retro): every app the drawer All apps has, A to Z, as entries of a submenu.
   function paintPrograms() {
@@ -2493,16 +2503,23 @@
     var path = top ? ownPath(pathOf(top) || top.url || '') : null;
     return path && path.split(/[?#]/)[0] !== '/' ? path : '/Home';
   }
+  // Opens one of them. start: from the Start menu or the Start button (Modern), it takes the place of the Start menu, above the button (css/os-modern.css).
+  function openStatusMenu(menu, toggle, start) {
+    if (shape().start) { closeDrawer('quick'); }
+    closeMenus();
+    prepareMenu(menu);
+    menu.classList.toggle('os-menu--start', !!start);
+    menu.hidden = false;
+    var button = start ? toggleOf(menu) : toggle;
+    if (button) { button.setAttribute('aria-expanded', 'true'); }
+    var first = $('.os-menu__item:not([hidden])', menu);
+    if (first) { first.focus(); }
+  }
   document.addEventListener('click', function (e) {
     var toggle = e.target.closest ? e.target.closest('[data-os-menu]') : null;
     if (toggle) {
       var menu = document.getElementById(toggle.getAttribute('data-os-menu'));
-      var show = menu.hidden;
-      closeMenus();
-      if (show) { prepareMenu(menu); }
-      menu.hidden = !show;
-      toggle.setAttribute('aria-expanded', show ? 'true' : 'false');
-      if (show) { var first = $('.os-menu__item:not([hidden])', menu); if (first) { first.focus(); } }
+      if (menu.hidden) { openStatusMenu(menu, toggle, !!toggle.closest('[data-os-drawer]')); } else { closeMenus(); }
       return;
     }
     var sub = e.target.closest ? e.target.closest('[data-os-sub]') : null;
@@ -2536,7 +2553,7 @@
     var r = btn.getBoundingClientRect();
     var w = m.offsetWidth, h = m.offsetHeight;
     // beside its entry; where there is no room for that (a phone), just below it, a little indented, over the entries that follow
-    var gap = barBelow() ? -2 : 6;
+    var gap = shape().buttons ? -2 : 6;
     var beside = r.right + gap + w <= window.innerWidth - 8;
     var left = beside ? r.right + gap : r.left - w - 6 >= 8 ? r.left - w - 6 : Math.min(r.left + 24, window.innerWidth - w - 8);
     var top = beside || r.left - w - 6 >= 8 ? r.top - 6 : r.bottom + 2;
@@ -2806,6 +2823,8 @@
 
   var appSelector = '.os-app[data-window], .os-dock__app[data-window]';
   function openMenuFor(target, x, y) {
+    // Modern: the Start button has the menu of MatOS, as the button in the foot of the Start menu does
+    if (shape().start && target.closest('[data-os-drawer-open]')) { openStatusMenu(document.getElementById('os-brand-menu'), null, true); return; }
     var bar = target.closest('.os-window__bar');
     var entry = target.closest('.os-dock__win');
     var ofWindow = bar ? byEl(bar.closest('.os-window')) : entry ? byId(entry.getAttribute('data-win-id')) : null;
@@ -3102,7 +3121,8 @@
     filterDrawer();
     markRunning(active());
   }
-  function drawerItems() { return drawerGrid ? $$(':scope > [data-home-key]', drawerGrid).filter(function (a) { return !a.hidden; }) : []; }
+  // (the app MatOS is shown on a phone only, css/os.css: elsewhere it is no hit of the search and takes no key)
+  function drawerItems() { return drawerGrid ? $$(':scope > [data-home-key]', drawerGrid).filter(function (a) { return !a.hidden && (phone.matches || !fixed(a)); }) : []; }
   // One app of the grid takes the Tab (the arrows move it): the one given, else the first that is seen.
   function rove(to) {
     if (!drawerGrid) { return; }
@@ -3294,11 +3314,11 @@
     }
 
     // The keys: the arrows move in the grid (a row up from the first leads to the search, down from the search into the grid), Enter in the search opens the
-    // first app, Tab and Shift+Tab stay in the drawer (the search, Close, the app of the grid that has the Tab).
+    // first app, Tab and Shift+Tab stay in the drawer (the search, Close, the app of the grid that has the Tab, the foot of the Start menu).
     drawer.addEventListener('keydown', function (e) {
       var t = e.target;
       if (e.key === 'Tab') {
-        var stops = [drawerFind, $('[data-os-drawer-close]', drawer), $('[tabindex="0"]', drawerGrid)].filter(function (s) { return s && !s.hidden; });
+        var stops = [drawerFind, $('[data-os-drawer-close]', drawer), $('[tabindex="0"]', drawerGrid)].concat($$('.os-drawer__foot button', drawer)).filter(function (s) { return s && !s.hidden && s.getClientRects().length; });
         var at = stops.indexOf(document.activeElement);
         if (at === -1 || (e.shiftKey && at === 0) || (!e.shiftKey && at === stops.length - 1)) {
           e.preventDefault();
@@ -3386,7 +3406,10 @@
     // The button in the dock opens it.
     document.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-os-drawer-open]') : null;
-      if (b) { openDrawer({ touch: e.pointerType === 'touch' }); }
+      if (b && shape().start && drawerOpen()) { closeDrawer(); return; }
+      if (b) { openDrawer({ touch: e.pointerType === 'touch' }); return; }
+      // Modern: the taskbar is free beside the Start menu; a click on its empty part closes it (an app, a window, a menu and the bell do so themselves)
+      if (shape().start && drawerOpen() && e.target.closest && e.target.closest('.os-dock, .os-status') && !e.target.closest('button, a')) { closeDrawer(); }
     });
 
     // A swipe up on the home screen opens it (a finger on the pages or at the bottom, nothing being edited, no window in front).
