@@ -1,0 +1,102 @@
+# MatBi – business intelligence: load data, combine it, analyse it and share it as dashboards; a self-hosted alternative to Microsoft Power BI.
+x-matos:
+  id: matbi
+  name: MatBi
+  tagline: Dashboards from your own data
+  description: Business intelligence on your own server, an alternative to Microsoft Power BI. Load data from CSV, Excel, JSON, PostgreSQL, SQL Server, MySQL and other Mat apps on a schedule, connect the tables and define measures. Build dashboards with key figures, charts, pivots and heat maps in an editor, with filters, comparisons with last year and the way down to the rows. Share them with people and groups or by a link, send reports by mail, export PDF, Excel and CSV, and get an alarm at a limit. Rights on rows and columns hold everywhere. With MatAi you ask in plain words, and MatBi does the maths itself.
+  category: Business
+  role: app
+  state: beta
+  stateNote: Works with one sign-in; not yet tested end to end through MatOS.
+  icon: matbi.svg
+  homepage: https://github.com/Real-TTX/MatBi
+  # Pictures for its page in the store: files below wwwroot/img/store (taken from the app's repository).
+  screenshots:
+    - src: matbi/dashboard.webp
+      caption: A dashboard with a comparison to last year
+    - src: matbi/editor.webp
+      caption: The editor
+    - src: matbi/details.webp
+      caption: Revenue by branch and month
+    - src: matbi/explore.webp
+      caption: A measure and a dimension, and the chart is there
+    - src: matbi/model.webp
+      caption: The tables and how they belong together
+  # The platform contract (/api): MatOS fills MAT_API_KEY.
+  platform: true
+  # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds each when its engine is installed and passes the variables
+  # of the binding to the web service by itself. All of them are optional. That MatAi may ask MatBi (ai.tools) is read from its /api.
+  consumes:
+    - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*)
+    - capability: mail.smtp       # invitations, reports, alarms and failed imports through MatSMTP (MATSMTP_*)
+    - capability: ai.openai       # the AI through MatAi (MATAI_URL, MATAI_KEY, MATAI_MODEL) while no provider of its own is set up
+    - capability: notify          # alarms in the notification centre of MatOS (MATOS_NOTIFY_*)
+  ui:
+    service: web
+    port: 2442
+    hostPort: 2442
+    # No signIn: the start page sends a stranger to the sign-in, and with MatIdentity that goes straight on.
+    # A dashboard shared by a link (/s/<token>) is anonymous by design; an administrator has to switch these links on in MatBi first.
+  variables:
+    # Seeds the administrator, so no stranger can be the first to register: with MatIdentity nobody needs it, without it is the first sign-in.
+    - key: MATBI_ADMIN_PASSWORD
+      label: Administrator password
+      type: secret
+      generate: true
+      hidden: true
+    - key: DB_PASSWORD
+      label: Database password
+      type: secret
+      generate: true
+      hidden: true
+    - key: TIMEZONE
+      label: Time zone
+      default: Europe/Berlin
+      advanced: true
+  notes:
+    - The AI uses MatAi by itself. A provider of its own (OpenAI-compatible) can be set up in MatBi under Administration, AI. It gets only names of tables and fields until a workspace allows values.
+    - Links without a sign-in are off. An administrator switches them on in MatBi under Administration, System.
+    - Back up the volume matbi-db together with matbi-data (the tables and dashboards are in the database, the keys that protect the stored passwords of your data sources in matbi-data).
+  credentials:
+    - label: E-mail (without MatIdentity)
+      value: admin@matbi.local
+    - label: Password
+      value: ${MATBI_ADMIN_PASSWORD}
+      secret: true
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: matbi
+      POSTGRES_USER: matbi
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: ${TIMEZONE:-Europe/Berlin}
+    volumes:
+      - matbi-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U matbi -d matbi"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    image: ghcr.io/real-ttx/matbi:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=matbi;Username=matbi;Password=${DB_PASSWORD}"
+      TimeZone: ${TIMEZONE:-Europe/Berlin}
+      TZ: ${TIMEZONE:-Europe/Berlin}
+      MAT_API_KEY: ${MAT_API_KEY}
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
+      MATBI_ADMIN_PASSWORD: ${MATBI_ADMIN_PASSWORD}
+    volumes:
+      - matbi-data:/data
+
+volumes:
+  matbi-db:
+  matbi-data:
