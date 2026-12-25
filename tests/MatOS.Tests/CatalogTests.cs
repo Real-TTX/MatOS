@@ -136,6 +136,7 @@ public class CatalogTests
         Assert.All(new[] { "matdo", "matdrive", "matoffice", "matboard", "matshape", "matcloud" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
         // MatFile opens its sign-in by itself (its start page sends a stranger there): it needs none.
         Assert.Null(catalog.Get("matfile")!.Ui!.SignIn);
+        Assert.Null(catalog.Get("matbi")!.Ui!.SignIn); // the same
         Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper", "matgit", "matvote", "matroom", "matdesk", "matfig" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
     }
 
@@ -182,6 +183,7 @@ public class CatalogTests
     [InlineData("matvote", "MATVOTE_ADMIN_PASSWORD")]
     [InlineData("matroom", "MATROOM_ADMIN_PASSWORD")]
     [InlineData("matfig", "MATFIG_ADMIN_PASSWORD")]
+    [InlineData("matbi", "MATBI_ADMIN_PASSWORD")]
     public void The_administrator_of_an_app_is_seeded_from_a_generated_password_nobody_is_asked_for(string id, string variable)
     {
         var app = CreateCatalog().Get(id)!;
@@ -312,6 +314,25 @@ public class CatalogTests
         Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", matfig.ComposeYaml);
         Assert.Contains(matfig.Credentials, c => c.Value == "admin@matfig.local");
         Assert.Equal(5, matfig.Screenshots.Count);
+    }
+
+    [Fact]
+    public void MatBi_signs_in_through_MatIdentity_mails_through_MatSMTP_asks_MatAi_and_reports_its_alarms_to_MatOS()
+    {
+        var matbi = CreateCatalog().Get("matbi")!;
+
+        // Everything is HTTP on 2442, so Matcad routes all of it, the anonymous link to a dashboard (/s/<token>) included: nothing is published beside it.
+        Assert.Empty(matbi.FixedPorts);
+        Assert.Equal(("web", 2442, 2442), (matbi.Ui!.Service, matbi.Ui.Port, matbi.Ui.HostPort));
+        Assert.Equal(["db", "web"], matbi.ServiceNames.Order());
+
+        // The contract: MAT_API_KEY, the one sign-in, its mail, the AI, its alarms as notifications, and MAT_FRAME_ANCESTORS for the window.
+        Assert.True(matbi.Platform);
+        Assert.Contains(matbi.Variables, v => v.Key == "MAT_API_KEY" && v.Generate && v.Hidden);
+        Assert.Equal([Capabilities.IdentityOidc, Capabilities.MailSmtp, Capabilities.AiOpenAi, Capabilities.Notify], matbi.Consumes.Select(c => c.Capability));
+        Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", matbi.ComposeYaml);
+        Assert.Contains(matbi.Credentials, c => c.Value == "admin@matbi.local");
+        Assert.Equal(5, matbi.Screenshots.Count);
     }
 
     private static string WebRoot()
