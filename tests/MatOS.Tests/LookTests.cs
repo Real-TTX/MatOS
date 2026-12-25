@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MatOS.Tests;
 
-/// <summary>The looks of MatOS (<see cref="Looks"/>): what the account keeps, the wallpaper of each look, and the stylesheets of Retro.</summary>
+/// <summary>The looks of MatOS (<see cref="Looks"/>): what the account keeps, the wallpaper of each look, and the stylesheets of Retro and Modern.</summary>
 public class LookTests
 {
     private static readonly string Web = Path.Combine(Root(), "src", "MatOS.Web");
@@ -99,39 +99,44 @@ public class LookTests
     }
 
     /// <summary>
-    /// The colours of Retro are written once (the palette --retro-* in css/retro.css, with the same names in light and dark); the home screen's file names them only.
-    /// Everything of both files applies under the attribute of the look, and every property and picture they name exists.
+    /// The colours of a look are written once (its palette, --retro-* in css/retro.css and --modern-* in css/modern.css, with the same names in light and dark); the home
+    /// screen's file names them only. Everything of both files applies under the attribute of the look, and every property and picture they name exists.
     /// </summary>
-    [Fact]
-    public void The_stylesheets_of_retro_apply_under_their_attribute_and_name_one_palette()
+    [Theory]
+    [InlineData(Looks.Retro, "face")]
+    [InlineData(Looks.Modern, "bg")]
+    public void The_stylesheets_of_a_look_apply_under_their_attribute_and_name_one_palette(string look, string first)
     {
-        var pages = Css("retro.css");
-        var shell = Css("os-retro.css");
+        var pages = Css(look + ".css");
+        var shell = Css($"os-{look}.css");
         const string colour = @"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|:\s*(white|black|red|green|blue|gray|grey)\b";
         Assert.DoesNotMatch(colour, shell);
-        Assert.DoesNotMatch(colour, Regex.Replace(pages, @"--retro-[\w-]+:\s*[^;]+;", string.Empty));
+        Assert.DoesNotMatch(colour, Regex.Replace(pages, $@"--{look}-[\w-]+:\s*[^;]+;", string.Empty));
 
         // Outside the attribute: only the colour of the wallpaper Teal for the picker of the account.
-        Assert.Equal([":root", ".mv-wallthumb--teal"], Leaks(pages));
-        Assert.Matches(@":root \{ --retro-desk: #[0-9a-f]{6}; \}", pages);
-        Assert.Empty(Leaks(shell));
+        Assert.Equal(look == Looks.Retro ? [":root", ".mv-wallthumb--teal"] : [], Leaks(pages, look));
+        Assert.Empty(Leaks(shell, look));
         // (the check itself: one selector of a list, and a rule inside an at-rule)
-        Assert.Equal([".b"], Leaks(":root[data-os-look=\"retro\"] .a, .b { color: red; }"));
-        Assert.Equal([".c"], Leaks("@media (max-width: 700px) {\n  .c { color: red; }\n}"));
-        Assert.Empty(Leaks(":root[data-os-look=\"retro\"] { .d, .e:is(.f, .g) { color: red; } @media print { .h { color: red; } } }"));
+        Assert.Equal([".b"], Leaks($":root[data-os-look=\"{look}\"] .a, .b {{ color: red; }}", look));
+        Assert.Equal([".c"], Leaks("@media (max-width: 700px) {\n  .c { color: red; }\n}", look));
+        Assert.Empty(Leaks($":root[data-os-look=\"{look}\"] {{ .d, .e:is(.f, .g) {{ color: red; }} @media print {{ .h {{ color: red; }} }} }}", look));
 
-        var palettes = Regex.Matches(pages, @"\{(?<body>[^{}]*--retro-face:[^{}]*)\}").Select(m => Regex.Matches(m.Groups["body"].Value, @"(--retro-[\w-]+):").Select(n => n.Groups[1].Value).ToList()).ToList();
+        var palettes = Regex.Matches(pages, $@"\{{(?<body>[^{{}}]*--{look}-{first}:[^{{}}]*)\}}").Select(m => Regex.Matches(m.Groups["body"].Value, $@"(--{look}-[\w-]+):").Select(n => n.Groups[1].Value).ToList()).ToList();
         Assert.Equal(3, palettes.Count);
         Assert.Equal(palettes[0], palettes[1]);
         Assert.Equal(palettes[0], palettes[2]);
 
-        var known = Regex.Matches(pages + shell, @"(--retro-[\w-]+):").Select(m => m.Groups[1].Value).ToHashSet();
-        Assert.All(Regex.Matches(pages + shell, @"var\((--retro-[\w-]+)").Select(m => m.Groups[1].Value).Distinct(), name => Assert.Contains(name, known));
+        var known = Regex.Matches(pages + shell, $@"(--{look}-[\w-]+):").Select(m => m.Groups[1].Value).ToHashSet();
+        Assert.All(Regex.Matches(pages + shell, $@"var\((--{look}-[\w-]+)").Select(m => m.Groups[1].Value).Distinct(), name => Assert.Contains(name, known));
         Assert.All(Regex.Matches(shell, @"url\(""\.\./img/([^""]+)""\)").Select(m => m.Groups[1].Value), pic => Assert.True(File.Exists(Path.Combine(Web, "wwwroot", "img", pic)), pic));
     }
 
+    [Fact]
+    public void Retro_names_the_colour_of_the_wallpaper_teal_for_every_look()
+        => Assert.Matches(@":root \{ --retro-desk: #[0-9a-f]{6}; \}", Css("retro.css"));
+
     /// <summary>The selectors that apply without the attribute of the look: every one of a list counts, a rule inside another rule belongs to it, an at-rule (a media query) to nothing.</summary>
-    private static List<string> Leaks(string css)
+    private static List<string> Leaks(string css, string look)
     {
         var leaks = new List<string>();
         var open = new Stack<bool>();
@@ -146,7 +151,7 @@ public class LookTests
                     if (rule && !open.Contains(true))
                     {
                         // commas between parentheses belong to the selector (:is(.a, .b))
-                        leaks.AddRange(Regex.Split(head, @",(?![^(]*\))").Select(s => s.Trim()).Where(s => !s.Contains("[data-os-look=\"retro\"]", StringComparison.Ordinal)));
+                        leaks.AddRange(Regex.Split(head, @",(?![^(]*\))").Select(s => s.Trim()).Where(s => !s.Contains($"[data-os-look=\"{look}\"]", StringComparison.Ordinal)));
                     }
 
                     open.Push(rule);
@@ -165,13 +170,15 @@ public class LookTests
         return leaks;
     }
 
-    [Fact]
-    public void Every_part_of_MatOS_has_a_pixel_icon()
+    [Theory]
+    [InlineData(Looks.Retro)]
+    [InlineData(Looks.Modern)]
+    public void Every_part_of_MatOS_has_an_icon_of_the_look(string look)
     {
-        var shell = Css("os-retro.css");
+        var shell = Css($"os-{look}.css");
         var parts = Regex.Matches(Css("os.css"), @"\.os-ico--([a-z]+)\b").Select(m => m.Groups[1].Value).Distinct().ToList();
         Assert.NotEmpty(parts);
-        Assert.All(parts, p => Assert.Contains($".os-ico--{p} {{ --retro-pic:", shell, StringComparison.Ordinal));
+        Assert.All(parts, p => Assert.Contains($".os-ico--{p} {{ --{look}-pic:", shell, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -182,5 +189,21 @@ public class LookTests
         Assert.Equal((Ui.Chrome.RetroLight, Ui.Chrome.RetroDark), Ui.Chrome.Of(Looks.Retro));
         Assert.Equal((Ui.Chrome.Light, Ui.Chrome.Dark), Ui.Chrome.Of(Looks.Default));
         Assert.Contains("--os-chrome: var(--retro-face);", Css("os-retro.css"), StringComparison.Ordinal);
+
+        var bars = Regex.Matches(Css("modern.css"), @"--modern-mica:\s*(#[0-9a-f]{6});").Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal([Ui.Chrome.ModernLight, Ui.Chrome.ModernDark, Ui.Chrome.ModernDark], bars);
+        Assert.Equal((Ui.Chrome.ModernLight, Ui.Chrome.ModernDark), Ui.Chrome.Of(Looks.Modern));
+        Assert.Contains("--os-chrome: var(--modern-mica);", Css("os-modern.css"), StringComparison.Ordinal);
+    }
+
+    /// <summary>The home screen takes a look by its id (js/os.js SHAPES), and every page links the stylesheets of every look.</summary>
+    [Fact]
+    public void The_script_and_the_head_know_every_look()
+    {
+        var shapes = Regex.Match(File.ReadAllText(Path.Combine(Web, "wwwroot", "js", "os.js")), @"var SHAPES = \{(.+)\};").Groups[1].Value;
+        var head = File.ReadAllText(Path.Combine(Web, "Pages", "Shared", "_Head.cshtml"));
+        Assert.All(Looks.All, l => Assert.Matches($@"\b{l.Id}: \{{", shapes));
+        Assert.All(Looks.All.Skip(1), l => Assert.Contains($"~/css/{l.Id}.css", head, StringComparison.Ordinal));
+        Assert.All(Looks.All.Skip(1), l => Assert.Contains($"~/css/os-{l.Id}.css", head, StringComparison.Ordinal));
     }
 }

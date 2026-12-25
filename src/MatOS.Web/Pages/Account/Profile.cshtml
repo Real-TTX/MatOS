@@ -24,7 +24,7 @@
     <form method="post" asp-page-handler="Look" class="mat-form" novalidate data-os-look-saved="@Model.Look">
         <fieldset class="mat-fieldset">
             <legend class="mat-label">Look</legend>
-            <p class="mat-hint">For you, on every device. Light and dark work in both.</p>
+            <p class="mat-hint">For you, on every device. Light and dark work in every one.</p>
             <div class="mat-choices mv-wallchoices">
                 @foreach (var l in Looks.All)
                 {
@@ -48,7 +48,7 @@
     <form method="post" asp-page-handler="Wallpaper" class="mat-form" novalidate data-os-wallpaper="@Model.Wallpaper" data-os-wallpaper-dark="@(Wallpapers.All.FirstOrDefault(w => w.Id == Model.Wallpaper)?.Dark == true ? "true" : "false")">
         <fieldset class="mat-fieldset">
             <legend class="mat-label">Wallpaper</legend>
-            <p class="mat-hint">The picture behind your home screen. Orbit follows the theme; the others stay as they are and get a lighter veil in the light theme. Every look keeps its own.</p>
+            <p class="mat-hint">The picture behind your home screen. Orbit and Silk follow the theme; the others stay as they are and get a lighter veil in the light theme. Every look keeps its own.</p>
             @* In groups (Wallpapers.Groups), so the many pictures stay easy to look through; on a phone two in a row. *@
             <div class="mv-wallgroups">
                 @foreach (var group in Wallpapers.Groups)
@@ -66,7 +66,7 @@
                                         }
                                         else if (Wallpapers.IsPicture(w.Id))
                                         {
-                                            <img src="/img/wallpapers/@(w.Id == Wallpapers.Default ? "orbit-dark" : w.Id)-thumb.jpg" alt="" width="480" height="300" loading="lazy" />
+                                            <img src="/img/wallpapers/@(Wallpapers.PictureOf(w.Id))-thumb.jpg" alt="" width="480" height="300" loading="lazy" />
                                         }
                                     </span>
                                     <span class="mat-choice__text">

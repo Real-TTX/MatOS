@@ -20,8 +20,17 @@ public static class Wallpapers
     /// <summary>One colour, drawn by the stylesheet: the desktop the look Retro comes with.</summary>
     public const string Teal = "teal";
 
+    /// <summary>Sheets of silk, in a light and a dark version that follow the theme: the picture the look Modern comes with.</summary>
+    public const string Silk = "silk";
+
     /// <summary>Whether the wallpaper is a picture in <c>wwwroot/img/wallpapers</c>, not a colour of the stylesheet.</summary>
     public static bool IsPicture(string id) => id is not (None or Teal);
+
+    /// <summary>The pictures of a wallpaper (their names in <c>wwwroot/img/wallpapers</c>): one, a light and a dark one for those that follow the theme, or none.</summary>
+    public static IReadOnlyList<string> Pictures(string id) => id is Default or Silk ? [$"{id}-light", $"{id}-dark"] : IsPicture(id) ? [id] : [];
+
+    /// <summary>The picture the picker shows (its <c>-thumb</c>): the dark Orbit, the light Silk.</summary>
+    public static string PictureOf(string id) => id == Default ? $"{id}-dark" : Pictures(id)[0];
 
     /// <summary>The groups of the picker, in their order: the default and no picture first.</summary>
     public static IReadOnlyList<string> Groups { get; } = ["MatOS", "Nature", "City and cyberpunk", "Cars", "Abstract", "Space"];
@@ -30,6 +39,7 @@ public static class Wallpapers
     [
         new(Default, "Orbit", "The planet of the logo, light or dark with the theme", Dark: false, "MatOS"),
         new(None, "None", "The plain background of the theme", Dark: false, "MatOS"),
+        new(Silk, "Silk", "Sheets of silk in the light, light or dark with the theme", Dark: false, "MatOS"),
         new(Teal, "Teal", "One colour, like the desktops of the nineties", Dark: true, "MatOS"),
         new("jungle", "Jungle", "A river through the rainforest, from above", Dark: true, "Nature"),
         new("lagoon", "Lagoon", "An island with a reef, from above", Dark: true, "Nature"),

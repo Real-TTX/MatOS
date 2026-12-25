@@ -1,0 +1,104 @@
+/* =====================================================================
+   MatOS: the look Modern (Core/Users/Looks, data-os-look="modern" on <html>), the pages. Quiet surfaces, cards with a fine line, small round corners, one blue.
+   It lies over MatUi and css/matos.css (Pages/Shared/_Head.cshtml links it after them) and applies under its attribute only, so it is always loaded and a page
+   changes its look in place. The home screen has css/os-modern.css. The colours of the look are written here only, as --modern-*, light and dark; everything else
+   names them.
+   ===================================================================== */
+:root[data-os-look="modern"] {
+  --modern-bg: #f3f3f3; --modern-mica: #eef3f9; --modern-card: #fbfbfb; --modern-raise: #ffffff; --modern-sink: #ebebeb; --modern-flyout: #f9f9f9; --modern-field: #ffffff;
+  --modern-ink: #1b1b1b; --modern-ink-soft: #5a5a5a; --modern-line: rgba(0, 0, 0, .08); --modern-line-strong: rgba(0, 0, 0, .16); --modern-line-field: rgba(0, 0, 0, .45);
+  --modern-hover: rgba(0, 0, 0, .045); --modern-chosen: rgba(0, 0, 0, .065); --modern-accent: #005fb8; --modern-accent-hover: #196ebf; --modern-on-accent: #ffffff; --modern-link: #004e98; --modern-soft: #dfecf8; --modern-soft-strong: #cbe0f4;
+  --modern-ok: #0b6a0b; --modern-warn: #835000; --modern-danger: #b3261a; --modern-on-danger: #ffffff; --modern-close: #c42b1c; --modern-on-close: #ffffff; --modern-info: #004e98;
+  --modern-acrylic: rgba(243, 246, 250, .9); --modern-acrylic-solid: rgba(246, 248, 251, .95); --modern-tile: rgba(255, 255, 255, .7); --modern-edge: rgba(0, 0, 0, .14); --modern-bar-line: rgba(0, 0, 0, .09); --modern-mark: rgba(0, 0, 0, .45); --modern-snap: rgba(255, 255, 255, .45); --modern-select: rgba(255, 255, 255, .28);
+  --modern-low: 0 2px 4px rgba(0, 0, 0, .06); --modern-foot: rgba(0, 0, 0, .3); --modern-shadow: 0 8px 16px rgba(0, 0, 0, .14); --modern-shadow-window: 0 0 0 1px rgba(0, 0, 0, .16), 0 2px 21px rgba(0, 0, 0, .14), 0 32px 64px rgba(0, 0, 0, .2); --modern-shadow-back: 0 0 0 1px rgba(0, 0, 0, .12), 0 8px 24px rgba(0, 0, 0, .14);
+}
+:root[data-os-look="modern"][data-theme="dark"] {
+  --modern-bg: #202020; --modern-mica: #1f2226; --modern-card: #2b2b2b; --modern-raise: #343434; --modern-sink: #1a1a1a; --modern-flyout: #2c2c2c; --modern-field: #2d2d2d;
+  --modern-ink: #ffffff; --modern-ink-soft: #c8c8c8; --modern-line: rgba(255, 255, 255, .08); --modern-line-strong: rgba(255, 255, 255, .14); --modern-line-field: rgba(255, 255, 255, .54);
+  --modern-hover: rgba(255, 255, 255, .06); --modern-chosen: rgba(255, 255, 255, .1); --modern-accent: #60cdff; --modern-accent-hover: #5abce9; --modern-on-accent: #000000; --modern-link: #99dcff; --modern-soft: #1c3a4a; --modern-soft-strong: #24506a;
+  --modern-ok: #7bd66f; --modern-warn: #fcd34d; --modern-danger: #ff99a4; --modern-on-danger: #2b0a0e; --modern-close: #c42b1c; --modern-on-close: #ffffff; --modern-info: #99dcff;
+  --modern-acrylic: rgba(32, 34, 38, .82); --modern-acrylic-solid: rgba(38, 40, 44, .95); --modern-tile: rgba(255, 255, 255, .08); --modern-edge: rgba(255, 255, 255, .12); --modern-bar-line: rgba(255, 255, 255, .08); --modern-mark: rgba(255, 255, 255, .55); --modern-snap: rgba(80, 80, 86, .5); --modern-select: rgba(255, 255, 255, .12);
+  --modern-low: 0 2px 4px rgba(0, 0, 0, .26); --modern-foot: rgba(0, 0, 0, .3); --modern-shadow: 0 8px 16px rgba(0, 0, 0, .3); --modern-shadow-window: 0 0 0 1px rgba(255, 255, 255, .13), 0 2px 21px rgba(0, 0, 0, .4), 0 32px 64px rgba(0, 0, 0, .5); --modern-shadow-back: 0 0 0 1px rgba(255, 255, 255, .1), 0 8px 24px rgba(0, 0, 0, .35);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-os-look="modern"]:not([data-theme]) {
+  --modern-bg: #202020; --modern-mica: #1f2226; --modern-card: #2b2b2b; --modern-raise: #343434; --modern-sink: #1a1a1a; --modern-flyout: #2c2c2c; --modern-field: #2d2d2d;
+  --modern-ink: #ffffff; --modern-ink-soft: #c8c8c8; --modern-line: rgba(255, 255, 255, .08); --modern-line-strong: rgba(255, 255, 255, .14); --modern-line-field: rgba(255, 255, 255, .54);
+  --modern-hover: rgba(255, 255, 255, .06); --modern-chosen: rgba(255, 255, 255, .1); --modern-accent: #60cdff; --modern-accent-hover: #5abce9; --modern-on-accent: #000000; --modern-link: #99dcff; --modern-soft: #1c3a4a; --modern-soft-strong: #24506a;
+  --modern-ok: #7bd66f; --modern-warn: #fcd34d; --modern-danger: #ff99a4; --modern-on-danger: #2b0a0e; --modern-close: #c42b1c; --modern-on-close: #ffffff; --modern-info: #99dcff;
+  --modern-acrylic: rgba(32, 34, 38, .82); --modern-acrylic-solid: rgba(38, 40, 44, .95); --modern-tile: rgba(255, 255, 255, .08); --modern-edge: rgba(255, 255, 255, .12); --modern-bar-line: rgba(255, 255, 255, .08); --modern-mark: rgba(255, 255, 255, .55); --modern-snap: rgba(80, 80, 86, .5); --modern-select: rgba(255, 255, 255, .12);
+  --modern-low: 0 2px 4px rgba(0, 0, 0, .26); --modern-foot: rgba(0, 0, 0, .3); --modern-shadow: 0 8px 16px rgba(0, 0, 0, .3); --modern-shadow-window: 0 0 0 1px rgba(255, 255, 255, .13), 0 2px 21px rgba(0, 0, 0, .4), 0 32px 64px rgba(0, 0, 0, .5); --modern-shadow-back: 0 0 0 1px rgba(255, 255, 255, .1), 0 8px 24px rgba(0, 0, 0, .35);
+  }
+}
+
+:root[data-os-look="modern"] {
+  --modern-font: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  /* a control stands on the surface: a fine line, a little darker at its foot */
+  --modern-up: inset 0 0 0 1px var(--modern-line), inset 0 -1px 0 var(--modern-line-strong);
+}
+
+/* The tokens of the toolkit (stronger than its themes and its look airy). */
+:root:root:root[data-os-look="modern"] {
+  --mat-font: var(--modern-font);
+  --mat-bg: var(--modern-bg); --mat-bg-2: var(--modern-bg); --mat-canvas: none;
+  --mat-surface: var(--modern-card); --mat-surface-2: var(--modern-bg); --mat-surface-3: var(--modern-sink); --mat-glass: var(--modern-flyout); --mat-nav-bg: var(--modern-bg);
+  --mat-border: var(--modern-line); --mat-border-strong: var(--modern-line-strong);
+  --mat-text: var(--modern-ink); --mat-text-muted: var(--modern-ink-soft); --mat-text-faint: var(--modern-ink-soft);
+  --mat-accent: var(--modern-accent); --mat-on-accent: var(--modern-on-accent); --mat-accent-text: var(--modern-link); --mat-accent-soft: var(--modern-soft); --mat-accent-soft-strong: var(--modern-soft-strong);
+  --mat-success-text: var(--modern-ok); --mat-warning-text: var(--modern-warn); --mat-danger-text: var(--modern-danger); --mat-info-text: var(--modern-info);
+  --mat-shadow-1: var(--modern-low); --mat-shadow-2: var(--modern-shadow); --mat-shadow-3: var(--modern-shadow-window); --mat-shadow-primary: 0 0 0 0 transparent; --mat-shadow-field: 0 0 0 0 transparent;
+  --mat-radius-xs: 3px; --mat-radius-sm: 4px; --mat-radius: 4px; --mat-radius-lg: 8px; --mat-radius-xl: 8px;
+  --mat-focus-ring: 0 0 0 2px var(--modern-ink);
+}
+/* (a finger keeps the sizes of the toolkit) */
+@media (pointer: fine) {
+  :root:root:root[data-os-look="modern"] { --mat-control-h: 32px; --mat-control-h-sm: 28px; --mat-control-h-lg: 38px; }
+}
+
+:root[data-os-look="modern"] {
+  h1, h2, h3 { font-weight: 600; letter-spacing: -.005em; }
+  :focus-visible { outline: 2px solid var(--modern-ink); outline-offset: 1px; box-shadow: none; }
+  &::-webkit-scrollbar, ::-webkit-scrollbar { width: 12px; height: 12px; }
+  &::-webkit-scrollbar-track, ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { border: 4px solid transparent; border-radius: 6px; background: var(--modern-line-field) content-box; }
+  ::-webkit-scrollbar-thumb:hover { border-width: 3px; }
+
+  /* buttons */
+  .mat-btn:not(.mat-btn--link, .mat-btn--primary, .mat-btn--solid, .mat-btn--ghost, .mat-btn--icon) { border-color: transparent; background: var(--modern-raise); box-shadow: var(--modern-up); color: var(--modern-ink); }
+  .mat-btn:not(.mat-btn--link, .mat-btn--primary, .mat-btn--solid, .mat-btn--ghost, .mat-btn--icon):hover { background: color-mix(in srgb, var(--modern-raise) 88%, var(--modern-ink) 4%); }
+  .mat-btn { font-weight: 400; transform: none; }
+  .mat-btn--primary { font-weight: 600; border-color: transparent; background: var(--modern-accent); color: var(--modern-on-accent); box-shadow: inset 0 -1px 0 var(--modern-foot); }
+  .mat-btn--primary:hover { background: var(--modern-accent-hover); filter: none; }
+  .mat-btn--danger:not(.mat-btn--link, .mat-btn--primary, .mat-btn--solid) { color: var(--modern-danger); }
+  .mat-btn:focus-visible { outline: 2px solid var(--modern-ink); outline-offset: 1px; }
+
+  /* fields: a line all round and a stronger one below, in the accent while it is typed into */
+  .mat-input, .mat-select, .mat-textarea { border-color: transparent; background-color: var(--modern-field); box-shadow: inset 0 0 0 1px var(--modern-line), inset 0 -1px 0 var(--modern-line-field); }
+  .mat-input:focus, .mat-select:focus, .mat-textarea:focus { border-color: transparent; outline: 0; box-shadow: inset 0 0 0 1px var(--modern-line), inset 0 -2px 0 var(--modern-accent); }
+  .mat-input[aria-invalid="true"], .mat-select[aria-invalid="true"], .mat-textarea[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--modern-line), inset 0 -2px 0 var(--modern-danger); }
+  .mat-input[aria-invalid="true"]:focus, .mat-select[aria-invalid="true"]:focus, .mat-textarea[aria-invalid="true"]:focus { box-shadow: inset 0 0 0 2px var(--modern-danger); }
+
+  /* surfaces */
+  .mat-card, .mat-stat, .mat-choice, .mat-itemlist, .mat-empty--framed, .mv-block, .mat-table-wrap { border-color: var(--modern-line); background: var(--modern-card); box-shadow: none; }
+  .mat-choice:has(input:checked) { border-color: var(--modern-accent); background: var(--modern-card); box-shadow: inset 0 0 0 1px var(--modern-accent); }
+  .mat-table th, .mat-table thead th { background: transparent; color: var(--modern-ink-soft); font-weight: 600; text-transform: none; letter-spacing: 0; }
+  .mat-dialog { border: 0; border-radius: 8px; background: var(--modern-flyout); box-shadow: var(--modern-shadow-window); }
+  .mat-dialog__foot { background: var(--modern-bg); }
+  .mat-menu, .mat-popover { padding: 4px; border-color: var(--modern-line); border-radius: 8px; background: var(--modern-flyout); box-shadow: var(--modern-shadow); }
+  .mat-menu__item { border-radius: 4px; }
+  .mat-menu__item:hover, .mat-menu__item:focus-visible { background: var(--modern-hover); color: var(--modern-ink); }
+  .mat-toast { border-radius: 8px; background: var(--modern-flyout); color: var(--modern-ink); box-shadow: 0 0 0 1px var(--modern-line), var(--modern-shadow); }
+  [data-tip]::after { border: 0; border-radius: 4px; background: var(--modern-flyout); color: var(--modern-ink); box-shadow: 0 0 0 1px var(--modern-edge), var(--modern-low); font-weight: 400; }
+
+  /* the menu on the left (the classic view) and the sidebar of the settings: the chosen entry on a tint of the ink */
+  .mat-nav, .mat-topbar { background: var(--modern-bg); box-shadow: none; }
+  .mat-nav__item:hover, .mat-nav__link:hover { background: var(--modern-hover); }
+  .mat-nav__item.is-active, .mat-nav__link.is-active, .mat-nav [aria-current="page"] { background: var(--modern-chosen); color: var(--modern-ink); font-weight: 600; }
+  .mat-nav [aria-current="page"] .mat-icon { color: var(--modern-link); }
+  @media (min-width: 720px) {
+    &.mv-in-window .mv-winnav { border-color: transparent; background: var(--modern-bg); box-shadow: none; }
+    &.mv-in-window .mv-winnav .mat-tab, &.mv-in-window .mv-winnav .mat-tab:hover { border-radius: 4px; }
+    &.mv-in-window .mv-winnav .mat-tab:hover { background: var(--modern-hover); }
+    &.mv-in-window .mv-winnav .mat-tab.is-active, &.mv-in-window .mv-winnav .mat-tab.is-active:hover { background: var(--modern-chosen); color: var(--modern-ink); font-weight: 600; box-shadow: none; }
+  }
+}

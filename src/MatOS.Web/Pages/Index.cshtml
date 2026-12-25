@@ -5,6 +5,7 @@
     ViewData["Title"] = "Home";
     Layout = "_Launcher";
     var isAdmin = User.IsAdmin();
+    var personName = User.GetDisplayName();
     // The tour of the first visit: the layout loads css/onboarding.css and js/onboarding.js for it.
     ViewData["Tour"] = Model.ShowTour;
     ViewData["Onboarding"] = Model.ShowTour;
@@ -526,6 +527,11 @@
         <div class="os-drawer__grid" role="group" aria-label="Apps, A to Z" data-os-drawer-grid></div>
         <p class="os-drawer__none" data-os-drawer-none hidden>No app is called that.</p>
         <p class="os-drawer__hint">Drag an app onto the home screen or into the dock. A right click shows more.</p>
+        @* The foot of the Start menu (the look Modern, css/os-modern.css; hidden in the others): the person, and the menu of MatOS (about, the settings, restart, sign out). *@
+        <div class="os-drawer__foot">
+            <button type="button" class="os-drawer__me" data-os-menu="os-user-menu" aria-haspopup="menu" aria-expanded="false"><span class="os-avatar" aria-hidden="true">@Ui.Initials(personName)</span><span>@personName</span></button>
+            <button type="button" class="os-drawer__more" data-os-menu="os-brand-menu" aria-haspopup="menu" aria-expanded="false" aria-label="@Ui.App.Name menu" title="@Ui.App.Name menu">@Ui.Icon("power")</button>
+        </div>
     </div>
 </div>
 

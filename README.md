@@ -49,7 +49,7 @@ you can edit it there, and MatOS keeps your change when it updates the app.
   offers and what it uses; MatOS connects them, and every app shows its connections on one page (and works without MatOS, connected by hand)
 - **Wallpapers** drawn for MatOS: *Orbit* (the planet of the logo, light or dark with the theme; the default) and twelve more, from the Earth seen from orbit
   to a skyline at night and northern lights, or none. Each person picks their own
-- **Looks**: MatOS with its glass and dock, or *Retro* with grey windows, a taskbar and a Start button. Each person picks their own, light or dark
+- **Looks**: MatOS with its glass and dock, *Modern* with a centred taskbar and a Start menu, or *Retro* with grey windows, a taskbar and a Start button. Each person picks their own, light or dark
 - Inside a window MatOS looks and behaves like every other Mat app: it is built on **MatUi**, the toolkit of
   [MatDesign](https://github.com/Real-TTX/MatDesign), with its lists, forms, dialogs and dark mode
 
@@ -523,7 +523,7 @@ before you install it, and a preview cannot be installed yet. Your own apps in `
 | [MatNotes](https://github.com/Real-TTX/MatNote) | Alpha | Installs and runs; no sign-in through MatIdentity and no platform contract yet. |
 | [MatPhone](https://github.com/Real-TTX/MatPhone) | Alpha | Installs and runs; no sign-in through MatIdentity and no platform contract yet. |
 | [MatTicket](https://github.com/Real-TTX/MatTicket) | Alpha | Installs and runs; no sign-in through MatIdentity (only Microsoft Entra) and no platform contract yet. |
-| [MatBiz](https://github.com/Real-TTX/MatBiz) | Preview | Its image is not published yet; the sign-in through MatIdentity and the platform contract are in the code. |
+| [MatBiz](https://github.com/Real-TTX/MatBiz) | Preview | The rebuild has no release yet, only a preview image (matbiz-next:next); matbiz:latest is still the old Matbiz. |
 | [Home Assistant](https://www.home-assistant.io) | Third-party | Runs in a network of its own like every app, so devices it would find by itself on the home network (mDNS, Bluetooth, USB) are added by their address. |
 | [Immich](https://immich.app) | Third-party | Its single sign-on and mail are set in its own administration (or a config file that locks every setting), so MatOS does not connect them yet. |
 | [Jellyfin](https://jellyfin.org) | Third-party | Has its own accounts; the one sign-in only through a plugin of Jellyfin, which MatOS does not set up. |

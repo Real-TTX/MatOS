@@ -177,6 +177,13 @@
   .os-update__btn, .os-update__btn:hover { border: 0; background: var(--retro-face); color: var(--retro-ink); box-shadow: var(--retro-up); font-weight: 400; }
   .os-update__btn:active { box-shadow: var(--retro-down); }
   .os-update__btn--primary, .os-update__btn--primary:hover { box-shadow: var(--retro-up), var(--retro-line); font-weight: 700; }
+  /* the tour of the first visit */
+  .ob-tour__card { border: 0; background: var(--retro-face); box-shadow: var(--retro-up); }
+  .ob-tour__title { font-size: 14px; }
+  .ob-tour__steps p, .ob-tour__btn { font-size: 12px; }
+  .ob-tour__btn, .ob-tour__btn:hover, .ob-tour__btn--next, .ob-tour__btn--next:hover { background: var(--retro-face); color: var(--retro-ink); box-shadow: var(--retro-up); font-weight: 400; }
+  .ob-tour__btn:active { box-shadow: var(--retro-down); }
+  .ob-tour__btn--next, .ob-tour__btn--next:hover { box-shadow: var(--retro-up), var(--retro-line); font-weight: 700; }
   .os-about__facts, .os-restart__jobs, .os-gallery__item { background: var(--retro-field); color: var(--retro-ink); border: 0; box-shadow: var(--retro-down); }
   .os-gallery__size, .os-gallery__sizes { background: none; }
   .os-gallery__title, .os-drawer__title, .os-about__title, .os-notify__head h2 { font-size: 16px; letter-spacing: 0; }

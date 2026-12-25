@@ -3,26 +3,22 @@ x-matos:
   id: matbiz
   name: MatBiz
   tagline: The modular ERP for small companies
-  description: Customers, sales, purchasing, stock, invoices, accounting, projects, staff and service in one interface, with a REST API for everything and plugins.
+  description: Contacts, items, quotes, orders, delivery notes, invoices (also as e-invoices, ZUGFeRD and XRechnung), payments and reminders, stock, purchasing, documents and reports, for one or more companies. Each company switches on the modules it needs, also staff and automation.
   category: Business
   role: app
-  # ghcr.io/real-ttx/matbiz:latest is still the old Matbiz (June 2026, port 8080): the new MatBiz is only on the branch dev and has no published image yet.
+  # The rebuild is on the branch next of its repository and has no release. ghcr.io/real-ttx/matbiz:latest is still the old Matbiz (June 2026, port 8080);
+  # the CI publishes the rebuild only as a preview of its own, ghcr.io/real-ttx/matbiz-next:next. So this entry stays a preview: the store does not install it.
   state: preview
-  stateNote: Its image is not published yet; the sign-in through MatIdentity and the platform contract are in the code.
+  stateNote: The rebuild has no release yet, only a preview image (matbiz-next:next); matbiz:latest is still the old Matbiz.
   icon: matbiz.svg
   homepage: https://github.com/Real-TTX/MatBiz
-  # Pictures for its page in the store: files below wwwroot/img/store (taken from the app's repository).
-  screenshots:
-    - src: matbiz/dashboard.webp
-      caption: Overview
-    - src: matbiz/sales-order.webp
-      caption: A sales order
-    - src: matbiz/invoice.webp
-      caption: An invoice
+  # No pictures until the rebuild has some of its own (the earlier ones showed the old interface).
   # The platform contract (/api): MatOS fills MAT_API_KEY.
   platform: true
   consumes:
     - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*); the local form stays at /Account/Login?local=1
+    - capability: mail.smtp       # its mail (quotes, invoices, reminders, invitations) through MatSMTP (MATSMTP_*)
+    # Its /api names ai.openai too, but nothing in MatBiz uses it yet.
   ui:
     service: web
     port: 2501
@@ -40,26 +36,27 @@ x-matos:
       default: Europe/Berlin
       advanced: true
   notes:
-    - The first visit creates the first tenant and the administrator; open the app right after the install.
-    - Back up the volume matbiz-data together with the database volume matbiz-db (the app backs up itself under Administration → Backup, also to a NAS over SMB).
+    - The first visit creates the first company and the administrator; open the app right after the install.
+    - Back up the volume matbiz-data together with the database volume matbiz-db (the app backs up itself under Settings → Backup, also to a NAS over SMB or to MatCloud, which is connected under Settings → Connections).
 services:
   db:
     image: postgres:17
     restart: unless-stopped
     environment:
       POSTGRES_DB: matbiz
+      POSTGRES_USER: matbiz       # the user MatBiz signs in with by default
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       TZ: ${TIMEZONE:-Europe/Berlin}
     volumes:
       - matbiz-db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d matbiz"]
+      test: ["CMD-SHELL", "pg_isready -U matbiz -d matbiz"]
       interval: 5s
       timeout: 5s
       retries: 20
 
   web:
-    image: ghcr.io/real-ttx/matbiz:latest
+    image: ghcr.io/real-ttx/matbiz:latest   # the old Matbiz until the rebuild is released (see the state above)
     restart: unless-stopped
     depends_on:
       db:
@@ -69,6 +66,7 @@ services:
       MATBIZ__Database__Password: ${DB_PASSWORD}
       TZ: ${TIMEZONE:-Europe/Berlin}
       MAT_API_KEY: ${MAT_API_KEY}
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
     volumes:
       - matbiz-data:/data
 

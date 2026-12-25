@@ -12,7 +12,7 @@ const { launch } = require('./browser.js');
 const { draw, has, ARGS, alone } = require('./shade.js');
 
 const OUT = path.join(__dirname, '..', '..', 'src', 'MatOS.Web', 'wwwroot', 'img', 'wallpapers');
-const ALL = ['orbit-dark', 'orbit-light', 'earth', 'jungle', 'lagoon', 'mountains', ...require('./scenes.js').names, ...require('./more.js').names];
+const ALL = ['orbit-dark', 'orbit-light', 'silk-light', 'silk-dark', 'earth', 'jungle', 'lagoon', 'mountains', ...require('./scenes.js').names, ...require('./more.js').names];
 const NAMES = process.argv.length > 2 ? ALL.filter(n => process.argv.slice(2).includes(n)) : ALL;
 const SIZES = [['', 2560, 1600, 84, 2], ['-thumb', 480, 300, 80, 3]];
 

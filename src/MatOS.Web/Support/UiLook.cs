@@ -21,6 +21,15 @@ public static partial class Ui
         public const string RetroLight = "#c0c0c0";
         public const string RetroDark = "#3a3a3e";
 
-        public static (string Light, string Dark) Of(string look) => look == Looks.Retro ? (RetroLight, RetroDark) : (Light, Dark);
+        /// <summary>The look Modern: its taskbar, solid (<c>--os-chrome</c> in <c>css/os-modern.css</c>).</summary>
+        public const string ModernLight = "#eef3f9";
+        public const string ModernDark = "#1f2226";
+
+        public static (string Light, string Dark) Of(string look) => look switch
+        {
+            Looks.Retro => (RetroLight, RetroDark),
+            Looks.Modern => (ModernLight, ModernDark),
+            _ => (Light, Dark),
+        };
     }
 }
