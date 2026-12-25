@@ -84,7 +84,7 @@ you can edit it there, and MatOS keeps your change when it updates the app.
 - **Backups as plans: what, when, where.** One guided form: **what** (all apps, also those installed later, or chosen apps and volumes), **when** (every day,
   week or month at a time of your time zone, by hand only, or cron) and what is kept (the last N, or daily for 7 days, weekly for 4 weeks, monthly), **where**
   (this machine, or a target made once and tested: **SMB, WebDAV, SFTP, FTP/FTPS or S3**). One page lists the plans (the last run with its size, the next one,
-  *Run now*, *Pause*) above the history: **restore** an app or a volume to its place or **as a copy** beside it, download as `.tar`. A backup of an app holds its
+  *Run now*, *Pause*) above the history: **restore** an app or a volume to its place or **as a copy** beside it, download as `.tar`. A restore checks the backup first and puts everything back when it cannot finish. A backup of an app holds its
   volumes, compose and `.env`, optionally with the app stopped (consistent databases); a failed run is a notification. MatDock makes and keeps them (also
   visible there); *Getting started* offers *Back up all apps every night* in one click
 - If you **change a stack in MatDock**, the next update keeps your version
