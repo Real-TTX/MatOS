@@ -6055,8 +6055,9 @@ async function homeModern(signedIn) {
       await page.click('.os-status [data-os-menu="os-user-menu"]');
       expectTrue(await page.isVisible('#os-user-menu') && !(await page.isVisible('.os-drawer')), 'the menu of the person in place of the Start menu');
       await page.keyboard.press('Escape');
-      // an app dragged out of the Start menu is under the pointer (Escape takes the drag back)
+      // an app dragged out of the Start menu is under the pointer, once the menu stands still (Escape takes the drag back)
       await page.click('[data-os-drawer-open]');
+      await page.waitForFunction(() => !document.querySelector('.os-drawer').getAnimations({ subtree: true }).some(a => a.playState === 'running'));
       const app = await page.locator('.os-drawer__grid > .os-app:visible').first().boundingBox();
       await page.mouse.move(app.x + app.width / 2, app.y + 20);
       await page.mouse.down();
