@@ -1,0 +1,38 @@
+# Throwaway: the arm64 image of InvoiceMesh, started from the entry of the store, on a real arm64 machine. Only on this branch, never merged.
+name: store-invoicemesh-arm
+on:
+  workflow_dispatch:
+  push:
+    branches: [test/store-invoicemesh]
+    paths: [tests/e2e/invoicemesh-tag]
+permissions:
+  contents: read
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Real-TTX/InvoiceMesh
+          ref: dev
+          path: im
+      - name: Start the entry
+        env:
+          DB_PASSWORD: only-for-this-test
+          MAT_API_KEY: only-for-this-test-too
+          INVOICEMESH_SETUP_CODE: ''
+        run: |
+          sed -i 's#real-ttx/invoicemesh:latest#real-ttx/invoicemesh:'$(cat tests/e2e/invoicemesh-tag)'#' src/MatOS.Core/Catalog/apps/invoicemesh.yml
+          printf 'services:\n  web:\n    ports: ["2308:2308"]\n' > /tmp/port.yml
+          docker compose -p plain -f src/MatOS.Core/Catalog/apps/invoicemesh.yml -f /tmp/port.yml up -d --quiet-pull --wait --wait-timeout 180
+          uname -m; docker exec plain-web-1 uname -m
+          curl -fs http://127.0.0.1:2308/api/health; echo
+      - name: The browser goes through it
+        run: |
+          cd im/tests/e2e && npm ci --no-audit --no-fund && npx playwright-core install --with-deps chromium-headless-shell > /dev/null
+          node flow.js http://localhost:2308
+      - name: Logs
+        if: always()
+        run: docker logs --tail 80 plain-web-1
