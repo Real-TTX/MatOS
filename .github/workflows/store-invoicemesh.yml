@@ -1,0 +1,68 @@
+# Throwaway: a MatOS that was just set up installs InvoiceMesh from its store. Only on this branch, never merged.
+name: store-invoicemesh
+on:
+  push:
+    branches: [test/store-invoicemesh]
+permissions:
+  contents: read
+jobs:
+  store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which image of InvoiceMesh
+        run: sed -i 's#real-ttx/invoicemesh:latest#real-ttx/invoicemesh:'$(cat tests/e2e/invoicemesh-tag)'#' src/MatOS.Core/Catalog/apps/invoicemesh.yml && grep image: src/MatOS.Core/Catalog/apps/invoicemesh.yml
+      - uses: docker/setup-buildx-action@v3
+      - name: Build MatOS
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: ghcr.io/real-ttx/matos:latest
+          cache-from: type=gha,scope=store-test
+          cache-to: type=gha,mode=max,scope=store-test
+      - name: Start MatOS
+        run: |
+          sudo systemctl stop apache2 nginx 2>/dev/null || true
+          docker compose up -d --pull never
+          for i in $(seq 1 60); do curl -fs -o /dev/null http://127.0.0.1:8030/Setup && break; sleep 2; done
+          docker ps
+          (cd tests/e2e && npm ci --no-audit --no-fund)
+      - name: Set MatOS up with its engines
+        env:
+          MATOS_FIRST_START_INSTALL: '1'
+        run: cd tests/e2e && node run.js --first-start http://127.0.0.1:8030
+        continue-on-error: true
+      - name: InvoiceMesh from the store
+        env:
+          SHOTS: ${{ github.workspace }}/shots
+        run: cd tests/e2e && node invoicemesh-store.js store http://127.0.0.1:8030
+      - name: The entry without MatOS
+        if: always()
+        env:
+          SHOTS: ${{ github.workspace }}/shots-plain
+          DB_PASSWORD: only-for-this-test
+          MAT_API_KEY: only-for-this-test-too
+          INVOICEMESH_SETUP_CODE: code-of-this-test
+        run: |
+          printf 'services:\n  web:\n    ports: ["12308:2308"]\n' > /tmp/port.yml
+          docker compose -p plain -f src/MatOS.Core/Catalog/apps/invoicemesh.yml -f /tmp/port.yml up -d --wait --wait-timeout 180
+          curl -fs http://127.0.0.1:12308/api | head -c 600; echo
+          cd tests/e2e && node invoicemesh-store.js plain http://127.0.0.1:12308 code-of-this-test
+      - name: Logs
+        if: always()
+        run: |
+          mkdir -p logs; docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}' | tee logs/ps.txt
+          for c in $(docker ps -a --format '{{.Names}}'); do docker logs "$c" > "logs/$c.log" 2>&1 || true; done
+          tail -n 60 logs/*invoicemesh-web*.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-invoicemesh
+          retention-days: 3
+          path: |
+            shots/
+            shots-plain/
+            logs/
