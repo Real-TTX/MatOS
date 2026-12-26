@@ -2899,6 +2899,27 @@ async function firstStart(browser, errors) {
         expectEqual(await page.locator('.os-widget[href="/Setup/Progress"]').count(), 1, 'the widget leads to the progress screen');
       }
     });
+    // The page, the sign-in and the apps have to be one site for the browser (docs/ARCHITECTURE.md "On this computer alone"): a shortcut opens localhost.
+    const came = new URL(origin);
+    if (came.hostname === '127.0.0.1') { came.hostname = 'localhost'; }
+    const appCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const app = await appCtx.newPage();
+    await check('signed in once from ' + came.origin + ', an engine is open in the window without a second sign-in', async () => {
+      await app.goto(came.origin + '/Account/Login');
+      await app.locator('input[type=password]').waitFor();
+      expectTrue(new URL(app.url()).port !== new URL(origin).port, 'the sign-in in MatIdentity, not the form of MatOS: ' + app.url());
+      await app.locator('input[type=email], input[name*="user" i], input[name*="mail" i]').first().fill('anna@example.com');
+      await app.fill('input[type=password]', 'blue-river-42');
+      await Promise.all([app.waitForURL(u => new URL(u).pathname === '/'), app.locator('button[type=submit]').first().click()]);
+      expectEqual(new URL(app.url()).origin, origin, 'MatOS is at the name of the sign-in');
+      const tile = app.locator('#os-folder-system .os-app[data-about="/Engines?id=matdock"]').first();
+      await app.goto(new URL(await tile.getAttribute('data-window'), origin).href);
+      expectEqual(await app.locator('#app-frame').count(), 1, 'in the window');
+      const frame = app.frameLocator('#app-frame');
+      await frame.locator('.mat-main, main').first().waitFor();
+      expectEqual(await frame.locator('input[type=password]').count(), 0, 'no second sign-in in the window');
+    });
+    await appCtx.close();
   }
   await ctx.close();
 

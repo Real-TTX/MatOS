@@ -62,6 +62,17 @@ public class AccountSecurityTests
     public void The_link_follows_the_address_of_MatIdentity(string authority, string expected)
         => Assert.Equal(expected, AccountSecurity.Of(new IdentitySignIn { Authority = authority }, Person("sub-anna")).SecurityUrl);
 
+    [Theory]
+    [InlineData("https://id.example.com", false)]
+    [InlineData("http://localhost:2300", false)]
+    // An IP address is no name, and plain HTTP no secure page: the browser refuses there.
+    [InlineData("http://127.0.0.1:2300", true)]
+    [InlineData("https://192.168.1.10:8102", true)]
+    [InlineData("http://nas.local:2300", true)]
+    [InlineData("http://[::1]:2300", true)]
+    public void Passkeys_are_promised_only_where_a_browser_makes_them(string authority, bool none)
+        => Assert.Equal(none, AccountSecurity.Of(new IdentitySignIn { Authority = authority }, Person("sub-anna")).NoPasskeys);
+
     [Fact]
     public void The_pages_are_asked_for_in_the_look_of_MatOS_s_own_client()
     {

@@ -129,4 +129,15 @@ public class AppStateTests
 
         return text.ToString();
     }
+
+    /// <summary>
+    /// The apps bound to MatIdentity that a person can also get into with a form of their own open at any name of this machine
+    /// (<see cref="MatOS.Core.Integrations.BindingBroker.LivesOnSignIn"/>); every other one opens at the name of the sign-in.
+    /// </summary>
+    [Fact]
+    public void Only_apps_with_a_form_of_their_own_open_away_from_the_sign_in()
+        => Assert.Equal(["paperless-ngx", "vaultwarden"], BuiltIn()
+            .Where(a => a.Consumes.Any(c => c.Capability == Capabilities.IdentityOidc) && !MatOS.Core.Integrations.BindingBroker.LivesOnSignIn(a))
+            .Select(a => a.Id).Order());
+
 }

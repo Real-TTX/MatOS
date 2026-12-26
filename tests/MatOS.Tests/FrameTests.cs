@@ -29,6 +29,41 @@ public class FrameTests
     public void An_app_that_needs_https_opens_in_the_window_only_on_a_secure_page(bool needsHttps, string page, bool frame)
         => Assert.Equal(frame, FramePolicy.SecurePageMissing(needsHttps, page) is null);
 
+    // ------------------------------------------------------------------ an app whose sign-in is on another site than the page
+
+    [Theory]
+    // One site: the same host, whatever the port, or two names under one domain.
+    [InlineData("http://127.0.0.1:2300", "http://127.0.0.1:8030", true)]
+    [InlineData("http://LOCALHOST:2300", "http://localhost:8030", true)]
+    [InlineData("https://matidentity.example.org", "https://matos.example.org", true)]
+    [InlineData("https://matidentity.anna.my.mattiverse.de", "https://matos.anna.my.mattiverse.de", true)]
+    // Two sites: the browser keeps the cookies of the sign-in from the frame.
+    [InlineData("http://localhost:2300", "http://127.0.0.1:8030", false)]
+    [InlineData("http://127.0.0.1:2300", "http://localhost:8030", false)]
+    [InlineData("http://nas.local:2300", "http://192.168.1.20:8030", false)]
+    [InlineData("http://192.168.1.21:2300", "http://192.168.1.20:8030", false)]
+    [InlineData("http://nas:2300", "http://nas.local:8030", false)]
+    [InlineData("https://matidentity.example.org", "http://192.168.1.20:8030", false)]
+    [InlineData("https://matidentity.example.org", "http://nas.example.org:8030", false)]
+    [InlineData("https://nas.example.org", "http://nas.example.org:8030", false)]
+    // Without MatIdentity nothing stands in the way.
+    [InlineData(null, "http://127.0.0.1:8030", true)]
+    [InlineData("", "http://127.0.0.1:8030", true)]
+    public void An_app_with_the_one_sign_in_opens_in_the_window_only_on_the_site_of_the_sign_in(string? signIn, string page, bool frame)
+        => Assert.Equal(frame, FramePolicy.SignInElsewhere(signIn, page) is null);
+
+    [Fact]
+    public void The_window_says_which_two_names_are_apart()
+    {
+        var reason = FramePolicy.SignInElsewhere("http://localhost:2300", "http://127.0.0.1:8030");
+        Assert.Contains("127.0.0.1", reason, StringComparison.Ordinal);
+        Assert.Contains("localhost", reason, StringComparison.Ordinal);
+
+        // One name, but not one site: the scheme is what differs.
+        Assert.Contains("http://nas.example.org and the sign-in is at https://nas.example.org",
+            FramePolicy.SignInElsewhere("https://nas.example.org", "http://nas.example.org:8030"), StringComparison.Ordinal);
+    }
+
     // ------------------------------------------------------------------ the port MatOS is published on
 
     [Fact]

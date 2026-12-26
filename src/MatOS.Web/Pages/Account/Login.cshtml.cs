@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Auth;
 using MatOS.Core.Configuration;
 using MatOS.Core.Integrations;
+using MatOS.Core.Setup;
 using MatOS.Web.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -88,6 +89,12 @@ public class LoginModel : PageModel
         if (identity is null || WantsLocal || (OwnerWaits && Via != "identity"))
         {
             return Page();
+        }
+
+        // MatIdentity and the apps are at 127.0.0.1 (the first start put them there): the sign-in goes on there too, so the browser sees one site.
+        if (SetupFlow.SignInLoopbackOf(identity.Authority, Request.Scheme, Request.Host.Host, Request.Host.Port, $"{Request.PathBase}{Request.Path}{Request.QueryString}") is { } loopback)
+        {
+            return Redirect(loopback);
         }
 
         // Auto login: straight to MatIdentity. An address of MatOS that MatIdentity does not know yet is registered first.

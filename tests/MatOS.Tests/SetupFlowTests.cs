@@ -54,4 +54,33 @@ public class SetupFlowTests
     [InlineData("matos.anna.my.mattiverse.de")]
     public void Any_other_address_stays(string host)
         => Assert.Null(SetupFlow.LoopbackOf("http", host, 8030, "/Setup"));
+
+    [Fact]
+    public void A_new_MatOS_is_at_127_0_0_1_and_a_MatIdentity_that_is_there_keeps_its_name()
+    {
+        Assert.Equal("127.0.0.1", SetupFlow.LocalNameOf(null, identityIsThere: false));
+        // Installed before the first start went on (Settings, Engines; a run of an older MatOS): its issuer is http://localhost:2300, and nothing deploys it again.
+        Assert.Null(SetupFlow.LocalNameOf(null, identityIsThere: true));
+        // The second phase tried again, after MatIdentity was queued.
+        Assert.Equal("127.0.0.1", SetupFlow.LocalNameOf("127.0.0.1", identityIsThere: true));
+    }
+
+    [Fact]
+    public void The_sign_in_goes_on_at_the_name_MatIdentity_has()
+    {
+        // Set up today: MatIdentity is at 127.0.0.1, and a shortcut opened MatOS as localhost. The page to come back to is kept.
+        Assert.Equal("http://127.0.0.1:8030/Account/Login?ReturnUrl=%2FStore",
+            SetupFlow.SignInLoopbackOf("http://127.0.0.1:2300", "http", "localhost", 8030, "/Account/Login?ReturnUrl=%2FStore"));
+        // There already: no way back and forth.
+        Assert.Null(SetupFlow.SignInLoopbackOf("http://127.0.0.1:2300", "http", "127.0.0.1", 8030, "/Account/Login"));
+    }
+
+    [Theory]
+    [InlineData("http://localhost:2300")]
+    [InlineData("http://nas.local:2300")]
+    [InlineData("https://matidentity.example.org")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void The_sign_in_stays_where_it_is_when_MatIdentity_is_elsewhere(string? authority)
+        => Assert.Null(SetupFlow.SignInLoopbackOf(authority, "http", "localhost", 8030, "/Account/Login"));
 }
