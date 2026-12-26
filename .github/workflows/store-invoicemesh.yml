@@ -12,7 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Which image of InvoiceMesh
-        run: sed -i 's#real-ttx/invoicemesh:latest#real-ttx/invoicemesh:'$(cat tests/e2e/invoicemesh-tag)'#' src/MatOS.Core/Catalog/apps/invoicemesh.yml && grep image: src/MatOS.Core/Catalog/apps/invoicemesh.yml
+        run: |
+          sed -i 's#real-ttx/invoicemesh:latest#real-ttx/invoicemesh:'$(cat tests/e2e/invoicemesh-tag)'#' src/MatOS.Core/Catalog/apps/invoicemesh.yml && grep image: src/MatOS.Core/Catalog/apps/invoicemesh.yml
       - uses: docker/setup-buildx-action@v3
       - name: Build MatOS
         uses: docker/build-push-action@v6
