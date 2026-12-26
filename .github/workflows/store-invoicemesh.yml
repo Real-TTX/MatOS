@@ -27,6 +27,7 @@ jobs:
       - name: Start MatOS
         run: |
           sudo systemctl stop apache2 nginx 2>/dev/null || true
+          echo "HOST_IP=$(hostname -I | awk '{print $1}')" >> "$GITHUB_ENV"
           docker compose up -d --pull never
           for i in $(seq 1 60); do curl -fs -o /dev/null http://127.0.0.1:8030/Setup && break; sleep 2; done
           docker ps
@@ -34,12 +35,12 @@ jobs:
       - name: Set MatOS up with its engines
         env:
           MATOS_FIRST_START_INSTALL: '1'
-        run: cd tests/e2e && node run.js --first-start http://127.0.0.1:8030
+        run: cd tests/e2e && node run.js --first-start http://$HOST_IP:8030
         continue-on-error: true
       - name: InvoiceMesh from the store
         env:
           SHOTS: ${{ github.workspace }}/shots
-        run: cd tests/e2e && node invoicemesh-store.js store http://127.0.0.1:8030
+        run: cd tests/e2e && node invoicemesh-store.js store http://$HOST_IP:8030
       - name: The entry without MatOS
         if: always()
         env:

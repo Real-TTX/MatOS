@@ -9,7 +9,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const is = (v, what) => { if (!v) throw new Error(what); };
 async function check(name, page, fn) {
   try { await fn(); console.log('  ok    ' + name); }
-  catch (e) { failed++; console.log('  FAIL  ' + name + '\n        ' + e.message.split('\n').slice(0, 4).join('\n        ') + (page ? '\n        at ' + page.url() : '')); }
+  catch (e) { failed++; console.log('  FAIL  ' + name + '\n        ' + e.message.split('\n').slice(0, 4).join('\n        ') + (page ? '\n        at ' + page.url().slice(0, 160) : '')); }
   if (page) await page.screenshot({ path: `${out}/${String(++n).padStart(2, '0')}-${name.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.png` }).catch(() => {});
 }
 const text = async (target, sel = 'body') => (await target.locator(sel).first().innerText()).replace(/\s+/g, ' ');
@@ -105,12 +105,17 @@ async function store(browser, base) {
   const ben = await (await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: 'de-DE' })).newPage(); ben.setDefaultTimeout(30000);
   await check('the second person signs in once and is a user there', ben, async () => {
     await signIn(ben, 'ben', 'Quiet-Harbor-4711'); await ben.goto(origin + '/Account/Login'); await ben.waitForLoadState('load'); await wait(1500);
-    const t = await text(ben); is(new URL(ben.url()).origin === origin && /Ben/.test(t), 'not signed in: ' + ben.url() + ' ' + t.slice(0, 200)); is(!/Administrator/.test(t), 'an administrator');
+    const t = await text(ben); is(new URL(ben.url()).origin === origin && /Ben/.test(t), 'not signed in: ' + ben.url().split('?')[0] + ' ' + t.slice(0, 200)); is(!/Administrator/.test(t), 'an administrator');
   });
   await check('signing out ends both', app, async () => {
-    const form = app.locator('form[action*="Logout"] button, a[href*="Logout"]'); console.log('        ' + await form.count() + ' ways to sign out');
-    await app.goto(origin + '/'); await app.evaluate(() => { const f = document.querySelector('form[action*="Logout"]'); if (f) f.requestSubmit(); }); await wait(4000);
-    await app.goto(origin + '/'); await app.waitForLoadState('load'); is(app.url().startsWith(origin) ? app.url().includes('/Account/') : true, 'still signed in at ' + app.url());
+    const refused = []; app.on('console', m => { if (m.type() === 'error') refused.push(m.text()); });
+    await app.goto(origin + '/'); await app.waitForLoadState('load'); is(!app.url().includes('/Account/'), 'was not signed in');
+    await app.evaluate(() => [...document.querySelectorAll('form[action*="Logout"]')][0].requestSubmit()); await wait(6000);
+    console.log('        after signing out at ' + app.url().split('?')[0] + ' ' + (await text(app)).slice(0, 160) + (refused.length ? ' | the browser says ' + refused.join(' ').slice(0, 300) : ''));
+    await app.screenshot({ path: out + '/signed-out.png' });
+    is(!refused.some(r => /form-action|Content Security Policy/i.test(r)), 'the browser refused the way to MatIdentity');
+    await app.goto(origin + '/'); await app.waitForLoadState('load'); await wait(1500);
+    is(app.url().startsWith(origin) ? app.url().includes('/Account/') : await app.locator('input[type=password]').count() > 0, 'still signed in at ' + app.url().split('?')[0]);
   });
   await check('no script errors in MatOS', null, async () => is(!errors.length, errors.slice(0, 3).join(' | ')));
 }
