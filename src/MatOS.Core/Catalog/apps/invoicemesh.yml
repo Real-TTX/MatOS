@@ -1,0 +1,103 @@
+# InvoiceMesh – reads invoices of every format, checks them with the official rules and writes XRechnung.
+x-matos:
+  id: invoicemesh
+  name: InvoiceMesh
+  tagline: Reads invoices and writes XRechnung
+  description: Invoices arrive as XRechnung, ZUGFeRD/Factur-X, Peppol, UBL, CII, PDF or scan. InvoiceMesh recognises the format, reads them into fields you define yourself, checks them with the official rules (EN 16931, XRechnung) and writes an XRechnung. Every value says where it was read; what an invoice leaves out is asked for and never made up, and what you enter for a supplier is remembered for their next invoice. It takes invoices in by itself from a mailbox, a folder, a NAS or its API, can put the finished XRechnung back into a folder of the mailbox, and exports JSON, CSV and XML, on a schedule too. The original is never changed.
+  category: Finance
+  role: app
+  state: beta
+  stateNote: Works with one sign-in; not yet tested end to end through MatOS.
+  icon: invoicemesh.svg
+  homepage: https://github.com/Real-TTX/InvoiceMesh
+  # Pictures for its page in the store: files below wwwroot/img/store (taken from the app's repository).
+  screenshots:
+    - src: invoicemesh/invoice.webp
+      caption: An invoice, the original beside what was read
+    - src: invoicemesh/dashboard.webp
+      caption: What came in and what needs a look
+    - src: invoicemesh/check.webp
+      caption: The check with the official rules
+    - src: invoicemesh/xrechnung.webp
+      caption: What an XRechnung still needs
+    - src: invoicemesh/fields.webp
+      caption: Your own fields
+  # The platform contract (/api): MatOS fills MAT_API_KEY.
+  platform: true
+  # What the app uses of the engines (MatDesign docs/PLATFORM.md "Capabilities"): MatOS binds it when MatIdentity is installed and passes the variables
+  # of the binding to the web service by itself. InvoiceMesh sends no mail of its own, so it needs no MatSMTP: its mailboxes are set up in it.
+  consumes:
+    - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*)
+  ui:
+    service: web
+    port: 2308
+    hostPort: 2308
+    # With MatIdentity the app is opened here: its sign-in goes straight on to MatIdentity and back into the app.
+    signIn: /Account/Login
+  variables:
+    # There is no administrator password. With MatIdentity whoever has the role admin for InvoiceMesh is the administrator (its owner has it without being given it);
+    # without it the first person to open the page makes the first account. This code keeps somebody else from being first: the setup page asks for it until
+    # there is an administrator.
+    - key: INVOICEMESH_SETUP_CODE
+      label: Setup code
+      type: secret
+      generate: true
+      hidden: true
+    - key: DB_PASSWORD
+      label: Database password
+      type: secret
+      generate: true
+      hidden: true
+    - key: TIMEZONE
+      label: Time zone
+      default: Europe/Berlin
+      advanced: true
+  notes:
+    - Its pages are in German.
+    - With MatIdentity an administrator opens it first; until then the others see its setup page.
+    - Without MatIdentity the first visit asks for the setup code and makes the first account, the administrator.
+    - Mailboxes, folders and a NAS that invoices come from are set up in InvoiceMesh under Einstellungen, Eingänge. A folder of this machine is added under Further folders first (the user 1654 must be allowed to write there).
+    - Back up the volume invoicemesh-db together with invoicemesh-data (the originals, the finished files, and the keys that protect stored passwords).
+  credentials:
+    - label: Setup code (first visit, without MatIdentity)
+      value: ${INVOICEMESH_SETUP_CODE}
+      secret: true
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: invoicemesh
+      POSTGRES_USER: invoicemesh
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: ${TIMEZONE:-Europe/Berlin}
+    volumes:
+      - invoicemesh-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U invoicemesh -d invoicemesh"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    image: ghcr.io/real-ttx/invoicemesh:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      INVOICEMESH__Database__Host: db
+      INVOICEMESH__Database__Database: invoicemesh
+      INVOICEMESH__Database__Username: invoicemesh
+      INVOICEMESH__Database__Password: ${DB_PASSWORD}
+      TZ: ${TIMEZONE:-Europe/Berlin}
+      MAT_API_KEY: ${MAT_API_KEY}
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
+      INVOICEMESH_SETUP_CODE: ${INVOICEMESH_SETUP_CODE}
+    volumes:
+      - invoicemesh-data:/data
+
+volumes:
+  invoicemesh-db:
+  invoicemesh-data:

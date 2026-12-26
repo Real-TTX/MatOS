@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- InvoiceMesh: eine Rechnung mit Eselsohr, darauf ein Netz aus vier verbundenen Knoten: viele Formate, ein Modell. Icon system (Matthix.Apps proposals/icon-system): main colour #1A73C8. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#45A2EE"/>
+      <stop offset="1" stop-color="#0E61AE"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E6F1FF"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#02274C" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#tile)"/>
+  <path d="M70 62Q70 52 80 52H146L186 92V196Q186 206 176 206H80Q70 206 70 196Z" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M146 52V82Q146 92 156 92H186Z" fill="#034D8E" fill-opacity="0.22"/>
+  <rect x="88" y="72" width="38" height="10" rx="5" fill="#034D8E" fill-opacity="0.22"/>
+  <path d="M98 114L158 130L104 176L154 180L158 130M98 114L104 176" fill="none" stroke="#034D8E" stroke-opacity="0.4" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="98" cy="114" r="11" fill="#034D8E"/>
+  <circle cx="158" cy="130" r="11" fill="#034D8E" fill-opacity="0.72"/>
+  <circle cx="104" cy="176" r="11" fill="#034D8E" fill-opacity="0.72"/>
+  <circle cx="154" cy="180" r="11" fill="#034D8E"/>
+</svg>

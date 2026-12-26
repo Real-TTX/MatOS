@@ -137,7 +137,7 @@ public class CatalogTests
         // MatFile opens its sign-in by itself (its start page sends a stranger there): it needs none.
         Assert.Null(catalog.Get("matfile")!.Ui!.SignIn);
         Assert.Null(catalog.Get("matbi")!.Ui!.SignIn); // the same
-        Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper", "matgit", "matvote", "matroom", "matdesk", "matfig" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
+        Assert.All(new[] { "matphoto", "matcontacthub", "matdown", "matregistry", "matgame", "matsplit", "mattrakr", "matmail", "matpaper", "matgit", "matvote", "matroom", "matdesk", "matfig", "invoicemesh" }, id => Assert.Equal("/Account/Login", catalog.Get(id)!.Ui!.SignIn));
     }
 
     [Fact]
@@ -333,6 +333,29 @@ public class CatalogTests
         Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", matbi.ComposeYaml);
         Assert.Contains(matbi.Credentials, c => c.Value == "admin@matbi.local");
         Assert.Equal(5, matbi.Screenshots.Count);
+    }
+
+    [Fact]
+    public void InvoiceMesh_signs_in_through_MatIdentity_and_guards_its_first_account_with_a_setup_code()
+    {
+        var invoicemesh = CreateCatalog().Get("invoicemesh")!;
+
+        // Everything is HTTP on 2308, so Matcad routes all of it, its API (/api/v1) and the shared links included: nothing is published beside it.
+        Assert.Empty(invoicemesh.FixedPorts);
+        Assert.Equal(("web", 2308, 2308), (invoicemesh.Ui!.Service, invoicemesh.Ui.Port, invoicemesh.Ui.HostPort));
+        Assert.Equal(["db", "web"], invoicemesh.ServiceNames.Order());
+
+        // The contract: MAT_API_KEY, the one sign-in, and MAT_FRAME_ANCESTORS for the window. Its mailboxes are its own, so it asks for no mail of the engines.
+        Assert.True(invoicemesh.Platform);
+        Assert.Contains(invoicemesh.Variables, v => v.Key == "MAT_API_KEY" && v.Generate && v.Hidden);
+        Assert.Equal([Capabilities.IdentityOidc], invoicemesh.Consumes.Select(c => c.Capability));
+        Assert.Contains("MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}", invoicemesh.ComposeYaml);
+
+        // No administrator is seeded: until there is one, the setup page asks for a generated code nobody is asked for at the install.
+        Assert.Contains(invoicemesh.Variables, v => v.Key == "INVOICEMESH_SETUP_CODE" && v.Generate && v.Hidden);
+        Assert.Contains("INVOICEMESH_SETUP_CODE: ${INVOICEMESH_SETUP_CODE}", invoicemesh.ComposeYaml);
+        Assert.Contains(invoicemesh.Credentials, c => c.Value == "${INVOICEMESH_SETUP_CODE}" && c.Secret);
+        Assert.Equal(5, invoicemesh.Screenshots.Count);
     }
 
     private static string WebRoot()
