@@ -32,12 +32,14 @@ public static partial class CatalogParser
     /// <summary>
     /// Parses one file. Throws <see cref="FormatException"/> with a readable message when it is not a valid entry. <paramref name="filesBesideEntry"/>: an entry of an
     /// app source (docs/ARCHITECTURE.md "App sources"), whose pictures are files of its repository, relative to the entry (<see cref="Sources.SourceFolder"/> finds them).
+    /// <paramref name="deployed"/>: the compose file MatOS wrote from an entry of any origin (<see cref="ComposeRenderer"/>), read back from the engine: its pictures are
+    /// those of either kind, and a data folder the person put on a volume of their own is an external volume there.
     /// </summary>
-    public static CatalogApp Parse(string yaml, string source, bool filesBesideEntry = false)
+    public static CatalogApp Parse(string yaml, string source, bool filesBesideEntry = false, bool deployed = false)
     {
         try
         {
-            return ParseEntry(yaml, source, filesBesideEntry);
+            return ParseEntry(yaml, source, filesBesideEntry || deployed, deployed);
         }
         catch (Exception ex) when (ex is not (FormatException or OutOfMemoryException))
         {
@@ -46,7 +48,7 @@ public static partial class CatalogParser
         }
     }
 
-    private static CatalogApp ParseEntry(string yaml, string source, bool filesBesideEntry)
+    private static CatalogApp ParseEntry(string yaml, string source, bool filesBesideEntry, bool deployed)
     {
         Document document;
         try
@@ -148,13 +150,17 @@ public static partial class CatalogParser
             throw new FormatException($"{source}: nodeListen names '{listen}', which is not a variable of the entry.");
         }
 
-        ReadFolders(app, yaml, source);
+        ReadFolders(app, yaml, source, deployed);
         ReadHome(app, source);
         AddManagedVariables(app);
         return app;
     }
 
-    /// <summary>A key without a value (<c>tagline:</c>) is null in YAML, as is an empty item of a list: it counts as one that is not there.</summary>
+    /// <summary>
+    /// A key without a value (<c>tagline:</c>) is null in YAML, as is an empty item of a list: it counts as one that is not there, in the items of a list as well
+    /// (<c>type:</c> of a variable is <c>text</c>). A variable without a key is not there either: its answer would reach nothing. It is left out, not refused, because the
+    /// app works without it and may be installed already.
+    /// </summary>
     private static void DropEmpty(CatalogApp app)
     {
         static List<T> Given<T>(List<T>? list) => list?.Where(item => item is not null).ToList() ?? [];
@@ -167,10 +173,29 @@ public static partial class CatalogParser
         app.Screenshots = Given(app.Screenshots);
         app.Notes = Given(app.Notes);
         app.Shared = Given(app.Shared);
-        app.Variables = Given(app.Variables);
+        app.Variables = Given(app.Variables).Where(v => !string.IsNullOrWhiteSpace(v.Key)).ToList();
         app.Credentials = Given(app.Credentials);
         app.Folders = Given(app.Folders);
         app.Consumes = Given(app.Consumes);
+        foreach (var variable in app.Variables)
+        {
+            variable.Label ??= string.Empty;
+            variable.Type ??= new CatalogVariable().Type;
+        }
+
+        foreach (var credential in app.Credentials)
+        {
+            credential.Label ??= string.Empty;
+            credential.Value ??= string.Empty;
+        }
+
+        if (app.Identity is { } identity)
+        {
+            var usual = new CatalogIdentity();
+            identity.Callback ??= usual.Callback;
+            identity.SignedOut ??= usual.SignedOut;
+            identity.Backchannel ??= usual.Backchannel;
+        }
     }
 
     /// <summary>
@@ -347,9 +372,10 @@ public static partial class CatalogParser
     /// The data folders (docs/CATALOG.md "Data folders"): every named volume of the top-level <c>volumes</c> that a service mounts and that is not external. The entry's
     /// <c>folders</c> give one its words (name, purpose, read-only) and must name a volume that is there, once; every other volume becomes a folder too, its name the
     /// volume's and what it holds guessed from where it is mounted (<see cref="CatalogFolder.Guess"/>). An engine (<c>core</c>) keeps only the folders it names.
-    /// The mounts are read from the services (short <c>volume:/path[:ro]</c> or long <c>{type: volume, source, target}</c>).
+    /// The mounts are read from the services (short <c>volume:/path[:ro]</c> or long <c>{type: volume, source, target}</c>). In a <paramref name="deployed"/> stack a named
+    /// folder may be external, the volume the person chose, and where every volume really lies is kept (<see cref="CatalogApp.DeployedOn"/>).
     /// </summary>
-    private static void ReadFolders(CatalogApp app, string yaml, string source)
+    private static void ReadFolders(CatalogApp app, string yaml, string source, bool deployed)
     {
         var root = YamlText.Deserialize<object>(GenericDeserializer, yaml) as IDictionary<object, object>;
         var declared = root is not null && root.TryGetValue("volumes", out var volumesRaw) && volumesRaw is IDictionary<object, object> volumes ? volumes : new Dictionary<object, object>();
@@ -357,6 +383,11 @@ public static partial class CatalogParser
         var mountsOf = MountsByVolume(services, declared);
         static bool IsExternal(object? definition)
             => definition is IDictionary<object, object> map && map.TryGetValue("external", out var external) && external?.ToString() is "true" or "True";
+
+        foreach (var volume in mountsOf.Select(m => m.Key))
+        {
+            app.DeployedOn[volume] = DeployedOn(volume, declared[volume]);
+        }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var folder in app.Folders)
@@ -370,7 +401,7 @@ public static partial class CatalogParser
                 throw new FormatException($"{source}: folders: '{folder.Volume}' is not a volume of the compose file (its top-level volumes).");
             }
 
-            if (IsExternal(declared[folder.Volume]))
+            if (!deployed && IsExternal(declared[folder.Volume]))
             {
                 throw new FormatException($"{source}: folders: '{folder.Volume}' is an external volume already.");
             }
@@ -418,6 +449,42 @@ public static partial class CatalogParser
             folder.Mounts.AddRange(mounts);
             app.Folders.Add(folder);
         }
+    }
+
+    /// <summary>
+    /// Where a volume lies: the name of the external volume, empty for the app's own, null when that is not to be told here (a merge key, a variable, an own volume with a
+    /// name of its own). As Docker Compose reads it, because the stack may be written by hand: <c>external</c> is any word YAML has for true, or the older
+    /// <c>external: { name: x }</c>.
+    /// </summary>
+    private static string? DeployedOn(string volume, object? definition)
+    {
+        var map = definition as IDictionary<object, object>;
+        object? named = null;
+        map?.TryGetValue("name", out named);
+        if (map?.ContainsKey("<<") == true)
+        {
+            return null;
+        }
+
+        var own = named is null ? string.Empty : null;
+        if (map is null || !map.TryGetValue("external", out var external) || external is null)
+        {
+            return own;
+        }
+
+        if (external is IDictionary<object, object> older)
+        {
+            return older.TryGetValue("name", out var inner) && inner?.ToString() is { Length: > 0 } text ? text : NameOf();
+        }
+
+        return external.ToString()?.ToLowerInvariant() switch
+        {
+            "true" or "yes" or "y" or "on" or "1" => NameOf(),
+            "false" or "no" or "n" or "off" or "0" => own,
+            _ => null,
+        };
+
+        string NameOf() => named?.ToString() is { Length: > 0 } text ? text : volume;
     }
 
     /// <summary>

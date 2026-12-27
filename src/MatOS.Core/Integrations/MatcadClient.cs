@@ -157,6 +157,21 @@ public sealed class MatcadClient : EngineClient
         return routes;
     }
 
+    /// <summary>The port routes that are a binding of an app (no domain: Matcad serves the app on this port), by the slug of the app.</summary>
+    public async Task<Dictionary<string, int>> ListPortBindingsAsync(CancellationToken ct = default)
+    {
+        var ports = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var node in (await GetAsync("routes/manual", ct) as JsonArray ?? []).OfType<JsonObject>())
+        {
+            if (Owner.IsOurs(node["managedBy"]?.GetValue<string>()) && node["binding"]?.GetValue<string>() is { Length: > 0 } app && IntOf(node["listenPort"]) is > 0 and var port)
+            {
+                ports[app] = port;
+            }
+        }
+
+        return ports;
+    }
+
     /// <summary>Creates the route for <paramref name="host"/> or updates the existing one (Matcad upserts by id, so it is looked up first).</summary>
     /// <remarks>Matcad ignores a DNS provider on a single host; the provider belongs to the wildcard route, see <see cref="UpsertWildcardRouteAsync"/>.</remarks>
     /// <returns>Caddy's refusal when Matcad stored the route but could not apply it (<see cref="ApplyErrorOf"/>), else null.</returns>

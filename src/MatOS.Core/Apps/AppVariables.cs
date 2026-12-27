@@ -123,6 +123,10 @@ public static class AppVariables
         return result;
     }
 
+    /// <summary>The defaults of the variables; of one an entry names twice the last, as <see cref="Resolve"/> takes it.</summary>
+    public static Dictionary<string, string> Defaults(CatalogApp app)
+        => app.Variables.Where(v => v.Default is not null).GroupBy(v => v.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last().Default!, StringComparer.Ordinal);
+
     /// <summary>The extra mounts of an app (<see cref="AppMounts"/>) from its variables.</summary>
     public static List<AppMount> Mounts(IReadOnlyDictionary<string, string> variables)
         => AppMounts.Parse(variables.GetValueOrDefault(AppMounts.Key));

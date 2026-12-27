@@ -230,13 +230,14 @@ public static partial class SourceFolder
     {
         string? Resolve(string path, string what)
         {
-            var full = System.IO.Path.GetFullPath(System.IO.Path.Combine(entryFolder, path));
+            // First: a path with a character no file name has (a NUL) is one the file system answers with an exception.
             if (!IsRelativeFile(path))
             {
                 problems.Add(new SourceProblem(relative, $"The {what} {path} is not a picture (svg, png, webp, jpg, gif) of the repository."));
                 return null;
             }
 
+            var full = System.IO.Path.GetFullPath(System.IO.Path.Combine(entryFolder, path));
             if (!Inside(root, full) || !File.Exists(full))
             {
                 problems.Add(new SourceProblem(relative, $"The {what} {path} is not in the repository."));

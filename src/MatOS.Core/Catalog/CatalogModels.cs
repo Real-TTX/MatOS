@@ -224,6 +224,13 @@ public sealed class CatalogApp
     [YamlIgnore]
     public string Source { get; set; } = "built-in";
 
+    /// <summary>
+    /// Where the data of each mounted volume lies as the file says it: the name of the external volume, empty for the app's own, null when that cannot be told. In a stack
+    /// read back from the engine that is where the data really is.
+    /// </summary>
+    [YamlIgnore]
+    public Dictionary<string, string?> DeployedOn { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>The app source the entry came from (docs/ARCHITECTURE.md "App sources"); null for the built-in catalog, the owner's own files and the App Builder.</summary>
     [YamlIgnore]
     public long? SourceId { get; set; }
@@ -305,7 +312,7 @@ public sealed class CatalogVariable
     public bool Advanced { get; set; }
 
     [YamlIgnore]
-    public bool IsSecret => Type.Equals("secret", StringComparison.OrdinalIgnoreCase);
+    public bool IsSecret => string.Equals(Type, "secret", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>A data folder of an app that may lie on a volume the person chooses (the catalog's <c>folders</c>).</summary>

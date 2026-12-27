@@ -74,14 +74,14 @@ public sealed class CatalogService
         {
             using var stream = assembly.GetManifestResourceStream(resource)!;
             using var reader = new StreamReader(stream);
-            TryAdd(apps, reader.ReadToEnd(), resource, builtIn: true);
+            TryAdd(apps, reader.ReadToEnd, resource, builtIn: true);
         }
 
         if (Directory.Exists(_paths.CatalogPath))
         {
             foreach (var file in Directory.EnumerateFiles(_paths.CatalogPath, "*.yml").Order())
             {
-                TryAdd(apps, File.ReadAllText(file), file, builtIn: false);
+                TryAdd(apps, () => File.ReadAllText(file), file, builtIn: false);
             }
         }
 
@@ -99,8 +99,9 @@ public sealed class CatalogService
                     _logger.LogWarning("App source {Source}: {File}: {Message}", source.Name, problem.File, problem.Message);
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
+                // Whatever it is: a source is anyone's, and the store, the home screen and the page that removes the source all read the catalog.
                 _logger.LogWarning(ex, "The files of the app source {Source} could not be read", source.Name);
                 reports[source.Id] = new SourceReport(source.Id, [], [new SourceProblem("/", "Its files could not be read: " + ex.Message)]);
             }
@@ -113,18 +114,18 @@ public sealed class CatalogService
         {
             foreach (var file in Directory.EnumerateFiles(_paths.BuilderCatalogPath, "*.yml").Order())
             {
-                TryAdd(apps, File.ReadAllText(file), file, builtIn: false, madeHere: true);
+                TryAdd(apps, () => File.ReadAllText(file), file, builtIn: false, madeHere: true);
             }
         }
 
         return apps.Values.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    private void TryAdd(Dictionary<string, CatalogApp> apps, string yaml, string source, bool builtIn, bool madeHere = false)
+    private void TryAdd(Dictionary<string, CatalogApp> apps, Func<string> read, string source, bool builtIn, bool madeHere = false)
     {
         try
         {
-            var app = CatalogParser.Parse(yaml, source);
+            var app = CatalogParser.Parse(read(), source);
             if (!Builder.BuiltEntry.Belongs(app, madeHere))
             {
                 _logger.LogError("Catalog entry skipped: {Source} is {What}.", source, madeHere ? "not an entry of the App Builder" : "marked madeHere outside the App Builder's folder");
@@ -137,6 +138,10 @@ public sealed class CatalogService
         catch (FormatException ex)
         {
             _logger.LogError("Catalog entry skipped: {Message}", ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError("Catalog entry skipped: {Source} could not be read ({Message}).", source, ex.Message);
         }
     }
 }

@@ -44,6 +44,7 @@ public class YamlTextTests
     private const string TooManyValues = "repeat more than 50,000 values";
     private const string TooManyCharacters = "repeat more than 4,000,000 characters";
     private const string TooDeep = "nested too deeply (more than 100 levels)";
+    private const string TooManyBlockKeys = "More than 100 of its keys are a list or a mapping";
     private const string InItself = "*a is inside the block of its own anchor &a";
 
     private static string List(string item, int count) => "[" + string.Join(", ", Enumerable.Repeat(item, count)) + "]";
@@ -68,6 +69,9 @@ public class YamlTextTests
     private static string ManyServices(string key, string item)
         => $"x-list: &list {List(item, 300)}\n" + (Meta + Web).ReplaceLineEndings("\n").Replace("networks:\n  shared", string.Concat(Enumerable.Range(0, 200).Select(i => $"  s{i}: {{ {key}: *list }}\n")) + "networks:\n  shared", StringComparison.Ordinal);
 
+    /// <summary>A list of empty lists, a different one for each number. YamlDotNet gives all of them the same hash, so a mapping compares each with each.</summary>
+    private static string BlockKey(int i) => "[" + string.Join(", ", Enumerable.Range(0, 8).Select(bit => (i >> bit & 1) == 1 ? "[[]]" : "[]")) + "]";
+
     public static TheoryData<string, string, string> Prepared => new()
     {
         { "lists of lists", Entry(Multiplied()), TooManyValues },
@@ -87,6 +91,7 @@ public class YamlTextTests
         { "nested too deeply", Entry("x-a: &a 1\nx-b: *a\nx-c: " + new string('[', 101) + new string(']', 101)), TooDeep },
         // Without an alias as well: the entry's reader skips an unknown key without a limit, and each level there costs as much as all levels above it.
         { "nested too deeply, no alias", Entry("x-c: " + new string('[', 101) + new string(']', 101)), TooDeep },
+        { "keys that are lists", Entry("x-k: {" + string.Join(", ", Enumerable.Range(0, 101).Select(i => $"? {BlockKey(i)} : 1")) + "}"), TooManyBlockKeys },
         { "mappings nested too deeply, no end", Entry("x-c: " + string.Concat(Enumerable.Repeat("{a: ", 4000))), TooDeep },
     };
 
@@ -191,6 +196,41 @@ public class YamlTextTests
         }
     }
 
+    /// <summary>The same in an item of a list or a block: the store page asks for a variable without a type as for any other, as text.</summary>
+    [Theory]
+    [InlineData("variables: [{ key: A, label: Name, type: , default: , help: }]", "variables: [{ key: A, label: Name }]")]
+    [InlineData("variables: [{ key: A, label: , required: true }]", "variables: [{ key: A, required: true }]")]
+    [InlineData("variables: [{ key: , label: Lost }, { label: Lost, default: x }, { key: A }]", "variables: [{ key: A }]")]
+    [InlineData("credentials: [{ label: , value: x }, { label: User, value: }]", "credentials: [{ value: x }, { label: User }]")]
+    [InlineData("identity: { callback: , signedOut: , backchannel: }", "identity: {}")]
+    [InlineData("home:\n    extras:", "home: {}")]
+    [InlineData("consumes: [{ capability: mail.smtp, params: }]", "consumes: [{ capability: mail.smtp }]")]
+    public void AnEmptyValueInAnItem_CountsAsNotThere(string empty, string without)
+    {
+        CatalogApp Read(string line) => CatalogParser.Parse($"x-matos:\n  id: demo\n  name: Demo\n  ui: {{ service: web, port: 80 }}\n  {line}\n{Web.ReplaceLineEndings("\n")}", "matos.yml");
+        var (app, expected) = (Read(empty), Read(without));
+        app.ComposeYaml = expected.ComposeYaml = "";
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(expected), System.Text.Json.JsonSerializer.Serialize(app));
+
+        // And everything that asks an app for its values takes it.
+        Assert.All(app.Variables, v => Assert.False(v.IsSecret));
+        var errors = new List<string>();
+        var values = AppVariables.Resolve(app, new Dictionary<string, string?> { ["A"] = "typed" }, null, errors);
+        Assert.Empty(errors);
+        Assert.All(app.Variables, v => Assert.Equal("typed", values[v.Key]));
+        Assert.DoesNotContain(string.Empty, values.Keys);
+        Assert.All(AppCredentials.Build(app, values), c => Assert.Equal("x", c.Value));
+    }
+
+    /// <summary>The store page asks for the defaults of an entry before anything is typed: a variable named twice does not break it.</summary>
+    [Fact]
+    public void AVariableNamedTwice_HasOneDefault()
+    {
+        var app = CatalogParser.Parse(Entry("").Replace("  category: tools\n", "  variables: [{ key: PORT, default: 1 }, { key: PORT, default: 2 }, { key: NONE }]\n", StringComparison.Ordinal), "matos.yml");
+        Assert.Equal([new KeyValuePair<string, string>("PORT", "2")], AppVariables.Defaults(app));
+        Assert.Equal("2", AppVariables.Resolve(app, new Dictionary<string, string?>(), null, [])["PORT"]);
+    }
+
     [Theory]
     [InlineData("id:")]
     [InlineData("name:")]
@@ -247,6 +287,29 @@ public class YamlTextTests
         static string Nested(int levels) => "x-a: " + new string('[', levels - 1) + new string(']', levels - 1);
         Assert.Single(YamlText.Load(Nested(100)).Documents);
         Assert.Contains(TooDeep, Assert.Throws<YamlException>(() => YamlText.Load(Nested(101))).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Lists and mappings as keys: a hundred in one text, written out or by an alias, wherever they are. Any number of them as values, and of plain keys.</summary>
+    [Fact]
+    public void KeysThatAreAListOrAMapping_HaveALimit()
+    {
+        const string anchors = "x-l: &l [1]\nx-m: &m { a: 1 }\nx-s: &s text\n";
+        var kinds = new Func<int, string>[]
+        {
+            i => $"? {BlockKey(i)}\n    : [{{ a: 1 }}, []]",
+            i => $"? {{ a{i}: [1], b: {{ c: 1 }} }}\n    : {{ d: [1], e: {{ f: 1 }} }}",
+            i => $"? [{i}]\n    : ? {{ g: 1 }}\n      : *l",
+            i => i % 2 == 0 ? "x: 1\n  - ? *l\n    : 1" : "x: 1\n  - ? *m\n    : *m",
+        };
+        foreach (var (kind, perItem) in kinds.Select((kind, i) => (kind, i == 2 ? 2 : 1)))
+        {
+            string Text(int count) => anchors + "x-keys:\n  - y: 1\n    " + string.Join("\n    ", Enumerable.Range(0, count).Select(kind)) + "\n";
+            Assert.Single(YamlText.Load(Text(100 / perItem)).Documents);
+            Assert.Contains(TooManyBlockKeys, Assert.Throws<YamlException>(() => YamlText.Load(Text(100 / perItem + 1))).Message, StringComparison.Ordinal);
+        }
+
+        var plain = anchors + "x-keys:\n" + string.Concat(Enumerable.Range(0, 300).Select(i => $"  k{i}: [*l, {{ a: *m, ? *s : [{i}] }}]\n"));
+        Assert.Single(YamlText.Load(plain).Documents);
     }
 
     /// <summary>What compose files do with anchors: a block shared by many services, a merge, an anchor in an anchor, a name given again, one in each document.</summary>

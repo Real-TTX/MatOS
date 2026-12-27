@@ -438,9 +438,15 @@ public static class AppJobs
             await ctx.Services.GetRequiredService<BackupHub>().RestoreAsync(backupId, backupCurrentFirst, ctx.Log, ctx.Cancellation);
 
             // The restore may have re-created a stack that MatOS forgot (an uninstalled app): take it back, and give it its route and record again.
-            if (await ctx.Services.GetRequiredService<AppReconciler>().ReconcileAsync(ctx.Log, ctx.Cancellation) > 0)
+            var found = await ctx.Services.GetRequiredService<AppReconciler>().ReconcileAsync(ctx.Log, ctx.Cancellation);
+            if (found.Changed)
             {
                 await ConnectEngines()(ctx);
+            }
+
+            if (!found.Complete)
+            {
+                throw new InvalidOperationException("The backup is restored, but MatDock did not answer for every stack (see above). If the app is missing in MatOS now, use Look for apps in MatDock in Settings, Engines.");
             }
         };
 
