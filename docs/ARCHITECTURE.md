@@ -820,7 +820,7 @@ source's apps and every problem (the file and why).
 (`Load` for nodes, `Deserialize`). It walks the text once and counts what its aliases repeat without writing them out: more than 50,000 values or 4,000,000 characters are refused, whatever the
 size of the file (the compose file of Sentry, with 53 services that share their blocks, repeats 3,700 values). Refused too: an alias before its anchor or inside the
 block of its own anchor (it would hold itself; also when the name was given again inside, `&a [&a v, *a]`, because YamlDotNet writes that one as `&a [*a, *a]`), and more than
-100 levels, wherever they are: YamlDotNet skips an unknown key of an entry without a limit, and each level there costs as much as all levels above it. Whatever YamlDotNet throws
+100 levels, wherever they are, those of an alias's block included: YamlDotNet skips an unknown key of an entry without a limit, and each level there costs as much as all levels above it. Whatever YamlDotNet throws
 for a broken text comes out as a `YamlException`. And more than 100 keys that are a list or a mapping (`? [a, b]`, which Docker Compose does not have): YamlDotNet gives many
 different ones the same hash and compares each with each, 13 seconds for a text of 400 KB. A refused entry is a problem with that reason in the store's settings; a refused stack is treated like any text that is not YAML
 (`ComposeSha` is then the hash of the text). Only what aliases repeat counts, never the size of a text. The name of a
@@ -828,6 +828,13 @@ service has at most 128 characters (`CatalogParser`), because every mount of a d
 without a `key`, and one the entry needs (`id`, `name`) is a problem of this entry. The App Builder writes its entries
 itself, every word of the AI and the person quoted, so they have no aliases; they are read the same way. `YamlTextTests` has a prepared file per way and holds that no source
 reads YAML past `YamlText`.
+
+**Shared blocks** (`Catalog/YamlBlocks`): for YamlDotNet an alias is the very node of its anchor, so whatever is written into one service would be in every service that shares the block, the password of
+the app's mail account too; and a merge key (`<<`) is a key like any other, so an `environment` added beside it hides the one the service takes over. So `ComposeRenderer` writes into a copy in which
+every service has blocks of its own (`WriteOut`: no anchors, the merge keys of the services resolved as Docker Compose does), and what MatOS reads of an entry's services (images, ports, networks, mounts)
+is the same (`Load`, for plain values `Merged`). The written text has a limit (`Write`: 4,000,000 characters and twice the entry), because every repeated line gets the indentation of its place. An app
+installed while MatOS did not see a volume of a shared block may have a further folder just there: `AppVariables.Resolve` makes that volume the folder's choice. The text of an entry without shared blocks stays as it was, so its containers are not made again; the one exception is a key without a value inside a line
+(`{ data: }`), which YamlDotNet would write as an empty text. `SharedBlockTests`.
 
 **An installed app remembers its source** (`InstalledApp.SourceId` and `SourceName`, shown on its page). Its entry is updated with the source's next fetch, and the update
 check of the app works as for every app. A source switched off or removed takes its apps out of the store (removing also deletes its files); an app installed from it keeps

@@ -233,7 +233,7 @@ Every built-in entry names its state (a unit test checks); an entry in `/data/ca
 - The old keys `identity: {}` (with `callback`, `signedOut`, `backchannel`) and `mail: {}` (with `sender`) are read as `identity.oidc` and `mail.smtp` with those parameters, so a
   catalog copy of an earlier MatOS (or of Mattiverse) keeps working. The variables an earlier MatOS filled for them are taken over as the app's bindings at its next deploy.
 - A service other than the web service that needs the variables (the one that sends the mail) names them in the compose file (`MATSMTP_HOST: ${MATSMTP_HOST:-}`): the values are in the
-  `.env`. The web service gets them by itself.
+  `.env`. List it in `shared` too, so it reaches the provider. The web service gets them by itself.
 
 ## Apps of other makers
 
@@ -321,3 +321,9 @@ MatOS renders the entry into one compose file (`ComposeRenderer`). For every ser
 | `ports` | `<host port>:<ui.port>` for the UI service, **only while no reverse proxy routes the app**; with Matcad the app publishes no port: under a domain it is `<app>.<domain>` on 80/443, without one Matcad's route service (`routes.service`) publishes `<host port>:<host port>` for it. The host port is picked by MatOS (`ui.hostPort` first, else a free one of the pool); nobody chooses it |
 | `extra_hosts` | `<name>:host-gateway` when the settings name this machine by a DNS name (not an IP address, not `localhost`) and the service does not map that name itself: the apps reach each other's public addresses by it (an app of another maker asks MatIdentity at `http://<name>:8100/`). None for an app on another node |
 | `x-matdock` | one block for the stack (name, description, category), so MatDock's launchpad shows it as an app |
+
+**Services that share a block** (`environment: *env`, `<<: *common`): each service gets the block as its own before MatOS adds anything, so an addition is in its service only and
+beside what the block says. What the bindings give the app (`MATSMTP_PASSWORD`, `MATIDENTITY_CLIENT_SECRET`) is therefore in the UI service alone. A worker that sends mail too names what it needs, in its own
+`environment` or in the shared block (`MATSMTP_HOST: ${MATSMTP_HOST:-}`, `MATSMTP_PASSWORD: ${MATSMTP_PASSWORD:-}`, ...), and the entry lists it in `shared`, else it does not reach MatSMTP. The written file
+has no anchors left. `extends: <UI service>` is resolved by Docker Compose, after MatOS: the service gets those variables empty unless it sets them itself, but also the UI service's port, which only
+one of them can have. Use a shared block instead.

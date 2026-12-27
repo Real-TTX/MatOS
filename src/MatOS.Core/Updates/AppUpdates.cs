@@ -229,17 +229,17 @@ public static class AppUpdateRules
             return images;
         }
 
-        YamlStream yaml;
+        YamlMappingNode? root;
         try
         {
-            yaml = YamlText.Load(compose);
+            root = YamlBlocks.Load(compose);
         }
         catch (YamlDotNet.Core.YamlException)
         {
             return images;
         }
 
-        if (yaml.Documents.Count == 0 || yaml.Documents[0].RootNode is not YamlMappingNode root
+        if (root is null
             || !root.Children.TryGetValue(new YamlScalarNode("services"), out var servicesNode) || servicesNode is not YamlMappingNode services)
         {
             return images;

@@ -67,12 +67,25 @@ public static class AppVariables
         }
 
         // The data folders: the name of the chosen volume, or empty for the app's own (docs/CATALOG.md "Data folders").
+        var further = input.ContainsKey(AppMounts.Key) ? [] : AppMounts.Parse(existing?.GetValueOrDefault(AppMounts.Key));
         foreach (var folder in app.Folders)
         {
             var chosen = input.TryGetValue(folder.Key, out var typed) ? typed?.Trim() : null;
             if (chosen is null && existing is not null && existing.TryGetValue(folder.Key, out var known))
             {
                 chosen = known;
+            }
+
+            // A folder that is new to an app whose person mounted a volume just there (an update of the entry, or of what MatOS reads in it): that volume is the choice,
+            // and the app keeps its data. Never one it was given to read only: the app would write there.
+            if (chosen is null && further.Find(m => folder.Mounts.Contains($"{m.Service}:{AppMounts.NormalizePath(m.Path)}", StringComparer.Ordinal)) is { } there)
+            {
+                if (there.ReadOnly && !folder.ReadOnly)
+                {
+                    errors.Add($"{app.Name} keeps data of its own at {there.Path} ({folder.Name}), where it has {there.Volume} as a further folder, read-only. Remove the further folder or choose {there.Volume} for {folder.Name}.");
+                }
+
+                chosen = there.Volume;
             }
 
             chosen ??= string.Empty;

@@ -75,7 +75,9 @@ public sealed partial class ComposeRenderer
         IReadOnlyList<AppMount> extra = mounts ?? [];
         var stream = YamlText.Load(catalog.ComposeYaml);
 
-        var root = (YamlMappingNode)stream.Documents[0].RootNode;
+        // Services may share a block (*name, <<): each gets its own, or what is written into one of them (the password of its mail account) would be in all.
+        var root = YamlBlocks.WriteOut((YamlMappingNode)stream.Documents[0].RootNode);
+        stream.Documents[0] = new YamlDocument(root);
         var services = (YamlMappingNode)root.Children[new YamlScalarNode("services")];
 
         // On another node the shared network of this machine does not exist (docs/ARCHITECTURE.md "Nodes"): the app is reached at the node's address and its own
@@ -92,6 +94,7 @@ public sealed partial class ComposeRenderer
             .SelectMany(folder => folder.Mounts.Select(mount => mount.Split(':', 2)[0]).Distinct(StringComparer.Ordinal), (folder, service) => (Service: service, Folder: folder))
             .ToLookup(f => f.Service, f => f.Folder, StringComparer.Ordinal);
         var sharedServices = catalog.Shared.ToHashSet(StringComparer.Ordinal);
+        IReadOnlyList<string> given = [];
         foreach (var (keyNode, valueNode) in services.Children)
         {
             var service = (YamlMappingNode)valueNode;
@@ -143,7 +146,8 @@ public sealed partial class ComposeRenderer
 
             if (isUi && names.Count > 0)
             {
-                MergeEnvironment(service, names);
+                var takenOver = EnvironmentTakenOver(services, service);
+                given = MergeEnvironment(service, names.Where(n => !takenOver.Contains(n)).ToList(), n => "${" + n + ":-}");
             }
 
             if (isUi && app.HostPort is { } hostPort && catalog.Ui is { } ui && ports?.OwnPort != false)
@@ -158,6 +162,12 @@ public sealed partial class ComposeRenderer
                     AppendToSequence(service, "ports", $"{port}:{port}");
                 }
             }
+        }
+
+        // A service that extends the web service takes its whole environment, and Docker Compose reads that from this file: what MatOS gave the web service is empty there.
+        foreach (var service in services.Children.Values.OfType<YamlMappingNode>().Where(s => given.Count > 0 && ExtendedBy(s) is { } name && (name == catalog.Ui?.Service || name.Contains('$', StringComparison.Ordinal))))
+        {
+            MergeEnvironment(service, given, _ => string.Empty);
         }
 
         if (onNetworks)
@@ -189,11 +199,8 @@ public sealed partial class ComposeRenderer
             ["category"] = catalog.Category,
         });
 
-        using var writer = new StringWriter();
-        stream.Save(writer, assignAnchors: false);
-
         // Compose reads the file on Linux: always LF. The YAML writer ends a document with "..."; drop it.
-        var text = writer.ToString().ReplaceLineEndings("\n").TrimEnd();
+        var text = YamlBlocks.Write(stream, catalog.ComposeYaml.Length).ReplaceLineEndings("\n").TrimEnd();
         if (text.EndsWith("\n...", StringComparison.Ordinal))
         {
             text = text[..^4].TrimEnd();
@@ -205,10 +212,8 @@ public sealed partial class ComposeRenderer
     /// <summary>The host ports the catalog entry itself publishes on a service (<c>"80:80"</c>, <c>"443:443/udp"</c>; a port from a variable, <c>${X:-2587}:2587</c>, by its default).</summary>
     public static IReadOnlySet<int> DeclaredHostPorts(CatalogApp catalog, string service)
     {
-        var stream = YamlText.Load(catalog.ComposeYaml);
-
         var result = new HashSet<int>();
-        if (stream.Documents[0].RootNode is not YamlMappingNode root
+        if (YamlBlocks.Load(catalog.ComposeYaml) is not { } root
             || !root.Children.TryGetValue(new YamlScalarNode("services"), out var servicesNode) || servicesNode is not YamlMappingNode services
             || !services.Children.TryGetValue(new YamlScalarNode(service), out var serviceNode) || serviceNode is not YamlMappingNode map
             || !map.Children.TryGetValue(new YamlScalarNode("ports"), out var portsNode) || portsNode is not YamlSequenceNode ports)
@@ -261,30 +266,67 @@ public sealed partial class ComposeRenderer
         service.Children[key] = map;
     }
 
-    /// <summary>Adds <c>NAME: ${NAME:-}</c> for every name the service does not set itself (a name the catalog entry passes stays as it is written).</summary>
-    private static void MergeEnvironment(YamlMappingNode service, IEnumerable<string> names)
+    /// <summary>
+    /// Adds every name the service does not set itself (a name the catalog entry passes stays as it is written), for the web service <c>NAME: ${NAME:-}</c>, and says which
+    /// these are.
+    /// </summary>
+    private static IReadOnlyList<string> MergeEnvironment(YamlMappingNode service, IReadOnlyList<string> names, Func<string, string> valueOf)
     {
+        var present = EnvironmentOf(service);
+        var added = names.Where(n => !present.Contains(n)).ToList();
         var key = new YamlScalarNode("environment");
         service.Children.TryGetValue(key, out var existing);
         if (existing is YamlSequenceNode list)
         {
-            var present = list.Children.OfType<YamlScalarNode>().Select(s => s.Value?.Split('=', 2)[0]).ToHashSet(StringComparer.Ordinal);
-            foreach (var name in names.Where(n => !present.Contains(n)))
+            foreach (var name in added)
             {
-                list.Add(new YamlScalarNode(name + "=${" + name + ":-}") { Style = ScalarStyle.DoubleQuoted });
+                list.Add(new YamlScalarNode(name + "=" + valueOf(name)) { Style = ScalarStyle.DoubleQuoted });
             }
 
-            return;
+            return added;
         }
 
         var map = existing as YamlMappingNode ?? new YamlMappingNode();
-        foreach (var name in names.Where(n => !map.Children.ContainsKey(new YamlScalarNode(n))))
+        foreach (var name in added)
         {
-            map.Children[new YamlScalarNode(name)] = new YamlScalarNode("${" + name + ":-}") { Style = ScalarStyle.DoubleQuoted };
+            map.Children[new YamlScalarNode(name)] = new YamlScalarNode(valueOf(name)) { Style = ScalarStyle.DoubleQuoted };
         }
 
         service.Children[key] = map;
+        return added;
     }
+
+    /// <summary>The names a service sets in its own <c>environment</c>.</summary>
+    private static HashSet<string> EnvironmentOf(YamlMappingNode service)
+        => (service.Children.TryGetValue(new YamlScalarNode("environment"), out var environment) ? environment : null) switch
+        {
+            YamlSequenceNode list => list.Children.OfType<YamlScalarNode>().Select(s => s.Value?.Split('=', 2)[0] ?? string.Empty).ToHashSet(StringComparer.Ordinal),
+            YamlMappingNode map => map.Children.Keys.OfType<YamlScalarNode>().Select(s => s.Value ?? string.Empty).ToHashSet(StringComparer.Ordinal),
+            _ => [],
+        };
+
+    /// <summary>The names the services set that this one extends, one after the other.</summary>
+    private static HashSet<string> EnvironmentTakenOver(YamlMappingNode services, YamlMappingNode service)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (ExtendedBy(service) is { } name && seen.Add(name) && services.Children.TryGetValue(new YamlScalarNode(name), out var next) && next is YamlMappingNode other)
+        {
+            result.UnionWith(EnvironmentOf(other));
+            service = other;
+        }
+
+        return result;
+    }
+
+    /// <summary>The service another one extends: <c>extends: web</c> or <c>extends: { service: web }</c>. A <c>file</c> beside it can only be this one: a stack is one file.</summary>
+    private static string? ExtendedBy(YamlMappingNode service)
+        => (service.Children.TryGetValue(new YamlScalarNode("extends"), out var extends) ? extends : null) switch
+        {
+            YamlScalarNode name => name.Value,
+            YamlMappingNode map when map.Children.TryGetValue(new YamlScalarNode("service"), out var name) => (name as YamlScalarNode)?.Value,
+            _ => null,
+        };
 
     private static void MergeNetworks(YamlMappingNode service, IReadOnlyList<string> networks)
     {

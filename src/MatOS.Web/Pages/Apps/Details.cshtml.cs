@@ -357,7 +357,7 @@ public class DetailsModel : PageModel
     private async Task<string?> NotAppliedAsync(NetworkPlan plan, IReadOnlyCollection<NetworkGroup> groups, IReadOnlyCollection<InstalledApp> apps, CancellationToken ct)
     {
         if (App.Lifecycle != AppLifecycle.Installed || await _jobs.GetActiveAsync(App.Id, ct) is not null
-            || await _apps.DeployedNetworksAsync(App, ct) is not { } deployed || deployed.SetEquals(plan.Of(App.Id)))
+            || await _apps.DeployedNetworksAsync(App, plan.Of(App.Id), ct) is not { } deployed || deployed.SetEquals(plan.Of(App.Id)))
         {
             return null;
         }

@@ -345,6 +345,7 @@ public static partial class CatalogParser
             throw new FormatException($"{source}: the compose file has no 'services'.");
         }
 
+        services = WithSharedBlocks(services, yaml);
         foreach (var (name, definition) in services)
         {
             var serviceName = name.ToString() ?? string.Empty;
@@ -368,6 +369,10 @@ public static partial class CatalogParser
         }
     }
 
+    /// <summary>The services with what they take over from a shared block (<c>&lt;&lt;: *name</c>): its ports and mounts are theirs, as in the file MatOS writes.</summary>
+    private static IDictionary<object, object> WithSharedBlocks(IDictionary<object, object> services, string yaml)
+        => yaml.Contains("<<", StringComparison.Ordinal) ? (IDictionary<object, object>)YamlBlocks.Merged(services)! : services;
+
     /// <summary>
     /// The data folders (docs/CATALOG.md "Data folders"): every named volume of the top-level <c>volumes</c> that a service mounts and that is not external. The entry's
     /// <c>folders</c> give one its words (name, purpose, read-only) and must name a volume that is there, once; every other volume becomes a folder too, its name the
@@ -379,7 +384,7 @@ public static partial class CatalogParser
     {
         var root = YamlText.Deserialize<object>(GenericDeserializer, yaml) as IDictionary<object, object>;
         var declared = root is not null && root.TryGetValue("volumes", out var volumesRaw) && volumesRaw is IDictionary<object, object> volumes ? volumes : new Dictionary<object, object>();
-        var services = root is not null && root.TryGetValue("services", out var servicesRaw) && servicesRaw is IDictionary<object, object> s ? s : new Dictionary<object, object>();
+        var services = root is not null && root.TryGetValue("services", out var servicesRaw) && servicesRaw is IDictionary<object, object> s ? WithSharedBlocks(s, yaml) : new Dictionary<object, object>();
         var mountsOf = MountsByVolume(services, declared);
         static bool IsExternal(object? definition)
             => definition is IDictionary<object, object> map && map.TryGetValue("external", out var external) && external?.ToString() is "true" or "True";

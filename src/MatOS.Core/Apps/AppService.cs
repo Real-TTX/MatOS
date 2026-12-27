@@ -796,6 +796,11 @@ public sealed partial class AppService
             throw new InvalidOperationException(string.Join(' ', errors));
         }
 
+        foreach (var folder in catalog.Folders.Where(f => !existing.ContainsKey(f.Key) && variables[f.Key].Length > 0))
+        {
+            log($"{folder.Name} stays on the volume {variables[folder.Key]}, which {app.Name} had there as a further folder.");
+        }
+
         // MatIdentity itself: its public address as the issuer of its tokens.
         await _identity.ApplyIssuerAsync(app, catalog, variables, ct);
 
