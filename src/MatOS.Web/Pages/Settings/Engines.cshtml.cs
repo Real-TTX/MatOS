@@ -42,6 +42,8 @@ public class EnginesModel : PageModel
 
     [TempData] public string? StatusMessage { get; set; }
 
+    [TempData] public bool IsError { get; set; }
+
     public async Task OnGetAsync()
     {
         var ct = HttpContext.RequestAborted;
@@ -63,10 +65,11 @@ public class EnginesModel : PageModel
     {
         var ct = HttpContext.RequestAborted;
         var log = new List<string>();
-        var count = await _reconciler.ReconcileAsync(log.Add, ct);
+        var count = (await _reconciler.ReconcileAsync(log.Add, ct)).Adopted;
         if (count == 0)
         {
             // Without an app every line is a stack or a node that was not taken over, and why.
+            IsError = log.Count > 0;
             StatusMessage = log.Count == 0
                 ? "MatDock holds no apps that MatOS does not know already."
                 : "No app was taken over. " + (log[0].Length > 400 ? log[0][..400] + " ..." : log[0]);

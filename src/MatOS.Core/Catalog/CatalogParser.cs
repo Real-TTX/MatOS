@@ -373,7 +373,7 @@ public static partial class CatalogParser
     /// <c>folders</c> give one its words (name, purpose, read-only) and must name a volume that is there, once; every other volume becomes a folder too, its name the
     /// volume's and what it holds guessed from where it is mounted (<see cref="CatalogFolder.Guess"/>). An engine (<c>core</c>) keeps only the folders it names.
     /// The mounts are read from the services (short <c>volume:/path[:ro]</c> or long <c>{type: volume, source, target}</c>). In a <paramref name="deployed"/> stack a named
-    /// folder may be external: the volume the person chose (<see cref="CatalogFolder.DeployedOn"/>).
+    /// folder may be external, the volume the person chose, and where every volume really lies is kept (<see cref="CatalogApp.DeployedOn"/>).
     /// </summary>
     private static void ReadFolders(CatalogApp app, string yaml, string source, bool deployed)
     {
@@ -383,6 +383,15 @@ public static partial class CatalogParser
         var mountsOf = MountsByVolume(services, declared);
         static bool IsExternal(object? definition)
             => definition is IDictionary<object, object> map && map.TryGetValue("external", out var external) && external?.ToString() is "true" or "True";
+
+        if (deployed)
+        {
+            foreach (var volume in mountsOf.Select(m => m.Key))
+            {
+                var definition = declared[volume] as IDictionary<object, object>;
+                app.DeployedOn[volume] = !IsExternal(definition) ? string.Empty : definition!.TryGetValue("name", out var name) && name?.ToString() is { Length: > 0 } text ? text : volume;
+            }
+        }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var folder in app.Folders)
@@ -396,14 +405,9 @@ public static partial class CatalogParser
                 throw new FormatException($"{source}: folders: '{folder.Volume}' is not a volume of the compose file (its top-level volumes).");
             }
 
-            if (IsExternal(declared[folder.Volume]))
+            if (!deployed && IsExternal(declared[folder.Volume]))
             {
-                if (!deployed)
-                {
-                    throw new FormatException($"{source}: folders: '{folder.Volume}' is an external volume already.");
-                }
-
-                folder.DeployedOn = ((IDictionary<object, object>)declared[folder.Volume]).TryGetValue("name", out var name) && name?.ToString() is { Length: > 0 } text ? text : folder.Volume;
+                throw new FormatException($"{source}: folders: '{folder.Volume}' is an external volume already.");
             }
 
             if (folder.Name.Length == 0)

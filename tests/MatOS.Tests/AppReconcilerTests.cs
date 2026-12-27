@@ -79,7 +79,7 @@ public class AppReconcilerTests
         await using var database = await TestDatabase.CreateAsync();
         var log = new List<string>();
 
-        Assert.Equal(2, await Reconciler(matdock, database, catalog).ReconcileAsync(log.Add));
+        Assert.Equal(new Reconciliation(2, Complete: true), await Reconciler(matdock, database, catalog).ReconcileAsync(log.Add));
 
         var apps = await database.Db.InstalledApps.AsNoTracking().OrderBy(a => a.Slug).ToListAsync();
         Assert.Equal(["My MatPhoto", "My Photos"], apps.Select(a => a.Name));
@@ -108,6 +108,7 @@ public class AppReconcilerTests
 
             Assert.Equal(entry.Id, back.Id);
             Assert.Equal(entry.ServiceNames, back.ServiceNames);
+            Assert.All(chosen, c => Assert.Equal(c.Value, back.DeployedOn[c.Key]));
             Assert.Equal(entry.Folders.Where(f => f.Declared).Select(f => f.Volume), back.Folders.Select(f => f.Volume));
         }
     }
@@ -128,7 +129,7 @@ public class AppReconcilerTests
         var catalog = new CatalogService(new AppPaths(NewDataPath()), NullLogger<CatalogService>.Instance);
         var log = new List<string>();
 
-        Assert.Equal(2, await Reconciler(matdock, database, catalog).ReconcileAsync(log.Add));
+        Assert.Equal(new Reconciliation(2, Complete: true), await Reconciler(matdock, database, catalog).ReconcileAsync(log.Add));
 
         Assert.Equal(["type", "zebra"], await database.Db.InstalledApps.Select(a => a.Slug).Order().ToListAsync());
         Assert.Equal(3, log.Count(l => l.Contains("is left alone: ", StringComparison.Ordinal)));
@@ -137,20 +138,35 @@ public class AppReconcilerTests
 
     /// <summary>The volume may be named in MatDock by hand: it is where the data lies, whatever the <c>.env</c> says. Without it the next deployment would start empty.</summary>
     [Theory]
-    [InlineData("{ external: true, name: by-hand }", "", "by-hand")]
-    [InlineData("{ external: true, name: by-hand }", "nas-photos", "by-hand")]
-    [InlineData("{ external: true, name: \"${NAS}\" }", "", "nas-of-env")]
-    [InlineData("{ external: true }", "", "library")]
-    [InlineData("{ external: true, name: \"${GONE}\" }", "", null)]
-    public async Task A_volume_named_in_MatDock_by_hand_is_the_choice(string volume, string env, string? kept)
+    [InlineData("library", "{ external: true, name: by-hand }", "", "by-hand")]
+    [InlineData("library", "{ external: true, name: by-hand }", "nas-photos", "by-hand")]
+    [InlineData("library", "{ external: true, name: \"${NAS}-${MV_SLUG}\" }", "", "nas-of-env-photos")]
+    [InlineData("library", "{ external: true }", "", "library")]
+    [InlineData("library", "{ external: true, name: \"${GONE}\" }", "", null)]
+    [InlineData("library", "", "nas-photos", "")]
+    [InlineData("library", "{ external: false }", "nas-photos", "")]
+    [InlineData("data", "{ external: true, name: by-hand }", "", "by-hand")]
+    [InlineData("data", "{ external: true, name: by-hand }", null, "by-hand")]
+    [InlineData("data", "", null, "")]
+    public async Task A_volume_named_in_MatDock_by_hand_is_the_choice(string folder, string volume, string? env, string? kept)
     {
-        var compose = Photos.Replace("  library:\n  data:", $"  library: {volume}\n  data:", StringComparison.Ordinal);
-        Assert.NotEqual(Photos, compose);
-        var matdock = new MatDockWith(new() { ["matos-photos"] = Stack(compose, $"NAS='nas-of-env'\nMATOS_FOLDER_LIBRARY='{env}'\n") });
+        // "library" is named in the folders of the entry, "data" is a folder MatOS found itself. A third volume is the entry's own external one, a fourth a further folder.
+        var compose = Photos.Replace($"\n  {folder}:", $"\n  {folder}: {volume}", StringComparison.Ordinal)
+            .Replace("      - data:/data", "      - data:/data\n      - certs:/certs\n      - matos-mount-1:/more", StringComparison.Ordinal)
+            + "\n  certs: { external: true }\n  matos-mount-1: { external: true, name: more }\n";
+        var chosen = env is null ? string.Empty : $"{FolderKeys.Of(folder)}='{env}'\n";
+        var matdock = new MatDockWith(new() { ["matos-photos"] = Stack(compose, $"MV_SLUG='photos'\nNAS='nas-of-env'\n{chosen}") });
         await using var database = await TestDatabase.CreateAsync();
         var log = new List<string>();
+        var paths = new AppPaths(NewDataPath());
+        if (env is null)
+        {
+            Directory.CreateDirectory(paths.CatalogPath);
+            // A stack of before the choice of volumes has no value for its folders: which of its volumes are folders, the entry of the store says.
+            File.WriteAllText(Path.Combine(paths.CatalogPath, "photos.yml"), Photos.Replace("Home.png", "home.png", StringComparison.Ordinal));
+        }
 
-        await Reconciler(matdock, database, new CatalogService(new AppPaths(NewDataPath()), NullLogger<CatalogService>.Instance)).ReconcileAsync(log.Add);
+        await Reconciler(matdock, database, new CatalogService(paths, NullLogger<CatalogService>.Instance)).ReconcileAsync(log.Add);
 
         var app = await database.Db.InstalledApps.SingleOrDefaultAsync();
         if (kept is null)
@@ -161,7 +177,28 @@ public class AppReconcilerTests
         }
 
         var entry = CatalogParser.Parse(Photos, "photos.yml", filesBesideEntry: true);
-        Assert.Equal(kept, AppVariables.Folders(entry, AppVariables.Deserialize(entry, app!.VariablesJson, Protector))["library"]);
+        var values = AppVariables.Deserialize(entry, app!.VariablesJson, Protector);
+        Assert.Equal(kept, AppVariables.Folders(entry, values).GetValueOrDefault(folder, string.Empty));
+        Assert.Subset(new HashSet<string> { "NAS", FolderKeys.Of(folder) }, values.Keys.ToHashSet());
+    }
+
+    /// <summary>What a move could not remove stays on the old computer under the same name: it is never taken for the app that MatDock could not give right now.</summary>
+    [Theory]
+    [InlineData("GET stacks/matos-photos")]
+    [InlineData("GET stacks?managedBy=matos")]
+    public async Task What_a_move_left_on_a_node_is_not_taken_for_the_app(string failing)
+    {
+        var photos = Stack(CatalogParser.Parse(Photos, "photos.yml", filesBesideEntry: true), "library", "nas", []);
+        var matdock = new MatDockWith(new() { ["matos-photos"] = photos }, node: new() { ["matos-photos"] = photos }) { Failing = failing };
+        await using var database = await TestDatabase.CreateAsync();
+        var catalog = new CatalogService(new AppPaths(NewDataPath()), NullLogger<CatalogService>.Instance);
+
+        Assert.Equal(new Reconciliation(0, Complete: false), await Reconciler(matdock, database, catalog).ReconcileAsync(_ => { }));
+        Assert.Empty(await database.Db.InstalledApps.ToListAsync());
+
+        matdock.Failing = null;
+        Assert.Equal(new Reconciliation(1, Complete: true), await Reconciler(matdock, database, catalog).ReconcileAsync(_ => { }));
+        Assert.Null((await database.Db.InstalledApps.SingleAsync()).NodeId);
     }
 
     /// <summary>A node whose Docker does not answer, a stack MatDock cannot give: a line in the log each, the others are taken back.</summary>
@@ -173,7 +210,7 @@ public class AppReconcilerTests
         await using var database = await TestDatabase.CreateAsync();
         var log = new List<string>();
 
-        Assert.Equal(1, await Reconciler(matdock, database, new CatalogService(new AppPaths(NewDataPath()), NullLogger<CatalogService>.Instance)).ReconcileAsync(log.Add));
+        Assert.Equal(new Reconciliation(1, Complete: false), await Reconciler(matdock, database, new CatalogService(new AppPaths(NewDataPath()), NullLogger<CatalogService>.Instance)).ReconcileAsync(log.Add));
 
         Assert.Equal("photos", (await database.Db.InstalledApps.SingleAsync()).Slug);
         Assert.Contains(log, l => l.StartsWith("The stack 'matos-broken' in MatDock cannot be taken over as an app and is left alone: ", StringComparison.Ordinal));
@@ -219,20 +256,32 @@ public class AppReconcilerTests
 
     private static string NewDataPath() => Path.Combine(Path.GetTempPath(), "matos-tests-" + Guid.NewGuid().ToString("N"));
 
-    /// <summary>A MatDock with these stacks (name, its answer; null: it answers with an error), all with the mark of MatOS; <paramref name="brokenNode"/>: and a node whose Docker does not answer.</summary>
-    private sealed class MatDockWith(Dictionary<string, string?> stacks, bool brokenNode = false) : HttpMessageHandler
+    /// <summary>
+    /// A MatDock with these stacks (name, its answer; null: it answers with an error), all with the mark of MatOS; <paramref name="node"/>: and a node with stacks of its own,
+    /// <paramref name="brokenNode"/>: whose Docker does not answer.
+    /// </summary>
+    private sealed class MatDockWith(Dictionary<string, string?> stacks, bool brokenNode = false, Dictionary<string, string?>? node = null) : HttpMessageHandler
     {
+        /// <summary>The request that gets an error right now.</summary>
+        public string? Failing { get; set; }
+
+        private static string Names(Dictionary<string, string?> stacks) => new JsonArray(stacks.Keys.Select(name => (JsonNode)new JsonObject { ["name"] = name }).ToArray()).ToJsonString();
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.PathAndQuery.Replace("/api/v1/", string.Empty, StringComparison.Ordinal);
             var json = path switch
             {
                 "status" => """{"version":"1","apiVersion":13}""",
-                "environments" => brokenNode
+                _ when Failing == "GET " + path => null,
+                "environments" => brokenNode || node is not null
                     ? """[{"id":1,"name":"local","type":"local","status":"online"},{"id":5,"name":"vm1","type":"ssh","host":"vm1.lan","status":"online"}]"""
                     : """[{"id":1,"name":"local","type":"local","status":"online"}]""",
-                "stacks?managedBy=matos" => new JsonArray(stacks.Keys.Select(name => (JsonNode)new JsonObject { ["name"] = name }).ToArray()).ToJsonString(),
+                "stacks?managedBy=matos" => Names(stacks),
                 "stacks?managedBy=mattiverse" => "[]",
+                "stacks?managedBy=matos&environment=5" => node is null ? null : Names(node),
+                "stacks?managedBy=mattiverse&environment=5" => "[]",
+                _ when path.EndsWith("?environment=5", StringComparison.Ordinal) => node?.GetValueOrDefault(path.Replace("stacks/", string.Empty, StringComparison.Ordinal).Replace("?environment=5", string.Empty, StringComparison.Ordinal)),
                 _ => stacks.GetValueOrDefault(path.Replace("stacks/", string.Empty, StringComparison.Ordinal)),
             };
             return Task.FromResult(new HttpResponseMessage(json is null ? HttpStatusCode.BadGateway : HttpStatusCode.OK) { Content = new StringContent(json ?? "{}", Encoding.UTF8, "application/json") });

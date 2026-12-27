@@ -17,6 +17,7 @@ namespace MatOS.Core.Apps;
 /// what happens after a backup was restored in MatDock, or when MatOS's database was lost: the stack still carries everything
 /// (the catalog block, the compose, the variables), so nothing has to be entered again.
 /// </summary>
+/// <remarks>Only the stack says where the data lies: a volume may be named in MatDock by hand, which the <c>.env</c> does not know.</remarks>
 public sealed class AppReconciler
 {
     private readonly MatOSDbContext _db;
@@ -51,18 +52,21 @@ public sealed class AppReconciler
     private readonly MatOS.Core.Nodes.NodeService _nodes;
 
     /// <summary>
-    /// Returns how many apps were taken over (of this machine and of every node that is online: docs/ARCHITECTURE.md "Nodes"). A node or a stack MatDock does not answer
-    /// for right now is a line of the log: the others are taken over, and the next run takes it.
+    /// Takes the apps over (of this machine and of every node that is online: docs/ARCHITECTURE.md "Nodes"). A node or a stack MatDock does not answer for right now is a
+    /// line of the log and makes the answer incomplete: the others are taken over, and the next run takes it.
     /// </summary>
-    public async Task<int> ReconcileAsync(Action<string> log, CancellationToken ct = default)
+    public async Task<Reconciliation> ReconcileAsync(Action<string> log, CancellationToken ct = default)
     {
         if (!await _engine.IsAvailableAsync(ct))
         {
-            return 0;
+            return new Reconciliation(0, Complete: true);
         }
 
         var known = (await _db.InstalledApps.Select(a => a.Slug).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        // A stack that is there and was not taken over: one of the same name elsewhere is what a move left behind, never the app.
+        var left = new HashSet<string>(StringComparer.Ordinal);
         var adopted = 0;
+        var complete = true;
         var places = new List<(long? Node, string? Address)> { (null, null) };
         places.AddRange((await _nodes.ListAsync(ct)).Where(n => !n.IsLocal && n.IsOnline && n.Host is not null).Select(n => ((long?)n.Id, n.Host)));
         foreach (var (node, address) in places)
@@ -76,32 +80,47 @@ public sealed class AppReconciler
             {
                 _logger.LogWarning(ex, "MatDock did not list the stacks of {Place}", address ?? "this machine");
                 log($"Warning: MatDock did not list the stacks of {address ?? "this machine"}: {ex.Message}");
+                complete = false;
+                if (node is null)
+                {
+                    // Nor is it known then which stacks of the nodes are only what a move left behind.
+                    break;
+                }
+
                 continue;
             }
 
             foreach (var name in names)
             {
-                if (!name.StartsWith(_prefix, StringComparison.Ordinal) || known.Contains(name[_prefix.Length..]))
+                if (!name.StartsWith(_prefix, StringComparison.Ordinal) || known.Contains(name[_prefix.Length..]) || left.Contains(name[_prefix.Length..]))
                 {
                     continue;
                 }
 
                 var slug = name[_prefix.Length..];
                 string? problem = null;
-                InstalledApp? app = null;
+                InstalledApp? app;
                 try
                 {
-                    app = await _matdock.GetStackAsync(name, slug, ct, node) is { } spec ? Adopt(spec, out problem) : null;
+                    if (await _matdock.GetStackAsync(name, slug, ct, node) is not { } spec)
+                    {
+                        continue; // removed since the list was read
+                    }
+
+                    app = Adopt(spec, out problem);
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException && !ct.IsCancellationRequested)
                 {
                     _logger.LogWarning(ex, "MatDock did not give the stack {Stack}", name);
+                    app = null;
                     problem = ex.Message;
+                    complete = false;
                 }
 
                 if (app is null)
                 {
-                    log($"The stack '{name}' in MatDock cannot be taken over as an app and is left alone{(problem is null ? "." : ": " + problem)}");
+                    left.Add(slug);
+                    log($"The stack '{name}' in MatDock cannot be taken over as an app and is left alone: {problem}");
                     continue;
                 }
 
@@ -121,28 +140,35 @@ public sealed class AppReconciler
             await _db.SaveChangesAsync(ct);
         }
 
-        return adopted;
+        return new Reconciliation(adopted, complete);
     }
 
     /// <summary>The app a stack describes, or null with what is wrong with it: one stack that cannot be read never keeps the others from being taken back.</summary>
     private InstalledApp? Adopt(StackSpec spec, out string? problem)
     {
         problem = null;
-        var variables = EnvFileParser.Parse(spec.Env).Where(kv => !EnvFileParser.IsBuiltIn(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        var env = EnvFileParser.Parse(spec.Env);
+        var variables = env.Where(kv => !EnvFileParser.IsBuiltIn(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
 
         try
         {
             // The stack's own x-matos block describes the app; the live catalog entry (if it still exists) wins for the questions.
             var fromStack = CatalogParser.Parse(spec.Compose, spec.Name, deployed: true);
             var catalog = _catalog.Get(fromStack.Id) ?? fromStack;
-            foreach (var folder in fromStack.Folders.Where(f => f.DeployedOn is not null))
+            foreach (var (volume, name) in fromStack.DeployedOn)
             {
-                // Where the data really lies: the choice in the .env, or a volume named in MatDock by hand, which the .env does not know. Without it the next
-                // deployment would put the app on an empty volume of its own.
-                var volume = EnvSubstitution.Apply(folder.DeployedOn!, variables);
-                variables[folder.Key] = VolumePaths.IsVolumeName(volume)
-                    ? volume
-                    : throw new FormatException($"{spec.Name}: '{folder.Name}' lies on '{volume}', which is not a name of a volume.");
+                // Only the data folders: a volume of the entry that is external, and a further folder of the person (AppMounts), are none and have no value here.
+                var key = FolderKeys.Of(volume);
+                if (!variables.ContainsKey(key) && (name.Length == 0 || catalog.Folders.All(f => f.Volume != volume)))
+                {
+                    continue;
+                }
+
+                // Without the volume the next deployment would put the app on an empty one of its own.
+                var chosen = EnvSubstitution.Apply(name, env);
+                variables[key] = chosen.Length == 0 && name.Length == 0 || VolumePaths.IsVolumeName(chosen)
+                    ? chosen
+                    : throw new FormatException($"{spec.Name}: the volume '{volume}' lies on '{chosen}', which is not a name of a volume.");
             }
 
             return new InstalledApp
@@ -168,7 +194,7 @@ public sealed class AppReconciler
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _logger.LogDebug(ex, "The stack {Stack} of MatDock does not describe an app of MatOS: it is not taken over", spec.Name);
+            _logger.LogWarning(ex, "The stack {Stack} of MatDock does not describe an app of MatOS: it is not taken over", spec.Name);
             problem = ex.Message;
             return null;
         }
@@ -205,3 +231,6 @@ public sealed class AppReconciler
         return null;
     }
 }
+
+/// <summary>What a run of <see cref="AppReconciler"/> did: how many apps it took over, and whether MatDock answered for every stack.</summary>
+public sealed record Reconciliation(int Adopted, bool Complete);

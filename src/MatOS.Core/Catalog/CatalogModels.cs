@@ -224,6 +224,13 @@ public sealed class CatalogApp
     [YamlIgnore]
     public string Source { get; set; } = "built-in";
 
+    /// <summary>
+    /// In a stack read back from the engine: where the data of each mounted volume of the file really lies, the name of the external volume or empty for the app's own.
+    /// Empty in an entry.
+    /// </summary>
+    [YamlIgnore]
+    public Dictionary<string, string> DeployedOn { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>The app source the entry came from (docs/ARCHITECTURE.md "App sources"); null for the built-in catalog, the owner's own files and the App Builder.</summary>
     [YamlIgnore]
     public long? SourceId { get; set; }
@@ -334,10 +341,6 @@ public sealed class CatalogFolder
     /// <summary>The catalog entry names it in its <c>folders</c> (its words); otherwise it is a volume of the compose file that MatOS found itself.</summary>
     [YamlIgnore]
     public bool Declared { get; set; }
-
-    /// <summary>In a stack read back from the engine: the name of the volume of the person's choice it lies on; null for the app's own volume and in an entry.</summary>
-    [YamlIgnore]
-    public string? DeployedOn { get; set; }
 
     /// <summary>What it holds, as far as its mounts tell (<see cref="Guess"/>).</summary>
     [YamlIgnore]
