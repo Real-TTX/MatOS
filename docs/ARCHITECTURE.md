@@ -62,7 +62,7 @@ Docker is read directly (the labels `matos.managed`, `matos.app`, `matos.instanc
 before MatDock is installed, while it does not answer, and inside a job (the runner checks what it just deployed), so the launcher never goes blind.
 
 **The user may change the stack in MatDock.** MatOS stores a semantic hash of the compose it deployed (`ComposeSha`: parsed YAML, key order
-and formatting do not matter). An update compares it with the stack as MatDock has it now; if they differ the update **keeps the user's version**
+and formatting do not matter; the stored value must survive a new version of YamlDotNet, a test holds one made with 16.3.0). An update compares it with the stack as MatDock has it now; if they differ the update **keeps the user's version**
 (pull and re-create, no rewrite) and says so in the log. In the Files tab the app shows the stack as its engine has it. An update that does not work is never
 left half done: the definition it brought is put back ("The updates of the apps").
 
@@ -806,7 +806,8 @@ no link, nothing outside the folder, limits on size and count), then put in plac
 the store keeps its apps, the source shows the error.
 
 **Reading a source** (`SourceFolder.Scan`): one app (`matos.yml` in the folder) or many (`*.yml` with an `x-matos` block in the folder, and `*/matos.yml` one level down).
-An entry that does not parse is a problem of the source, never a crash; the pictures are files of the repository relative to the entry, served at
+An entry that does not parse is a problem of the source, never a crash (nor one written to end MatOS: YAML nested more than 100 deep is refused, an anchor that holds
+itself is read and never followed without end; `YamlText`, `ComposeHash`); the pictures are files of the repository relative to the entry, served at
 `/store/source/<id>/<path>` (`SourceEndpoints`: signed in, pictures only, inside the folder, with the policy of the App Builder's icons). *Settings, Source* lists the
 source's apps and every problem (the file and why).
 

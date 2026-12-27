@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MatOS.Core.Catalog;
 using YamlDotNet.RepresentationModel;
 
 namespace MatOS.Core.Networks;
@@ -389,9 +390,7 @@ public static partial class AppNetworks
         YamlMappingNode root;
         try
         {
-            var stream = new YamlStream();
-            using var reader = new StringReader(compose);
-            stream.Load(reader);
+            var stream = YamlText.Load(compose);
             if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is not YamlMappingNode map)
             {
                 return result;

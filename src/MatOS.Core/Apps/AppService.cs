@@ -1217,6 +1217,8 @@ public sealed partial class AppService
 /// </summary>
 public static class ComposeHash
 {
+    private const int MaxDepth = 100;
+
     private static readonly YamlDotNet.Serialization.IDeserializer Reader = new YamlDotNet.Serialization.DeserializerBuilder().Build();
     private static readonly YamlDotNet.Serialization.ISerializer Writer = new YamlDotNet.Serialization.SerializerBuilder().JsonCompatible().Build();
 
@@ -1235,10 +1237,13 @@ public static class ComposeHash
         }
     }
 
-    private static object? Sort(object? node) => node switch
+    // An anchor may name itself (x: &a [*a]): the list then holds itself, and only a limit ends the walk (a stack overflow would end MatOS).
+    // The writer refuses more than 50 levels, so a text the limit stops was never hashed as YAML.
+    private static object? Sort(object? node, int depth = 0) => node switch
     {
-        IDictionary<object, object> map => map.OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal).ToDictionary(kv => kv.Key.ToString()!, kv => Sort(kv.Value)),
-        IList<object> list => list.Select(Sort).ToList(),
+        _ when depth > MaxDepth => throw new YamlDotNet.Core.YamlException("The YAML is nested too deeply, or an anchor holds itself."),
+        IDictionary<object, object> map => map.OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal).ToDictionary(kv => kv.Key.ToString()!, kv => Sort(kv.Value, depth + 1)),
+        IList<object> list => list.Select(item => Sort(item, depth + 1)).ToList(),
         _ => node,
     };
 }

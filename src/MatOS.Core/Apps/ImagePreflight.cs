@@ -1,3 +1,4 @@
+using MatOS.Core.Catalog;
 using MatOS.Core.Docker;
 using MatOS.Core.Engines;
 using YamlDotNet.RepresentationModel;
@@ -66,10 +67,10 @@ public sealed class ImagePreflight
     /// </summary>
     public static IReadOnlyList<StackImage> ImagesOf(string compose, IReadOnlyDictionary<string, string>? variables)
     {
-        var stream = new YamlStream();
+        YamlStream stream;
         try
         {
-            stream.Load(new StringReader(compose));
+            stream = YamlText.Load(compose);
         }
         catch (YamlDotNet.Core.YamlException)
         {
@@ -114,10 +115,10 @@ public sealed class ImagePreflight
     /// </summary>
     public static bool HasLocalImages(string compose)
     {
-        var stream = new YamlStream();
+        YamlStream stream;
         try
         {
-            stream.Load(new StringReader(compose));
+            stream = YamlText.Load(compose);
         }
         catch (YamlDotNet.Core.YamlException)
         {

@@ -73,11 +73,7 @@ public sealed partial class ComposeRenderer
         var names = injected?.ToList() ?? [];
         var alias = app.NodeId is null ? HostAlias(thisHost) : null;
         IReadOnlyList<AppMount> extra = mounts ?? [];
-        var stream = new YamlStream();
-        using (var reader = new StringReader(catalog.ComposeYaml))
-        {
-            stream.Load(reader);
-        }
+        var stream = YamlText.Load(catalog.ComposeYaml);
 
         var root = (YamlMappingNode)stream.Documents[0].RootNode;
         var services = (YamlMappingNode)root.Children[new YamlScalarNode("services")];
@@ -204,11 +200,7 @@ public sealed partial class ComposeRenderer
     /// <summary>The host ports the catalog entry itself publishes on a service (<c>"80:80"</c>, <c>"443:443/udp"</c>; a port from a variable, <c>${X:-2587}:2587</c>, by its default).</summary>
     public static IReadOnlySet<int> DeclaredHostPorts(CatalogApp catalog, string service)
     {
-        var stream = new YamlStream();
-        using (var reader = new StringReader(catalog.ComposeYaml))
-        {
-            stream.Load(reader);
-        }
+        var stream = YamlText.Load(catalog.ComposeYaml);
 
         var result = new HashSet<int>();
         if (stream.Documents[0].RootNode is not YamlMappingNode root
