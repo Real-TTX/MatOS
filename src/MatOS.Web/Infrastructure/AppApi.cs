@@ -152,7 +152,7 @@ public static class AppApi
     private static async Task<InstalledApp?> FindAsync(HttpContext http, AppHome home, long id, CancellationToken ct)
         => (await home.VisibleAsync(http.User.GetUserId(), http.User.IsAdmin(), ct)).FirstOrDefault(a => a.Id == id);
 
-    private static async Task<IResult> AppAsync(long id, HttpContext http, AppHome home, AppService apps, CatalogService catalog, SystemConfigService config, RuntimeReader docker, JobService jobs, AppUrls urls, CancellationToken ct)
+    private static async Task<IResult> AppAsync(long id, HttpContext http, AppHome home, AppIcons icons, AppService apps, CatalogService catalog, SystemConfigService config, RuntimeReader docker, JobService jobs, AppUrls urls, CancellationToken ct)
     {
         if (await FindAsync(http, home, id, ct) is not { } app)
         {
@@ -172,7 +172,7 @@ public static class AppApi
             slug = app.Slug,
             name = app.Name,
             tagline = entry?.Tagline,
-            icon = AppIcons.UrlOf(app, catalog),
+            icon = icons.UrlOf(app),
             state = status.Css,
             status = status.Text,
             message = isAdmin ? app.StatusMessage : null,
@@ -303,7 +303,8 @@ public static class AppApi
         return Answer(new
         {
             version = AppVersion.Current,
-            docker = new { available = engine.Available, version = engine.Version, running = engine.ContainersRunning, total = engine.ContainersTotal },
+            // The reading of MatDock counts only the ones that run.
+            docker = new { available = engine.Available, version = engine.Version, running = engine.ContainersRunning, total = engine.Load is null ? engine.ContainersTotal : (int?)null },
             host,
             jobs = await jobs.CountActiveAsync(ct),
             backupAt = Utc(backup),

@@ -16,6 +16,7 @@ public static class AuditRules
         "/api/home",
         "/api/push/",
         "/api/notifications",
+        "/api/apps/v1/notifications",
         "/api/notify",
         "/api/setup/test",
         "/api/setup/progress",

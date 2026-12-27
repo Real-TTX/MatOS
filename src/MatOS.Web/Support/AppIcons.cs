@@ -24,8 +24,8 @@ public sealed class AppIcons(CatalogService catalog, AppManifests manifests, Pla
     private static readonly FileExtensionContentTypeProvider Types = new();
 
     /// <summary>The address of the icon of an app; null when it has none that MatOS serves itself (the device draws the initials).</summary>
-    public static string? UrlOf(InstalledApp app, CatalogService catalog)
-        => NotificationRules.IconUrl(catalog.IconOf(app.CatalogId)) is { } url && ShellRules.IsPath(url) ? $"{AppApi.Root}/apps/{app.Id}/icon?v={Version(AppVersion.Current + url)}" : null;
+    public string? UrlOf(InstalledApp app)
+        => NotificationRules.IconUrl(catalog.IconOf(app.CatalogId)) is { } url && ShellRules.IsPath(url) ? $"{AppApi.Root}/apps/{app.Id}/icon?v={Version(AppVersion.Current + url + StampOf(url))}" : null;
 
     /// <summary>The address of the icon of a launcher; it changes with <paramref name="webUrl"/>, the address the pages have (it names the version of the app).</summary>
     public static string UrlOf(InstalledApp app, string launcher, string webUrl)
@@ -54,8 +54,7 @@ public sealed class AppIcons(CatalogService catalog, AppManifests manifests, Pla
 
         if (url.StartsWith(SourceFolder.UrlPrefix, StringComparison.Ordinal))
         {
-            var rest = url[SourceFolder.UrlPrefix.Length..].Split('?')[0].Split('/', 2);
-            return rest.Length == 2 && long.TryParse(rest[0], out var id) && SourceEndpoints.PictureOf(paths, id, Uri.UnescapeDataString(rest[1])) is var (path, sourceType)
+            return SourcePicture(url) is var (path, sourceType)
                 ? new LauncherPicture(sourceType, await File.ReadAllBytesAsync(path, ct))
                 : null;
         }
@@ -71,6 +70,18 @@ public sealed class AppIcons(CatalogService catalog, AppManifests manifests, Pla
         await stream.CopyToAsync(bytes, ct);
         return new LauncherPicture(type, bytes.ToArray());
     }
+
+    private (string File, string Type)? SourcePicture(string url)
+    {
+        var rest = url[SourceFolder.UrlPrefix.Length..].Split('?')[0].Split('/', 2);
+        return rest.Length == 2 && long.TryParse(rest[0], out var id) ? SourceEndpoints.PictureOf(paths, id, Uri.UnescapeDataString(rest[1])) : null;
+    }
+
+    /// <summary>A source keeps the address of a picture when it changes; the device asks again only for a new one.</summary>
+    private string StampOf(string url)
+        => url.StartsWith(SourceFolder.UrlPrefix, StringComparison.Ordinal) && SourcePicture(url) is var (path, _) && new FileInfo(path) is { Exists: true } file
+            ? FormattableString.Invariant($"|{file.LastWriteTimeUtc.Ticks}|{file.Length}")
+            : string.Empty;
 
     private static string Version(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..10];
 }

@@ -526,6 +526,8 @@ public class LoggingTests : IDisposable
     [InlineData("POST", "/mcp", true, false)]
     [InlineData("POST", "/Account/Login", false, false)]
     [InlineData("POST", "/Notifications", true, false)]
+    [InlineData("POST", "/api/apps/v1/notifications/read", true, false)]
+    [InlineData("POST", "/api/apps/v1/apps/3/stop", true, true)]
     [InlineData("DELETE", "/api/files/delete", true, true)]
     [InlineData("POST", "/api/themes", true, true)]
     public void A_general_entry_is_written_for_a_change_by_a_person(string method, string path, bool signedIn, bool recorded)

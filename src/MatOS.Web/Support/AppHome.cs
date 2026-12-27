@@ -35,7 +35,8 @@ public sealed class AppHome(
     HomeContributions contributions,
     PersonAccess people,
     UserService users,
-    AppUrls urls)
+    AppUrls urls,
+    AppIcons icons)
 {
     /// <summary>The apps the person may use, as the page Apps has them.</summary>
     public async Task<List<InstalledApp>> VisibleAsync(long? userId, bool isAdmin, CancellationToken ct)
@@ -79,7 +80,7 @@ public sealed class AppHome(
                 foreach (var l in launchers)
                 {
                     var key = $"a:{app.Slug}/{l.LauncherId}";
-                    items.Add(new AppHomeItem(key, app.Id, app.Slug, l.Label, app.Name, l.IconUrl is null ? AppIcons.UrlOf(app, catalog) : AppIcons.UrlOf(app, l.LauncherId, l.IconUrl),
+                    items.Add(new AppHomeItem(key, app.Id, app.Slug, l.Label, app.Name, l.IconUrl is null ? icons.UrlOf(app) : AppIcons.UrlOf(app, l.LauncherId, l.IconUrl),
                         status.Css, status.Text, l.Tab, true, engine, l.Badge, update));
                     if (leftOut.Contains(l.LauncherId))
                     {
@@ -91,7 +92,7 @@ public sealed class AppHome(
             {
                 var opens = app.Lifecycle == AppLifecycle.Installed && app.UiService is not null;
                 var url = opens ? await urls.OpenUrlAsync(app, request, ct, await apps.StartPathAsync(app, ct)) : null;
-                items.Add(new AppHomeItem($"a:{app.Slug}", app.Id, app.Slug, app.Name, app.Name, AppIcons.UrlOf(app, catalog), status.Css, status.Text, url, true, engine, null, update));
+                items.Add(new AppHomeItem($"a:{app.Slug}", app.Id, app.Slug, app.Name, app.Name, icons.UrlOf(app), status.Css, status.Text, url, true, engine, null, update));
             }
         }
 
