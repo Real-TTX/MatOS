@@ -1,3 +1,4 @@
+using MatOS.Core.Catalog;
 using MatOS.Core.Docker;
 using MatOS.Core.Engines;
 using YamlDotNet.RepresentationModel;
@@ -66,10 +67,10 @@ public sealed class ImagePreflight
     /// </summary>
     public static IReadOnlyList<StackImage> ImagesOf(string compose, IReadOnlyDictionary<string, string>? variables)
     {
-        var stream = new YamlStream();
+        YamlStream stream;
         try
         {
-            stream.Load(new StringReader(compose));
+            stream = YamlText.Load(compose);
         }
         catch (YamlDotNet.Core.YamlException)
         {
@@ -83,6 +84,7 @@ public sealed class ImagePreflight
         }
 
         var images = new List<StackImage>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (_, value) in services.Children)
         {
             if (value is not YamlMappingNode service || Scalar(service, "image") is not { Length: > 0 } image)
@@ -97,7 +99,7 @@ public sealed class ImagePreflight
             }
 
             var reference = EnvSubstitution.Apply(image, variables).Trim();
-            if (reference.Length == 0 || reference.Contains("${", StringComparison.Ordinal) || images.Any(i => i.Reference == reference))
+            if (reference.Length == 0 || reference.Contains("${", StringComparison.Ordinal) || !seen.Add(reference))
             {
                 continue;
             }
@@ -114,10 +116,10 @@ public sealed class ImagePreflight
     /// </summary>
     public static bool HasLocalImages(string compose)
     {
-        var stream = new YamlStream();
+        YamlStream stream;
         try
         {
-            stream.Load(new StringReader(compose));
+            stream = YamlText.Load(compose);
         }
         catch (YamlDotNet.Core.YamlException)
         {

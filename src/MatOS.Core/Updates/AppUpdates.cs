@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using MatOS.Core.Catalog;
 using YamlDotNet.RepresentationModel;
 
 namespace MatOS.Core.Updates;
@@ -228,10 +229,10 @@ public static class AppUpdateRules
             return images;
         }
 
-        var yaml = new YamlStream();
+        YamlStream yaml;
         try
         {
-            yaml.Load(new StringReader(compose));
+            yaml = YamlText.Load(compose);
         }
         catch (YamlDotNet.Core.YamlException)
         {

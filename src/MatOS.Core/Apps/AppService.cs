@@ -1218,7 +1218,8 @@ public sealed partial class AppService
 public static class ComposeHash
 {
     private static readonly YamlDotNet.Serialization.IDeserializer Reader = new YamlDotNet.Serialization.DeserializerBuilder().Build();
-    private static readonly YamlDotNet.Serialization.ISerializer Writer = new YamlDotNet.Serialization.SerializerBuilder().JsonCompatible().Build();
+    // The line break is part of the hash: named, so that a run on Windows (the tests) has the hash of the image (Linux).
+    private static readonly YamlDotNet.Serialization.ISerializer Writer = new YamlDotNet.Serialization.SerializerBuilder().JsonCompatible().WithNewLine("\n").Build();
 
     public static string Of(string compose)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Canonical(compose))));
@@ -1227,14 +1228,16 @@ public static class ComposeHash
     {
         try
         {
-            return Writer.Serialize(Sort(Reader.Deserialize<object>(compose)));
+            return Writer.Serialize(Sort(YamlText.Deserialize<object>(Reader, compose)));
         }
-        catch (YamlDotNet.Core.YamlException)
+        catch (Exception ex) when (ex is YamlDotNet.Core.YamlException or ArgumentException)
         {
+            // Not YAML, or two keys of a mapping that are lists (Sort knows them by their text, and that is the same).
             return compose.ReplaceLineEndings("\n").TrimEnd();
         }
     }
 
+    // Walks every value as often as an alias names it: YamlText has made sure that this ends, and soon.
     private static object? Sort(object? node) => node switch
     {
         IDictionary<object, object> map => map.OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal).ToDictionary(kv => kv.Key.ToString()!, kv => Sort(kv.Value)),

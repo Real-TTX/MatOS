@@ -62,7 +62,7 @@ Docker is read directly (the labels `matos.managed`, `matos.app`, `matos.instanc
 before MatDock is installed, while it does not answer, and inside a job (the runner checks what it just deployed), so the launcher never goes blind.
 
 **The user may change the stack in MatDock.** MatOS stores a semantic hash of the compose it deployed (`ComposeSha`: parsed YAML, key order
-and formatting do not matter). An update compares it with the stack as MatDock has it now; if they differ the update **keeps the user's version**
+and formatting do not matter; the stored value must survive a new version of YamlDotNet, a test holds one made with 16.3.0). An update compares it with the stack as MatDock has it now; if they differ the update **keeps the user's version**
 (pull and re-create, no rewrite) and says so in the log. In the Files tab the app shows the stack as its engine has it. An update that does not work is never
 left half done: the definition it brought is put back ("The updates of the apps").
 
@@ -806,9 +806,22 @@ no link, nothing outside the folder, limits on size and count), then put in plac
 the store keeps its apps, the source shows the error.
 
 **Reading a source** (`SourceFolder.Scan`): one app (`matos.yml` in the folder) or many (`*.yml` with an `x-matos` block in the folder, and `*/matos.yml` one level down).
-An entry that does not parse is a problem of the source, never a crash; the pictures are files of the repository relative to the entry, served at
+An entry that does not parse is a problem of the source, never a crash (nor one written to end MatOS, see "YAML of anyone" below); the pictures are files of the repository relative to the entry, served at
 `/store/source/<id>/<path>` (`SourceEndpoints`: signed in, pictures only, inside the folder, with the policy of the App Builder's icons). *Settings, Source* lists the
 source's apps and every problem (the file and why).
+
+**YAML of anyone** (`Catalog/YamlText`): an entry of a source and a stack changed in MatDock are texts MatOS did not write, and a small one can say a lot: an alias
+(`*name`) stands for a whole block, and aliases of blocks of aliases multiply (500 bytes, ten million values). So every YAML MatOS reads goes through `YamlText`
+(`Load` for nodes, `Deserialize`). It walks the text once and counts what its aliases repeat without writing them out: more than 50,000 values or 4,000,000 characters are refused, whatever the
+size of the file (the compose file of Sentry, with 53 services that share their blocks, repeats 3,700 values). Refused too: an alias before its anchor or inside the
+block of its own anchor (it would hold itself; also when the name was given again inside, `&a [&a v, *a]`, because YamlDotNet writes that one as `&a [*a, *a]`), and more than
+100 levels, wherever they are: YamlDotNet skips an unknown key of an entry without a limit, and each level there costs as much as all levels above it. Whatever YamlDotNet throws
+for a broken text comes out as a `YamlException`. A refused entry is a problem with that reason in the store's settings; a refused stack is treated like any text that is not YAML
+(`ComposeSha` is then the hash of the text). Only what aliases repeat counts, never the size of a text. The name of a
+service has at most 128 characters (`CatalogParser`), because every mount of a data folder repeats it. An empty value in an entry (`tagline:`) counts as not there, and one the
+entry needs is a problem of this entry. The App Builder writes its entries
+itself, every word of the AI and the person quoted, so they have no aliases; they are read the same way. `YamlTextTests` has a prepared file per way and holds that no source
+reads YAML past `YamlText`.
 
 **An installed app remembers its source** (`InstalledApp.SourceId` and `SourceName`, shown on its page). Its entry is updated with the source's next fetch, and the update
 check of the app works as for every app. A source switched off or removed takes its apps out of the store (removing also deletes its files); an app installed from it keeps

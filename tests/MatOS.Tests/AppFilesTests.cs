@@ -310,4 +310,39 @@ public class AppFilesTests
         Assert.Equal(ComposeHash.Of("not: [valid"), ComposeHash.Of("not: [valid\r\n"));
     }
 
+    /// <summary>
+    /// The hash is stored with every installed app (InstalledApp.ComposeSha). A new version of YamlDotNet that reads or writes one of these values differently would make
+    /// every app look changed by the person after an update of MatOS: the value here was made with YamlDotNet 16.3.0 and must stay.
+    /// </summary>
+    [Fact]
+    public void ComposeHash_IsTheSameWithEveryVersionOfTheYamlLibrary()
+    {
+        const string compose = """
+            services:
+              web:
+                image: "nginx:1.27"
+                restart: unless-stopped
+                ports: ["80:80", 443:443/udp]
+                environment:
+                  EMPTY:
+                  "NULL": "null"
+                  NUMBER: 1_000
+                  TAB: "a\t"
+                  NEWLINE: "\n"
+                  KEEP: |+
+                    one
+                      two
+
+                  FOLDED: >-
+                    one
+                    two
+                  ALIAS: &x "yes"
+                  SAME: *x
+            volumes:
+              data: {}
+
+            """;
+
+        Assert.Equal("A75C0C0ABF80409A5CA0", ComposeHash.Of(compose.ReplaceLineEndings("\n"))[..20]);
+    }
 }
