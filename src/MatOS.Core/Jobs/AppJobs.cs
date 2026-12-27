@@ -439,7 +439,7 @@ public static class AppJobs
 
             // The restore may have re-created a stack that MatOS forgot (an uninstalled app): take it back, and give it its route and record again.
             var found = await ctx.Services.GetRequiredService<AppReconciler>().ReconcileAsync(ctx.Log, ctx.Cancellation);
-            if (found.Adopted > 0)
+            if (found.Changed)
             {
                 await ConnectEngines()(ctx);
             }

@@ -71,7 +71,8 @@ Engines tab in the settings says which engine is connected.
 
 **After a lost database or a restore in MatDock**, `AppReconciler` takes the stacks that MatDock holds with `managedBy: matos` back as apps:
 the stack carries everything (catalog block, compose, variables), also the volume the person chose for a data folder (an external volume there; the name in
-the stack counts, also one written in MatDock by hand). A stack that cannot be read as an app is left alone with the reason in the log; it never keeps the others from being
+the stack counts, also one written in MatDock by hand). Only the port of an app that Matcad serves is not in its stack: Matcad says it (the port route that is the
+app's binding), else the app gets a free one, and so does an app an earlier MatOS took back without one. A stack that cannot be read as an app is left alone with the reason in the log; it never keeps the others from being
 taken back, nor does a stack or a node MatDock does not answer for: the next run takes that one (*Settings, Engines, Look for apps in MatDock*), and a restore that ends
 like this is a failed job that says so (`AppReconcilerTests`).
 

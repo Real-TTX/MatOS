@@ -65,8 +65,8 @@ public class EnginesModel : PageModel
     {
         var ct = HttpContext.RequestAborted;
         var log = new List<string>();
-        var count = (await _reconciler.ReconcileAsync(log.Add, ct)).Adopted;
-        if (count == 0)
+        var found = await _reconciler.ReconcileAsync(log.Add, ct);
+        if (!found.Changed)
         {
             // Without an app every line is a stack or a node that was not taken over, and why.
             IsError = log.Count > 0;
@@ -77,7 +77,10 @@ public class EnginesModel : PageModel
         }
 
         // The apps taken over get their route and DNS record again.
-        var jobId = await _jobs.EnqueueAsync(JobKind.Provision, $"Connect the {count} app{(count == 1 ? "" : "s")} taken over from MatDock", null, async ctx =>
+        var title = found.Adopted == 0
+            ? $"Give {(found.Repaired == 1 ? "an app its address" : $"{found.Repaired} apps their addresses")} back"
+            : $"Connect the {found.Adopted} app{(found.Adopted == 1 ? "" : "s")} taken over from MatDock";
+        var jobId = await _jobs.EnqueueAsync(JobKind.Provision, title, null, async ctx =>
         {
             log.ForEach(ctx.Log);
             await AppJobs.ConnectEngines()(ctx);

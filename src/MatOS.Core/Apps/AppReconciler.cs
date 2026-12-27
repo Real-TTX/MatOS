@@ -3,6 +3,7 @@ using MatOS.Core.Configuration;
 using MatOS.Core.Data;
 using MatOS.Core.Engines;
 using MatOS.Core.Entities;
+using MatOS.Core.Integrations;
 using MatOS.Core.Security;
 using MatOS.Core.Volumes;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +26,8 @@ public sealed class AppReconciler
     private readonly MatDockEngine _engine;
     private readonly CatalogService _catalog;
     private readonly ISecretProtector _protector;
+    private readonly PortPlanner _ports;
+    private readonly MatcadClient _matcad;
     private readonly string _prefix;
 
     private readonly ILogger<AppReconciler> _logger;
@@ -37,8 +40,12 @@ public sealed class AppReconciler
         ISecretProtector protector,
         IOptions<MatOSOptions> options,
         MatOS.Core.Nodes.NodeService nodes,
+        PortPlanner ports,
+        MatcadClient matcad,
         ILogger<AppReconciler> logger)
     {
+        _ports = ports;
+        _matcad = matcad;
         _logger = logger;
         _nodes = nodes;
         _db = db;
@@ -65,6 +72,7 @@ public sealed class AppReconciler
         var known = (await _db.InstalledApps.Select(a => a.Slug).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
         // A stack that is there and was not taken over: one of the same name elsewhere is what a move left behind, never the app.
         var left = new HashSet<string>(StringComparer.Ordinal);
+        var fresh = new HashSet<string>(StringComparer.Ordinal);
         var adopted = 0;
         var complete = true;
         var places = new List<(long? Node, string? Address)> { (null, null) };
@@ -131,6 +139,7 @@ public sealed class AppReconciler
                 app.SortOrder = known.Count + adopted;
                 _db.InstalledApps.Add(app);
                 adopted++;
+                fresh.Add(slug);
                 log($"Took {app.Name} over from MatDock{(node is null ? string.Empty : $" (on node {address})")}.");
             }
         }
@@ -140,7 +149,60 @@ public sealed class AppReconciler
             await _db.SaveChangesAsync(ct);
         }
 
-        return new Reconciliation(adopted, complete);
+        return new Reconciliation(adopted, complete, (await GivePortsAsync(log, ct)).Count(slug => !fresh.Contains(slug)));
+    }
+
+    /// <summary>
+    /// An app the reverse proxy serves publishes no port of its own (<see cref="ComposePorts"/>), so its stack does not say which one it has, and without one the app
+    /// has no address: it gets the port the proxy still serves it on, else a free one as at an install. That goes for every app without a port, also for one an
+    /// earlier MatOS took back. Returns the slugs of the apps that got one.
+    /// </summary>
+    private async Task<List<string>> GivePortsAsync(Action<string> log, CancellationToken ct)
+    {
+        var apps = await _db.InstalledApps
+            .Where(a => a.Lifecycle == AppLifecycle.Installed && a.UiService != null && a.UiPort != null && a.HostPort == null)
+            .OrderBy(a => a.SortOrder)
+            .ToListAsync(ct);
+        if (apps.Count == 0)
+        {
+            return [];
+        }
+
+        var served = new Dictionary<string, int>();
+        try
+        {
+            served = await _matcad.IsInstalledAsync(ct) ? await _matcad.ListPortBindingsAsync(ct) : served;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException && !ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Matcad did not say on which ports it serves the apps");
+            log($"Warning: Matcad did not say on which ports it serves the apps, so they get free ones: {ex.Message}");
+        }
+
+        var taken = (await _db.InstalledApps.Where(a => a.HostPort != null).Select(a => a.HostPort!.Value).ToListAsync(ct)).ToHashSet();
+        foreach (var app in apps)
+        {
+            app.HostPort = served.TryGetValue(app.Slug, out var port) && taken.Add(port) ? port : null;
+        }
+
+        await _db.SaveChangesAsync(ct);
+        foreach (var app in apps.Where(a => a.HostPort is null))
+        {
+            try
+            {
+                app.HostPort = await _ports.PlanHostPortAsync(_catalog.Get(app.CatalogId)?.Ui?.HostPort, ProxyPublisher.SelfPort(), ct, app.NodeId);
+                await _db.SaveChangesAsync(ct);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException && !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "{App} has no port", app.Slug);
+                log($"Warning: {app.Name} has no port to be opened on: {ex.Message}");
+            }
+        }
+
+        var given = apps.Where(a => a.HostPort is not null).ToList();
+        given.ForEach(a => log($"{a.Name} is served on port {a.HostPort}."));
+        return given.ConvertAll(a => a.Slug);
     }
 
     /// <summary>The app a stack describes, or null with what is wrong with it: one stack that cannot be read never keeps the others from being taken back.</summary>
@@ -234,5 +296,11 @@ public sealed class AppReconciler
     }
 }
 
-/// <summary>What a run of <see cref="AppReconciler"/> did: how many apps it took over, and whether MatDock answered for every stack.</summary>
-public sealed record Reconciliation(int Adopted, bool Complete);
+/// <summary>
+/// What a run of <see cref="AppReconciler"/> did: how many apps it took over, whether MatDock answered for every stack, and how many apps MatOS knew already got the
+/// port they had none of (<see cref="Changed"/>: there is something to connect).
+/// </summary>
+public sealed record Reconciliation(int Adopted, bool Complete, int Repaired = 0)
+{
+    public bool Changed => Adopted + Repaired > 0;
+}

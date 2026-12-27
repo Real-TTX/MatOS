@@ -4,8 +4,10 @@ using System.Text.Json.Nodes;
 using MatOS.Core.Apps;
 using MatOS.Core.Catalog;
 using MatOS.Core.Configuration;
+using MatOS.Core.Docker;
 using MatOS.Core.Engines;
 using MatOS.Core.Entities;
+using MatOS.Core.Integrations;
 using MatOS.Core.Nodes;
 using MatOS.Core.Security;
 using MatOS.Core.Sources;
@@ -186,6 +188,61 @@ public class AppReconcilerTests
         Assert.Subset(new HashSet<string> { "NAS", FolderKeys.Of(folder) }, values.Keys.ToHashSet());
     }
 
+    /// <summary>
+    /// The port of an app the proxy serves is not in its stack: the one Matcad still serves it on, else the wanted one, else a free one; also for an app that an earlier
+    /// MatOS took back without one. A port in the stack stays.
+    /// </summary>
+    [Fact]
+    public async Task An_app_the_proxy_serves_gets_its_port_back()
+    {
+        CatalogApp Entry(string id, int port) => CatalogParser.Parse($"x-matos:\n  id: {id}\n  name: {id}\n  ui: {{ service: web, port: 80, hostPort: {port} }}\nservices:\n  web: {{ image: nginx }}\n", id + ".yml");
+        string Served(CatalogApp entry, bool own = false) => Stack(Renderer().Render(entry, new InstalledApp
+        {
+            Slug = entry.Id, Name = entry.Id, CatalogId = entry.Id, ProjectName = "matos-" + entry.Id, UiService = "web", UiPort = 80, HostPort = 8190,
+        }, ports: new ComposePorts(own, [])), string.Empty);
+        CatalogApp[] entries = [Entry("moved", 8300), Entry("wanted", 8301), Entry("taken", 8302), Entry("own", 8303), Entry("old", 8304)];
+        var paths = new AppPaths(NewDataPath());
+        Directory.CreateDirectory(paths.CatalogPath);
+        foreach (var entry in entries)
+        {
+            File.WriteAllText(Path.Combine(paths.CatalogPath, entry.Id + ".yml"), entry.ComposeYaml);
+        }
+
+        var matdock = new MatDockWith(entries.Where(e => e.Id != "old").ToDictionary(e => "matos-" + e.Id, e => (string?)Served(e, own: e.Id == "own")))
+        {
+            // "taken" was served on a port another app has now; a route made by hand and one of a domain say nothing.
+            Routes = """
+                [{"id":1,"host":"","listenPort":8302,"managedBy":"matos","binding":"moved"},{"id":2,"host":"","listenPort":8302,"managedBy":"matos","binding":"taken"},
+                 {"id":3,"host":"","listenPort":8399,"managedBy":null,"binding":null},{"id":4,"host":"wanted.example.org","listenPort":null,"managedBy":"matos","binding":"wanted"}]
+                """,
+        };
+        await using var database = await TestDatabase.CreateAsync();
+        database.Db.InstalledApps.Add(new InstalledApp { Slug = "old", Name = "old", CatalogId = "old", ProjectName = "matos-old", UiService = "web", UiPort = 80, Lifecycle = AppLifecycle.Installed });
+        await database.Db.SaveChangesAsync();
+        var reconciler = Reconciler(matdock, database, new CatalogService(paths, NullLogger<CatalogService>.Instance));
+
+        Assert.Equal(new Reconciliation(4, Complete: true, Repaired: 1), await reconciler.ReconcileAsync(_ => { }));
+
+        var ports = await database.Db.InstalledApps.ToDictionaryAsync(a => a.Slug, a => a.HostPort);
+        Assert.Equal(new Dictionary<string, int?> { ["moved"] = 8302, ["wanted"] = 8301, ["taken"] = 8100, ["own"] = 8190, ["old"] = 8304 }, ports);
+        Assert.False((await reconciler.ReconcileAsync(_ => { })).Changed);
+    }
+
+    /// <summary>Without an answer of Matcad every app still gets a port, no two the same, and the log says why it may be another one.</summary>
+    [Fact]
+    public async Task Without_Matcad_the_apps_get_free_ports()
+    {
+        string Served(string id) => Stack($"x-matos:\n  id: {id}\n  name: {id}\n  ui: {{ service: web, port: 80 }}\nservices:\n  web: {{ image: nginx }}\n", string.Empty);
+        var matdock = new MatDockWith(new() { ["matos-a"] = Served("a"), ["matos-b"] = Served("b") }) { Failing = "GET routes/manual" };
+        await using var database = await TestDatabase.CreateAsync();
+        var log = new List<string>();
+
+        await Reconciler(matdock, database, new CatalogService(new AppPaths(NewDataPath()), NullLogger<CatalogService>.Instance)).ReconcileAsync(log.Add);
+
+        Assert.Equal([8100, 8102], (await database.Db.InstalledApps.Select(a => a.HostPort!.Value).ToListAsync()).Order());
+        Assert.Contains(log, line => line.Contains("Matcad did not say", StringComparison.Ordinal));
+    }
+
     /// <summary>my-data and my_data have one key: the entry's own external volume, and an unnamed volume of an engine, never change the choice of the folder.</summary>
     [Theory]
     [InlineData("", "{ external: true, name: theirs }", "nas")]
@@ -273,8 +330,18 @@ public class AppReconcilerTests
     {
         var client = new MatDockClient(new Locator(), new Factory(matdock));
         var cache = new MemoryCache(new MemoryCacheOptions());
-        return new AppReconciler(database.Db, client, new MatDockEngine(client, cache), catalog, Protector, Options.Create(new MatOSOptions()),
-            new NodeService(client, database.Db, cache, NullLogger<NodeService>.Instance), NullLogger<AppReconciler>.Instance);
+        var options = Options.Create(new MatOSOptions());
+        return new AppReconciler(database.Db, client, new MatDockEngine(client, cache), catalog, Protector, options,
+            new NodeService(client, database.Db, cache, NullLogger<NodeService>.Instance),
+            new PortPlanner(database.Db, new DockerService(new NoDocker(), options, NullLogger<DockerService>.Instance), options, client),
+            new MatcadClient(new Locator(), new Factory(matdock)), NullLogger<AppReconciler>.Instance);
+    }
+
+    /// <summary>The Docker of this machine: one container of somebody else on port 8101, whatever really runs here.</summary>
+    private sealed class NoDocker() : DockerCli(Options.Create(new MatOSOptions()), NullLogger<DockerCli>.Instance)
+    {
+        public override Task<CliResult> RunAsync(IEnumerable<string> args, string? workingDirectory = null, string? stdin = null, CancellationToken ct = default)
+            => Task.FromResult(args.First() == "ps" ? new CliResult(0, "other\t0.0.0.0:8101->80/tcp\n", "") : new CliResult(1, "", "no Docker"));
     }
 
     private static string NewDataPath() => Path.Combine(Path.GetTempPath(), "matos-tests-" + Guid.NewGuid().ToString("N"));
@@ -288,6 +355,9 @@ public class AppReconcilerTests
         /// <summary>The request that gets an error right now.</summary>
         public string? Failing { get; set; }
 
+        /// <summary>The routes of the Matcad of the same machine (<c>GET routes/manual</c>).</summary>
+        public string Routes { get; set; } = "[]";
+
         private static string Names(Dictionary<string, string?> stacks) => new JsonArray(stacks.Keys.Select(name => (JsonNode)new JsonObject { ["name"] = name }).ToArray()).ToJsonString();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -300,6 +370,7 @@ public class AppReconcilerTests
                 "environments" => brokenNode || node is not null
                     ? """[{"id":1,"name":"local","type":"local","status":"online"},{"id":5,"name":"vm1","type":"ssh","host":"vm1.lan","status":"online"}]"""
                     : """[{"id":1,"name":"local","type":"local","status":"online"}]""",
+                "routes/manual" => Routes,
                 "stacks?managedBy=matos" => Names(stacks),
                 "stacks?managedBy=mattiverse" => "[]",
                 "stacks?managedBy=matos&environment=5" => node is null ? null : Names(node),

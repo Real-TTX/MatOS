@@ -52,12 +52,11 @@ public sealed partial class PortPlanner
     /// A port counts as taken when another installed app was given it or a running container publishes it.
     /// </summary>
     public async Task<int?> PlanHostPortAsync(CatalogApp app, int selfPort, CancellationToken ct = default, long? node = null)
-    {
-        if (app.Ui is null)
-        {
-            return null;
-        }
+        => app.Ui is null ? null : await PlanHostPortAsync(app.Ui.HostPort, selfPort, ct, node);
 
+    /// <summary>The same with only the <paramref name="wanted"/> port given (null: any of the pool).</summary>
+    public async Task<int> PlanHostPortAsync(int? wanted, int selfPort, CancellationToken ct = default, long? node = null)
+    {
         var taken = new HashSet<int>(await _db.InstalledApps.Where(a => a.HostPort != null).Select(a => a.HostPort!.Value).ToListAsync(ct))
         {
             selfPort,
@@ -67,7 +66,7 @@ public sealed partial class PortPlanner
             taken.Add(published.HostPort);
         }
 
-        if (app.Ui.HostPort is { } preferred && !taken.Contains(preferred))
+        if (wanted is { } preferred && !taken.Contains(preferred))
         {
             return preferred;
         }
