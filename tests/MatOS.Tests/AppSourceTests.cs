@@ -271,6 +271,44 @@ public class AppSourceTests
         Assert.Contains("core: true", Assert.Single(scan.Problems).Message);
     }
 
+    /// <summary>The entries of a source have a size together: eight of the largest are read, nothing after them, and one line says so. Only entries count.</summary>
+    [Fact]
+    public void Scan_ReadsTheEntriesOfASourceUpToTheirSizeTogether()
+    {
+        static string Filled(string text, int bytes) => text + "\n#" + new string('x', bytes - text.Length - 2);
+
+        var root = NewRoot();
+        try
+        {
+            const int most = (int)(SourceFolder.MaxSourceBytes / SourceFolder.MaxEntryBytes);
+            Assert.Equal(8, most);
+            Write(root, "a-too-large.yml", Filled(Entry("large"), SourceFolder.MaxEntryBytes + 1));
+            Write(root, "a-workflow.yml", Filled("on: push", SourceFolder.MaxEntryBytes));
+            for (var i = 1; i <= most; i++)
+            {
+                Write(root, $"b{i}.yml", Filled(Entry($"app-{i}").ReplaceLineEndings("\n"), SourceFolder.MaxEntryBytes));
+            }
+
+            // Exactly the size: every entry is there.
+            var full = SourceFolder.Scan(Mine, root);
+            Assert.Equal(Enumerable.Range(1, most).Select(i => $"app-{i}"), full.Apps.Select(a => a.Id));
+            Assert.Equal("a-too-large.yml", Assert.Single(full.Problems).File);
+
+            // Small ones after them: not read, one problem for all, at the first of them.
+            Write(root, "c.yml", Entry("one-more"));
+            Write(root, "d.yml", Entry("another"));
+            Write(root, "e/matos.yml", Entry("in-a-folder"));
+            var over = SourceFolder.Scan(Mine, root);
+            Assert.Equal(full.Apps.Select(a => a.Id), over.Apps.Select(a => a.Id));
+            Assert.Equal(["a-too-large.yml", "c.yml"], over.Problems.Select(p => p.File));
+            Assert.Contains("can be 4 MB together", over.Problems[1].Message);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public void Scan_SaysWhenTheFolderIsMissingAndIsEmptyBeforeTheFirstFetch()
     {
