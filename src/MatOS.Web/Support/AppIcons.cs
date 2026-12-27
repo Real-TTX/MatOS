@@ -1,0 +1,76 @@
+using System.Security.Cryptography;
+using System.Text;
+using MatOS.Core;
+using MatOS.Core.Builder;
+using MatOS.Core.Catalog;
+using MatOS.Core.Configuration;
+using MatOS.Core.Data;
+using MatOS.Core.Entities;
+using MatOS.Core.Integrations;
+using MatOS.Core.Notifications;
+using MatOS.Core.Sources;
+using MatOS.Web.Infrastructure;
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.EntityFrameworkCore;
+
+namespace MatOS.Web.Support;
+
+/// <summary>
+/// The picture of an app for a device (docs/ARCHITECTURE.md "The interface for apps"): the same one the home screen shows, wherever it lies (the catalog, the App
+/// Builder, an app source, the app itself for a launcher). The web pages have an address of each kind behind their cookie; a device has this one behind its key.
+/// </summary>
+public sealed class AppIcons(CatalogService catalog, AppManifests manifests, PlatformClient platform, ManifestCache cache, MatOSDbContext db, AppPaths paths, IWebHostEnvironment environment)
+{
+    private static readonly FileExtensionContentTypeProvider Types = new();
+
+    /// <summary>The address of the icon of an app; null when it has none that MatOS serves itself (the device draws the initials).</summary>
+    public static string? UrlOf(InstalledApp app, CatalogService catalog)
+        => NotificationRules.IconUrl(catalog.IconOf(app.CatalogId)) is { } url && ShellRules.IsPath(url) ? $"{AppApi.Root}/apps/{app.Id}/icon?v={Version(AppVersion.Current + url)}" : null;
+
+    /// <summary>The address of the icon of a launcher; it changes with <paramref name="webUrl"/>, the address the pages have (it names the version of the app).</summary>
+    public static string UrlOf(InstalledApp app, string launcher, string webUrl)
+        => $"{AppApi.Root}/apps/{app.Id}/icon?launcher={Uri.EscapeDataString(launcher)}&v={Version(webUrl)}";
+
+    public async Task<LauncherPicture?> GetAsync(InstalledApp app, string? launcher, CancellationToken ct)
+    {
+        if (!string.IsNullOrEmpty(launcher))
+        {
+            return await LauncherIconEndpoints.PictureAsync(app, launcher, manifests, platform, cache, ct);
+        }
+
+        var url = NotificationRules.IconUrl(catalog.IconOf(app.CatalogId));
+        if (!ShellRules.IsPath(url))
+        {
+            return null;
+        }
+
+        const string built = "/builder/icon/";
+        if (url!.StartsWith(built, StringComparison.Ordinal))
+        {
+            var slug = url[built.Length..].Split('?')[0];
+            var svg = await db.BuiltApps.AsNoTracking().Where(a => a.Slug == slug).Select(a => a.IconSvg).FirstOrDefaultAsync(ct);
+            return svg is null || SvgIcon.Problem(svg) is not null ? null : new LauncherPicture("image/svg+xml", Encoding.UTF8.GetBytes(svg));
+        }
+
+        if (url.StartsWith(SourceFolder.UrlPrefix, StringComparison.Ordinal))
+        {
+            var rest = url[SourceFolder.UrlPrefix.Length..].Split('?')[0].Split('/', 2);
+            return rest.Length == 2 && long.TryParse(rest[0], out var id) && SourceEndpoints.PictureOf(paths, id, Uri.UnescapeDataString(rest[1])) is var (path, sourceType)
+                ? new LauncherPicture(sourceType, await File.ReadAllBytesAsync(path, ct))
+                : null;
+        }
+
+        var file = environment.WebRootFileProvider.GetFileInfo(url.Split('?')[0]);
+        if (!file.Exists || file.IsDirectory || !Types.TryGetContentType(file.Name, out var type) || !type.StartsWith("image/", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        await using var stream = file.CreateReadStream();
+        using var bytes = new MemoryStream();
+        await stream.CopyToAsync(bytes, ct);
+        return new LauncherPicture(type, bytes.ToArray());
+    }
+
+    private static string Version(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..10];
+}

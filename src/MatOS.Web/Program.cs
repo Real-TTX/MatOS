@@ -129,6 +129,8 @@ builder.Services.AddSingleton<Microsoft.Extensions.Options.IConfigureOptions<Mic
 builder.Services.AddSingleton<MatOS.Core.Auth.LogoutReplayCache>();
 // The MCP endpoint for AI clients (docs/ARCHITECTURE.md "MCP"): its own sign-in by a personal access token, never the cookie.
 builder.Services.AddMatOSMcp(authentication);
+// The interface for apps (docs/ARCHITECTURE.md "The interface for apps"): a phone signs in with a key of its own, allowed in the browser.
+builder.Services.AddMatOSAppApi(authentication);
 
 builder.Services.AddAuthorization(options =>
 {
@@ -189,6 +191,7 @@ app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = staticContentTy
 // A 404 or 403 shows a page of the app (with the original status code) instead of an empty response.
 app.UseStatusCodePagesWithReExecute("/StatusCode/{0}");
 app.UseRouting();
+app.UseRateLimiter();
 // The options of the sign-in through MatIdentity follow the settings before the authentication middleware builds its handler for this request.
 app.Use(async (context, next) =>
 {
@@ -228,6 +231,8 @@ app.MapLauncherIcons();
 app.MapBackchannelLogout();
 // The Model Context Protocol for AI clients, signed in by an access token of the account.
 app.MapMatOSMcp();
+// The app on the phone: its sign-in and everything it reads and does.
+app.MapMatOSAppApi();
 
 // ---------------------------------------------------------------------------
 // Database migration + first-run seed

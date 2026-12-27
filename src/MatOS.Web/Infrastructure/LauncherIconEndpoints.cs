@@ -25,39 +25,51 @@ public static class LauncherIconEndpoints
     public static void MapLauncherIcons(this WebApplication app)
     {
         app.MapGet("/apps/icon/{id:long}/{launcher}", async (long id, string launcher, HttpContext http, AppService apps, AppManifests manifests, [FromServices] PlatformClient platform, ManifestCache cache, CancellationToken ct) =>
+            await apps.GetAsync(id, ct) is { } installed && await PictureAsync(installed, launcher, manifests, platform, cache, ct) is { } picture
+                ? Picture(http, picture)
+                : Results.NotFound()).RequireAuthorization();
+    }
+
+    /// <summary>The picture an app names for one of its launchers, cut to its tile and kept a while; null when it has none or does not answer.</summary>
+    internal static async Task<LauncherPicture?> PictureAsync(InstalledApp installed, string launcher, AppManifests manifests, PlatformClient platform, ManifestCache cache, CancellationToken ct)
+    {
+        if (!manifests.Describes(installed))
         {
-            if (await apps.GetAsync(id, ct) is not { } installed || !manifests.Describes(installed))
+            return null;
+        }
+
+        var definition = await manifests.GetAsync(installed, ct: ct) ?? manifests.LastKnown(installed);
+        if (definition?.Contributes?.Launchers?.FirstOrDefault(l => l.Id == launcher) is not { } named || !ShellRules.IsPath(named.Icon))
+        {
+            return null;
+        }
+
+        var key = $"{installed.Id}:icon:{definition.App.Version}:{named.Icon}";
+        if (!cache.TryGet<LauncherPicture>(key, out var picture) || picture is null)
+        {
+            picture = await platform.GetPictureAsync(installed, named.Icon, ct);
+            if (picture is null)
             {
-                return Results.NotFound();
+                return null;
             }
 
-            var definition = await manifests.GetAsync(installed, ct: ct) ?? manifests.LastKnown(installed);
-            if (definition?.Contributes?.Launchers?.FirstOrDefault(l => l.Id == launcher) is not { } named || !ShellRules.IsPath(named.Icon))
+            if (picture.Type == "image/svg+xml")
             {
-                return Results.NotFound();
+                picture = picture with { Bytes = Encoding.UTF8.GetBytes(LauncherIcon.Fill(Encoding.UTF8.GetString(picture.Bytes).TrimStart('\uFEFF'))) };
             }
 
-            var key = $"{id}:icon:{definition.App.Version}:{named.Icon}";
-            if (!cache.TryGet<LauncherPicture>(key, out var picture) || picture is null)
-            {
-                picture = await platform.GetPictureAsync(installed, named.Icon, ct);
-                if (picture is null)
-                {
-                    return Results.NotFound();
-                }
+            cache.Set(key, picture, Kept);
+        }
 
-                if (picture.Type == "image/svg+xml")
-                {
-                    picture = picture with { Bytes = Encoding.UTF8.GetBytes(LauncherIcon.Fill(Encoding.UTF8.GetString(picture.Bytes).TrimStart('\uFEFF'))) };
-                }
+        return picture;
+    }
 
-                cache.Set(key, picture, Kept);
-            }
-
-            http.Response.Headers.ContentSecurityPolicy = BuilderEndpoints.IconPolicy;
-            http.Response.Headers.XContentTypeOptions = "nosniff";
-            http.Response.Headers.CacheControl = "private, max-age=86400";
-            return Results.File(picture.Bytes, picture.Type);
-        }).RequireAuthorization();
+    /// <summary>Served as a picture only: no script, no frame, no request of its own, never sniffed.</summary>
+    internal static IResult Picture(HttpContext http, LauncherPicture picture)
+    {
+        http.Response.Headers.ContentSecurityPolicy = BuilderEndpoints.IconPolicy;
+        http.Response.Headers.XContentTypeOptions = "nosniff";
+        http.Response.Headers.CacheControl = "private, max-age=86400";
+        return Results.File(picture.Bytes, picture.Type);
     }
 }

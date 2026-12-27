@@ -25,14 +25,7 @@ public static class SourceEndpoints
     {
         app.MapGet(SourceFolder.UrlPrefix + "{id:long}/{**path}", (long id, string path, HttpContext http, AppPaths paths) =>
         {
-            if (!SourceFolder.IsRelativeFile(path) || path.Split('/').Any(s => s is "." or "..") || !Types.TryGetValue(Path.GetExtension(path), out var type))
-            {
-                return Results.NotFound();
-            }
-
-            var root = Path.GetFullPath(paths.SourceRepo(id));
-            var file = Path.GetFullPath(Path.Combine(root, path));
-            if (!file.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !File.Exists(file))
+            if (PictureOf(paths, id, path) is not var (file, type))
             {
                 return Results.NotFound();
             }
@@ -42,5 +35,18 @@ public static class SourceEndpoints
             http.Response.Headers.CacheControl = "private, max-age=3600";
             return Results.File(file, type);
         }).RequireAuthorization();
+    }
+
+    /// <summary>The file of a picture of a source and its type; null when it is no picture, not there, or outside the folder of the source.</summary>
+    internal static (string File, string Type)? PictureOf(AppPaths paths, long id, string path)
+    {
+        if (!SourceFolder.IsRelativeFile(path) || path.Split('/').Any(s => s is "." or "..") || !Types.TryGetValue(Path.GetExtension(path), out var type))
+        {
+            return null;
+        }
+
+        var root = Path.GetFullPath(paths.SourceRepo(id));
+        var file = Path.GetFullPath(Path.Combine(root, path));
+        return file.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) && File.Exists(file) ? (file, type) : null;
     }
 }
