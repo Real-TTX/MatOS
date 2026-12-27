@@ -225,8 +225,8 @@ public sealed class CatalogApp
     public string Source { get; set; } = "built-in";
 
     /// <summary>
-    /// In a stack read back from the engine: where the data of each mounted volume of the file really lies, the name of the external volume or empty for the app's own.
-    /// Empty in an entry.
+    /// In a stack read back from the engine: where the data of each mounted volume of the file really lies, the name of the external volume or empty for the app's own (one
+    /// of which that cannot be told is left out). Empty in an entry.
     /// </summary>
     [YamlIgnore]
     public Dictionary<string, string> DeployedOn { get; set; } = new(StringComparer.Ordinal);

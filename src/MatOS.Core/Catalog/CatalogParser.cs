@@ -388,8 +388,10 @@ public static partial class CatalogParser
         {
             foreach (var volume in mountsOf.Select(m => m.Key))
             {
-                var definition = declared[volume] as IDictionary<object, object>;
-                app.DeployedOn[volume] = !IsExternal(definition) ? string.Empty : definition!.TryGetValue("name", out var name) && name?.ToString() is { Length: > 0 } text ? text : volume;
+                if (DeployedOn(volume, declared[volume]) is { } name)
+                {
+                    app.DeployedOn[volume] = name;
+                }
             }
         }
 
@@ -453,6 +455,35 @@ public static partial class CatalogParser
             folder.Mounts.AddRange(mounts);
             app.Folders.Add(folder);
         }
+    }
+
+    /// <summary>
+    /// Where a volume of a deployed stack lies: the name of the external volume, empty for the app's own, null when that is not to be told. As Docker Compose reads it,
+    /// because the stack may be written by hand: <c>external</c> is any word YAML has for true, or the older <c>external: { name: x }</c>.
+    /// </summary>
+    private static string? DeployedOn(string volume, object? definition)
+    {
+        var map = definition as IDictionary<object, object>;
+        object? named = null;
+        map?.TryGetValue("name", out named);
+        if (map is null || !map.TryGetValue("external", out var external) || external is null)
+        {
+            return string.Empty;
+        }
+
+        if (external is IDictionary<object, object> older)
+        {
+            return older.TryGetValue("name", out var inner) && inner?.ToString() is { Length: > 0 } text ? text : NameOf();
+        }
+
+        return external.ToString()?.ToLowerInvariant() switch
+        {
+            "true" or "yes" or "y" or "on" or "1" => NameOf(),
+            "false" or "no" or "n" or "off" or "0" => string.Empty,
+            _ => null,
+        };
+
+        string NameOf() => named?.ToString() is { Length: > 0 } text ? text : volume;
     }
 
     /// <summary>

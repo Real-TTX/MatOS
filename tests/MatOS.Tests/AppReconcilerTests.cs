@@ -145,6 +145,10 @@ public class AppReconcilerTests
     [InlineData("library", "{ external: true, name: \"${GONE}\" }", "", null)]
     [InlineData("library", "", "nas-photos", "")]
     [InlineData("library", "{ external: false }", "nas-photos", "")]
+    [InlineData("library", "{ external: yes, name: by-hand }", "nas-photos", "by-hand")]
+    [InlineData("data", "{ external: TRUE, name: by-hand }", "nas-photos", "by-hand")]
+    [InlineData("data", "{ external: { name: by-hand } }", "nas-photos", "by-hand")]
+    [InlineData("data", "{ external: \"${WHO_KNOWS}\" }", "nas-photos", "nas-photos")]
     [InlineData("data", "{ external: true, name: by-hand }", "", "by-hand")]
     [InlineData("data", "{ external: true, name: by-hand }", null, "by-hand")]
     [InlineData("data", "", null, "")]
@@ -180,6 +184,25 @@ public class AppReconcilerTests
         var values = AppVariables.Deserialize(entry, app!.VariablesJson, Protector);
         Assert.Equal(kept, AppVariables.Folders(entry, values).GetValueOrDefault(folder, string.Empty));
         Assert.Subset(new HashSet<string> { "NAS", FolderKeys.Of(folder) }, values.Keys.ToHashSet());
+    }
+
+    /// <summary>my-data and my_data have one key: the entry's own external volume, and an unnamed volume of an engine, never change the choice of the folder.</summary>
+    [Theory]
+    [InlineData("", "{ external: true, name: theirs }", "nas")]
+    [InlineData("", "{ external: true, name: theirs }", "")]
+    [InlineData("  core: true\n", "", "nas")]
+    public async Task A_volume_that_is_no_data_folder_never_changes_the_choice_of_one(string core, string other, string chosen)
+    {
+        var entry = CatalogParser.Parse($"x-matos:\n  id: photos\n  name: Photos\n{core}  ui: {{ service: web, port: 80 }}\n  folders: [{{ volume: my-data, name: Data }}]\nservices:\n  web:\n"
+            + $"    image: nginx\n    volumes: [\"my-data:/data\", \"my_data:/other\"]\nvolumes:\n  my-data:\n  my_data: {other}\n", "photos.yml");
+        var app = new InstalledApp { Slug = "photos", Name = "Photos", CatalogId = "photos", ProjectName = "matos-photos", UiService = "web", UiPort = 80, HostPort = 8190 };
+        var values = new Dictionary<string, string> { [FolderKeys.Of("my-data")] = chosen };
+        var stack = Stack(Renderer().Render(entry, app, folders: AppVariables.Folders(entry, values)), AppVariables.BuildEnvFile(new Dictionary<string, string>(), values));
+        await using var database = await TestDatabase.CreateAsync();
+
+        await Reconciler(new MatDockWith(new() { ["matos-photos"] = stack }), database, new CatalogService(new AppPaths(NewDataPath()), NullLogger<CatalogService>.Instance)).ReconcileAsync(_ => { });
+
+        Assert.Equal(values, AppVariables.Deserialize(entry, (await database.Db.InstalledApps.SingleAsync()).VariablesJson, Protector));
     }
 
     /// <summary>What a move could not remove stays on the old computer under the same name: it is never taken for the app that MatDock could not give right now.</summary>

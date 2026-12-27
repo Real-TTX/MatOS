@@ -157,9 +157,11 @@ public sealed class AppReconciler
             var catalog = _catalog.Get(fromStack.Id) ?? fromStack;
             foreach (var (volume, name) in fromStack.DeployedOn)
             {
-                // Only the data folders: a volume of the entry that is external, and a further folder of the person (AppMounts), are none and have no value here.
+                // Only the data folders: a volume of the entry that is external, and a further folder of the person (AppMounts), are none. Those of the entry say which,
+                // and for one the entry does not name (any more) its value in the .env, unless that is the value of another one (my-data and my_data have one key).
                 var key = FolderKeys.Of(volume);
-                if (!variables.ContainsKey(key) && (name.Length == 0 || catalog.Folders.All(f => f.Volume != volume)))
+                var known = variables.ContainsKey(key);
+                if (!(catalog.Folders.Any(f => f.Volume == volume) ? known || name.Length > 0 : known && catalog.Folders.All(f => f.Key != key)))
                 {
                     continue;
                 }
