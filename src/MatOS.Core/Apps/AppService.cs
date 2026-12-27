@@ -1220,7 +1220,8 @@ public static class ComposeHash
     private const int MaxDepth = 100;
 
     private static readonly YamlDotNet.Serialization.IDeserializer Reader = new YamlDotNet.Serialization.DeserializerBuilder().Build();
-    private static readonly YamlDotNet.Serialization.ISerializer Writer = new YamlDotNet.Serialization.SerializerBuilder().JsonCompatible().Build();
+    // The line break is part of the hash: named, so that a run on Windows (the tests) has the hash of the image (Linux).
+    private static readonly YamlDotNet.Serialization.ISerializer Writer = new YamlDotNet.Serialization.SerializerBuilder().JsonCompatible().WithNewLine("\n").Build();
 
     public static string Of(string compose)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Canonical(compose))));

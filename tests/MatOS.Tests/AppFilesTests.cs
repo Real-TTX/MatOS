@@ -343,7 +343,7 @@ public class AppFilesTests
 
             """;
 
-        Assert.Equal("55184CAF195D8314DF3A", ComposeHash.Of(compose.ReplaceLineEndings("\n"))[..20]);
+        Assert.Equal("A75C0C0ABF80409A5CA0", ComposeHash.Of(compose.ReplaceLineEndings("\n"))[..20]);
     }
 
     /// <summary>YAML that ends the process with a stack overflow when it is walked without a limit (GHSA-r5w3-c3gf-w53h): an entry of an app source may hold it.</summary>
