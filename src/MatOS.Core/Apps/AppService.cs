@@ -1228,10 +1228,11 @@ public static class ComposeHash
     {
         try
         {
-            return Writer.Serialize(Sort(Reader.Deserialize<object>(YamlText.Checked(compose))));
+            return Writer.Serialize(Sort(YamlText.Deserialize<object>(Reader, compose)));
         }
-        catch (YamlDotNet.Core.YamlException)
+        catch (Exception ex) when (ex is YamlDotNet.Core.YamlException or ArgumentException)
         {
+            // Not YAML, or two keys of a mapping that are lists (Sort knows them by their text, and that is the same).
             return compose.ReplaceLineEndings("\n").TrimEnd();
         }
     }

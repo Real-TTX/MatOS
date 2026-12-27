@@ -811,11 +811,15 @@ An entry that does not parse is a problem of the source, never a crash (nor one 
 source's apps and every problem (the file and why).
 
 **YAML of anyone** (`Catalog/YamlText`): an entry of a source and a stack changed in MatDock are texts MatOS did not write, and a small one can say a lot: an alias
-(`*name`) stands for a whole block, and aliases of blocks of aliases multiply (500 bytes, ten million values). So every YAML MatOS reads passes `YamlText.Checked` (or
-`YamlText.Load`) first. It walks the text once and counts what its aliases repeat without writing them out: more than 50,000 values or 4,000,000 characters are refused, whatever the
-size of the file (the compose file of Sentry, with 53 services that share their blocks, repeats 3,700 values). Refused too: an anchor that holds itself, an alias before its anchor
-(Docker Compose takes neither) and more than 100 levels. A refused entry is a problem with that reason in the store's settings; a refused stack is treated like any text that is not YAML
-(`ComposeSha` is then the hash of the text). Only what aliases repeat counts, never the size of a text, so a file without them is read as before. The App Builder writes its entries
+(`*name`) stands for a whole block, and aliases of blocks of aliases multiply (500 bytes, ten million values). So every YAML MatOS reads goes through `YamlText`
+(`Load` for nodes, `Deserialize`). It walks the text once and counts what its aliases repeat without writing them out: more than 50,000 values or 4,000,000 characters are refused, whatever the
+size of the file (the compose file of Sentry, with 53 services that share their blocks, repeats 3,700 values). Refused too: an alias before its anchor or inside the
+block of its own anchor (it would hold itself; also when the name was given again inside, `&a [&a v, *a]`, because YamlDotNet writes that one as `&a [*a, *a]`), and more than
+100 levels, wherever they are: YamlDotNet skips an unknown key of an entry without a limit, and each level there costs as much as all levels above it. Whatever YamlDotNet throws
+for a broken text comes out as a `YamlException`. A refused entry is a problem with that reason in the store's settings; a refused stack is treated like any text that is not YAML
+(`ComposeSha` is then the hash of the text). Only what aliases repeat counts, never the size of a text. The name of a
+service has at most 128 characters (`CatalogParser`), because every mount of a data folder repeats it. An empty value in an entry (`tagline:`) counts as not there, and one the
+entry needs is a problem of this entry. The App Builder writes its entries
 itself, every word of the AI and the person quoted, so they have no aliases; they are read the same way. `YamlTextTests` has a prepared file per way and holds that no source
 reads YAML past `YamlText`.
 

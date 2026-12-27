@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using MatOS.Core.Apps;
 using MatOS.Core.Builder;
@@ -14,7 +15,7 @@ namespace MatOS.Tests;
 
 /// <summary>
 /// YAML of anyone (an entry of an app source, a stack changed in the engine) that is written to cost more than its size (<see cref="YamlText"/>): aliases that multiply,
-/// an anchor that holds itself, a text nested too deeply. Every way MatOS reads YAML refuses it by its limit. The files here are small enough that MatOS would read them
+/// an anchor that holds itself, a text nested too deeply, a name repeated with every mount. Every way MatOS reads YAML refuses it by its limit. The files here are small enough that MatOS would read them
 /// without the limit too, only then as valid: a test that fails says so and does not hang.
 /// </summary>
 public class YamlTextTests
@@ -42,6 +43,8 @@ public class YamlTextTests
 
     private const string TooManyValues = "repeat more than 50,000 values";
     private const string TooManyCharacters = "repeat more than 4,000,000 characters";
+    private const string TooDeep = "nested too deeply (more than 100 levels)";
+    private const string InItself = "*a is inside the block of its own anchor &a";
 
     private static string List(string item, int count) => "[" + string.Join(", ", Enumerable.Repeat(item, count)) + "]";
 
@@ -73,14 +76,18 @@ public class YamlTextTests
         { "the ports of many services", ManyServices("ports", "\"80:80\""), TooManyValues },
         { "the mounts of many services", ManyServices("volumes", "\"data:/data\""), TooManyValues },
         { "a long text", Entry("x-s: &s \"" + new string('x', 10_000) + "\"\nx-r: " + List("*s", 500)), TooManyCharacters },
-        { "a list that holds itself", Entry("x-a: &a [*a]"), "&a holds itself" },
-        { "a list that holds itself twice", Entry("x-a: &a [*a, *a]"), "&a holds itself" },
-        { "a mapping that holds itself", Entry("x-a: &a\n  self: *a"), "&a holds itself" },
-        { "a key that holds itself", Entry("x-a:\n  ? &a [*a]\n  : v"), "&a holds itself" },
-        { "an inner anchor of the same name", Entry("x-a: &a [&a x, *a]"), "&a holds itself" },
-        { "anchors that hold each other", Entry("x-a: &a [&b [*a], *b]"), "&a holds itself" },
+        { "a list that holds itself", Entry("x-a: &a [*a]"), InItself },
+        { "a list that holds itself twice", Entry("x-a: &a [*a, *a]"), InItself },
+        { "a mapping that holds itself", Entry("x-a: &a\n  self: *a"), InItself },
+        { "a key that holds itself", Entry("x-a:\n  ? &a [*a]\n  : v"), InItself },
+        // This one has an end, but YamlDotNet writes it as &a [*a, *a]: the stack of the app would have none.
+        { "an inner anchor of the same name", Entry("x-a: &a [&a x, *a]"), InItself },
+        { "anchors that hold each other", Entry("x-a: &a [&b [*a], *b]"), InItself },
         { "an alias before its anchor", Entry("x-a: [*z]\nx-z: &z [a]"), "*z has no anchor &z before it" },
-        { "nested too deeply", Entry("x-a: &a 1\nx-b: *a\nx-c: " + new string('[', 101) + new string(']', 101)), "nested too deeply" },
+        { "nested too deeply", Entry("x-a: &a 1\nx-b: *a\nx-c: " + new string('[', 101) + new string(']', 101)), TooDeep },
+        // Without an alias as well: the entry's reader skips an unknown key without a limit, and each level there costs as much as all levels above it.
+        { "nested too deeply, no alias", Entry("x-c: " + new string('[', 101) + new string(']', 101)), TooDeep },
+        { "mappings nested too deeply, no end", Entry("x-c: " + string.Concat(Enumerable.Repeat("{a: ", 4000))), TooDeep },
     };
 
     [Theory]
@@ -110,21 +117,92 @@ public class YamlTextTests
         Assert.Equal(ComposeHash.Of(yaml), ComposeHash.Of(yaml.ReplaceLineEndings("\r\n")));
     }
 
-    /// <summary>The same without an alias, where YamlDotNet's own limits are the ones that hold.</summary>
+    /// <summary>
+    /// Texts YamlDotNet's parser answers with an <see cref="InvalidOperationException"/> or an <see cref="ArgumentException"/>. A stack changed by hand may be one: it
+    /// counts as changed, by the hash of its text, and the look for updates goes on with the other apps.
+    /// </summary>
     [Theory]
-    [InlineData(101)]
-    [InlineData(5000)]
-    public void YamlNestedTooDeeply_IsNotReadAndNeverThrowsAnythingElse(int depth)
+    [InlineData("x-c:\n    y: [a\n  b, c]\n")] // a value of a list that goes on further left than the list may be
+    [InlineData("x-c: !<not an address> a\n")]
+    [InlineData("x-c: !b a\n%TAG ! \u0085 b\n")]
+    [InlineData("...\nx-c: a\n")]
+    [InlineData("x-c:\n  ? [a]\n  : 1\n  ? [b]\n  : 2\n")] // valid, but two keys have the same text
+    public void BrokenYaml_NeverThrowsAnythingElse(string more)
     {
-        var yaml = Entry("x-c: " + new string('[', depth) + new string(']', depth));
+        foreach (var yaml in new[] { Entry(more), Entry("x-a: &a 1\nx-b: *a\n" + more) })
+        {
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(yaml.TrimEnd()))), ComposeHash.Of(yaml));
+            Assert.True(Record.Exception(() => YamlText.Load(yaml)) is null or YamlException, more);
+            Assert.True(Record.Exception(() => CatalogParser.Parse(yaml, "matos.yml")) is null or FormatException, more);
+            Assert.InRange(AppUpdateRules.ImagesOf(yaml).Count, 0, 1);
+            Assert.Empty(ImagePreflight.ImagesOf(yaml, null));
+            Assert.InRange(AppNetworks.Deployed(yaml, ["web"]).Count, 0, 1);
+        }
+    }
 
-        Assert.Throws<FormatException>(() => CatalogParser.Parse(yaml, "matos.yml"));
-        Assert.Throws<YamlException>(() => YamlText.Load(yaml));
-        Assert.Equal(64, ComposeHash.Of(yaml).Length);
-        Assert.Empty(AppUpdateRules.ImagesOf(yaml));
-        Assert.Empty(ImagePreflight.ImagesOf(yaml, null));
-        Assert.False(ImagePreflight.HasLocalImages(yaml));
-        Assert.Empty(AppNetworks.Deployed(yaml, ["web"]));
+    /// <summary>Each mount of a volume repeats the name of its service: a name as long as the file, times all its mounts, would be gigabytes.</summary>
+    [Fact]
+    public void TheNameOfAService_HasALongest()
+    {
+        static string Named(string name) => Entry("").Replace("networks:\n  shared", $"  ? {name}\n  : volumes: [\"data:/data\", \"gone:/gone\"]\nnetworks:\n  shared", StringComparison.Ordinal) + "volumes:\n  data:\n";
+
+        var longest = new string('n', CatalogParser.MaxServiceName);
+        var app = CatalogParser.Parse(Named(longest), "matos.yml");
+        Assert.Equal(["web", longest], app.ServiceNames);
+        Assert.Equal([longest + ":/data"], Assert.Single(app.Folders).Mounts);
+
+        foreach (var name in new[] { longest + "n", "two words", "\"a:b\"", "\"web\\n\"", "\"\"", "[a]" })
+        {
+            var message = Assert.Throws<FormatException>(() => CatalogParser.Parse(Named(name), "matos.yml")).Message;
+            Assert.Contains("the name of a service is letters, digits, dots, dashes and underscores, at most 128 of them", message, StringComparison.Ordinal);
+            Assert.True(message.Length < 250, message);
+        }
+    }
+
+    /// <summary>A key without a value is null in YAML. One left empty in one entry counts as not there; it never takes the catalog down.</summary>
+    [Theory]
+    [InlineData("tagline")]
+    [InlineData("description")]
+    [InlineData("category")]
+    [InlineData("role")]
+    [InlineData("screenshots")]
+    [InlineData("notes")]
+    [InlineData("shared")]
+    [InlineData("variables")]
+    [InlineData("credentials")]
+    [InlineData("folders")]
+    [InlineData("consumes")]
+    public void AnEmptyValueOfAnEntry_CountsAsNotThere(string key)
+    {
+        const string start = "x-matos:\n  id: demo\n  name: Demo\n";
+        var web = Web.ReplaceLineEndings("\n");
+        var without = CatalogParser.Parse(start + web, "matos.yml");
+        without.ComposeYaml = "";
+        foreach (var value in new[] { "", " ~", "\n    -" })
+        {
+            if (value.Contains('-') && key is "tagline" or "description" or "category" or "role")
+            {
+                continue;
+            }
+
+            var app = CatalogParser.Parse($"{start}  {key}:{value}\n{web}", "matos.yml");
+            app.ComposeYaml = "";
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(without), System.Text.Json.JsonSerializer.Serialize(app));
+        }
+    }
+
+    [Theory]
+    [InlineData("id:")]
+    [InlineData("name:")]
+    [InlineData("consumes: [{ capability: mail.smtp, params: { sender: } }]")]
+    [InlineData("home: { extras: [~] }\n  platform: true")]
+    [InlineData("ui:\n    service:")]
+    public void AnEmptyValueAnEntryNeeds_IsAProblemOfThisEntry(string line)
+    {
+        var id = line.StartsWith("id", StringComparison.Ordinal) ? "" : "  id: demo\n";
+        var name = line.StartsWith("name", StringComparison.Ordinal) ? "" : "  name: Demo\n";
+
+        Assert.StartsWith("matos.yml: ", Assert.Throws<FormatException>(() => CatalogParser.Parse($"x-matos:\n{id}{name}  {line}\n{Web.ReplaceLineEndings("\n")}", "matos.yml")).Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -135,14 +213,14 @@ public class YamlTextTests
         try
         {
             File.WriteAllText(Path.Combine(root, "bad.yml"), Entry(Multiplied()));
+            File.WriteAllText(Path.Combine(root, "empty.yml"), Entry("").Replace("  category: tools\n", "  consumes: [{ capability: mail.smtp, params: { sender: } }]\n", StringComparison.Ordinal));
             File.WriteAllText(Path.Combine(root, "good.yml"), Entry("x-a: &a [1, 2]\nx-b: *a"));
 
             var scan = SourceFolder.Scan(new CatalogSourceInfo(7, "My apps", false, null), root);
 
             Assert.Equal("demo", Assert.Single(scan.Apps).Id);
-            var problem = Assert.Single(scan.Problems);
-            Assert.Contains(TooManyValues, problem.ToString(), StringComparison.Ordinal);
-            Assert.Contains("bad.yml", problem.ToString(), StringComparison.Ordinal);
+            Assert.Equal(["bad.yml", "empty.yml"], scan.Problems.Select(p => p.File));
+            Assert.Contains(TooManyValues, scan.Problems[0].Message, StringComparison.Ordinal);
         }
         finally
         {
@@ -163,8 +241,12 @@ public class YamlTextTests
         Assert.Contains(TooManyCharacters, Assert.Throws<YamlException>(() => YamlText.Load(text + List("*a", 101))).Message, StringComparison.Ordinal);
 
         // Only what aliases repeat counts, never the size of a text: a long file without one is read, stars in its values or not.
-        var plain = "x-a: " + List("\"* * *\"", 60_000);
-        Assert.Same(plain, YamlText.Checked(plain));
+        Assert.Single(YamlText.Load("x-a: " + List("\"* * *\"", 60_000)).Documents);
+
+        // 100 levels are read (the mapping of the text is the first), 101 are not.
+        static string Nested(int levels) => "x-a: " + new string('[', levels - 1) + new string(']', levels - 1);
+        Assert.Single(YamlText.Load(Nested(100)).Documents);
+        Assert.Contains(TooDeep, Assert.Throws<YamlException>(() => YamlText.Load(Nested(101))).Message, StringComparison.Ordinal);
     }
 
     /// <summary>What compose files do with anchors: a block shared by many services, a merge, an anchor in an anchor, a name given again, one in each document.</summary>
@@ -190,7 +272,6 @@ public class YamlTextTests
             "a: &x 1\nb: *x\nc: &x 2\nd: *x\n",
         })
         {
-            Assert.Same(ordinary, YamlText.Checked(ordinary));
             Assert.NotEmpty(YamlText.Load(ordinary).Documents);
             Assert.Equal(ComposeHash.Of(ordinary), ComposeHash.Of("# a comment\n" + ordinary));
         }
@@ -259,7 +340,7 @@ public class YamlTextTests
             Assert.DoesNotContain("new Parser(", source, StringComparison.Ordinal);
             foreach (var line in source.Split('\n').Where(l => l.Contains(".Deserialize<", StringComparison.Ordinal) && !l.Contains("JsonSerializer", StringComparison.Ordinal)))
             {
-                Assert.True(line.Contains("YamlText.Checked(", StringComparison.Ordinal), $"{Path.GetFileName(file)}: {line.Trim()}");
+                Assert.True(line.Contains("YamlText.Deserialize<", StringComparison.Ordinal), $"{Path.GetFileName(file)}: {line.Trim()}");
                 readers++;
             }
         }

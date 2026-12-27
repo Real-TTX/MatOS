@@ -84,6 +84,7 @@ public sealed class ImagePreflight
         }
 
         var images = new List<StackImage>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (_, value) in services.Children)
         {
             if (value is not YamlMappingNode service || Scalar(service, "image") is not { Length: > 0 } image)
@@ -98,7 +99,7 @@ public sealed class ImagePreflight
             }
 
             var reference = EnvSubstitution.Apply(image, variables).Trim();
-            if (reference.Length == 0 || reference.Contains("${", StringComparison.Ordinal) || images.Any(i => i.Reference == reference))
+            if (reference.Length == 0 || reference.Contains("${", StringComparison.Ordinal) || !seen.Add(reference))
             {
                 continue;
             }

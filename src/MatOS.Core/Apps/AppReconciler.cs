@@ -138,7 +138,7 @@ public sealed class AppReconciler
     /// <summary>The display name MatOS wrote into the <c>x-matdock</c> block (the user may have renamed the app).</summary>
     private static string? ReadName(string compose)
     {
-        var root = new DeserializerBuilder().Build().Deserialize<Dictionary<string, object>>(YamlText.Checked(compose));
+        var root = YamlText.Deserialize<Dictionary<string, object>>(new DeserializerBuilder().Build(), compose);
         return root.TryGetValue("x-matdock", out var block) && block is IDictionary<object, object> map && map.TryGetValue("name", out var name)
             ? name?.ToString()
             : null;
@@ -146,7 +146,7 @@ public sealed class AppReconciler
 
     private static int? ReadHostPort(string compose, string service, int containerPort)
     {
-        var root = new DeserializerBuilder().Build().Deserialize<Dictionary<string, object>>(YamlText.Checked(compose));
+        var root = YamlText.Deserialize<Dictionary<string, object>>(new DeserializerBuilder().Build(), compose);
         if (!root.TryGetValue("services", out var servicesNode) || servicesNode is not IDictionary<object, object> services ||
             !services.TryGetValue(service, out var serviceNode) || serviceNode is not IDictionary<object, object> svc ||
             !svc.TryGetValue("ports", out var portsNode) || portsNode is not IList<object> ports)

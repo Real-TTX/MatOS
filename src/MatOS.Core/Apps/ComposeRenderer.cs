@@ -87,12 +87,17 @@ public sealed partial class ComposeRenderer
             ports = ports is null ? null : ports with { OwnPort = true };
         }
 
+        // The folders of each service, looked up once: a file of many services and many volumes costs their sum, not their product.
+        var foldersOf = catalog.Folders
+            .SelectMany(folder => folder.Mounts.Select(mount => mount.Split(':', 2)[0]).Distinct(StringComparer.Ordinal), (folder, service) => (Service: service, Folder: folder))
+            .ToLookup(f => f.Service, f => f.Folder, StringComparer.Ordinal);
+        var sharedServices = catalog.Shared.ToHashSet(StringComparer.Ordinal);
         foreach (var (keyNode, valueNode) in services.Children)
         {
             var service = (YamlMappingNode)valueNode;
             var name = ((YamlScalarNode)keyNode).Value!;
             var isUi = catalog.Ui?.Service == name;
-            var shared = onNetworks && (isUi || catalog.Shared.Contains(name));
+            var shared = onNetworks && (isUi || sharedServices.Contains(name));
 
             SetScalar(service, "container_name", ContainerName(app.Slug, name), ScalarStyle.Plain);
             var labels = new Dictionary<string, string>
@@ -106,7 +111,7 @@ public sealed partial class ComposeRenderer
             // Where each data folder of the service is (the chosen volume, or "own"): compose re-creates a container only when its own definition changes, not when
             // a top-level volume does, so the place is part of the service. It also says on the container where its folder is.
             // A folder MatOS found itself (not in the entry's folders) is labelled only when it is put elsewhere, so an app that never chose keeps its containers.
-            foreach (var folder in catalog.Folders.Where(f => f.Mounts.Any(m => m.StartsWith(name + ":", StringComparison.Ordinal))))
+            foreach (var folder in foldersOf[name])
             {
                 var chosen = folders?.GetValueOrDefault(folder.Volume);
                 if (folder.Declared || chosen is not null)

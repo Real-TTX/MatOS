@@ -35,10 +35,23 @@ public static partial class CatalogParser
     /// </summary>
     public static CatalogApp Parse(string yaml, string source, bool filesBesideEntry = false)
     {
+        try
+        {
+            return ParseEntry(yaml, source, filesBesideEntry);
+        }
+        catch (Exception ex) when (ex is not (FormatException or OutOfMemoryException))
+        {
+            // An entry may be anyone's: what is wrong with one never takes the catalog down, and with it every other app.
+            throw new FormatException($"{source}: the '{Block}' block cannot be read, a value it needs may be empty ({ex.Message})", ex);
+        }
+    }
+
+    private static CatalogApp ParseEntry(string yaml, string source, bool filesBesideEntry)
+    {
         Document document;
         try
         {
-            document = MetaDeserializer.Deserialize<Document>(YamlText.Checked(yaml)) ?? new Document();
+            document = YamlText.Deserialize<Document>(MetaDeserializer, yaml) ?? new Document();
         }
         catch (Exception ex)
         {
@@ -46,6 +59,7 @@ public static partial class CatalogParser
         }
 
         var app = document.Meta ?? document.LegacyMeta ?? throw new FormatException($"{source}: the top-level '{Block}' block is missing.");
+        DropEmpty(app);
         if (!IdRegex().IsMatch(app.Id))
         {
             throw new FormatException($"{source}: 'id' must be lowercase letters, digits and dashes (got '{app.Id}').");
@@ -75,7 +89,7 @@ public static partial class CatalogParser
             }
         }
 
-        foreach (var shared in app.Shared.Where(s => !app.ServiceNames.Contains(s)))
+        foreach (var shared in app.Shared.Except(app.ServiceNames, StringComparer.Ordinal))
         {
             throw new FormatException($"{source}: shared service '{shared}' is not a service of the compose file.");
         }
@@ -140,6 +154,25 @@ public static partial class CatalogParser
         return app;
     }
 
+    /// <summary>A key without a value (<c>tagline:</c>) is null in YAML, as is an empty item of a list: it counts as one that is not there.</summary>
+    private static void DropEmpty(CatalogApp app)
+    {
+        static List<T> Given<T>(List<T>? list) => list?.Where(item => item is not null).ToList() ?? [];
+
+        app.Id ??= string.Empty;
+        app.Tagline ??= string.Empty;
+        app.Description ??= string.Empty;
+        app.Category ??= new CatalogApp().Category;
+        app.Role ??= AppRoles.App;
+        app.Screenshots = Given(app.Screenshots);
+        app.Notes = Given(app.Notes);
+        app.Shared = Given(app.Shared);
+        app.Variables = Given(app.Variables);
+        app.Credentials = Given(app.Credentials);
+        app.Folders = Given(app.Folders);
+        app.Consumes = Given(app.Consumes);
+    }
+
     /// <summary>
     /// The choices for the home screen (docs/CATALOG.md "Choices for the home screen"): each with an id, words and at least one launcher, an id once, and only for
     /// an app of the platform contract (the launchers come from its <c>/api</c>). Each gets a hidden variable (<see cref="CatalogHomeExtra.Key"/>) with its default,
@@ -159,6 +192,7 @@ public static partial class CatalogParser
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var keys = app.Variables.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var extra in home.Extras)
         {
             extra.Id ??= string.Empty;
@@ -183,7 +217,7 @@ public static partial class CatalogParser
                 throw new FormatException($"{source}: home.extras: '{extra.Id}' names no launcher.");
             }
 
-            if (app.Variables.All(v => v.Key != extra.Key))
+            if (keys.Add(extra.Key))
             {
                 app.Variables.Add(new CatalogVariable { Key = extra.Key, Label = extra.Label, Default = extra.Default ? "true" : "false", Hidden = true });
             }
@@ -244,7 +278,6 @@ public static partial class CatalogParser
     /// <summary>The pictures of the store page: a file below <c>wwwroot/img/store/</c> (no way out of it) or an https address, each with a caption.</summary>
     private static void ReadScreenshots(CatalogApp app, string source, bool filesBesideEntry)
     {
-        app.Screenshots ??= new List<CatalogScreenshot>();
         foreach (var shot in app.Screenshots)
         {
             shot.Src = shot.Src?.Trim() ?? string.Empty;
@@ -272,7 +305,7 @@ public static partial class CatalogParser
         object? root;
         try
         {
-            root = GenericDeserializer.Deserialize<object>(YamlText.Checked(yaml));
+            root = YamlText.Deserialize<object>(GenericDeserializer, yaml);
         }
         catch (Exception ex)
         {
@@ -289,7 +322,13 @@ public static partial class CatalogParser
 
         foreach (var (name, definition) in services)
         {
-            app.ServiceNames.Add(name.ToString()!);
+            var serviceName = name.ToString() ?? string.Empty;
+            if (serviceName.Length > MaxServiceName || !ServiceNameRegex().IsMatch(serviceName))
+            {
+                throw new FormatException($"{source}: the name of a service is letters, digits, dots, dashes and underscores, at most {MaxServiceName} of them (got '{(serviceName.Length > 60 ? serviceName[..60] + "..." : serviceName)}').");
+            }
+
+            app.ServiceNames.Add(serviceName);
             if (definition is IDictionary<object, object> service && service.TryGetValue("ports", out var portsRaw) && portsRaw is IList<object> ports)
             {
                 foreach (var port in ports)
@@ -312,11 +351,10 @@ public static partial class CatalogParser
     /// </summary>
     private static void ReadFolders(CatalogApp app, string yaml, string source)
     {
-        app.Folders ??= new List<CatalogFolder>();
-        var root = GenericDeserializer.Deserialize<object>(YamlText.Checked(yaml)) as IDictionary<object, object>;
+        var root = YamlText.Deserialize<object>(GenericDeserializer, yaml) as IDictionary<object, object>;
         var declared = root is not null && root.TryGetValue("volumes", out var volumesRaw) && volumesRaw is IDictionary<object, object> volumes ? volumes : new Dictionary<object, object>();
         var services = root is not null && root.TryGetValue("services", out var servicesRaw) && servicesRaw is IDictionary<object, object> s ? s : new Dictionary<object, object>();
-        var mountsOf = MountsByVolume(services);
+        var mountsOf = MountsByVolume(services, declared);
         static bool IsExternal(object? definition)
             => definition is IDictionary<object, object> map && map.TryGetValue("external", out var external) && external?.ToString() is "true" or "True";
 
@@ -382,8 +420,11 @@ public static partial class CatalogParser
         }
     }
 
-    /// <summary>Where the services mount each named volume: <c>service:/path</c>. All in one walk: a file of many volumes and many mounts costs their sum, not their product.</summary>
-    private static ILookup<string, string> MountsByVolume(IDictionary<object, object> services)
+    /// <summary>
+    /// Where the services mount each volume of the file (<paramref name="declared"/>): <c>service:/path</c>. All in one walk: a file of many volumes and many mounts costs
+    /// their sum, not their product; and as each mount repeats the name of its service, that name has a longest (<see cref="MaxServiceName"/>).
+    /// </summary>
+    private static ILookup<string, string> MountsByVolume(IDictionary<object, object> services, IDictionary<object, object> declared)
     {
         var result = new List<(string Volume, string Mount)>();
         foreach (var (serviceName, serviceRaw) in services)
@@ -401,7 +442,7 @@ public static partial class CatalogParser
                     IDictionary<object, object> map when map.TryGetValue("source", out var src) && map.TryGetValue("target", out var dst) => (src?.ToString(), dst?.ToString()),
                     _ => (null, null),
                 };
-                if (volume is not null && target is not null)
+                if (volume is not null && target is not null && declared.ContainsKey(volume))
                 {
                     result.Add((volume, $"{serviceName}:{target}"));
                 }
@@ -459,6 +500,13 @@ public static partial class CatalogParser
 
     [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,40}$")]
     private static partial Regex IdRegex();
+
+    /// <summary>The longest name of a service. Compose has no limit; the longest of a real file (Sentry) has 40 characters, and as a host name Docker resolves 63.</summary>
+    public const int MaxServiceName = 128;
+
+    // What Docker Compose takes as the name of a service.
+    [GeneratedRegex(@"^[a-zA-Z0-9._-]+\z")]
+    private static partial Regex ServiceNameRegex();
 
     [GeneratedRegex("^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$")]
     private static partial Regex SenderRegex();
