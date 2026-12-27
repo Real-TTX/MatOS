@@ -38,7 +38,7 @@ public static partial class CatalogParser
         Document document;
         try
         {
-            document = MetaDeserializer.Deserialize<Document>(yaml) ?? new Document();
+            document = MetaDeserializer.Deserialize<Document>(YamlText.Checked(yaml)) ?? new Document();
         }
         catch (Exception ex)
         {
@@ -272,7 +272,7 @@ public static partial class CatalogParser
         object? root;
         try
         {
-            root = GenericDeserializer.Deserialize<object>(yaml);
+            root = GenericDeserializer.Deserialize<object>(YamlText.Checked(yaml));
         }
         catch (Exception ex)
         {
@@ -313,9 +313,10 @@ public static partial class CatalogParser
     private static void ReadFolders(CatalogApp app, string yaml, string source)
     {
         app.Folders ??= new List<CatalogFolder>();
-        var root = GenericDeserializer.Deserialize<object>(yaml) as IDictionary<object, object>;
+        var root = GenericDeserializer.Deserialize<object>(YamlText.Checked(yaml)) as IDictionary<object, object>;
         var declared = root is not null && root.TryGetValue("volumes", out var volumesRaw) && volumesRaw is IDictionary<object, object> volumes ? volumes : new Dictionary<object, object>();
         var services = root is not null && root.TryGetValue("services", out var servicesRaw) && servicesRaw is IDictionary<object, object> s ? s : new Dictionary<object, object>();
+        var mountsOf = MountsByVolume(services);
         static bool IsExternal(object? definition)
             => definition is IDictionary<object, object> map && map.TryGetValue("external", out var external) && external?.ToString() is "true" or "True";
 
@@ -346,7 +347,7 @@ public static partial class CatalogParser
                 throw new FormatException($"{source}: folders: '{folder.Volume}' is named twice.");
             }
 
-            folder.Mounts.AddRange(MountsOf(services, folder.Volume));
+            folder.Mounts.AddRange(mountsOf[folder.Volume]);
             if (folder.Mounts.Count == 0)
             {
                 throw new FormatException($"{source}: folders: no service mounts the volume '{folder.Volume}'.");
@@ -368,7 +369,7 @@ public static partial class CatalogParser
                 continue;
             }
 
-            var mounts = MountsOf(services, volume);
+            var mounts = mountsOf[volume].ToList();
             if (mounts.Count == 0)
             {
                 continue;
@@ -381,10 +382,10 @@ public static partial class CatalogParser
         }
     }
 
-    /// <summary>Where the services mount a named volume: <c>service:/path</c>.</summary>
-    private static List<string> MountsOf(IDictionary<object, object> services, string volume)
+    /// <summary>Where the services mount each named volume: <c>service:/path</c>. All in one walk: a file of many volumes and many mounts costs their sum, not their product.</summary>
+    private static ILookup<string, string> MountsByVolume(IDictionary<object, object> services)
     {
-        var result = new List<string>();
+        var result = new List<(string Volume, string Mount)>();
         foreach (var (serviceName, serviceRaw) in services)
         {
             if (serviceRaw is not IDictionary<object, object> service || !service.TryGetValue("volumes", out var mountsRaw) || mountsRaw is not IList<object> mounts)
@@ -394,21 +395,20 @@ public static partial class CatalogParser
 
             foreach (var mount in mounts)
             {
-                var target = mount switch
+                var (volume, target) = mount switch
                 {
-                    string text when text.Split(':') is { Length: >= 2 } parts && parts[0] == volume => parts[1],
-                    IDictionary<object, object> map when map.TryGetValue("source", out var src) && src?.ToString() == volume
-                        && map.TryGetValue("target", out var dst) => dst?.ToString(),
-                    _ => null,
+                    string text when text.Split(':') is { Length: >= 2 } parts => (parts[0], parts[1]),
+                    IDictionary<object, object> map when map.TryGetValue("source", out var src) && map.TryGetValue("target", out var dst) => (src?.ToString(), dst?.ToString()),
+                    _ => (null, null),
                 };
-                if (target is not null)
+                if (volume is not null && target is not null)
                 {
-                    result.Add($"{serviceName}:{target}");
+                    result.Add((volume, $"{serviceName}:{target}"));
                 }
             }
         }
 
-        return result;
+        return result.ToLookup(m => m.Volume, m => m.Mount, StringComparer.Ordinal);
     }
 
     private static CatalogPort? ParsePort(object? definition)

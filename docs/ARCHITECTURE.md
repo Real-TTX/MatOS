@@ -806,10 +806,18 @@ no link, nothing outside the folder, limits on size and count), then put in plac
 the store keeps its apps, the source shows the error.
 
 **Reading a source** (`SourceFolder.Scan`): one app (`matos.yml` in the folder) or many (`*.yml` with an `x-matos` block in the folder, and `*/matos.yml` one level down).
-An entry that does not parse is a problem of the source, never a crash (nor one written to end MatOS: YAML nested more than 100 deep is refused, an anchor that holds
-itself is read and never followed without end; `YamlText`, `ComposeHash`); the pictures are files of the repository relative to the entry, served at
+An entry that does not parse is a problem of the source, never a crash (nor one written to end MatOS, see "YAML of anyone" below); the pictures are files of the repository relative to the entry, served at
 `/store/source/<id>/<path>` (`SourceEndpoints`: signed in, pictures only, inside the folder, with the policy of the App Builder's icons). *Settings, Source* lists the
 source's apps and every problem (the file and why).
+
+**YAML of anyone** (`Catalog/YamlText`): an entry of a source and a stack changed in MatDock are texts MatOS did not write, and a small one can say a lot: an alias
+(`*name`) stands for a whole block, and aliases of blocks of aliases multiply (500 bytes, ten million values). So every YAML MatOS reads passes `YamlText.Checked` (or
+`YamlText.Load`) first. It walks the text once and counts what its aliases repeat without writing them out: more than 50,000 values or 4,000,000 characters are refused, whatever the
+size of the file (the compose file of Sentry, with 53 services that share their blocks, repeats 3,700 values). Refused too: an anchor that holds itself, an alias before its anchor
+(Docker Compose takes neither) and more than 100 levels. A refused entry is a problem with that reason in the store's settings; a refused stack is treated like any text that is not YAML
+(`ComposeSha` is then the hash of the text). Only what aliases repeat counts, never the size of a text, so a file without them is read as before. The App Builder writes its entries
+itself, every word of the AI and the person quoted, so they have no aliases; they are read the same way. `YamlTextTests` has a prepared file per way and holds that no source
+reads YAML past `YamlText`.
 
 **An installed app remembers its source** (`InstalledApp.SourceId` and `SourceName`, shown on its page). Its entry is updated with the source's next fetch, and the update
 check of the app works as for every app. A source switched off or removed takes its apps out of the store (removing also deletes its files); an app installed from it keeps

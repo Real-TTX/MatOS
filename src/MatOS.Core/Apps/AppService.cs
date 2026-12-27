@@ -1217,8 +1217,6 @@ public sealed partial class AppService
 /// </summary>
 public static class ComposeHash
 {
-    private const int MaxDepth = 100;
-
     private static readonly YamlDotNet.Serialization.IDeserializer Reader = new YamlDotNet.Serialization.DeserializerBuilder().Build();
     // The line break is part of the hash: named, so that a run on Windows (the tests) has the hash of the image (Linux).
     private static readonly YamlDotNet.Serialization.ISerializer Writer = new YamlDotNet.Serialization.SerializerBuilder().JsonCompatible().WithNewLine("\n").Build();
@@ -1230,7 +1228,7 @@ public static class ComposeHash
     {
         try
         {
-            return Writer.Serialize(Sort(Reader.Deserialize<object>(compose)));
+            return Writer.Serialize(Sort(Reader.Deserialize<object>(YamlText.Checked(compose))));
         }
         catch (YamlDotNet.Core.YamlException)
         {
@@ -1238,13 +1236,11 @@ public static class ComposeHash
         }
     }
 
-    // An anchor may name itself (x: &a [*a]): the list then holds itself, and only a limit ends the walk (a stack overflow would end MatOS).
-    // The writer refuses more than 50 levels, so a text the limit stops was never hashed as YAML.
-    private static object? Sort(object? node, int depth = 0) => node switch
+    // Walks every value as often as an alias names it: YamlText has made sure that this ends, and soon.
+    private static object? Sort(object? node) => node switch
     {
-        _ when depth > MaxDepth => throw new YamlDotNet.Core.YamlException("The YAML is nested too deeply, or an anchor holds itself."),
-        IDictionary<object, object> map => map.OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal).ToDictionary(kv => kv.Key.ToString()!, kv => Sort(kv.Value, depth + 1)),
-        IList<object> list => list.Select(item => Sort(item, depth + 1)).ToList(),
+        IDictionary<object, object> map => map.OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal).ToDictionary(kv => kv.Key.ToString()!, kv => Sort(kv.Value)),
+        IList<object> list => list.Select(Sort).ToList(),
         _ => node,
     };
 }

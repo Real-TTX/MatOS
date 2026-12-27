@@ -345,43 +345,4 @@ public class AppFilesTests
 
         Assert.Equal("A75C0C0ABF80409A5CA0", ComposeHash.Of(compose.ReplaceLineEndings("\n"))[..20]);
     }
-
-    /// <summary>YAML that ends the process with a stack overflow when it is walked without a limit (GHSA-r5w3-c3gf-w53h): an entry of an app source may hold it.</summary>
-    [Theory]
-    [InlineData("? &a [*a]\n  : v")]
-    [InlineData("list: &a [*a]")]
-    [InlineData("twice: &a [*a, *a]")]
-    [InlineData("map: &a\n    self: *a")]
-    public void AnAnchorThatHoldsItself_IsReadRenderedAndHashed(string block)
-    {
-        var yaml = ReadCatalog("vaultwarden").ReplaceLineEndings("\n") + "\nx-test:\n  " + block + "\n";
-        var entry = CatalogParser.Parse(yaml, "matos.yml", filesBesideEntry: false);
-
-        var rendered = Renderer().Render(entry, AppOf("vaultwarden", "vaultwarden", 80, 8222));
-
-        Assert.Equal(64, ComposeHash.Of(rendered).Length);
-        Assert.NotEqual(ComposeHash.Of(rendered), ComposeHash.Of(rendered.Replace("8222", "8223")));
-        Assert.Contains("vaultwarden", MatOS.Core.Updates.AppUpdateRules.ImagesOf(rendered).Keys);
-        Assert.NotEmpty(ImagePreflight.ImagesOf(rendered, null));
-        Assert.False(ImagePreflight.HasLocalImages(rendered));
-        Assert.NotEmpty(MatOS.Core.Networks.AppNetworks.Deployed(rendered, ["vaultwarden"]));
-    }
-
-    /// <summary>Nested too deeply is a text that cannot be read, for every reader: the entry is refused with a message, a stack changed in the engine has no images to show.</summary>
-    [Theory]
-    [InlineData(101)]
-    [InlineData(5000)]
-    public void YamlNestedTooDeeply_IsNotReadAndNeverThrowsAnythingElse(int depth)
-    {
-        var yaml = ReadCatalog("vaultwarden") + "\nx-test: " + new string('[', depth) + new string(']', depth) + "\n";
-
-        Assert.Throws<FormatException>(() => CatalogParser.Parse(yaml, "matos.yml"));
-        Assert.Throws<YamlDotNet.Core.YamlException>(() => YamlText.Load(yaml));
-        Assert.Equal(64, ComposeHash.Of(yaml).Length);
-        Assert.Empty(MatOS.Core.Updates.AppUpdateRules.ImagesOf(yaml));
-        Assert.Empty(ImagePreflight.ImagesOf(yaml, null));
-        Assert.False(ImagePreflight.HasLocalImages(yaml));
-        Assert.Empty(MatOS.Core.Networks.AppNetworks.Deployed(yaml, ["vaultwarden"]));
-    }
-
 }
