@@ -810,6 +810,7 @@ no link, nothing outside the folder, limits on size and count), then put in plac
 the store keeps its apps, the source shows the error.
 
 **Reading a source** (`SourceFolder.Scan`): one app (`matos.yml` in the folder) or many (`*.yml` with an `x-matos` block in the folder, and `*/matos.yml` one level down).
+An entry can be 512 KB and all of a source 4 MB together (`MaxSourceBytes`), because the store, the home screen and every page of an app wait while the catalog is read.
 An entry that does not parse is a problem of the source, never a crash (nor one written to end MatOS, see "YAML of anyone" below); whatever else goes wrong with one
 source is a problem of that source, so the store, the home screen and the page that removes it stay (`CatalogService.Load`); the pictures are files of the repository relative to the entry, served at
 `/store/source/<id>/<path>` (`SourceEndpoints`: signed in, pictures only, inside the folder, with the policy of the App Builder's icons). *Settings, Source* lists the

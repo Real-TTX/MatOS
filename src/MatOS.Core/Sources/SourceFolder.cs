@@ -36,6 +36,12 @@ public static partial class SourceFolder
     /// <summary>The largest entry read (a compose file with its block is a few kilobytes).</summary>
     public const int MaxEntryBytes = 512 * 1024;
 
+    /// <summary>
+    /// The most the entries of one source may be together: more than a thousand ordinary ones (the built-in catalog is 51 in 170 KB). They are read while the store, the
+    /// home screen and every page of an app wait for the catalog: without a limit a repository of the largest size a fetch takes would hold them for minutes.
+    /// </summary>
+    public const long MaxSourceBytes = 4L * 1024 * 1024;
+
     /// <summary>The kinds of picture a source may serve: the icon and the screenshots.</summary>
     public static readonly IReadOnlyList<string> PictureExtensions = [".svg", ".png", ".webp", ".jpg", ".jpeg", ".gif"];
 
@@ -84,6 +90,7 @@ public static partial class SourceFolder
     /// Reads the entries of a source from <paramref name="repoRoot"/> (the files of its last good fetch). Nothing fetched yet is an empty scan. An entry is
     /// refused when it is an engine (<c>core: true</c>), marked as the App Builder's (<c>madeHere</c>, an id <c>made-…</c>) or, for a source that is not the
     /// official one, when it is not an app (a role of an engine) or names a provisioner; its apps are <c>third-party</c> unless the source is the official one.
+    /// The entries are read in the order of their names up to <see cref="MaxSourceBytes"/> together.
     /// </summary>
     public static SourceScan Scan(CatalogSourceInfo source, string repoRoot)
     {
@@ -109,6 +116,7 @@ public static partial class SourceFolder
                 .ToList();
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var read = 0L;
         foreach (var file in files)
         {
             var relative = Relative(root, file);
@@ -124,6 +132,13 @@ public static partial class SourceFolder
             if (!System.IO.Path.GetFileName(file).Equals(SingleEntry, StringComparison.Ordinal) && !BlockRegex().IsMatch(yaml))
             {
                 continue;
+            }
+
+            read += info.Length;
+            if (read > MaxSourceBytes)
+            {
+                scan.Problems.Add(new SourceProblem(relative, "The entries of a source can be 4 MB together: this one and those after it are not offered."));
+                break;
             }
 
             CatalogApp app;
