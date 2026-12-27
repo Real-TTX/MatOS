@@ -422,7 +422,8 @@ public static partial class CatalogParser
             }
 
             folder.Mounts.AddRange(mountsOf[folder.Volume]);
-            if (folder.Mounts.Count == 0)
+            // In a stack the person's own volume may stand at its place instead (AppMounts.Validate).
+            if (folder.Mounts.Count == 0 && !deployed)
             {
                 throw new FormatException($"{source}: folders: no service mounts the volume '{folder.Volume}'.");
             }

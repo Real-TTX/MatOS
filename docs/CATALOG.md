@@ -326,4 +326,4 @@ MatOS renders the entry into one compose file (`ComposeRenderer`). For every ser
 beside what the block says. What the bindings give the app (`MATSMTP_PASSWORD`, `MATIDENTITY_CLIENT_SECRET`) is therefore in the UI service alone. A worker that sends mail too names what it needs, in its own
 `environment` or in the shared block (`MATSMTP_HOST: ${MATSMTP_HOST:-}`, `MATSMTP_PASSWORD: ${MATSMTP_PASSWORD:-}`, ...), and the entry lists it in `shared`, else it does not reach MatSMTP. The written file
 has no anchors left. `extends: <UI service>` is resolved by Docker Compose, after MatOS: the service gets those variables empty unless it sets them itself, but also the UI service's port, which only
-one of them can have. Use a shared block instead.
+one of them can have. Use a shared block instead. `env_file: .env` takes everything MatOS writes for the app, these values too: name what a service needs instead.

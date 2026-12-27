@@ -190,6 +190,26 @@ public class SharedBlockTests
         Assert.Equal("", Value(all["side"], "environment", "SMTP_PASSWORD"));
     }
 
+    /// <summary>A variable as the name stands for its default; one that may be anything counts as the web service, so nothing of that one gets out.</summary>
+    [Theory]
+    [InlineData("${B:-base}", false)]
+    [InlineData("${B-base}", false)]
+    [InlineData("${B:-web}", true)]
+    [InlineData("${B}", true)]
+    [InlineData("$B", true)]
+    [InlineData("${SMTP_HOST:-base}", true)]
+    public void A_variable_names_the_extended_service(string name, bool emptied)
+    {
+        var (_, all) = Render($"services:\n  base: {{ image: b, environment: {{ SMTP_PASSWORD: own }} }}\n  side: {{ extends: \"{name}\" }}\n  web: {{ image: a }}\n");
+
+        // Nothing written into it: it has what its base says.
+        Assert.Equal(emptied ? ["SMTP_HOST", "SMTP_PASSWORD"] : [], Names(all["side"], "environment"));
+        if (emptied)
+        {
+            Assert.Equal("", Value(all["side"], "environment", "SMTP_PASSWORD"));
+        }
+    }
+
     /// <summary>A key written with a tag is the same key: once in the file, else Docker Compose refuses it.</summary>
     [Fact]
     public void A_key_with_a_tag_is_written_once()
@@ -221,44 +241,84 @@ public class SharedBlockTests
     }
 
     /// <summary>
-    /// An app installed when MatOS did not see the volumes of a shared block: the volume its person mounted at that place is the choice for the folder now, so the app keeps
-    /// its data. One that was mounted read-only stops the deploy instead.
+    /// An app installed when MatOS did not see the volumes of a shared block may have a volume of its person just there. It stays at that place, in that service and as it
+    /// was given (read-only), and the other services keep theirs: the app never starts on another volume because MatOS reads more in its entry.
     /// </summary>
-    [Fact]
-    public void A_volume_at_the_place_of_a_new_folder_becomes_its_choice()
+    [Theory]
+    [InlineData("web|nas|/data/|rw", "matos-mount-1:/data", "data:/data")]
+    [InlineData("web|nas|/data|ro", "matos-mount-1:/data:ro", "data:/data")]
+    [InlineData("side|nas|/data|rw", "data:/data", "matos-mount-1:/data")]
+    [InlineData("web|nas|/data|rw;side|nas2|/data|ro", "matos-mount-1:/data", "matos-mount-2:/data:ro")]
+    [InlineData("web|photos|/mnt/photos|rw", "data:/data matos-mount-1:/mnt/photos", "data:/data")]
+    public void A_volume_of_the_person_stays_at_its_place(string mounts, string web, string side)
     {
-        var entry = CatalogParser.Parse(Meta + "x-base: &base { image: a, volumes: [\"data:/data\", \"cache:/cache\"] }\nservices:\n  web: { <<: *base }\nvolumes: { data: , cache: }\n", "demo.yml");
-        var none = new Dictionary<string, string?>();
-        List<string> errors = [];
+        foreach (var mount in new[] { "\"data:/data\"", "{ type: volume, source: data, target: /data }" })
+        {
+            var services = $"x-base: &base {{ image: a, volumes: [{mount}] }}\nservices:\n  web: {{ <<: *base }}\n  side: {{ <<: *base }}\n  backup: {{ image: b, volumes: [\"data:/source:ro\"] }}\nvolumes: {{ data: }}\n";
+            var entry = CatalogParser.Parse(Meta + services, "demo.yml");
+            List<string> errors = [];
 
-        var values = AppVariables.Resolve(entry, none, new Dictionary<string, string> { [AppMounts.Key] = "web|nas|/data/|rw;web|photos|/mnt/photos|ro" }, errors);
-        Assert.Empty(errors);
-        Assert.Equal(new Dictionary<string, string> { ["data"] = "nas" }, AppVariables.Folders(entry, values));
-        Assert.Equal([new AppMount("web", "photos", "/mnt/photos", ReadOnly: true)], AppVariables.Mounts(values));
-        Assert.Equal(values, AppVariables.Resolve(entry, none, values, errors));
+            // As an update has it, with the folder known already or not, and as the page saves it.
+            var existing = new Dictionary<string, string> { [AppMounts.Key] = mounts };
+            var kept = AppVariables.Resolve(entry, new Dictionary<string, string?>(), existing, errors);
+            Assert.Equal(kept, AppVariables.Resolve(entry, new Dictionary<string, string?>(), kept, errors));
+            Assert.Equal(kept, AppVariables.Resolve(entry, new Dictionary<string, string?> { [AppMounts.Key] = mounts, ["MATOS_FOLDER_DATA"] = "" }, existing, errors));
+            Assert.Empty(errors);
+            Assert.Equal("", kept["MATOS_FOLDER_DATA"]);
 
-        AppVariables.Resolve(entry, none, new Dictionary<string, string> { [AppMounts.Key] = "web|nas|/data|ro" }, errors);
-        Assert.Contains("read-only", Assert.Single(errors), StringComparison.Ordinal);
+            var (text, all) = Render(services, mounts: AppVariables.Mounts(kept));
+            Assert.Equal(web, Mounts(all["web"]));
+            Assert.Equal(side, Mounts(all["side"]));
+            Assert.Equal("data:/source:ro", Mounts(all["backup"]));
+            Assert.Equal("Demo", CatalogParser.Parse(text, "demo", deployed: true).Name);
+        }
 
-        // The folder was there before: its choice stays. And what the person types is theirs.
-        Assert.Equal("", AppVariables.Resolve(entry, none, new Dictionary<string, string> { ["MATOS_FOLDER_DATA"] = "", [AppMounts.Key] = "web|nas|/data|rw" }, [])["MATOS_FOLDER_DATA"]);
-        Assert.Equal("", AppVariables.Resolve(entry, new Dictionary<string, string?> { [AppMounts.Key] = "" }, new Dictionary<string, string> { [AppMounts.Key] = "web|nas|/data|rw" }, [])["MATOS_FOLDER_DATA"]);
+        static string Mounts(YamlMappingNode service) => string.Join(' ', ((YamlSequenceNode)service["volumes"]).Children
+            .Select(m => m is YamlMappingNode map ? $"{map["source"]}:{map["target"]}" : ((YamlScalarNode)m).Value));
     }
 
-    /// <summary>An entry may write the shared network down itself, in a shared block or not: the app is on its plan then, never deployed again for it.</summary>
-    [Theory]
-    [InlineData("x-base: &base { image: a, networks: [default, matos, proxy] }\nservices:\n  web: { <<: *base }\n")]
-    [InlineData("services:\n  web: { image: a, networks: [default, matos, proxy] }\n")]
-    public void A_network_the_entry_names_itself_matches_the_plan(string services)
+    /// <summary>A new one is refused at a place the app keeps data at, as ever; and a stack whose named folder has the person's volume at its place is read.</summary>
+    [Fact]
+    public void A_new_volume_does_not_take_the_place_of_a_folder()
     {
-        var yaml = Meta + services + "networks: { matos: { external: true }, proxy: { external: true } }\n";
-        var entry = CatalogParser.Parse(yaml, "demo.yml");
+        const string Services = "services:\n  web: { image: a, volumes: [\"data:/data\"] }\nvolumes: { data: }\n";
+        var entry = CatalogParser.Parse(Meta + "  folders: [{ volume: data, name: Data }]\n" + Services, "demo.yml");
+        List<string> errors = [];
+
+        AppVariables.Resolve(entry, new Dictionary<string, string?> { [AppMounts.Key] = "web|nas|/data|rw" }, null, errors);
+        Assert.Contains("used twice", Assert.Single(errors), StringComparison.Ordinal);
+        AppVariables.Resolve(entry, new Dictionary<string, string?> { [AppMounts.Key] = "web|nas|/data|rw;web|two|/data|rw" }, new Dictionary<string, string> { [AppMounts.Key] = "web|nas|/data|rw" }, errors = []);
+        Assert.Contains("used twice", Assert.Single(errors), StringComparison.Ordinal);
+
         var app = new InstalledApp { Slug = "demo", Name = "Demo", CatalogId = "demo", ProjectName = "matos-demo", UiService = "web", UiPort = 80, HostPort = 8190 };
-        foreach (string[] plan in new[] { ["matos"], ["matos", "matos-demo"], new[] { "matos-demo" } })
+        var text = new ComposeRenderer(Options.Create(new MatOSOptions())).Render(entry, app, mounts: [new AppMount("web", "nas", "/data", ReadOnly: false)]);
+        Assert.Equal("Data", Assert.Single(CatalogParser.Parse(text, "demo", deployed: true).Folders).Name);
+    }
+
+    /// <summary>
+    /// An entry may write the shared network down itself, in a shared block or not: the app is on the networks of its plan then, never deployed again for it, and an app its
+    /// person took off the shared network is not on it.
+    /// </summary>
+    [Theory]
+    [InlineData("x-base: &base { image: a, networks: [default, all, proxy] }\nservices:\n  web: { <<: *base }\n  side: { image: b, networks: [all] }\n")]
+    [InlineData("services:\n  web: { image: a, networks: [default, all, proxy] }\n  side: { image: b, networks: { all: { aliases: [x] } } }\n")]
+    public void A_network_the_entry_names_itself_follows_the_plan(string services)
+    {
+        var entry = CatalogParser.Parse(Meta + services + "networks: { all: { external: true, name: matos }, proxy: { external: true } }\n", "demo.yml");
+        var app = new InstalledApp { Id = 7, Slug = "demo", Name = "Demo", CatalogId = "demo", ProjectName = "matos-demo", UiService = "web", UiPort = 80, HostPort = 8190 };
+        string Of(params string[] networks) => new ComposeRenderer(Options.Create(new MatOSOptions())).Render(entry, app, networks: networks);
+        NetworkPlan Plan(params string[] networks) => new(new Dictionary<long, IReadOnlyList<string>> { [7] = networks }, new Dictionary<long, IReadOnlyList<string>>(), [], "matos");
+
+        foreach (string[] networks in new[] { ["matos"], ["matos", "matos-own-demo"], new[] { "matos-own-demo" } })
         {
-            var text = new ComposeRenderer(Options.Create(new MatOSOptions())).Render(entry, app, networks: plan);
-            Assert.Equal(plan.Order(), AppService.NetworksIn(entry, text, plan).Order());
+            Assert.Equal(networks.Order(), AppService.NetworksIn(entry, Of(networks), Plan(networks), 7).Order());
+            Assert.Contains("proxy", AppNetworks.Deployed(Of(networks), ["web"]));
         }
+
+        // Chosen but not deployed yet: that is seen. And a service that was on the shared network only is on the app's own then.
+        Assert.Equal(["matos"], AppService.NetworksIn(entry, Of("matos"), Plan("matos-own-demo"), 7));
+        Assert.Equal(["matos"], AppNetworks.Deployed(Of("matos"), ["side"]));
+        Assert.Empty(AppNetworks.Deployed(Of("matos-own-demo"), ["side"]));
     }
 
     /// <summary>What MatOS reads from an entry is what the written file has: the image, the ports, the networks and the mounts of a shared block are those of its services.</summary>

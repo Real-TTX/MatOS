@@ -89,11 +89,20 @@ public sealed partial class ComposeRenderer
             ports = ports is null ? null : ports with { OwnPort = true };
         }
 
+        // The service another one extends. A variable in the name stands for its default, unless the .env may have a value for it.
+        string? ExtendedBy(YamlMappingNode service)
+        {
+            var name = ExtendsOf(service);
+            var known = name is null || catalog.Variables.Select(v => v.Key).Concat(names).Any(v => name.Contains(v, StringComparison.Ordinal));
+            return !known && EnvSubstitution.Apply(name!, null) is { Length: > 0 } byDefault ? byDefault : name;
+        }
+
         // The folders of each service, looked up once: a file of many services and many volumes costs their sum, not their product.
         var foldersOf = catalog.Folders
             .SelectMany(folder => folder.Mounts.Select(mount => mount.Split(':', 2)[0]).Distinct(StringComparer.Ordinal), (folder, service) => (Service: service, Folder: folder))
             .ToLookup(f => f.Service, f => f.Folder, StringComparer.Ordinal);
         var sharedServices = catalog.Shared.ToHashSet(StringComparer.Ordinal);
+        var left = joined.Contains(_options.NetworkName, StringComparer.Ordinal) ? [] : KeysOfNetwork(root, _options.NetworkName);
         IReadOnlyList<string> given = [];
         foreach (var (keyNode, valueNode) in services.Children)
         {
@@ -139,6 +148,8 @@ public sealed partial class ComposeRenderer
                 AppendToSequence(service, "extra_hosts", $"{alias}:host-gateway");
             }
 
+            // The person took the app off the shared network: an entry that names that network itself does not put it back.
+            LeaveNetworks(service, left);
             if (shared)
             {
                 MergeNetworks(service, ["default", .. joined]);
@@ -146,7 +157,7 @@ public sealed partial class ComposeRenderer
 
             if (isUi && names.Count > 0)
             {
-                var takenOver = EnvironmentTakenOver(services, service);
+                var takenOver = EnvironmentTakenOver(services, service, ExtendedBy);
                 given = MergeEnvironment(service, names.Where(n => !takenOver.Contains(n)).ToList(), n => "${" + n + ":-}");
             }
 
@@ -165,6 +176,7 @@ public sealed partial class ComposeRenderer
         }
 
         // A service that extends the web service takes its whole environment, and Docker Compose reads that from this file: what MatOS gave the web service is empty there.
+        // Also when the name is a variable whose value is not in the file: it may be the web service.
         foreach (var service in services.Children.Values.OfType<YamlMappingNode>().Where(s => given.Count > 0 && ExtendedBy(s) is { } name && (name == catalog.Ui?.Service || name.Contains('$', StringComparison.Ordinal))))
         {
             MergeEnvironment(service, given, _ => string.Empty);
@@ -306,11 +318,11 @@ public sealed partial class ComposeRenderer
         };
 
     /// <summary>The names the services set that this one extends, one after the other.</summary>
-    private static HashSet<string> EnvironmentTakenOver(YamlMappingNode services, YamlMappingNode service)
+    private static HashSet<string> EnvironmentTakenOver(YamlMappingNode services, YamlMappingNode service, Func<YamlMappingNode, string?> extendedBy)
     {
         var result = new HashSet<string>(StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        while (ExtendedBy(service) is { } name && seen.Add(name) && services.Children.TryGetValue(new YamlScalarNode(name), out var next) && next is YamlMappingNode other)
+        while (extendedBy(service) is { } name && seen.Add(name) && services.Children.TryGetValue(new YamlScalarNode(name), out var next) && next is YamlMappingNode other)
         {
             result.UnionWith(EnvironmentOf(other));
             service = other;
@@ -320,13 +332,50 @@ public sealed partial class ComposeRenderer
     }
 
     /// <summary>The service another one extends: <c>extends: web</c> or <c>extends: { service: web }</c>. A <c>file</c> beside it can only be this one: a stack is one file.</summary>
-    private static string? ExtendedBy(YamlMappingNode service)
+    private static string? ExtendsOf(YamlMappingNode service)
         => (service.Children.TryGetValue(new YamlScalarNode("extends"), out var extends) ? extends : null) switch
         {
             YamlScalarNode name => name.Value,
             YamlMappingNode map when map.Children.TryGetValue(new YamlScalarNode("service"), out var name) => (name as YamlScalarNode)?.Value,
             _ => null,
         };
+
+    /// <summary>The keys under which the file has the Docker network <paramref name="name"/> as an external one.</summary>
+    private static HashSet<string> KeysOfNetwork(YamlMappingNode root, string name)
+        => root.Children.TryGetValue(new YamlScalarNode("networks"), out var node) && node is YamlMappingNode networks
+            ? networks.Children
+                .Where(n => n.Value is YamlMappingNode map && map.Children.ContainsKey(new YamlScalarNode("external"))
+                    && ((map.Children.TryGetValue(new YamlScalarNode("name"), out var named) ? named : n.Key) as YamlScalarNode)?.Value == name)
+                .Select(n => (n.Key as YamlScalarNode)?.Value ?? string.Empty)
+                .ToHashSet(StringComparer.Ordinal)
+            : [];
+
+    private static void LeaveNetworks(YamlMappingNode service, IReadOnlySet<string> keys)
+    {
+        var key = new YamlScalarNode("networks");
+        if (keys.Count == 0 || !service.Children.TryGetValue(key, out var networks))
+        {
+            return;
+        }
+
+        foreach (var name in keys)
+        {
+            (networks as YamlMappingNode)?.Children.Remove(new YamlScalarNode(name));
+            if (networks is YamlSequenceNode list)
+            {
+                foreach (var entry in list.Children.Where(c => c is YamlScalarNode { Value: { } value } && value == name).ToList())
+                {
+                    list.Children.Remove(entry);
+                }
+            }
+        }
+
+        // None left is the network of the app itself, as when none is named.
+        if (networks is YamlMappingNode { Children.Count: 0 } or YamlSequenceNode { Children.Count: 0 })
+        {
+            service.Children.Remove(key);
+        }
+    }
 
     private static void MergeNetworks(YamlMappingNode service, IReadOnlyList<string> networks)
     {
@@ -398,9 +447,27 @@ public sealed partial class ComposeRenderer
             { "external", new YamlScalarNode("true") },
         };
         root.Children[key] = volumes;
+
+        // Its place is the person's, also when the entry mounts something there (AppMounts.Validate).
+        if (service.Children.TryGetValue(key, out var own) && own is YamlSequenceNode mounts)
+        {
+            foreach (var entry in mounts.Children.Where(m => TargetOf(m) == mount.Path).ToList())
+            {
+                mounts.Children.Remove(entry);
+            }
+        }
+
         var options = (mount.ReadOnly ? "ro" : string.Empty) + (share ? (mount.ReadOnly ? ",nocopy" : "nocopy") : string.Empty);
         AppendToSequence(service, "volumes", $"{alias}:{mount.Path}{(options.Length > 0 ? ":" + options : string.Empty)}");
     }
+
+    /// <summary>The path a mount is at, in its short form (<c>data:/data:ro</c>) or its long one.</summary>
+    private static string? TargetOf(YamlNode mount) => AppMounts.NormalizePath(mount switch
+    {
+        YamlScalarNode { Value: { } text } when text.Split(':') is { Length: >= 2 } parts => parts[1],
+        YamlMappingNode map when map.Children.TryGetValue(new YamlScalarNode("target"), out var target) => (target as YamlScalarNode)?.Value,
+        _ => null,
+    });
 
     /// <summary>The compose volume <paramref name="folder"/> becomes the external volume <paramref name="external"/>; read-only mounts when the app only reads it.</summary>
     private static void UseVolume(YamlMappingNode root, YamlMappingNode services, CatalogFolder folder, string external, bool share)
