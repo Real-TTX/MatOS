@@ -151,6 +151,9 @@ public class AppReconcilerTests
     [InlineData("data", "{ external: TRUE, name: by-hand }", "nas-photos", "by-hand")]
     [InlineData("data", "{ external: { name: by-hand } }", "nas-photos", "by-hand")]
     [InlineData("data", "{ external: \"${WHO_KNOWS}\" }", "nas-photos", "nas-photos")]
+    [InlineData("data", "{ name: by-hand }", "nas-photos", "nas-photos")]
+    [InlineData("library", "{ external: no, name: by-hand }", "nas-photos", "nas-photos")]
+    [InlineData("library", "{ <<: { external: true, name: by-hand } }", "nas-photos", "nas-photos")]
     [InlineData("data", "{ external: true, name: by-hand }", "", "by-hand")]
     [InlineData("data", "{ external: true, name: by-hand }", null, "by-hand")]
     [InlineData("data", "", null, "")]
@@ -245,12 +248,15 @@ public class AppReconcilerTests
 
     /// <summary>my-data and my_data have one key: the entry's own external volume, and an unnamed volume of an engine, never change the choice of the folder.</summary>
     [Theory]
-    [InlineData("", "{ external: true, name: theirs }", "nas")]
-    [InlineData("", "{ external: true, name: theirs }", "")]
-    [InlineData("  core: true\n", "", "nas")]
-    public async Task A_volume_that_is_no_data_folder_never_changes_the_choice_of_one(string core, string other, string chosen)
+    [InlineData("", true, "{ external: true, name: theirs }", "nas")]
+    [InlineData("", true, "{ external: true, name: theirs }", "")]
+    [InlineData("", false, "{ external: true, name: theirs }", "nas")]
+    [InlineData("", false, "{ external: yes, name: theirs }", "nas")]
+    [InlineData("  core: true\n", true, "", "nas")]
+    public async Task A_volume_that_is_no_data_folder_never_changes_the_choice_of_one(string more, bool named, string other, string chosen)
     {
-        var entry = CatalogParser.Parse($"x-matos:\n  id: photos\n  name: Photos\n{core}  ui: {{ service: web, port: 80 }}\n  folders: [{{ volume: my-data, name: Data }}]\nservices:\n  web:\n"
+        var folders = named ? "  folders: [{ volume: my-data, name: Data }]\n" : string.Empty;
+        var entry = CatalogParser.Parse($"x-matos:\n  id: photos\n  name: Photos\n{more}  ui: {{ service: web, port: 80 }}\n{folders}services:\n  web:\n"
             + $"    image: nginx\n    volumes: [\"my-data:/data\", \"my_data:/other\"]\nvolumes:\n  my-data:\n  my_data: {other}\n", "photos.yml");
         var app = new InstalledApp { Slug = "photos", Name = "Photos", CatalogId = "photos", ProjectName = "matos-photos", UiService = "web", UiPort = 80, HostPort = 8190 };
         var values = new Dictionary<string, string> { [FolderKeys.Of("my-data")] = chosen };
@@ -260,6 +266,29 @@ public class AppReconcilerTests
         await Reconciler(new MatDockWith(new() { ["matos-photos"] = stack }), database, new CatalogService(new AppPaths(NewDataPath()), NullLogger<CatalogService>.Instance)).ReconcileAsync(_ => { });
 
         Assert.Equal(values, AppVariables.Deserialize(entry, (await database.Db.InstalledApps.SingleAsync()).VariablesJson, Protector));
+    }
+
+    /// <summary>A volume the entry itself has external, in whatever words, is no choice of the person: the next render is the same.</summary>
+    [Theory]
+    [InlineData("{ external: true, name: theirs }")]
+    [InlineData("{ external: yes, name: theirs }")]
+    [InlineData("{ external: { name: theirs } }")]
+    public async Task An_external_volume_of_the_entry_is_no_choice(string volume)
+    {
+        var paths = new AppPaths(NewDataPath());
+        Directory.CreateDirectory(paths.CatalogPath);
+        var yaml = $"x-matos:\n  id: photos\n  name: Photos\n  ui: {{ service: web, port: 80 }}\nservices:\n  web:\n    image: nginx\n    volumes: [\"data:/data\"]\nvolumes:\n  data: {volume}\n";
+        File.WriteAllText(Path.Combine(paths.CatalogPath, "photos.yml"), yaml);
+        var entry = CatalogParser.Parse(yaml, "photos.yml");
+        var app = new InstalledApp { Slug = "photos", Name = "Photos", CatalogId = "photos", ProjectName = "matos-photos", UiService = "web", UiPort = 80, HostPort = 8190 };
+        var values = entry.Folders.ToDictionary(f => f.Key, _ => string.Empty);
+        var rendered = Renderer().Render(entry, app, folders: AppVariables.Folders(entry, values));
+        await using var database = await TestDatabase.CreateAsync();
+
+        await Reconciler(new MatDockWith(new() { ["matos-photos"] = Stack(rendered, AppVariables.BuildEnvFile(new Dictionary<string, string>(), values)) }), database, new CatalogService(paths, NullLogger<CatalogService>.Instance)).ReconcileAsync(_ => { });
+
+        var back = await database.Db.InstalledApps.SingleAsync();
+        Assert.Equal(rendered, Renderer().Render(entry, back, folders: AppVariables.Folders(entry, AppVariables.Deserialize(entry, back.VariablesJson, Protector))));
     }
 
     /// <summary>What a move could not remove stays on the old computer under the same name: it is never taken for the app that MatDock could not give right now.</summary>

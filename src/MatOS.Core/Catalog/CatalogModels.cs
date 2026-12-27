@@ -225,11 +225,11 @@ public sealed class CatalogApp
     public string Source { get; set; } = "built-in";
 
     /// <summary>
-    /// In a stack read back from the engine: where the data of each mounted volume of the file really lies, the name of the external volume or empty for the app's own (one
-    /// of which that cannot be told is left out). Empty in an entry.
+    /// Where the data of each mounted volume lies as the file says it: the name of the external volume, empty for the app's own, null when that cannot be told. In a stack
+    /// read back from the engine that is where the data really is.
     /// </summary>
     [YamlIgnore]
-    public Dictionary<string, string> DeployedOn { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string?> DeployedOn { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>The app source the entry came from (docs/ARCHITECTURE.md "App sources"); null for the built-in catalog, the owner's own files and the App Builder.</summary>
     [YamlIgnore]
