@@ -272,7 +272,7 @@ public class InstallModel : PageModel
         }
 
         // The defaults are enough to find the fixed ports (80/443, the mail ports ...).
-        var defaults = app.Variables.Where(v => v.Default is not null).ToDictionary(v => v.Key, v => v.Default!);
+        var defaults = AppVariables.Defaults(app);
         PortConflicts = await _ports.FindConflictsAsync(app, defaults, ownProject: "\0", ct);
         HttpsMissing = await _addresses.HttpsMissingAsync(app, ct);
 

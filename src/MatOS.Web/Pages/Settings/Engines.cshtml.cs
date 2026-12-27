@@ -62,15 +62,23 @@ public class EnginesModel : PageModel
     public async Task<IActionResult> OnPostAdoptAsync()
     {
         var ct = HttpContext.RequestAborted;
-        var count = await _reconciler.ReconcileAsync(_ => { }, ct);
+        var log = new List<string>();
+        var count = await _reconciler.ReconcileAsync(log.Add, ct);
         if (count == 0)
         {
-            StatusMessage = "MatDock holds no apps that MatOS does not know already.";
+            // Without an app every line is a stack or a node that was not taken over, and why.
+            StatusMessage = log.Count == 0
+                ? "MatDock holds no apps that MatOS does not know already."
+                : "No app was taken over. " + (log[0].Length > 400 ? log[0][..400] + " ..." : log[0]);
             return RedirectToPage();
         }
 
         // The apps taken over get their route and DNS record again.
-        var jobId = await _jobs.EnqueueAsync(JobKind.Provision, $"Connect the {count} app{(count == 1 ? "" : "s")} taken over from MatDock", null, AppJobs.ConnectEngines(), ct);
+        var jobId = await _jobs.EnqueueAsync(JobKind.Provision, $"Connect the {count} app{(count == 1 ? "" : "s")} taken over from MatDock", null, async ctx =>
+        {
+            log.ForEach(ctx.Log);
+            await AppJobs.ConnectEngines()(ctx);
+        }, ct);
         return RedirectToPage("/Jobs/Details", new { id = jobId });
     }
 }

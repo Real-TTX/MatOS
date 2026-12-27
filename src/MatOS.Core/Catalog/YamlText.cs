@@ -16,6 +16,8 @@ namespace MatOS.Core.Catalog;
 /// (<c>&amp;a [&amp;a v, *a]</c>): that one has an end, but YamlDotNet writes it as <c>&amp;a [*a, *a]</c>, so the stack of such an entry would have none.</item>
 /// <item>A text nested more than 100 deep is refused, wherever it is: YamlDotNet has that limit for what it reads, but none for a value it skips (an unknown key of an
 /// entry), and each level there costs as much as all levels above it.</item>
+/// <item>A key that is a list or a mapping (<c>? [a, b]</c>) is allowed a hundred times: YamlDotNet gives many different ones the same hash and then compares each with
+/// each, which is seconds for a text of 400 KB. Docker Compose has no such key at all.</item>
 /// </list>
 /// </summary>
 public static class YamlText
@@ -28,6 +30,9 @@ public static class YamlText
 
     /// <summary>How deep a text may be nested: YamlDotNet's own limit, for its nodes and its deserializer.</summary>
     public const int MaxDepth = 100;
+
+    /// <summary>How many keys of one text may be a list or a mapping.</summary>
+    public const int MaxBlockKeys = 100;
 
     /// <summary>Reads a text as nodes.</summary>
     public static YamlStream Load(string yaml) => Read(yaml, reader =>
@@ -67,7 +72,9 @@ public static class YamlText
     private static string? ProblemOf(string yaml)
     {
         var sizes = new Dictionary<string, Size>(StringComparer.Ordinal);
-        var open = new Stack<(string? Anchor, Size Start)>();
+        var blocks = new HashSet<string>(StringComparer.Ordinal);
+        var blockKeys = 0;
+        var open = new Stack<Block>();
         var total = default(Size);
         var repeated = default(Size);
         try
@@ -80,6 +87,7 @@ public static class YamlText
                 {
                     case DocumentStart:
                         sizes.Clear();
+                        blocks.Clear();
                         break;
 
                     case AnchorAlias alias:
@@ -92,6 +100,11 @@ public static class YamlText
                         if (!sizes.TryGetValue(name, out var size))
                         {
                             return $"The alias *{name} has no anchor &{name} before it.";
+                        }
+
+                        if (StartsKey() && blocks.Contains(name) && ++blockKeys > MaxBlockKeys)
+                        {
+                            return TooManyBlockKeys;
                         }
 
                         total += size;
@@ -109,14 +122,20 @@ public static class YamlText
                         break;
 
                     case Scalar scalar:
+                        StartsKey();
                         var one = new Size(1, scalar.Value.Length);
                         total += one;
                         Keep(scalar.Anchor, one);
                         break;
 
                     case MappingStart or SequenceStart:
+                        if (StartsKey() && ++blockKeys > MaxBlockKeys)
+                        {
+                            return TooManyBlockKeys;
+                        }
+
                         var anchor = ((NodeEvent)parser.Current).Anchor;
-                        open.Push((anchor.IsEmpty ? null : anchor.Value, total));
+                        open.Push(new Block(anchor.IsEmpty ? null : anchor.Value, total, parser.Current is MappingStart));
                         total += new Size(1, 0);
                         if (open.Count > MaxDepth)
                         {
@@ -127,7 +146,12 @@ public static class YamlText
 
                     case MappingEnd or SequenceEnd:
                         var block = open.Pop();
-                        Keep(block.Anchor is null ? AnchorName.Empty : new AnchorName(block.Anchor), total - block.Start);
+                        if (block.Anchor is not null)
+                        {
+                            blocks.Add(block.Anchor);
+                            Keep(new AnchorName(block.Anchor), total - block.Start);
+                        }
+
                         break;
                 }
             }
@@ -139,6 +163,18 @@ public static class YamlText
 
         return null;
 
+        // Whether the node that begins here is a key of the mapping it is in: every other node of a mapping is one, the first one first.
+        bool StartsKey()
+        {
+            if (!open.TryPeek(out var around) || !around.IsMapping)
+            {
+                return false;
+            }
+
+            around.KeyIsNext = !around.KeyIsNext;
+            return !around.KeyIsNext;
+        }
+
         // A name given twice counts with the larger block: the readers do not agree on which of the two an alias after the second one means.
         void Keep(AnchorName anchor, Size size)
         {
@@ -147,6 +183,20 @@ public static class YamlText
                 sizes[anchor.Value] = sizes.TryGetValue(anchor.Value, out var before) ? Size.Larger(before, size) : size;
             }
         }
+    }
+
+    private static readonly string TooManyBlockKeys = $"More than {MaxBlockKeys} of its keys are a list or a mapping.";
+
+    /// <summary>A list or a mapping the walk is in: its anchor, what was read before it, and for a mapping whether its next node is a key.</summary>
+    private sealed class Block(string? anchor, Size start, bool isMapping)
+    {
+        public string? Anchor { get; } = anchor;
+
+        public Size Start { get; } = start;
+
+        public bool IsMapping { get; } = isMapping;
+
+        public bool KeyIsNext { get; set; } = isMapping;
     }
 
     private readonly record struct Size(long Values, long Characters)

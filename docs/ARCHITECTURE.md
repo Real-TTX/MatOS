@@ -70,7 +70,9 @@ left half done: the definition it brought is put back ("The updates of the apps"
 Engines tab in the settings says which engine is connected.
 
 **After a lost database or a restore in MatDock**, `AppReconciler` takes the stacks that MatDock holds with `managedBy: matos` back as apps:
-the stack carries everything (catalog block, compose, variables).
+the stack carries everything (catalog block, compose, variables), also the volume the person chose for a data folder (an external volume there; the name in
+the stack counts, also one written in MatDock by hand). A stack that cannot be read as an app is left alone with the reason in the log; it never keeps the others from being
+taken back, nor does a stack or a node MatDock does not answer for (`AppReconcilerTests`).
 
 ## Settings, Updates
 
@@ -806,7 +808,8 @@ no link, nothing outside the folder, limits on size and count), then put in plac
 the store keeps its apps, the source shows the error.
 
 **Reading a source** (`SourceFolder.Scan`): one app (`matos.yml` in the folder) or many (`*.yml` with an `x-matos` block in the folder, and `*/matos.yml` one level down).
-An entry that does not parse is a problem of the source, never a crash (nor one written to end MatOS, see "YAML of anyone" below); the pictures are files of the repository relative to the entry, served at
+An entry that does not parse is a problem of the source, never a crash (nor one written to end MatOS, see "YAML of anyone" below); whatever else goes wrong with one
+source is a problem of that source, so the store, the home screen and the page that removes it stay (`CatalogService.Load`); the pictures are files of the repository relative to the entry, served at
 `/store/source/<id>/<path>` (`SourceEndpoints`: signed in, pictures only, inside the folder, with the policy of the App Builder's icons). *Settings, Source* lists the
 source's apps and every problem (the file and why).
 
@@ -816,10 +819,11 @@ source's apps and every problem (the file and why).
 size of the file (the compose file of Sentry, with 53 services that share their blocks, repeats 3,700 values). Refused too: an alias before its anchor or inside the
 block of its own anchor (it would hold itself; also when the name was given again inside, `&a [&a v, *a]`, because YamlDotNet writes that one as `&a [*a, *a]`), and more than
 100 levels, wherever they are: YamlDotNet skips an unknown key of an entry without a limit, and each level there costs as much as all levels above it. Whatever YamlDotNet throws
-for a broken text comes out as a `YamlException`. A refused entry is a problem with that reason in the store's settings; a refused stack is treated like any text that is not YAML
+for a broken text comes out as a `YamlException`. And more than 100 keys that are a list or a mapping (`? [a, b]`, which Docker Compose does not have): YamlDotNet gives many
+different ones the same hash and compares each with each, 13 seconds for a text of 400 KB. A refused entry is a problem with that reason in the store's settings; a refused stack is treated like any text that is not YAML
 (`ComposeSha` is then the hash of the text). Only what aliases repeat counts, never the size of a text. The name of a
-service has at most 128 characters (`CatalogParser`), because every mount of a data folder repeats it. An empty value in an entry (`tagline:`) counts as not there, and one the
-entry needs is a problem of this entry. The App Builder writes its entries
+service has at most 128 characters (`CatalogParser`), because every mount of a data folder repeats it. An empty text in an entry (`tagline:`, `type:` of a variable) counts as not there, as does a variable
+without a `key`, and one the entry needs (`id`, `name`) is a problem of this entry. The App Builder writes its entries
 itself, every word of the AI and the person quoted, so they have no aliases; they are read the same way. `YamlTextTests` has a prepared file per way and holds that no source
 reads YAML past `YamlText`.
 

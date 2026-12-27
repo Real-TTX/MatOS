@@ -305,7 +305,7 @@ public sealed class CatalogVariable
     public bool Advanced { get; set; }
 
     [YamlIgnore]
-    public bool IsSecret => Type.Equals("secret", StringComparison.OrdinalIgnoreCase);
+    public bool IsSecret => string.Equals(Type, "secret", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>A data folder of an app that may lie on a volume the person chooses (the catalog's <c>folders</c>).</summary>
@@ -334,6 +334,10 @@ public sealed class CatalogFolder
     /// <summary>The catalog entry names it in its <c>folders</c> (its words); otherwise it is a volume of the compose file that MatOS found itself.</summary>
     [YamlIgnore]
     public bool Declared { get; set; }
+
+    /// <summary>In a stack read back from the engine: the name of the volume of the person's choice it lies on; null for the app's own volume and in an entry.</summary>
+    [YamlIgnore]
+    public string? DeployedOn { get; set; }
 
     /// <summary>What it holds, as far as its mounts tell (<see cref="Guess"/>).</summary>
     [YamlIgnore]

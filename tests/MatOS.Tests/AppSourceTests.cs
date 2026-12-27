@@ -216,6 +216,46 @@ public class AppSourceTests
         Assert.Contains("not in the repository", MessageOf("icon.yml"));
     }
 
+    /// <summary>A NUL is a valid character of YAML ("\0") and of no file name: the file system answers it with an exception.</summary>
+    [Fact]
+    public void Scan_AnIconNoFileCanHave_IsAProblemOfItsEntryOnly()
+    {
+        var root = NewRoot();
+        Write(root, "bad.yml", Entry("bad", extra: "  icon: \"a\\0.svg\""));
+        Write(root, "good.yml", Entry("good", extra: "  icon: good.svg"));
+        Write(root, "good.svg", "<svg/>");
+
+        var scan = SourceFolder.Scan(Mine, root);
+
+        Assert.Equal([null, "/store/source/7/good.svg"], scan.Apps.Select(a => a.Icon));
+        var problem = Assert.Single(scan.Problems);
+        Assert.Equal("bad.yml", problem.File);
+        Assert.Contains("is not a picture", problem.Message);
+    }
+
+    /// <summary>Whatever goes wrong with one source or one own file: the store keeps its other apps, and the source is listed with the reason, so it can be removed.</summary>
+    [Fact]
+    public void Catalog_ASourceOrAFileThatCannotBeRead_NeverTakesTheOthersDown()
+    {
+        var paths = new AppPaths(NewRoot());
+        Write(paths.SourceRepo(1), "matos.yml", Entry("lost"));
+        Write(paths.SourceRepo(2), "matos.yml", Entry("wiki"));
+        Write(paths.CatalogPath, "mine.yml", Entry("mine"));
+        Write(paths.CatalogPath, "locked.yml", Entry("locked"));
+        using var locked = new FileStream(Path.Combine(paths.CatalogPath, "locked.yml"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        // The folder of the first one is no path at all: an exception of the file system, as any the code does not know yet.
+        var catalog = new CatalogService(paths, NullLogger<CatalogService>.Instance,
+            CatalogSourceList.Fixed(new CatalogSourceInfo(1, "One", false, "a\0b"), new CatalogSourceInfo(2, "Two", false, null)));
+
+        Assert.NotNull(catalog.Get("matdock"));
+        Assert.NotNull(catalog.Get("mine"));
+        Assert.Null(catalog.Get("locked"));
+        Assert.Equal("Two", catalog.Get("wiki")!.SourceName);
+        Assert.Empty(catalog.ReportOf(1)!.AppIds);
+        Assert.StartsWith("Its files could not be read", Assert.Single(catalog.ReportOf(1)!.Problems).Message);
+    }
+
     [Fact]
     public void Scan_TheOfficialSourceKeepsTheStateAndMayOfferAnEngineRole_ButNeverCore()
     {

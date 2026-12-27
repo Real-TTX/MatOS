@@ -4,6 +4,7 @@ using MatOS.Core.Data;
 using MatOS.Core.Engines;
 using MatOS.Core.Entities;
 using MatOS.Core.Security;
+using MatOS.Core.Volumes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -49,7 +50,10 @@ public sealed class AppReconciler
 
     private readonly MatOS.Core.Nodes.NodeService _nodes;
 
-    /// <summary>Returns how many apps were taken over (of this machine and of every node that is online: docs/ARCHITECTURE.md "Nodes").</summary>
+    /// <summary>
+    /// Returns how many apps were taken over (of this machine and of every node that is online: docs/ARCHITECTURE.md "Nodes"). A node or a stack MatDock does not answer
+    /// for right now is a line of the log: the others are taken over, and the next run takes it.
+    /// </summary>
     public async Task<int> ReconcileAsync(Action<string> log, CancellationToken ct = default)
     {
         if (!await _engine.IsAvailableAsync(ct))
@@ -63,7 +67,19 @@ public sealed class AppReconciler
         places.AddRange((await _nodes.ListAsync(ct)).Where(n => !n.IsLocal && n.IsOnline && n.Host is not null).Select(n => ((long?)n.Id, n.Host)));
         foreach (var (node, address) in places)
         {
-            foreach (var name in await _matdock.ListManagedStackNamesAsync(ct, node))
+            List<string> names;
+            try
+            {
+                names = await _matdock.ListManagedStackNamesAsync(ct, node);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException && !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "MatDock did not list the stacks of {Place}", address ?? "this machine");
+                log($"Warning: MatDock did not list the stacks of {address ?? "this machine"}: {ex.Message}");
+                continue;
+            }
+
+            foreach (var name in names)
             {
                 if (!name.StartsWith(_prefix, StringComparison.Ordinal) || known.Contains(name[_prefix.Length..]))
                 {
@@ -71,10 +87,21 @@ public sealed class AppReconciler
                 }
 
                 var slug = name[_prefix.Length..];
-                var spec = await _matdock.GetStackAsync(name, slug, ct, node);
-                if (spec is null || !TryAdopt(spec, out var app, out var variables, out var catalog))
+                string? problem = null;
+                InstalledApp? app = null;
+                try
                 {
-                    log($"The stack '{name}' in MatDock carries no MatOS app definition and is left alone.");
+                    app = await _matdock.GetStackAsync(name, slug, ct, node) is { } spec ? Adopt(spec, out problem) : null;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException && !ct.IsCancellationRequested)
+                {
+                    _logger.LogWarning(ex, "MatDock did not give the stack {Stack}", name);
+                    problem = ex.Message;
+                }
+
+                if (app is null)
+                {
+                    log($"The stack '{name}' in MatDock cannot be taken over as an app and is left alone{(problem is null ? "." : ": " + problem)}");
                     continue;
                 }
 
@@ -82,8 +109,6 @@ public sealed class AppReconciler
                 app.NodeAddress = address;
                 known.Add(slug);
 
-                app.VariablesJson = AppVariables.Serialize(catalog, variables, _protector);
-                app.CredentialsJson = AppCredentials.Serialize(AppCredentials.Build(catalog, variables), _protector);
                 app.SortOrder = known.Count + adopted;
                 _db.InstalledApps.Add(app);
                 adopted++;
@@ -99,24 +124,36 @@ public sealed class AppReconciler
         return adopted;
     }
 
-    private bool TryAdopt(StackSpec spec, out InstalledApp app, out Dictionary<string, string> variables, out CatalogApp catalog)
+    /// <summary>The app a stack describes, or null with what is wrong with it: one stack that cannot be read never keeps the others from being taken back.</summary>
+    private InstalledApp? Adopt(StackSpec spec, out string? problem)
     {
-        app = null!;
-        catalog = null!;
-        variables = EnvFileParser.Parse(spec.Env).Where(kv => !EnvFileParser.IsBuiltIn(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        problem = null;
+        var variables = EnvFileParser.Parse(spec.Env).Where(kv => !EnvFileParser.IsBuiltIn(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
 
         try
         {
             // The stack's own x-matos block describes the app; the live catalog entry (if it still exists) wins for the questions.
-            var fromStack = CatalogParser.Parse(spec.Compose, spec.Name);
-            catalog = _catalog.Get(fromStack.Id) ?? fromStack;
-            app = new InstalledApp
+            var fromStack = CatalogParser.Parse(spec.Compose, spec.Name, deployed: true);
+            var catalog = _catalog.Get(fromStack.Id) ?? fromStack;
+            foreach (var folder in fromStack.Folders.Where(f => f.DeployedOn is not null))
+            {
+                // Where the data really lies: the choice in the .env, or a volume named in MatDock by hand, which the .env does not know. Without it the next
+                // deployment would put the app on an empty volume of its own.
+                var volume = EnvSubstitution.Apply(folder.DeployedOn!, variables);
+                variables[folder.Key] = VolumePaths.IsVolumeName(volume)
+                    ? volume
+                    : throw new FormatException($"{spec.Name}: '{folder.Name}' lies on '{volume}', which is not a name of a volume.");
+            }
+
+            return new InstalledApp
             {
                 Slug = spec.Slug,
                 CatalogId = catalog.Id,
                 Name = ReadName(spec.Compose) ?? catalog.Name,
                 Role = catalog.Role,
                 IsCore = catalog.Core,
+                SourceId = catalog.SourceId,
+                SourceName = catalog.SourceName,
                 ProjectName = spec.Name,
                 UiService = catalog.Ui?.Service,
                 UiPort = catalog.Ui?.Port,
@@ -125,13 +162,15 @@ public sealed class AppReconciler
                 Lifecycle = AppLifecycle.Installed,
                 Engine = "matdock",
                 ComposeSha = ComposeHash.Of(spec.Compose),
+                VariablesJson = AppVariables.Serialize(catalog, variables, _protector),
+                CredentialsJson = AppCredentials.Serialize(AppCredentials.Build(catalog, variables), _protector),
             };
-            return true;
         }
-        catch (FormatException ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _logger.LogDebug(ex, "The stack {Stack} of MatDock does not describe an app of MatOS: it is not taken over", spec.Name);
-            return false;
+            problem = ex.Message;
+            return null;
         }
     }
 
