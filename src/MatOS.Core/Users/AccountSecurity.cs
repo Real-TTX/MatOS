@@ -41,6 +41,14 @@ public sealed record AccountSecurity(AccountSignIn SignIn, string? SecurityUrl, 
     public bool OffersLocalPassword => SignIn != AccountSignIn.SingleSignOn || HasLocalPassword;
 
     /// <summary>
+    /// True when the browser makes and uses no passkeys at MatIdentity's address: it does so only for a name on a secure page (HTTPS, or <c>localhost</c>), never for
+    /// an IP address such as <c>127.0.0.1</c>. The authenticator app is the second step there.
+    /// </summary>
+    public bool NoPasskeys => Uri.TryCreate(SecurityUrl, UriKind.Absolute, out var uri)
+        && !(uri.HostNameType == UriHostNameType.Dns
+            && (uri.Scheme == Uri.UriSchemeHttps || uri.Host == SystemConfig.Localhost || uri.Host.EndsWith("." + SystemConfig.Localhost, StringComparison.Ordinal)));
+
+    /// <summary>
     /// The state of <paramref name="user"/>: <paramref name="identity"/> is MatOS's sign-in through MatIdentity (<see cref="SystemConfig.Identity"/>, null
     /// while MatOS is not connected to it). An address of MatIdentity that is not an absolute http(s) address counts as no single sign-on: nothing to link to.
     /// </summary>

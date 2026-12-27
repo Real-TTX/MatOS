@@ -1,3 +1,4 @@
+using MatOS.Core.Configuration;
 using MatOS.Core.Entities;
 using MatOS.Core.Integrations;
 using Microsoft.Extensions.Caching.Memory;
@@ -5,7 +6,10 @@ using Microsoft.Extensions.Caching.Memory;
 namespace MatOS.Web.Support;
 
 /// <summary>Can the app be shown inside MatOS (an iframe)? If not: why not.</summary>
-public sealed record FrameCheck(bool Embeddable, string? Reason);
+/// <param name="Embeddable">Whether the page of MatOS may show it in a frame.</param>
+/// <param name="Reason">Why not, in a sentence.</param>
+/// <param name="Refused">The app itself refused (its headers), so another version of it may allow it; else the reason is where MatOS is open, or an app that is down.</param>
+public sealed record FrameCheck(bool Embeddable, string? Reason, bool Refused = false);
 
 /// <summary>
 /// Looks at the response headers of an app to see whether it allows being embedded by the page of MatOS that asks (<c>Content-Security-Policy:
@@ -22,9 +26,13 @@ public sealed class FrameProbe
     private readonly RouteFrameHeaders _routes;
     private readonly IMemoryCache _cache;
     private readonly MatOS.Core.Catalog.CatalogService _catalog;
+    private readonly SystemConfigService _config;
+    private readonly BindingBroker _broker;
 
-    public FrameProbe(AppUrls urls, RouteFrameHeaders routes, IMemoryCache cache, MatOS.Core.Catalog.CatalogService catalog)
+    public FrameProbe(AppUrls urls, RouteFrameHeaders routes, IMemoryCache cache, MatOS.Core.Catalog.CatalogService catalog, SystemConfigService config, BindingBroker broker)
     {
+        _config = config;
+        _broker = broker;
         _catalog = catalog;
         _urls = urls;
         _routes = routes;
@@ -44,6 +52,13 @@ public sealed class FrameProbe
         if (FramePolicy.SecurePageMissing(_catalog.Get(app.CatalogId)?.Ui?.Https == true, pageOrigin) is { } insecure)
         {
             return new FrameCheck(false, insecure);
+        }
+
+        // An app with the one sign-in needs MatOS and MatIdentity to be one site, else the person cannot sign in inside the frame.
+        if (FramePolicy.SignInElsewhere((await _config.GetAsync(ct)).Identity?.Authority, pageOrigin) is { } elsewhere
+            && await _broker.UsesSignInAsync(app, ct))
+        {
+            return new FrameCheck(false, elsewhere);
         }
 
         var key = $"frame:{app.Slug}:{app.HostPort}:{app.PublicUrl}:{pageOrigin}";
@@ -81,6 +96,6 @@ public sealed class FrameProbe
         }
 
         var (allowed, reason) = FramePolicy.Decide(answer.XFrameOptions, answer.ContentSecurityPolicies, pageOrigin, FrameLink.OriginOf(openUrl));
-        return new FrameCheck(allowed, reason);
+        return new FrameCheck(allowed, reason, Refused: !allowed);
     }
 }

@@ -1,3 +1,4 @@
+using MatOS.Core.Apps;
 using MatOS.Core.Configuration;
 using MatOS.Core.Docker;
 using MatOS.Core.Integrations;
@@ -83,11 +84,6 @@ public class ChooseModel : PageModel
     /// </summary>
     public bool LocalBrowser { get; private set; }
 
-    /// <summary>A name of this computer that only this computer knows (<c>localhost</c>, <c>127.0.0.1</c>, <c>::1</c>).</summary>
-    public static bool IsLocalHost(string? host)
-        => host is not null && (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
-            || host.StartsWith("127.", StringComparison.Ordinal) || host.Trim('[', ']') is "::1");
-
     public async Task<IActionResult> OnGetAsync()
     {
         var (config, elsewhere) = await PhaseOneAsync();
@@ -96,7 +92,7 @@ public class ChooseModel : PageModel
             return elsewhere;
         }
 
-        PublicHost = config.PublicHost ?? (IsLocalHost(Request.Host.Host) ? null : Request.Host.Host);
+        PublicHost = config.PublicHost ?? (AppAddresses.IsThisMachine(Request.Host.Host) ? null : Request.Host.Host);
         if (!string.IsNullOrWhiteSpace(config.BaseDomain) && !config.UsesHostedAddress)
         {
             BaseDomain = config.BaseDomain;
@@ -220,7 +216,7 @@ public class ChooseModel : PageModel
         }
 
         Cloud = new MatOS.Web.Support.CloudLinkCard(config.Cloud, _services.BaseUrl, CanUnlink: false);
-        LocalBrowser = IsLocalHost(Request.Host.Host);
+        LocalBrowser = AppAddresses.IsThisMachine(Request.Host.Host);
         var domain = string.IsNullOrWhiteSpace(BaseDomain) ? "example.com" : BaseDomain.Trim().Trim('.').ToLowerInvariant();
         // Every kind of row once, with words where the addresses go; js/onboarding.js shows the rows that apply and writes the domain and the addresses.
         Records = SetupPlan.RecordsFor(domain, "your public IPv4 address", "your public IPv6 address", null)

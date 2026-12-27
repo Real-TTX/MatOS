@@ -56,12 +56,27 @@ public static class SetupFlow
         => NextPage(config) is var next && next == "/" ? StartPage : next;
 
     /// <summary>
+    /// What the first start stores as <see cref="SystemConfig.LocalName"/>: <c>127.0.0.1</c>, where its browser is, before MatIdentity and the apps are installed.
+    /// A MatIdentity that is there already (<paramref name="identityIsThere"/>, installed or being installed) keeps its name: its address is the issuer of every
+    /// sign-in, and nothing here deploys it again.
+    /// </summary>
+    public static string? LocalNameOf(string? stored, bool identityIsThere)
+        => stored ?? (identityIsThere ? null : SystemConfig.Loopback);
+
+    /// <summary>
     /// The same page at <c>127.0.0.1</c> when the browser came as <c>localhost</c> (<c>http://127.0.0.1:8030/Setup</c>), else null. Docker Desktop may stop
     /// answering <c>localhost</c> once MatOS joined its network, and a cookie made for <c>localhost</c> is not sent to <c>127.0.0.1</c>: the first start moves
     /// there before the account exists. The web project passes the parts of the request (<c>SetupRequests.LoopbackOf</c>).
     /// </summary>
     public static string? LoopbackOf(string scheme, string host, int? port, string path)
         => string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
-            ? $"{scheme}://127.0.0.1{(port is { } p ? $":{p}" : string.Empty)}{path}"
+            ? $"{scheme}://{SystemConfig.Loopback}{(port is { } p ? $":{p}" : string.Empty)}{path}"
             : null;
+
+    /// <summary>
+    /// The sign-in at <c>127.0.0.1</c> when the browser came as <c>localhost</c> (a shortcut, the installer) and MatIdentity (<paramref name="authority"/>) is at
+    /// <c>127.0.0.1</c>, else null: for the browser the two names are two sites, and an app in the window of MatOS would not see that the person is signed in.
+    /// </summary>
+    public static string? SignInLoopbackOf(string? authority, string scheme, string host, int? port, string path)
+        => Uri.TryCreate(authority, UriKind.Absolute, out var signIn) && signIn.Host == SystemConfig.Loopback ? LoopbackOf(scheme, host, port, path) : null;
 }

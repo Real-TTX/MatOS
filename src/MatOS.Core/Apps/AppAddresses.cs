@@ -33,14 +33,15 @@ public sealed class AppAddresses
     public async Task<IReadOnlyList<string>> AddressesAsync(InstalledApp app, CancellationToken ct)
     {
         var config = await _config.GetAsync(ct);
-        return For(app, config.BaseDomain, await _proxy.IsActiveAsync(ct), config.PublicHost);
+        return For(app, config.BaseDomain, await _proxy.IsActiveAsync(ct), string.IsNullOrWhiteSpace(config.PublicHost) ? config.LocalName : config.PublicHost);
     }
 
     /// <summary>
     /// The addresses of <see cref="AddressesAsync"/> from the settings: under a domain (<paramref name="proxyActive"/>: a base domain and a Matcad that answers) the
     /// route <c>slug.domain</c>, and the app publishes no port of its own. Matcad itself has its route there too (<see cref="ProxyPublisher.HasOwnRoute"/>: its own
     /// Caddy serves it, so it opens where MatOS is reached only by the domain, as through the tunnel of a free address) and keeps its port beside it, the way in
-    /// when its routes are broken. Without a domain: this host (the address of the settings, else <c>localhost</c>) and the app's port.
+    /// when its routes are broken. Without a domain: this host (the address of the settings, else the name of this machine
+    /// for itself, <see cref="SystemConfig.LocalName"/>) and the app's port.
     /// </summary>
     public static IReadOnlyList<string> For(InstalledApp app, string? baseDomain, bool proxyActive, string? publicHost)
     {
@@ -57,7 +58,7 @@ public sealed class AppAddresses
             // An app on another node is served on this machine by the proxy's port route when there is a proxy, else only at the node itself.
             var host = app.NodeAddress is { Length: > 0 } node && (app.Role == AppRoles.Proxy || !proxyActive)
                 ? node
-                : string.IsNullOrWhiteSpace(publicHost) ? "localhost" : publicHost.Trim();
+                : string.IsNullOrWhiteSpace(publicHost) ? SystemConfig.Localhost : publicHost.Trim();
             result.Add(HttpUrl(host, port));
         }
 
@@ -76,11 +77,27 @@ public sealed class AppAddresses
     public async Task<bool> HttpsMissingAsync(CatalogApp? catalog, CancellationToken ct)
         => catalog?.Ui?.Https == true && HttpsMissing(catalog, (await _config.GetAsync(ct)).BaseDomain, await _proxy.IsActiveAsync(ct));
 
+    /// <summary>
+    /// The host a browser opens an app at when it has no route: the address of the settings, else the name the browser opened MatOS at
+    /// (<paramref name="requestHost"/>). An app with the one sign-in (<paramref name="signIn"/>: the address of MatIdentity) goes to the name of this machine the
+    /// sign-in has when the browser came by another one that only this machine knows: MatIdentity knows the app at that name alone, and the browser takes
+    /// <c>localhost</c> and <c>127.0.0.1</c> for two sites.
+    /// </summary>
+    public static string OpenHost(string? publicHost, string requestHost, string? signIn)
+        => !string.IsNullOrWhiteSpace(publicHost) ? publicHost.Trim()
+            : Uri.TryCreate(signIn, UriKind.Absolute, out var there) && IsThisMachine(there.Host) && IsThisMachine(requestHost) ? there.Host
+            : requestHost;
+
+    /// <summary>A name of this machine that only this machine knows (<c>localhost</c>, <c>127.0.0.1</c>, <c>::1</c>).</summary>
+    public static bool IsThisMachine(string? host)
+        => host is not null && (host.Equals(SystemConfig.Localhost, StringComparison.OrdinalIgnoreCase) || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+            || host.StartsWith("127.", StringComparison.Ordinal) || host.Trim('[', ']') is "::1");
+
     private static string HttpUrl(string host, int port) => $"http://{(host.Contains(':') && !host.StartsWith('[') ? $"[{host}]" : host)}:{port}";
 
     /// <summary>
     /// The public address only when it is a real one: a route under the domain, or this host by the address the settings name. Without either the
-    /// address would be <c>localhost</c>, which is wrong for every other device, so an app is not told it (it keeps its own setting).
+    /// address would be <c>localhost</c> or <c>127.0.0.1</c>, which is wrong for every other device, so an app is not told it (it keeps its own setting).
     /// </summary>
     public async Task<string?> KnownPublicUrlAsync(InstalledApp app, CancellationToken ct)
     {

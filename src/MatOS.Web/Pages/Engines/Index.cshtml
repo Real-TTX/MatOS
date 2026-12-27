@@ -61,7 +61,7 @@
 
 @if (Model.Frame is { Embeddable: false } frame)
 {
-    <p class="mat-muted">It opens in a new tab: @frame.Reason A newer version of @e.Catalog.Name can open right here, in this window.</p>
+    <p class="mat-muted">It opens in a new tab: @frame.Reason@(frame.Refused ? $" A newer version of {e.Catalog.Name} can open right here, in this window." : null)</p>
 }
 
 @if (e.App is not null && lifecycle == MatOS.Core.Entities.AppLifecycle.Installed && e.Status is not { ApiVersion: >= 1 })

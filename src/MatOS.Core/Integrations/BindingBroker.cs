@@ -316,6 +316,21 @@ public sealed class BindingBroker
             ? Task.FromResult(app.NotifySince is not null)
             : _db.AppBindings.AnyAsync(b => b.ConsumerAppId == app.Id && b.Capability == capability, ct);
 
+    /// <summary>
+    /// True when a person gets into the app through the one sign-in: it is MatIdentity, or it is bound to it and lives on it (<see cref="LivesOnSignIn"/>). Such an
+    /// app works only at the name of this machine the sign-in has (<see cref="AppAddresses.OpenHost"/>, <see cref="FramePolicy.SignInElsewhere"/>).
+    /// </summary>
+    public async Task<bool> UsesSignInAsync(InstalledApp app, CancellationToken ct)
+        => app.CatalogId == MatIdentityClient.CatalogIdValue
+            || (LivesOnSignIn(_catalog.Get(app.CatalogId)) && await HasBindingAsync(app, Capabilities.IdentityOidc, ct));
+
+    /// <summary>
+    /// Whether an app bound to MatIdentity is one of the Mat apps (<c>platform</c>) or opened at its sign-in (<c>ui.signIn</c>); an app without an entry counts as one.
+    /// One with a form of its own and the one sign-in beside it (Paperless-ngx) works at any name, so it stays where it is.
+    /// </summary>
+    public static bool LivesOnSignIn(CatalogApp? entry)
+        => entry is null || entry.Platform || !string.IsNullOrEmpty(entry.Ui?.SignIn);
+
     // ------------------------------------------------------------------ what an app consumes
 
     /// <summary>

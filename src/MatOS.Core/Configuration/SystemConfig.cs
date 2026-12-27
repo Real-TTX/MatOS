@@ -20,6 +20,19 @@ public sealed class SystemConfig
     /// Empty = the host name of the browser request.</summary>
     public string? PublicHost { get; set; }
 
+    /// <summary>The names of this machine that only this machine knows (<see cref="LocalName"/>).</summary>
+    public const string Localhost = "localhost";
+
+    /// <inheritdoc cref="Localhost"/>
+    public const string Loopback = "127.0.0.1";
+
+    /// <summary>
+    /// The name of this machine the apps and the sign-in have while neither a domain nor <see cref="PublicHost"/> names it: <c>127.0.0.1</c> since the first start
+    /// goes on there (<see cref="global::MatOS.Core.Setup.SetupFlow.LoopbackOf"/>), so MatOS, MatIdentity and the apps are one site for the browser and an app is
+    /// signed in in the window too. Set once, by the first start; null (a MatOS set up before) is <c>localhost</c>, so its sign-in keeps its address.
+    /// </summary>
+    public string? LocalName { get; set; }
+
     /// <summary>True once the user has been through (or has skipped) the setup wizard.</summary>
     public bool WizardCompleted { get; set; }
 

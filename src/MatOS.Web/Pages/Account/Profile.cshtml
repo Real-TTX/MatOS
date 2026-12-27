@@ -95,14 +95,18 @@ else if (Model.SecurityTab)
     <div class="mat-card" role="group" aria-label="Second step">
         <div class="mat-card__head"><icon name="shield" /><span class="mat-card__title">Second step</span></div>
         <div class="mat-card__body mat-stack">
-            <p>A second step makes your sign-in safer: after your password you also confirm with a code from an app on your phone (an authenticator app) or with a passkey of your device. Somebody who learns your password still cannot get in.</p>
+            <p>A second step makes your sign-in safer: after your password you also confirm with a code from an app on your phone (an authenticator app)@(security.NoPasskeys ? null : " or with a passkey of your device"). Somebody who learns your password still cannot get in.</p>
             @if (security.SignIn == AccountSignIn.SingleSignOn)
             {
-                <p>You sign in once for MatOS and all your apps, so the second step is set up there, where you sign in: an authenticator app, recovery codes for a lost phone, and passkeys. That page shows whether it is on.</p>
+                <p>You sign in once for MatOS and all your apps, so the second step is set up there, where you sign in: @(security.NoPasskeys ? "an authenticator app and recovery codes for a lost phone" : "an authenticator app, recovery codes for a lost phone, and passkeys"). That page shows whether it is on.</p>
+                @if (security.NoPasskeys)
+                {
+                    <p class="mat-hint">Passkeys and security keys work once MatOS has a domain or a free address: browsers make them only for a name on a secure page.</p>
+                }
                 <div class="mat-btn-row mat-btn-row--plain">
                     <a class="mat-btn mat-btn--primary" href="@security.SecurityUrl" target="_blank" rel="noopener"><icon name="external" /><span>Set up or change the second step</span></a>
                 </div>
-                <p class="mat-hint">It opens in a new tab: a passkey cannot be made inside a window of MatOS, and you see the address of the page you confirm with your password. Lost your phone and your recovery codes? An administrator can reset the second step for you.</p>
+                <p class="mat-hint">It opens in a new tab@(security.NoPasskeys ? ", so" : ": a passkey cannot be made inside a window of MatOS, and") you see the address of the page you confirm with your password. Lost your phone and your recovery codes? An administrator can reset the second step for you.</p>
             }
             else if (security.SignIn == AccountSignIn.LocalAccount)
             {

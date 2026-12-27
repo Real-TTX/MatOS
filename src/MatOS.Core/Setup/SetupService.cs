@@ -542,6 +542,7 @@ public sealed class SetupService
         await _config.UpdateAsync(c =>
         {
             c.PublicHost = string.IsNullOrWhiteSpace(choices.PublicHost) ? null : choices.PublicHost.Trim();
+            c.LocalName = SetupFlow.LocalNameOf(c.LocalName, installed.Contains(EngineIds.MatIdentity));
             c.Selection = selection;
         }, ct);
 

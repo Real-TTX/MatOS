@@ -1841,6 +1841,17 @@ MatIdentity; MatOS administers them in its area **People** (below) and MatIdenti
 - **Its address.** MatOS gives MatIdentity its public address as the fixed issuer (`MATIDENTITY_ISSUER`: the route of the proxy, else this host and
   its port). Inside Docker the apps reach it as `http://<project>-matidentity-matidentity:2300` (`MATIDENTITY_INTERNAL_URL`); MatIdentity names the public
   address in its discovery document whichever way it is read, so the browser always goes to the public one.
+- **On this computer alone.** With no domain and no address of this machine in the settings a browser has two names for it, `localhost` and `127.0.0.1`, and takes them for two
+  sites: MatIdentity refuses an app that comes from the name it was not registered at, the answer of the sign-in does not find the cookie of the app, and a frame gets no
+  cookies at all. So the sign-in and the apps have **one** name, `SystemConfig.LocalName`: `127.0.0.1`, set by the first start, which goes on there (Welcome). The login page
+  moves a browser that came as `localhost` to it (`SetupFlow.SignInLoopbackOf`; a shortcut and the Windows installer open `localhost`), and an app with the one sign-in opens at
+  the name the sign-in has, whichever one MatOS is open at (`AppAddresses.OpenHost`). A MatOS set up before, and one whose MatIdentity was there before the first start went on
+  (`SetupFlow.LocalNameOf`), has no `LocalName` and stays at `localhost`: MatIdentity's address is the issuer of every sign-in there. Where MatOS is open at another site than
+  the sign-in, such an app opens in a new tab and says why (`FramePolicy.SignInElsewhere`): that MatOS at `127.0.0.1`, any MatOS open at the IP address of a machine whose
+  settings name it `nas.local`, and one open over `http` while the sign-in is behind HTTPS. "Such an app" is one a person gets into only through the one sign-in
+  (`BindingBroker.UsesSignInAsync`): MatIdentity, a Mat app (`platform`), an app opened at its `ui.signIn`; Paperless-ngx with its own form opens as before.
+  The price of `127.0.0.1`: a browser makes and uses passkeys and security keys only for a name, never for an IP address, so there the second step is the authenticator app
+  (`AccountSecurity.NoPasskeys`, the tab *Security* says so) until MatOS has a domain or a free address.
 - **The apps.** An app that consumes `identity.oidc` (its catalog entry, or its `/api`) is bound by the broker: MatIdentity makes the client (id = the slug,
   `managedBy: matos`, redirect addresses for every public address of the app, the back-channel logout at its internal address) and answers the `MATIDENTITY_*`
   variables (MatDesign docs/PLATFORM.md "`identity.oidc`"); the binding is removed with the app. When MatIdentity is installed (or removed) the apps that are there are

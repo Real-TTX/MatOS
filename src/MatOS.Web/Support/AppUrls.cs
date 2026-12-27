@@ -1,7 +1,8 @@
+using MatOS.Core.Apps;
 using MatOS.Core.Configuration;
 using MatOS.Core.Docker;
-using MatOS.Core.Apps;
 using MatOS.Core.Entities;
+using MatOS.Core.Integrations;
 
 namespace MatOS.Web.Support;
 
@@ -11,9 +12,11 @@ public sealed class AppUrls
     private readonly SystemConfigService _config;
     private readonly DockerService _docker;
     private readonly ComposeFiles _files;
+    private readonly BindingBroker _broker;
 
-    public AppUrls(SystemConfigService config, DockerService docker, ComposeFiles files)
+    public AppUrls(SystemConfigService config, DockerService docker, ComposeFiles files, BindingBroker broker)
     {
+        _broker = broker;
         _config = config;
         _docker = docker;
         _files = files;
@@ -21,7 +24,7 @@ public sealed class AppUrls
 
     /// <summary>
     /// The address the browser opens: the public URL when a reverse proxy published the app, else <c>http://&lt;host&gt;:&lt;port&gt;</c>
-    /// where host is the configured address of this machine or the one the browser used to reach MatOS.
+    /// where host is the configured address of this machine or the one the browser used to reach MatOS (<see cref="AppAddresses.OpenHost"/>).
     /// <c>null</c> for apps without a web UI.
     /// </summary>
     /// <param name="path">An address of the app instead of its start page (a launcher); "" = the root of the app.</param>
@@ -44,7 +47,13 @@ public sealed class AppUrls
         }
 
         var config = await _config.GetAsync(ct);
-        var host = string.IsNullOrWhiteSpace(config.PublicHost) ? request.Host.Host : config.PublicHost.Trim();
+        var host = AppAddresses.OpenHost(config.PublicHost, request.Host.Host, signIn: null);
+        var atSignIn = AppAddresses.OpenHost(config.PublicHost, request.Host.Host, config.Identity?.Authority);
+        if (!host.Equals(atSignIn, StringComparison.OrdinalIgnoreCase) && await _broker.UsesSignInAsync(app, ct))
+        {
+            host = atSignIn;
+        }
+
         return $"http://{(host.Contains(':') && !host.StartsWith('[') ? $"[{host}]" : host)}:{port}{path}";
     }
 
