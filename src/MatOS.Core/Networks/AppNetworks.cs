@@ -390,8 +390,7 @@ public static partial class AppNetworks
         YamlMappingNode root;
         try
         {
-            var stream = YamlText.Load(compose);
-            if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is not YamlMappingNode map)
+            if (YamlBlocks.Load(compose) is not { } map)
             {
                 return result;
             }

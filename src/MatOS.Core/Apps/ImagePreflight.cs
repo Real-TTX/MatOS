@@ -67,17 +67,17 @@ public sealed class ImagePreflight
     /// </summary>
     public static IReadOnlyList<StackImage> ImagesOf(string compose, IReadOnlyDictionary<string, string>? variables)
     {
-        YamlStream stream;
+        YamlMappingNode? root;
         try
         {
-            stream = YamlText.Load(compose);
+            root = YamlBlocks.Load(compose);
         }
         catch (YamlDotNet.Core.YamlException)
         {
             return [];
         }
 
-        if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is not YamlMappingNode root ||
+        if (root is null ||
             !root.Children.TryGetValue(new YamlScalarNode("services"), out var node) || node is not YamlMappingNode services)
         {
             return [];
@@ -116,17 +116,17 @@ public sealed class ImagePreflight
     /// </summary>
     public static bool HasLocalImages(string compose)
     {
-        YamlStream stream;
+        YamlMappingNode? root;
         try
         {
-            stream = YamlText.Load(compose);
+            root = YamlBlocks.Load(compose);
         }
         catch (YamlDotNet.Core.YamlException)
         {
             return false;
         }
 
-        if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is not YamlMappingNode root ||
+        if (root is null ||
             !root.Children.TryGetValue(new YamlScalarNode("services"), out var node) || node is not YamlMappingNode services)
         {
             return false;

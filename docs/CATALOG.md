@@ -197,6 +197,8 @@ The rules of a source:
   lists the conflict. Change the id of the entry, or put a copy into `/data/catalog` to replace a built-in app on purpose.
 - **It offers apps only**: `core: true`, the role of an engine (`proxy`, `ddns`, `docker`, `identity`, `mail`, `ai`), a `provision`, `madeHere` and ids starting with `made-`
   are refused.
+- **An entry can be 512 KB, the entries of a source 4 MB together** (more than a thousand ordinary ones). They are read in the order of their names, first the files of the
+  folder, then the folders; from the first one over the 4 MB on, none is offered, and the source says so.
 - An entry that cannot be parsed, a picture that is not there and every refusal are listed on the page of the source with the file and why; the other entries are offered.
 - An app installed from a source keeps it (its page names it) and gets the changes of its entry with the next fetch. Adding a source says it plainly: its apps run with
   access to this computer's Docker, so add only repositories whose makers you trust.
@@ -233,7 +235,7 @@ Every built-in entry names its state (a unit test checks); an entry in `/data/ca
 - The old keys `identity: {}` (with `callback`, `signedOut`, `backchannel`) and `mail: {}` (with `sender`) are read as `identity.oidc` and `mail.smtp` with those parameters, so a
   catalog copy of an earlier MatOS (or of Mattiverse) keeps working. The variables an earlier MatOS filled for them are taken over as the app's bindings at its next deploy.
 - A service other than the web service that needs the variables (the one that sends the mail) names them in the compose file (`MATSMTP_HOST: ${MATSMTP_HOST:-}`): the values are in the
-  `.env`. The web service gets them by itself.
+  `.env`. List it in `shared` too, so it reaches the provider. The web service gets them by itself.
 
 ## Apps of other makers
 
@@ -321,3 +323,9 @@ MatOS renders the entry into one compose file (`ComposeRenderer`). For every ser
 | `ports` | `<host port>:<ui.port>` for the UI service, **only while no reverse proxy routes the app**; with Matcad the app publishes no port: under a domain it is `<app>.<domain>` on 80/443, without one Matcad's route service (`routes.service`) publishes `<host port>:<host port>` for it. The host port is picked by MatOS (`ui.hostPort` first, else a free one of the pool); nobody chooses it |
 | `extra_hosts` | `<name>:host-gateway` when the settings name this machine by a DNS name (not an IP address, not `localhost`) and the service does not map that name itself: the apps reach each other's public addresses by it (an app of another maker asks MatIdentity at `http://<name>:8100/`). None for an app on another node |
 | `x-matdock` | one block for the stack (name, description, category), so MatDock's launchpad shows it as an app |
+
+**Services that share a block** (`environment: *env`, `<<: *common`): each service gets the block as its own before MatOS adds anything, so an addition is in its service only and
+beside what the block says. What the bindings give the app (`MATSMTP_PASSWORD`, `MATIDENTITY_CLIENT_SECRET`) is therefore in the UI service alone. A worker that sends mail too names what it needs, in its own
+`environment` or in the shared block (`MATSMTP_HOST: ${MATSMTP_HOST:-}`, `MATSMTP_PASSWORD: ${MATSMTP_PASSWORD:-}`, ...), and the entry lists it in `shared`, else it does not reach MatSMTP. The written file
+has no anchors left. `extends: <UI service>` is resolved by Docker Compose, after MatOS: the service gets those variables empty unless it sets them itself, but also the UI service's port, which only
+one of them can have. Use a shared block instead. `env_file: .env` takes everything MatOS writes for the app, these values too: name what a service needs instead.

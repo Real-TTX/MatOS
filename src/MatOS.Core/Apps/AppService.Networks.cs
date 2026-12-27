@@ -60,10 +60,10 @@ public sealed partial class AppService
 
     /// <summary>
     /// The networks the app is deployed on now, read from its stack in the engine (the external networks of its web service and its <c>shared</c> services, without
-    /// those its catalog entry names itself); null when the stack cannot be read or names none (one without such a service, an app on a node deployed before its
+    /// those only its catalog entry names, neither the <paramref name="plan"/> nor MatOS); null when the stack cannot be read or names none (one without such a service, an app on a node deployed before its
     /// networks there).
     /// </summary>
-    public async Task<IReadOnlySet<string>?> DeployedNetworksAsync(InstalledApp app, CancellationToken ct = default)
+    public async Task<IReadOnlySet<string>?> DeployedNetworksAsync(InstalledApp app, NetworkPlan plan, CancellationToken ct = default)
     {
         if (_catalog.Get(app.CatalogId) is not { } catalog)
         {
@@ -73,7 +73,7 @@ public sealed partial class AppService
         try
         {
             // An app on a node deployed before it had networks there is on none of them (empty); on this machine none named is the shared network of before (null).
-            return await ReadStackAsync(app, ct) is { } stack && NetworksIn(catalog, stack.Compose) is var deployed && (deployed.Count > 0 || app.NodeId is not null) ? deployed : null;
+            return await ReadStackAsync(app, ct) is { } stack && NetworksIn(catalog, stack.Compose, plan, app.Id) is var deployed && (deployed.Count > 0 || app.NodeId is not null) ? deployed : null;
         }
         catch (InvalidOperationException ex)
         {
@@ -133,7 +133,7 @@ public sealed partial class AppService
 
             deployed = true;
             var spec = await RedeployOneAsync(app.Id, log, ct);
-            var rendered = NetworksIn(catalog, spec.Compose);
+            var rendered = NetworksIn(catalog, spec.Compose, plan, app.Id);
             if (rendered.Count > 0 && !rendered.SetEquals(plan.Of(app.Id)))
             {
                 var everyone = await _db.InstalledApps.AsNoTracking().ToListAsync(ct);
@@ -184,7 +184,7 @@ public sealed partial class AppService
             await _networks.EnsureOnNodeAsync(node, plan.Of(app.Id), log, ct);
             deployed = true;
             var spec = await RedeployOneAsync(app.Id, log, ct);
-            var rendered = NetworksIn(catalog, spec.Compose);
+            var rendered = NetworksIn(catalog, spec.Compose, plan, app.Id);
             if (!rendered.SetEquals(plan.Of(app.Id)))
             {
                 throw new InvalidOperationException($"{app.Name} could not be put on its networks: it was deployed on {(rendered.Count == 0 ? "none of them" : string.Join(", ", rendered))}.");
@@ -334,7 +334,7 @@ public sealed partial class AppService
                 continue;
             }
 
-            var deployed = NetworksIn(catalog, stack.Compose);
+            var deployed = NetworksIn(catalog, stack.Compose, plan, app.Id);
             if (deployed.Count == 0 || deployed.SetEquals(plan.Of(app.Id)))
             {
                 continue;
@@ -420,10 +420,13 @@ public sealed partial class AppService
         await SyncNetworksQuietlyAsync(new HashSet<long>(), force: true, log, ct);
     }
 
-    /// <summary>The external networks a compose file puts the app's web service and its <c>shared</c> services on, without those the catalog entry names itself.</summary>
-    private static IReadOnlySet<string> NetworksIn(CatalogApp catalog, string? compose)
+    /// <summary>
+    /// The external networks a compose file puts the app's web service and its <c>shared</c> services on, to compare with its <paramref name="plan"/>: without those the
+    /// catalog entry names itself, but always with the shared network and one the plan has too (an entry may write them down).
+    /// </summary>
+    public static IReadOnlySet<string> NetworksIn(CatalogApp catalog, string? compose, NetworkPlan plan, long app)
     {
         var services = catalog.Shared.Prepend(catalog.Ui?.Service).ToList();
-        return AppNetworks.Deployed(compose, services).Except(AppNetworks.Deployed(catalog.ComposeYaml, services)).ToHashSet(StringComparer.Ordinal);
+        return AppNetworks.Deployed(compose, services).Except(AppNetworks.Deployed(catalog.ComposeYaml, services).Except([plan.Shared, .. plan.Of(app)])).ToHashSet(StringComparer.Ordinal);
     }
 }

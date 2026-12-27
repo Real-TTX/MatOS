@@ -159,7 +159,7 @@ public class NetworksModel : PageModel
         // here while they still are on All apps (a choice that was never applied).
         foreach (var app in local.Where(a => a.Lifecycle == AppLifecycle.Installed && !plan.IsDefault(a.Id)).OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase))
         {
-            if (await _apps.DeployedNetworksAsync(app, ct) is { } deployed && !deployed.SetEquals(plan.Of(app.Id)))
+            if (await _apps.DeployedNetworksAsync(app, plan, ct) is { } deployed && !deployed.SetEquals(plan.Of(app.Id)))
             {
                 NotApplied.Add(app);
             }

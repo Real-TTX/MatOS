@@ -86,12 +86,12 @@ public static class AppVariables
         }
 
         // The extra mounts (AppMounts): typed ones are checked; the ones the app has are kept as far as they still fit (an update of the catalog entry never
-        // fails on them). Kept only when there are any.
+        // fails on them). Kept only when there are any. One the app has stays at its place also when the entry mounts something there now.
         if (input.TryGetValue(AppMounts.Key, out var typedMounts))
         {
             var text = typedMounts?.Trim() ?? string.Empty;
             var mounts = AppMounts.Parse(text);
-            var problems = AppMounts.Validate(app, mounts);
+            var problems = AppMounts.Validate(app, mounts, AppMounts.Parse(existing?.GetValueOrDefault(AppMounts.Key)));
             if (mounts.Count != text.Split(';', StringSplitOptions.RemoveEmptyEntries).Length)
             {
                 problems.Add("A further folder could not be read.");
@@ -105,7 +105,7 @@ public static class AppVariables
         }
         else if (existing is not null && existing.TryGetValue(AppMounts.Key, out var knownMounts))
         {
-            var kept = AppMounts.Parse(knownMounts).Where(m => AppMounts.Validate(app, [m]).Count == 0).ToList();
+            var kept = AppMounts.Parse(knownMounts).Where(m => AppMounts.Validate(app, [m], [m]).Count == 0).ToList();
             if (kept.Count > 0)
             {
                 result[AppMounts.Key] = AppMounts.Format(kept);

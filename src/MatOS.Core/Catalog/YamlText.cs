@@ -15,7 +15,7 @@ namespace MatOS.Core.Catalog;
 /// <item>An alias inside the block of its own anchor has no end; neither Docker Compose nor MatOS takes one. Refused too when the name was given again inside the block
 /// (<c>&amp;a [&amp;a v, *a]</c>): that one has an end, but YamlDotNet writes it as <c>&amp;a [*a, *a]</c>, so the stack of such an entry would have none.</item>
 /// <item>A text nested more than 100 deep is refused, wherever it is: YamlDotNet has that limit for what it reads, but none for a value it skips (an unknown key of an
-/// entry), and each level there costs as much as all levels above it.</item>
+/// entry), and each level there costs as much as all levels above it. The levels of an alias's block count too: written out they are there (<see cref="YamlBlocks"/>).</item>
 /// <item>A key that is a list or a mapping (<c>? [a, b]</c>) is allowed a hundred times: YamlDotNet gives many different ones the same hash and then compares each with
 /// each, which is seconds for a text of 400 KB. Docker Compose has no such key at all.</item>
 /// </list>
@@ -28,7 +28,7 @@ public static class YamlText
     /// <summary>How many characters the aliases of one text may repeat.</summary>
     public const int MaxRepeatedCharacters = 4_000_000;
 
-    /// <summary>How deep a text may be nested: YamlDotNet's own limit, for its nodes and its deserializer.</summary>
+    /// <summary>How deep a text may be nested, what its aliases repeat included: YamlDotNet's own limit, for its nodes and its deserializer.</summary>
     public const int MaxDepth = 100;
 
     /// <summary>How many keys of one text may be a list or a mapping.</summary>
@@ -72,6 +72,7 @@ public static class YamlText
     private static string? ProblemOf(string yaml)
     {
         var sizes = new Dictionary<string, Size>(StringComparer.Ordinal);
+        var levels = new Dictionary<string, int>(StringComparer.Ordinal);
         var blocks = new HashSet<string>(StringComparer.Ordinal);
         var blockKeys = 0;
         var open = new Stack<Block>();
@@ -87,6 +88,7 @@ public static class YamlText
                 {
                     case DocumentStart:
                         sizes.Clear();
+                        levels.Clear();
                         blocks.Clear();
                         break;
 
@@ -105,6 +107,12 @@ public static class YamlText
                         if (StartsKey() && blocks.Contains(name) && ++blockKeys > MaxBlockKeys)
                         {
                             return TooManyBlockKeys;
+                        }
+
+                        Nested(levels.GetValueOrDefault(name));
+                        if (open.Count + levels.GetValueOrDefault(name) > MaxDepth)
+                        {
+                            return TooDeep;
                         }
 
                         total += size;
@@ -139,15 +147,17 @@ public static class YamlText
                         total += new Size(1, 0);
                         if (open.Count > MaxDepth)
                         {
-                            return $"The YAML is nested too deeply (more than {MaxDepth} levels).";
+                            return TooDeep;
                         }
 
                         break;
 
                     case MappingEnd or SequenceEnd:
                         var block = open.Pop();
+                        Nested(block.Levels);
                         if (block.Anchor is not null)
                         {
+                            levels[block.Anchor] = Math.Max(block.Levels, levels.GetValueOrDefault(block.Anchor));
                             blocks.Add(block.Anchor);
                             Keep(new AnchorName(block.Anchor), total - block.Start);
                         }
@@ -175,6 +185,15 @@ public static class YamlText
             return !around.KeyIsNext;
         }
 
+        // The block that is open has one of so many levels in it.
+        void Nested(int inner)
+        {
+            if (open.TryPeek(out var around))
+            {
+                around.Levels = Math.Max(around.Levels, inner + 1);
+            }
+        }
+
         // A name given twice counts with the larger block: the readers do not agree on which of the two an alias after the second one means.
         void Keep(AnchorName anchor, Size size)
         {
@@ -185,9 +204,11 @@ public static class YamlText
         }
     }
 
+    private static readonly string TooDeep = $"The YAML is nested too deeply (more than {MaxDepth} levels).";
+
     private static readonly string TooManyBlockKeys = $"More than {MaxBlockKeys} of its keys are a list or a mapping.";
 
-    /// <summary>A list or a mapping the walk is in: its anchor, what was read before it, and for a mapping whether its next node is a key.</summary>
+    /// <summary>A list or a mapping the walk is in: its anchor, what was read before it, how many levels it has so far, and for a mapping whether its next node is a key.</summary>
     private sealed class Block(string? anchor, Size start, bool isMapping)
     {
         public string? Anchor { get; } = anchor;
@@ -195,6 +216,8 @@ public static class YamlText
         public Size Start { get; } = start;
 
         public bool IsMapping { get; } = isMapping;
+
+        public int Levels { get; set; } = 1;
 
         public bool KeyIsNext { get; set; } = isMapping;
     }

@@ -326,7 +326,9 @@ public class YamlTextTests
         Assert.Equal(61, app.ServiceNames.Count);
         Assert.Equal(61, AppUpdateRules.ImagesOf(aliased).Count);
         Assert.Equal(ComposeHash.Of(written), ComposeHash.Of(aliased));
-        Assert.Contains("*log", Renderer().Render(app, App()), StringComparison.Ordinal);
+        var rendered = Renderer().Render(app, App());
+        Assert.DoesNotContain("*log", rendered, StringComparison.Ordinal);
+        Assert.Equal(61, rendered.Split("max-size: 10m").Length - 1);
 
         foreach (var ordinary in new[]
         {
