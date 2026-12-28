@@ -1,0 +1,4 @@
+MatPlatform 2.8.0 – a copy from MatDesign src/MatPlatform (only the sign-in of devices and what it needs)
+c9f7bb88972d7e4eb708f188aaf4211ec4df2e56e1c9cad143a3abd4fe04959f  MatDeviceSignIn.cs
+cc3170c4f0f2345170f7f1301d7eb3432d04262e9d0d08c4842cf6e5a3c58f1c  MatDevicesTagHelper.cs
+77da97263f75b16d851c12fed6b5fd6280051325e47f175920136fbcb158e740  MatFrameAncestors.cs

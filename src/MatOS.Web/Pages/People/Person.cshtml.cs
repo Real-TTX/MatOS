@@ -189,6 +189,12 @@ public class PersonModel : PageModel
         {
             var person = await _people.SetActiveAsync(Id, active, await PeopleView.ActorAsync(this, _users), HttpContext.RequestAborted);
             HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(Id);
+            if (!active)
+            {
+                // MatIdentity says it, too, but only once: a notice that is lost would leave the keys of their devices.
+                await HttpContext.RequestServices.GetRequiredService<DeviceRevocation>().EndAllAsync(Id, CancellationToken.None);
+            }
+
             this.Audit("person.change", person.UserName, active ? "Activated" : "Deactivated");
             StatusMessage = active ? $"{person.DisplayName} may sign in again." : $"{person.DisplayName} is deactivated and can no longer sign in.";
             IsError = false;

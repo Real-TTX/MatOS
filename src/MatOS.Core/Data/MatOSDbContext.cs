@@ -28,6 +28,7 @@ public class MatOSDbContext : DbContext
     public DbSet<ShareLink> ShareLinks => Set<ShareLink>();
     public DbSet<AppBinding> AppBindings => Set<AppBinding>();
     public DbSet<AccessToken> AccessTokens => Set<AccessToken>();
+    public DbSet<UserDevice> UserDevices => Set<UserDevice>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<BuiltApp> BuiltApps => Set<BuiltApp>();
@@ -172,6 +173,20 @@ public class MatOSDbContext : DbContext
             e.Property(x => x.LastUsedFrom).HasMaxLength(64);
             e.HasIndex(x => x.Token).IsUnique();
             e.HasIndex(x => x.SecretHash).IsUnique();
+            e.HasIndex(x => x.UserId);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);
+        });
+
+        modelBuilder.Entity<UserDevice>(e =>
+        {
+            e.ToTable("UserDevice");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.KeyHash).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Client).HasMaxLength(40).IsRequired();
+            e.Property(x => x.DeviceName).HasMaxLength(80).IsRequired();
+            e.Property(x => x.LastUsedFrom).HasMaxLength(64);
+            e.HasIndex(x => x.KeyHash).IsUnique();
             e.HasIndex(x => x.UserId);
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             e.HasQueryFilter(x => x.UpdateState != UpdateState.Deleted);

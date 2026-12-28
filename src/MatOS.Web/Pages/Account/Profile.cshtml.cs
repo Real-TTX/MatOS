@@ -17,9 +17,11 @@ public class ProfileModel : PageModel
     private readonly IPasswordHasher _passwordHasher;
     private readonly MatOS.Core.Integrations.OwnerHandover _owner;
     private readonly SystemConfigService _config;
+    private readonly DeviceRevocation _devices;
 
-    public ProfileModel(UserService userService, IPasswordHasher passwordHasher, MatOS.Core.Integrations.OwnerHandover owner, SystemConfigService config)
+    public ProfileModel(UserService userService, IPasswordHasher passwordHasher, MatOS.Core.Integrations.OwnerHandover owner, SystemConfigService config, DeviceRevocation devices)
     {
+        _devices = devices;
         _userService = userService;
         _passwordHasher = passwordHasher;
         _owner = owner;
@@ -116,6 +118,8 @@ public class ProfileModel : PageModel
         }
 
         await _userService.ChangePasswordAsync(userId, Input.NewPassword, HttpContext.RequestAborted);
+        // The devices that signed in with the old password have to sign in again.
+        await _devices.EndAllAsync(userId, HttpContext.RequestAborted);
 
         // The person who set up MatOS, before MatIdentity came: MatIdentity gets the new password, not the old one.
         await _owner.PasswordChangedAsync(userId, Input.NewPassword, HttpContext.RequestAborted);

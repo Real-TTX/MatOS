@@ -36,6 +36,13 @@ public sealed class SetupGuardMiddleware
             else
             {
                 var path = context.Request.Path;
+                if (path.StartsWithSegments(AppApi.Root))
+                {
+                    // An app gets a sentence, never the page of the first start.
+                    await AppApi.Problem(StatusCodes.Status503ServiceUnavailable, "MatOS is not set up yet. Open it in the browser first.").ExecuteAsync(context);
+                    return;
+                }
+
                 if (!path.StartsWithSegments(SetupPath) &&
                     !path.StartsWithSegments("/css") &&
                     !path.StartsWithSegments("/js") &&

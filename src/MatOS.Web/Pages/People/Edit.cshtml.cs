@@ -156,6 +156,12 @@ public class EditModel : PageModel
             }
 
             HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(saved.Subject);
+            if (IsEdit && (!Input.IsActive || input.Password is not null || (Person!.Administrator && !Input.Administrator)))
+            {
+                // MatIdentity says it, too, but only once: a notice that is lost would leave the keys of their devices.
+                await HttpContext.RequestServices.GetRequiredService<DeviceRevocation>().EndAllAsync(saved.Subject, CancellationToken.None);
+            }
+
             this.Audit(IsEdit ? "person.change" : "person.create", saved.UserName, IsEdit
                 ? (Input.Administrator ? "Administrator" : "Person") + (Input.IsActive ? string.Empty : ", deactivated") + (input.Password is null ? string.Empty : ", a new password")
                 : (input.Password is null ? "Invited by mail" : "With a starting password") + (joined.Count == 0 ? string.Empty : ", in " + string.Join(", ", joined)));
@@ -191,6 +197,7 @@ public class EditModel : PageModel
             var name = (await _people.PersonAsync(Id!, ct))?.UserName ?? Id;
             await _people.DeletePersonAsync(Id!, await PeopleView.ActorAsync(this, _users), ct);
             HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(Id!);
+            await HttpContext.RequestServices.GetRequiredService<DeviceRevocation>().EndAllAsync(Id!, CancellationToken.None);
             this.Audit("person.delete", name);
             StatusMessage = "The person is deleted, and signed out of every app.";
             IsError = false;

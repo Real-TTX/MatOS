@@ -58,6 +58,12 @@ public static class BackchannelLogout
         }
 
         var ended = await http.RequestServices.GetRequiredService<SessionService>().EndIdentitySessionsAsync(logout.Subject, logout.SessionId, ct);
+        if (string.IsNullOrEmpty(logout.SessionId) && !string.IsNullOrEmpty(logout.Subject))
+        {
+            // Signed out everywhere (not just of one browser): the devices of the person too.
+            await http.RequestServices.GetRequiredService<DeviceRevocation>().EndAllAsync(logout.Subject, ct);
+        }
+
         logger.LogInformation("MatIdentity ended the sessions of {Subject} (sid {SessionId}): {Count} in MatOS", logout.Subject, logout.SessionId, ended);
         return Results.Ok();
 

@@ -12,9 +12,11 @@ namespace MatOS.Web.Pages.Users;
 public class EditModel : PageModel
 {
     private readonly UserService _userService;
+    private readonly DeviceRevocation _devices;
 
-    public EditModel(UserService userService)
+    public EditModel(UserService userService, DeviceRevocation devices)
     {
+        _devices = devices;
         _userService = userService;
     }
 
@@ -118,6 +120,12 @@ public class EditModel : PageModel
             if (!updated)
             {
                 return NotFound();
+            }
+
+            // A new password, or an account that is switched off: the devices of the person have to sign in again.
+            if (!Input.IsActive || !string.IsNullOrEmpty(Input.Password))
+            {
+                await _devices.EndAllAsync(Input.Id.Value, HttpContext.RequestAborted);
             }
 
             this.Audit("user.change", Input.Username, $"{Input.Role}" + (Input.IsActive ? string.Empty : ", deactivated") + (string.IsNullOrEmpty(Input.Password) ? string.Empty : ", a new password"));

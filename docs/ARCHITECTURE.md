@@ -1257,6 +1257,27 @@ path to Docker or the engines.
   - The binding gives no agent anything: an administrator of MatAi grants the credential `matos` to the agents that may use MatOS's tools; the person behind each
     call is in MatAi's tool log.
 
+## The interface for apps
+
+The app MatOS for iPhone and iPad (repo `Real-TTX/MatOSMobile`) talks to **`/api/apps/v1`** (`Infrastructure/AppApi.cs`): a third door to the services the pages use,
+beside the pages (cookie) and `/mcp` (access token). The other `/api` addresses stay what they are, helpers of the pages behind the cookie and the anti-forgery token.
+
+- **The sign-in of devices is the one all Mat apps share**, a copy of MatDesign's `src/MatPlatform` in `src/MatOS.Web/MatPlatform` (only the three files it needs;
+  `matplatform.version` has their version and hashes; **never edit the copies**, CODE-03). `POST device/start` gives a code, the app opens `/Account/Devices?code=…` in
+  the browser, the person signs in there as always (MatIdentity, a second step), compares the code and allows the device; the app polls and gets its key (`mdk_…`) once.
+  The table `UserDevice` keeps the SHA-256 (`UserDeviceStore`). *Account, Devices* lists the devices and disconnects them.
+- **The key is good only below `/api/apps/v1`**, the cookie never is. A device acts with the role its person has at each request; one who is switched off or must
+  change their password has no device that works.
+- **All devices of a person end** (`DeviceRevocation`) with a new password (their own or one an administrator sets), when their account is switched off, and when MatIdentity
+  says they signed out everywhere (back-channel logout without a session). What was allowed a moment before and not fetched yet ends too.
+- **What it has.** For everyone: `GET` (who answers, without a sign-in), `me`, `home` (the icons in the order of the person's home screen, `Support/AppHome.cs`), `apps/{id}`,
+  `apps/{id}/icon`, `notifications`, `POST notifications/read|clear|restore`. For an administrator: `system`, `jobs`, `jobs/{id}?offset=`, `POST apps/{id}/start|stop|restart|update|backup`
+  (answers with the job; an update makes its backup first). Installing, removing, restoring and the settings stay in the browser.
+- **The same rules as the pages**: a user sees the apps MatIdentity lets them use and their own notifications. An engine is not stopped from the phone (`AppApi.Refusal`):
+  without MatDock or the proxy the phone may not reach MatOS again to start it. One command at a time per app.
+- Every refusal is JSON with a sentence (`{"message": "…"}`), also before the first start (`503`) and for an unknown address (`404`), never a page or a redirect. Times are UTC.
+- `level` in `me` says what this MatOS can do: raise `AppApi.Level` when something is added. Fields are only ever added; an app in the store is older than the server.
+
 ## Notifications
 
 MatOS is the **hub of the notifications** (built 2026-11-29, `Core/Notifications`): what MatOS has to tell, and what any Mat app wants to tell a person, comes to

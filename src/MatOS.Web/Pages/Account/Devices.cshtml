@@ -1,0 +1,14 @@
+@page
+@using MatOS.Web.Pages.Account
+@{
+    ViewData["Title"] = "Devices";
+    ViewData["PageSub"] = "The phones and tablets that are signed in to MatOS with your account.";
+    ViewData["Crumbs"] = Crumbs.Of(("Account", "/Account/Profile"), ("Devices", null));
+}
+
+<div class="mv-winnav">
+    <div class="mv-winnav__head"><span class="mat-avatar" aria-hidden="true">@Ui.Initials(User.GetDisplayName())</span><span><strong>@User.GetDisplayName()</strong><small>@User.GetRole()</small></span></div>
+    <tab-bar model="AccountTabs.For(AccountTabs.Devices)" label="Account" />
+</div>
+
+<mat-devices />
