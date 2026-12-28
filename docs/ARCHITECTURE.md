@@ -810,6 +810,7 @@ no link, nothing outside the folder, limits on size and count), then put in plac
 the store keeps its apps, the source shows the error.
 
 **Reading a source** (`SourceFolder.Scan`): one app (`matos.yml` in the folder) or many (`*.yml` with an `x-matos` block in the folder, and `*/matos.yml` one level down).
+An entry can be 512 KB and all of a source 4 MB together (`MaxSourceBytes`), because the store, the home screen and every page of an app wait while the catalog is read.
 An entry that does not parse is a problem of the source, never a crash (nor one written to end MatOS, see "YAML of anyone" below); whatever else goes wrong with one
 source is a problem of that source, so the store, the home screen and the page that removes it stay (`CatalogService.Load`); the pictures are files of the repository relative to the entry, served at
 `/store/source/<id>/<path>` (`SourceEndpoints`: signed in, pictures only, inside the folder, with the policy of the App Builder's icons). *Settings, Source* lists the
@@ -833,8 +834,8 @@ reads YAML past `YamlText`.
 the app's mail account too; and a merge key (`<<`) is a key like any other, so an `environment` added beside it hides the one the service takes over. So `ComposeRenderer` writes into a copy in which
 every service has blocks of its own (`WriteOut`: no anchors, the merge keys of the services resolved as Docker Compose does), and what MatOS reads of an entry's services (images, ports, networks, mounts)
 is the same (`Load`, for plain values `Merged`). The written text has a limit (`Write`: 4,000,000 characters and twice the entry), because every repeated line gets the indentation of its place. An app
-installed while MatOS did not see a volume of a shared block may have a further folder just there: `AppVariables.Resolve` makes that volume the folder's choice. The text of an entry without shared blocks stays as it was, so its containers are not made again; the one exception is a key without a value inside a line
-(`{ data: }`), which YamlDotNet would write as an empty text. `SharedBlockTests`.
+installed while MatOS did not see a volume of a shared block may have a further folder just there: it stays (`AppMounts.Validate`), and the entry's mount at that place is left out. The text of an entry
+without shared blocks stays as it was, so its containers are not made again; the one exception is a key without a value inside a line (`{ data: }`), which YamlDotNet would write as an empty text. `SharedBlockTests`.
 
 **An installed app remembers its source** (`InstalledApp.SourceId` and `SourceName`, shown on its page). Its entry is updated with the source's next fetch, and the update
 check of the app works as for every app. A source switched off or removed takes its apps out of the store (removing also deletes its files); an app installed from it keeps
@@ -1086,6 +1087,7 @@ apiVersion 14, `managedBy: matos`, docs/ENGINES.md), and the choice is also in t
   directly (`DockerService.ConnectSelfAsync`), and again at every start (`DockerStartupService`; the self-update keeps every network of its container anyway).
 - **The compose file** (`ComposeRenderer`, `networks`): with the default the web service and the `shared` services are on `[default, <shared>]` and the file declares
   the shared network `external: true`, as always. Otherwise they are on `default` plus each network of the plan, each declared `external: true` under its own name.
+  An entry that names the shared network itself follows the plan too: without *All apps* its services leave it, and it counts when the deployed file is compared (`NetworksIn`).
   `AppService.BuildSpecAsync` asks `NetworkService.ForDeployAsync`: the networks of the plan, the missing ones made through MatDock first (MatOS's mark, a subnet of the
   pool) and MatOS attached; without MatDock's networks the app is deployed on *All apps* and the log says why. Every deploy (install, update, redeploy, a move back to this
   machine) renders it so.

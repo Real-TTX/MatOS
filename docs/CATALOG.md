@@ -197,6 +197,8 @@ The rules of a source:
   lists the conflict. Change the id of the entry, or put a copy into `/data/catalog` to replace a built-in app on purpose.
 - **It offers apps only**: `core: true`, the role of an engine (`proxy`, `ddns`, `docker`, `identity`, `mail`, `ai`), a `provision`, `madeHere` and ids starting with `made-`
   are refused.
+- **An entry can be 512 KB, the entries of a source 4 MB together** (more than a thousand ordinary ones). They are read in the order of their names, first the files of the
+  folder, then the folders; from the first one over the 4 MB on, none is offered, and the source says so.
 - An entry that cannot be parsed, a picture that is not there and every refusal are listed on the page of the source with the file and why; the other entries are offered.
 - An app installed from a source keeps it (its page names it) and gets the changes of its entry with the next fetch. Adding a source says it plainly: its apps run with
   access to this computer's Docker, so add only repositories whose makers you trust.
@@ -326,4 +328,4 @@ MatOS renders the entry into one compose file (`ComposeRenderer`). For every ser
 beside what the block says. What the bindings give the app (`MATSMTP_PASSWORD`, `MATIDENTITY_CLIENT_SECRET`) is therefore in the UI service alone. A worker that sends mail too names what it needs, in its own
 `environment` or in the shared block (`MATSMTP_HOST: ${MATSMTP_HOST:-}`, `MATSMTP_PASSWORD: ${MATSMTP_PASSWORD:-}`, ...), and the entry lists it in `shared`, else it does not reach MatSMTP. The written file
 has no anchors left. `extends: <UI service>` is resolved by Docker Compose, after MatOS: the service gets those variables empty unless it sets them itself, but also the UI service's port, which only
-one of them can have. Use a shared block instead.
+one of them can have. Use a shared block instead. `env_file: .env` takes everything MatOS writes for the app, these values too: name what a service needs instead.

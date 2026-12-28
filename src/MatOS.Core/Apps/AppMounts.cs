@@ -80,7 +80,11 @@ public static partial class AppMounts
     /// What is wrong with the mounts of an app: a service it does not have, a name that is not a volume, a path that is not a plain absolute path or covers the
     /// system of the container, two mounts at one place or one at a place the app already mounts. Empty when they are fine.
     /// </summary>
-    public static List<string> Validate(CatalogApp app, IReadOnlyList<AppMount> mounts)
+    /// <param name="had">
+    /// The mounts the app has: they may stay where they are when the entry mounts a data folder there since (a newer entry, or MatOS reads more in it). The volume of the
+    /// person wins there (<see cref="ComposeRenderer"/>), or the app would start on an empty one.
+    /// </param>
+    public static List<string> Validate(CatalogApp app, IReadOnlyList<AppMount> mounts, IReadOnlyList<AppMount>? had = null)
     {
         var errors = new List<string>();
         if (mounts.Count > Max)
@@ -90,6 +94,7 @@ public static partial class AppMounts
 
         var services = app.ServiceNames.Count > 0 ? app.ServiceNames : app.Ui?.Service is { } ui ? [ui] : [];
         var taken = app.Folders.SelectMany(f => f.Mounts).ToHashSet(StringComparer.Ordinal);
+        taken.ExceptWith((had ?? []).Select(m => $"{m.Service}:{NormalizePath(m.Path)}"));
         foreach (var mount in mounts)
         {
             var path = NormalizePath(mount.Path);

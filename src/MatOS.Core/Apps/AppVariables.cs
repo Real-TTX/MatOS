@@ -67,25 +67,12 @@ public static class AppVariables
         }
 
         // The data folders: the name of the chosen volume, or empty for the app's own (docs/CATALOG.md "Data folders").
-        var further = input.ContainsKey(AppMounts.Key) ? [] : AppMounts.Parse(existing?.GetValueOrDefault(AppMounts.Key));
         foreach (var folder in app.Folders)
         {
             var chosen = input.TryGetValue(folder.Key, out var typed) ? typed?.Trim() : null;
             if (chosen is null && existing is not null && existing.TryGetValue(folder.Key, out var known))
             {
                 chosen = known;
-            }
-
-            // A folder that is new to an app whose person mounted a volume just there (an update of the entry, or of what MatOS reads in it): that volume is the choice,
-            // and the app keeps its data. Never one it was given to read only: the app would write there.
-            if (chosen is null && further.Find(m => folder.Mounts.Contains($"{m.Service}:{AppMounts.NormalizePath(m.Path)}", StringComparer.Ordinal)) is { } there)
-            {
-                if (there.ReadOnly && !folder.ReadOnly)
-                {
-                    errors.Add($"{app.Name} keeps data of its own at {there.Path} ({folder.Name}), where it has {there.Volume} as a further folder, read-only. Remove the further folder or choose {there.Volume} for {folder.Name}.");
-                }
-
-                chosen = there.Volume;
             }
 
             chosen ??= string.Empty;
@@ -99,12 +86,12 @@ public static class AppVariables
         }
 
         // The extra mounts (AppMounts): typed ones are checked; the ones the app has are kept as far as they still fit (an update of the catalog entry never
-        // fails on them). Kept only when there are any.
+        // fails on them). Kept only when there are any. One the app has stays at its place also when the entry mounts something there now.
         if (input.TryGetValue(AppMounts.Key, out var typedMounts))
         {
             var text = typedMounts?.Trim() ?? string.Empty;
             var mounts = AppMounts.Parse(text);
-            var problems = AppMounts.Validate(app, mounts);
+            var problems = AppMounts.Validate(app, mounts, AppMounts.Parse(existing?.GetValueOrDefault(AppMounts.Key)));
             if (mounts.Count != text.Split(';', StringSplitOptions.RemoveEmptyEntries).Length)
             {
                 problems.Add("A further folder could not be read.");
@@ -118,7 +105,7 @@ public static class AppVariables
         }
         else if (existing is not null && existing.TryGetValue(AppMounts.Key, out var knownMounts))
         {
-            var kept = AppMounts.Parse(knownMounts).Where(m => AppMounts.Validate(app, [m]).Count == 0).ToList();
+            var kept = AppMounts.Parse(knownMounts).Where(m => AppMounts.Validate(app, [m], [m]).Count == 0).ToList();
             if (kept.Count > 0)
             {
                 result[AppMounts.Key] = AppMounts.Format(kept);
