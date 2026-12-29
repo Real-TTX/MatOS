@@ -32,7 +32,7 @@ public static partial class AppApi
                     bytes = board.Overview.SpaceUsed,
                     versions = board.Overview.Versions,
                 },
-                tasks = board.Tasks.Select(TaskOf),
+                tasks = board.Tasks.Select(t => TaskOf(t, board)),
                 targets = board.Targets.Select(t => new { id = t.Id, name = t.Name, isDefault = t.IsDefault }),
                 problem = board.MatDockSilent ? "MatDock does not answer, so its backups cannot be listed right now." : null,
                 nightly = board.Plans.Count == 0 && board.Targets.Count > 0 && !board.MatDockSilent,
@@ -49,7 +49,7 @@ public static partial class AppApi
             return board.Find(id ?? string.Empty) is { } task
                 ? Answer(new
                 {
-                    task = TaskOf(task),
+                    task = TaskOf(task, board),
                     runs = task.Runs.Take(MaxRuns).Select(r => new
                     {
                         id = r.Key,
@@ -182,7 +182,8 @@ public static partial class AppApi
     private static async Task<BackupItem?> FindBackupAsync(BackupHub hub, string? id, CancellationToken ct)
         => string.IsNullOrEmpty(id) ? null : (await hub.ListAsync(ct)).FirstOrDefault(b => b.Id == id);
 
-    private static object TaskOf(BackupTaskView task) => new
+    /// <summary>A task in the words of MatOS, and the same in parts for an app that says it in the language of the person.</summary>
+    private static object TaskOf(BackupTaskView task, BackupBoard board) => new
     {
         id = task.Id,
         name = task.Name,
@@ -209,6 +210,22 @@ public static partial class AppApi
         canRun = task.Plan is not null,
         canPause = task.Plan is { Ours: true } plan && plan.When.Repeat != PlanRepeat.Manual,
         progress = task.Progress is { } p ? new { done = p.Done, total = p.Total, percent = p.Percent, now = p.Now } : null,
+        plan = task.Plan is not { } made ? null : new
+        {
+            allApps = made.What.AllApps,
+            apps = made.What.Apps.Select(board.AppNameOf),
+            volumes = made.What.Volumes,
+            repeat = made.When.Repeat.ToString().ToLowerInvariant(),
+            minute = made.When.MinuteOfDay,
+            weekday = (int)made.When.Weekday,
+            day = made.When.DayOfMonth,
+            zone = made.When.IsUtc ? "UTC" : made.When.TimeZone,
+            target = made.TargetId is null ? null : task.Where,
+            keepLast = made.Keep.Last,
+            keepDaily = made.Keep.Daily,
+            keepWeekly = made.Keep.Weekly,
+            keepMonthly = made.Keep.Monthly,
+        },
     };
 
     private static object BackupOf(BackupItem item, BackupBoard board) => new
