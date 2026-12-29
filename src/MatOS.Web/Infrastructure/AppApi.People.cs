@@ -3,6 +3,7 @@ using MatOS.Core.Integrations;
 using MatOS.Core.Users;
 using MatOS.Web.Pages.People;
 using MatOS.Web.Support;
+using Microsoft.AspNetCore.Mvc;
 
 namespace MatOS.Web.Infrastructure;
 
@@ -162,7 +163,8 @@ public static partial class AppApi
         people.MapPost("/group/remove", async (string? id, string? person, HttpContext http, PeopleCommands commands) =>
             string.IsNullOrEmpty(id) || string.IsNullOrEmpty(person) ? NoGroup() : Came(await commands.RemoveAsync(http, id, person)));
 
-        people.MapGet("/access", async (string? person, string? group, string? app, MatIdentityPeople identity, AppService installed, AppIcons icons, PlatformClient platform, CancellationToken ct) =>
+        // [FromServices]: PlatformClient has a method BindAsync, which a minimal API would take for its own way to read a parameter
+        people.MapGet("/access", async (string? person, string? group, string? app, MatIdentityPeople identity, AppService installed, AppIcons icons, [FromServices] PlatformClient platform, CancellationToken ct) =>
         {
             if ((await identity.AppsAsync(ct)).FirstOrDefault(a => a.ClientId == app) is not { } of)
             {

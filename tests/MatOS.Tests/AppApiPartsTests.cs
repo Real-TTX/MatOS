@@ -1,3 +1,4 @@
+using System.Reflection;
 using MatOS.Core.Backups;
 using MatOS.Core.Catalog;
 using MatOS.Core.Configuration;
@@ -10,6 +11,8 @@ using MatOS.Web.Pages.Store;
 using MatOS.Web.Support;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 
 namespace MatOS.Tests;
 
@@ -143,4 +146,17 @@ public class AppApiPartsTests
         [new IdentityRole("editor", "Editor"), new IdentityRole("reader", "Reader")],
         [new IdentityPermission("write", "Write", null, ["editor"]), new IdentityPermission("export", "Export", null, [])],
         [new IdentityQuota("space", "Space", "bytes", null, null, null, null)]);
+
+    /// <summary>A type with a method BindAsync is taken for one that reads itself from the request, unless [FromServices] says otherwise: MatOS would not start.</summary>
+    [Fact]
+    public void No_endpoint_takes_a_service_for_a_binder()
+    {
+        var handlers = typeof(AppApi).Assembly.GetTypes().Where(t => t.IsNestedPrivate && t.Name.StartsWith("<>c", StringComparison.Ordinal))
+            .SelectMany(t => t.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            .Where(m => m.GetParameters().Any(p => p.ParameterType == typeof(CancellationToken) || p.ParameterType == typeof(HttpContext)));
+
+        var wrong = handlers.SelectMany(m => m.GetParameters().Where(p => p.ParameterType.GetMethod("BindAsync") is { IsStatic: false } && p.GetCustomAttribute<FromServicesAttribute>() is null).Select(p => $"{m.DeclaringType}.{m.Name}({p.ParameterType.Name} {p.Name})"));
+
+        Assert.Empty(wrong);
+    }
 }
