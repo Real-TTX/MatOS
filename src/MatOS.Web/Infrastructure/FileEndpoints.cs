@@ -565,7 +565,7 @@ public static class FileEndpoints
     private static IResult Unavailable()
         => Results.Json(new FileRefusal("Files cannot be shown right now: MatDock does not answer or is not up to date (Settings, Engines)."), statusCode: StatusCodes.Status503ServiceUnavailable);
 
-    private static IResult Answer(string? error) => error is null ? Results.Json(new { done = true }) : Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict);
+    private static IResult Answer(string? error) => error is null ? Results.Json(new { done = true }) : Results.Json(new FileRefusal(error), statusCode: StatusCodes.Status409Conflict);
 
     private static object RootDto(FileRoot r) => new
     {
