@@ -48,7 +48,7 @@ public static class AuditRules
         }
 
         // An upload comes in parts: its first part stands for it.
-        if (lower == "/api/files/upload" && query is not null && query.TryGetValue("offset", out var offset) && offset is not (null or "" or "0"))
+        if (lower is "/api/files/upload" or "/api/apps/v1/files/upload" && query is not null && query.TryGetValue("offset", out var offset) && offset is not (null or "" or "0"))
         {
             return false;
         }

@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using MatOS.Core.Entities;
 using MatOS.Core.Jobs;
+using MatOS.Core.Nodes;
 using MatOS.Core.Volumes;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Mvc;
@@ -13,6 +14,7 @@ namespace MatOS.Web.Infrastructure;
 /// changes answer at once, long ones with the job that does them (<c>{job}</c>, the page follows <c>/api/jobs/{id}/log</c>).
 /// Every call names the computer of its volumes with <c>?node=&lt;id&gt;</c> (MatDock's environment, docs/ARCHITECTURE.md "Nodes"; none: this machine): a node
 /// that is not online is not asked (409 with the reason), and a copy or a move stays on one computer.
+/// The app on a phone has the same endpoints at <c>/api/apps/v1/files</c>, signed in by the key of its device (<see cref="AppApi"/>): <see cref="MapFiles"/> is both.
 /// </summary>
 public static class FileEndpoints
 {
@@ -34,9 +36,49 @@ public static class FileEndpoints
 
     public sealed record BinBody(string? Volume, List<string>? Ids);
 
-    public static void MapFilesApi(this WebApplication app)
+    /// <summary>Why something was not done: <c>error</c> for the page, the same sentence as <c>message</c> for the app (every refusal of its interface has one).</summary>
+    public sealed record FileRefusal(string Error)
     {
-        var api = app.MapGroup(Base).RequireAuthorization("AdminOnly");
+        public string Message => Error;
+    }
+
+    /// <summary>The endpoints of the page Files: the cookie of an administrator, and the anti-forgery token of the page with every change.</summary>
+    public static void MapFilesApi(this WebApplication app)
+        => MapFiles(app.MapGroup(Base).RequireAuthorization("AdminOnly").AddEndpointFilter(async (context, next) =>
+            HttpMethods.IsGet(context.HttpContext.Request.Method) || await ValidAsync(context.HttpContext)
+                ? await next(context)
+                : Results.BadRequest(new FileRefusal("The page is too old: open it again."))));
+
+    /// <summary>The endpoints themselves, for a group that says who may call them.</summary>
+    public static void MapFiles(RouteGroupBuilder api)
+    {
+        // The places as the view "Apps" of Files groups them, and the computers to switch between (none when there is only this one).
+        api.MapGet("/places", async (long? node, FileManagerService files, VolumeService volumes, NodeService nodes, CancellationToken ct) =>
+        {
+            if (!await files.IsAvailableAsync(ct))
+            {
+                return Unavailable();
+            }
+
+            var computers = FileGroups.Computers(await nodes.ChoicesAsync(ct), node).Select(c => new { node = c.Node, name = c.Name, online = c.Online, status = c.Status, current = c.Current });
+            if (await volumes.NodeProblemAsync(node, ct) is { } problem)
+            {
+                return Results.Json(new { computers, problem, groups = Array.Empty<object>() });
+            }
+
+            return Results.Json(new
+            {
+                computers,
+                groups = FileGroups.ByApp(await files.RootsAsync(ct, node)).Select(g => new
+                {
+                    key = g.Key,
+                    kind = g.Kind.ToString().ToLowerInvariant(),
+                    name = g.Name,
+                    app = g.App?.Id,
+                    places = g.Places.Select(place => RootDto(place.Root)),
+                }),
+            });
+        });
 
         api.MapGet("/roots", async (long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
@@ -57,7 +99,7 @@ public static class FileEndpoints
         {
             if (!VolumePaths.IsVolumeName(volume) || VolumePaths.Normalize(path) is not { } folder || FileBin.IsInBin(folder))
             {
-                return Results.BadRequest(new { error = "Not a folder of a volume." });
+                return Results.BadRequest(new FileRefusal("Not a folder of a volume."));
             }
 
             if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
@@ -70,17 +112,17 @@ public static class FileEndpoints
                 var root = await files.RootAsync(volume!, ct, node);
                 if (root is null)
                 {
-                    return Results.NotFound(new { error = "The volume does not exist (any more)." });
+                    return Results.NotFound(new FileRefusal("The volume does not exist (any more)."));
                 }
 
                 var entries = await files.ListAsync(volume!, folder, ct, node);
                 return entries is null
-                    ? Results.NotFound(new { error = "This folder does not exist (any more)." })
+                    ? Results.NotFound(new FileRefusal("This folder does not exist (any more)."))
                     : Results.Json(new { volume, path = folder, node, root = RootDto(root), entries = entries.Select(EntryDto) });
             }
             catch (InvalidOperationException ex)
             {
-                return Results.Json(new { error = VolumeService.Reason(ex) }, statusCode: StatusCodes.Status502BadGateway);
+                return Results.Json(new FileRefusal(VolumeService.Reason(ex)), statusCode: StatusCodes.Status502BadGateway);
             }
         });
 
@@ -88,7 +130,7 @@ public static class FileEndpoints
         {
             if (!VolumePaths.IsVolumeName(volume) || VolumePaths.Normalize(path) is not { } folder || string.IsNullOrWhiteSpace(q) || q.Length > 100)
             {
-                return Results.BadRequest(new { error = "Type what to look for (at most 100 characters)." });
+                return Results.BadRequest(new FileRefusal("Type what to look for (at most 100 characters)."));
             }
 
             if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
@@ -103,7 +145,7 @@ public static class FileEndpoints
             }
             catch (InvalidOperationException ex)
             {
-                return Results.Json(new { error = VolumeService.Reason(ex) }, statusCode: StatusCodes.Status502BadGateway);
+                return Results.Json(new FileRefusal(VolumeService.Reason(ex)), statusCode: StatusCodes.Status502BadGateway);
             }
         });
 
@@ -111,7 +153,7 @@ public static class FileEndpoints
         {
             if (!VolumePaths.IsVolumeName(volume) || VolumePaths.Normalize(path) is not { Length: > 0 } file)
             {
-                return Results.BadRequest(new { error = "Not a file of a volume." });
+                return Results.BadRequest(new FileRefusal("Not a file of a volume."));
             }
 
             if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
@@ -126,7 +168,7 @@ public static class FileEndpoints
             }
             catch (InvalidOperationException ex)
             {
-                return Results.Json(new { error = VolumeService.Reason(ex) }, statusCode: StatusCodes.Status502BadGateway);
+                return Results.Json(new FileRefusal(VolumeService.Reason(ex)), statusCode: StatusCodes.Status502BadGateway);
             }
         });
 
@@ -136,7 +178,7 @@ public static class FileEndpoints
         {
             if (!VolumePaths.IsVolumeName(volume) || VolumePaths.Normalize(path) is not { Length: > 0 } file)
             {
-                return Results.NotFound();
+                return Results.NotFound(new FileRefusal("This file does not exist (any more)."));
             }
 
             if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
@@ -151,12 +193,12 @@ public static class FileEndpoints
             }
             catch (InvalidOperationException ex)
             {
-                return Results.Json(new { error = VolumeService.Reason(ex) }, statusCode: StatusCodes.Status403Forbidden);
+                return Results.Json(new FileRefusal(VolumeService.Reason(ex)), statusCode: StatusCodes.Status403Forbidden);
             }
 
             if (entry is not { IsFolder: false })
             {
-                return Results.NotFound();
+                return Results.NotFound(new FileRefusal("This file does not exist (any more)."));
             }
 
             var type = inline == true ? VolumePaths.InlineType(entry.Name) : null;
@@ -200,7 +242,7 @@ public static class FileEndpoints
             if (!VolumePaths.IsVolumeName(volume) || paths.Count == 0 || paths.Any(p => string.IsNullOrEmpty(p) || FileBin.IsInBin(p!))
                 || paths.Select(p => VolumePaths.Parent(p!)).Distinct().Count() != 1)
             {
-                return Results.BadRequest(new { error = "Choose files and folders of one folder." });
+                return Results.BadRequest(new FileRefusal("Choose files and folders of one folder."));
             }
 
             if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
@@ -215,7 +257,7 @@ public static class FileEndpoints
             }
             catch (InvalidOperationException ex)
             {
-                return Results.Json(new { error = VolumeService.Reason(ex) }, statusCode: StatusCodes.Status502BadGateway);
+                return Results.Json(new FileRefusal(VolumeService.Reason(ex)), statusCode: StatusCodes.Status502BadGateway);
             }
 
             http.Response.RegisterForDispose(zip.Download);
@@ -229,18 +271,13 @@ public static class FileEndpoints
         });
 
         // One part of an upload (the page sends a file in parts of FileManagerService.PartBytes): ?offset of this part, ?total of the file.
-        api.MapPut("/upload", async (HttpContext http, IAntiforgery antiforgery, string? volume, string? path, long? offset, long? total, bool? overwrite, long? node,
+        api.MapPut("/upload", async (HttpContext http, string? volume, string? path, long? offset, long? total, bool? overwrite, long? node,
             FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
-            if (!await ValidAsync(http, antiforgery))
-            {
-                return Results.BadRequest(new { error = "The page is too old: open it again." });
-            }
-
             if (!VolumePaths.IsVolumeName(volume) || VolumePaths.Normalize(path) is not { Length: > 0 } file || FileBin.IsInBin(file)
                 || VolumePaths.Name(VolumePaths.Leaf(file)) is null || http.Request.ContentLength is not { } length || length > FileManagerService.PartBytes)
             {
-                return Results.BadRequest(new { error = "Not a name a file can have, or the part is too large." });
+                return Results.BadRequest(new FileRefusal("Not a name a file can have, or the part is too large."));
             }
 
             if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
@@ -251,24 +288,24 @@ public static class FileEndpoints
             var part = await files.UploadPartAsync(volume!, file, offset ?? 0, total ?? length, overwrite == true, http.Request.Body, length, ct, node);
             return part.Error is null
                 ? Results.Json(new { done = part.Done, size = part.Size })
-                : Results.Json(new { error = part.Error }, statusCode: part.Error.Contains("is there", StringComparison.Ordinal) ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest);
+                : Results.Json(new FileRefusal(part.Error), statusCode: part.Error.Contains("is there", StringComparison.Ordinal) ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest);
         }).WithMetadata(new RequestSizeLimitAttribute(FileManagerService.PartBytes + 1024 * 1024));
 
-        api.MapPost("/folder", async (HttpContext http, IAntiforgery antiforgery, FolderBody body, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
+        api.MapPost("/folder", async (FolderBody body, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
-            if (!await ValidAsync(http, antiforgery) || !VolumePaths.IsVolumeName(body.Volume) || VolumePaths.Normalize(body.Folder) is not { } folder || FileBin.IsInBin(folder))
+            if (!VolumePaths.IsVolumeName(body.Volume) || VolumePaths.Normalize(body.Folder) is not { } folder || FileBin.IsInBin(folder))
             {
-                return Results.BadRequest(new { error = "Not a folder of a volume." });
+                return Results.BadRequest(new FileRefusal("Not a folder of a volume."));
             }
 
             return await NodeRefusalAsync(node, volumes, ct) ?? Answer(await files.MakeFolderAsync(body.Volume!, folder, body.Name ?? string.Empty, ct, node));
         });
 
-        api.MapPost("/rename", async (HttpContext http, IAntiforgery antiforgery, RenameBody body, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
+        api.MapPost("/rename", async (RenameBody body, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
-            if (!await ValidAsync(http, antiforgery) || !VolumePaths.IsVolumeName(body.Volume) || VolumePaths.Normalize(body.Path) is not { Length: > 0 } path || FileBin.IsInBin(path))
+            if (!VolumePaths.IsVolumeName(body.Volume) || VolumePaths.Normalize(body.Path) is not { Length: > 0 } path || FileBin.IsInBin(path))
             {
-                return Results.BadRequest(new { error = "Choose what to rename." });
+                return Results.BadRequest(new FileRefusal("Choose what to rename."));
             }
 
             return await NodeRefusalAsync(node, volumes, ct) ?? Answer(await files.RenameAsync(body.Volume!, path, body.Name ?? string.Empty, ct, node));
@@ -276,19 +313,14 @@ public static class FileEndpoints
 
         // Copy or move: within one volume at once (a rename, or a copy of files); between volumes and a copy of a folder as a job, on the computer of ?node=. To another
         // computer (toNode) always as a job: MatOS carries the bytes from the one to the other (FileManagerService.RunAcrossAsync).
-        api.MapPost("/transfer", async (HttpContext http, IAntiforgery antiforgery, TransferBody body, long? node, FileManagerService files, VolumeService volumes, JobService jobs,
+        api.MapPost("/transfer", async (TransferBody body, long? node, FileManagerService files, VolumeService volumes, JobService jobs,
             CancellationToken ct) =>
         {
-            if (!await ValidAsync(http, antiforgery))
-            {
-                return Results.BadRequest(new { error = "The page is too old: open it again." });
-            }
-
             var items = (body.Items ?? []).Select(i => VolumePaths.IsVolumeName(i.Volume) && VolumePaths.Normalize(i.Path) is { Length: > 0 } p && !FileBin.IsInBin(p) ? new FileItem(i.Volume!, p) : null).ToList();
             if (items.Count == 0 || items.Count > 1000 || items.Any(i => i is null) || !VolumePaths.IsVolumeName(body.ToVolume)
                 || VolumePaths.Normalize(body.ToFolder) is not { } toFolder || FileBin.IsInBin(toFolder))
             {
-                return Results.BadRequest(new { error = "Choose what to copy or move, and where." });
+                return Results.BadRequest(new FileRefusal("Choose what to copy or move, and where."));
             }
 
             if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
@@ -299,7 +331,7 @@ public static class FileEndpoints
             var chosen = items.Select(i => i!).ToList();
             if (ComputerOf(body.ToNode, node) is not { } across)
             {
-                return Results.BadRequest(new { error = "Choose a computer to copy or move to." });
+                return Results.BadRequest(new FileRefusal("Choose a computer to copy or move to."));
             }
 
             if (across.Other)
@@ -309,7 +341,7 @@ public static class FileEndpoints
 
             if (chosen.Any(i => i.Volume == body.ToVolume && VolumePaths.IsInside(toFolder, i.Path)))
             {
-                return Results.BadRequest(new { error = "A folder cannot go into itself." });
+                return Results.BadRequest(new FileRefusal("A folder cannot go into itself."));
             }
 
             var roots = new Dictionary<string, FileRoot?>(StringComparer.Ordinal);
@@ -320,12 +352,12 @@ public static class FileEndpoints
 
             if (roots.Values.Any(r => r is null))
             {
-                return Results.NotFound(new { error = "A volume does not exist (any more) on this computer: files are copied and moved between volumes of one computer only." });
+                return Results.NotFound(new FileRefusal("A volume does not exist (any more) on this computer: files are copied and moved between volumes of one computer only."));
             }
 
             if (!roots[body.ToVolume!]!.Writable || (body.Move && chosen.Any(i => !roots[i.Volume]!.Writable)))
             {
-                return Results.BadRequest(new { error = "A read-only share cannot be changed." });
+                return Results.BadRequest(new FileRefusal("A read-only share cannot be changed."));
             }
 
             // A folder is known by the page's list: the job decides by the volumes and asks MatDock for a folder only when it copies within one.
@@ -353,12 +385,12 @@ public static class FileEndpoints
         });
 
         // Delete: into the bin of a volume of MatOS (a rename, at once), or for good: files at once, a folder as a job.
-        api.MapPost("/delete", async (HttpContext http, IAntiforgery antiforgery, DeleteBody body, long? node, FileManagerService files, VolumeService volumes, JobService jobs, CancellationToken ct) =>
+        api.MapPost("/delete", async (DeleteBody body, long? node, FileManagerService files, VolumeService volumes, JobService jobs, CancellationToken ct) =>
         {
             var paths = (body.Paths ?? []).Select(VolumePaths.Normalize).ToList();
-            if (!await ValidAsync(http, antiforgery) || !VolumePaths.IsVolumeName(body.Volume) || paths.Count == 0 || paths.Count > 1000 || paths.Any(p => string.IsNullOrEmpty(p) || FileBin.IsInBin(p!)))
+            if (!VolumePaths.IsVolumeName(body.Volume) || paths.Count == 0 || paths.Count > 1000 || paths.Any(p => string.IsNullOrEmpty(p) || FileBin.IsInBin(p!)))
             {
-                return Results.BadRequest(new { error = "Choose what to delete." });
+                return Results.BadRequest(new FileRefusal("Choose what to delete."));
             }
 
             if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
@@ -369,7 +401,7 @@ public static class FileEndpoints
             var root = await files.RootAsync(body.Volume!, ct, node);
             if (root is null || !root.Writable)
             {
-                return Results.BadRequest(new { error = root is null ? "The volume does not exist (any more)." : "A read-only share cannot be changed." });
+                return Results.BadRequest(new FileRefusal(root is null ? "The volume does not exist (any more)." : "A read-only share cannot be changed."));
             }
 
             var chosen = paths.Select(p => p!).ToList();
@@ -408,7 +440,7 @@ public static class FileEndpoints
         {
             if (!VolumePaths.IsVolumeName(volume))
             {
-                return Results.BadRequest(new { error = "Not a volume." });
+                return Results.BadRequest(new FileRefusal("Not a volume."));
             }
 
             if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
@@ -427,25 +459,25 @@ public static class FileEndpoints
             }
             catch (InvalidOperationException ex)
             {
-                return Results.Json(new { error = VolumeService.Reason(ex) }, statusCode: StatusCodes.Status502BadGateway);
+                return Results.Json(new FileRefusal(VolumeService.Reason(ex)), statusCode: StatusCodes.Status502BadGateway);
             }
         });
 
-        api.MapPost("/bin/restore", async (HttpContext http, IAntiforgery antiforgery, BinBody body, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
+        api.MapPost("/bin/restore", async (BinBody body, long? node, FileManagerService files, VolumeService volumes, CancellationToken ct) =>
         {
-            if (!await ValidAsync(http, antiforgery) || !VolumePaths.IsVolumeName(body.Volume) || body.Ids is not { Count: > 0 } ids || ids.Any(id => FileBin.ParseId(id) is null))
+            if (!VolumePaths.IsVolumeName(body.Volume) || body.Ids is not { Count: > 0 } ids || ids.Any(id => FileBin.ParseId(id) is null))
             {
-                return Results.BadRequest(new { error = "Choose what to put back." });
+                return Results.BadRequest(new FileRefusal("Choose what to put back."));
             }
 
             return await NodeRefusalAsync(node, volumes, ct) ?? Results.Json(new { done = true, problems = await files.RestoreAsync(body.Volume!, ids, ct, node) });
         });
 
-        api.MapPost("/bin/empty", async (HttpContext http, IAntiforgery antiforgery, BinBody body, long? node, VolumeService volumes, JobService jobs, CancellationToken ct) =>
+        api.MapPost("/bin/empty", async (BinBody body, long? node, VolumeService volumes, JobService jobs, CancellationToken ct) =>
         {
-            if (!await ValidAsync(http, antiforgery) || !VolumePaths.IsVolumeName(body.Volume) || (body.Ids is { } ids && ids.Any(id => FileBin.ParseId(id) is null)))
+            if (!VolumePaths.IsVolumeName(body.Volume) || (body.Ids is { } ids && ids.Any(id => FileBin.ParseId(id) is null)))
             {
-                return Results.BadRequest(new { error = "Not a bin." });
+                return Results.BadRequest(new FileRefusal("Not a bin."));
             }
 
             if (await NodeRefusalAsync(node, volumes, ct) is { } refused)
@@ -465,7 +497,7 @@ public static class FileEndpoints
     /// request waiting for SSH); null for this machine and a node that is online.
     /// </summary>
     private static async Task<IResult?> NodeRefusalAsync(long? node, VolumeService volumes, CancellationToken ct)
-        => await volumes.NodeProblemAsync(node, ct) is { } problem ? Results.Json(new { error = problem }, statusCode: StatusCodes.Status409Conflict) : null;
+        => await volumes.NodeProblemAsync(node, ct) is { } problem ? Results.Json(new FileRefusal(problem), statusCode: StatusCodes.Status409Conflict) : null;
 
     /// <summary>" on &lt;node&gt;" for the title of a job on a node, empty on this machine.</summary>
     /// <summary>
@@ -502,23 +534,23 @@ public static class FileEndpoints
         {
             if (await files.RootAsync(name, ct, node) is not { } from)
             {
-                return Results.NotFound(new { error = $"The volume {name} does not exist (any more)." });
+                return Results.NotFound(new FileRefusal($"The volume {name} does not exist (any more)."));
             }
 
             if (body.Move && !from.Writable)
             {
-                return Results.BadRequest(new { error = "A read-only share cannot be changed: copy it instead." });
+                return Results.BadRequest(new FileRefusal("A read-only share cannot be changed: copy it instead."));
             }
         }
 
         if (await files.RootAsync(body.ToVolume!, ct, toNode) is not { } to)
         {
-            return Results.NotFound(new { error = $"The volume {body.ToVolume} does not exist (any more) on that computer." });
+            return Results.NotFound(new FileRefusal($"The volume {body.ToVolume} does not exist (any more) on that computer."));
         }
 
         if (!to.Writable)
         {
-            return Results.BadRequest(new { error = "A read-only share cannot be changed." });
+            return Results.BadRequest(new FileRefusal("A read-only share cannot be changed."));
         }
 
         var title = $"{(body.Move ? "Move" : "Copy")} {(chosen.Count == 1 ? VolumePaths.Leaf(chosen[0].Path) : $"{chosen.Count} items")}{await OnAsync(node, volumes, ct)} to {body.ToVolume}/{toFolder}"
@@ -531,7 +563,7 @@ public static class FileEndpoints
         => await volumes.NodeNameAsync(node, ct) is { } name ? " on " + name : string.Empty;
 
     private static IResult Unavailable()
-        => Results.Json(new { error = "Files cannot be shown right now: MatDock does not answer or is not up to date (Settings, Engines)." }, statusCode: StatusCodes.Status503ServiceUnavailable);
+        => Results.Json(new FileRefusal("Files cannot be shown right now: MatDock does not answer or is not up to date (Settings, Engines)."), statusCode: StatusCodes.Status503ServiceUnavailable);
 
     private static IResult Answer(string? error) => error is null ? Results.Json(new { done = true }) : Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict);
 
@@ -570,11 +602,11 @@ public static class FileEndpoints
         return ascii.Length == 0 ? "file" : ascii;
     }
 
-    private static async Task<bool> ValidAsync(HttpContext http, IAntiforgery antiforgery)
+    private static async Task<bool> ValidAsync(HttpContext http)
     {
         try
         {
-            await antiforgery.ValidateRequestAsync(http);
+            await http.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(http);
             return true;
         }
         catch (AntiforgeryValidationException)
