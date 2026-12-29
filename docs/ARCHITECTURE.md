@@ -1273,7 +1273,7 @@ beside the pages (cookie) and `/mcp` (access token). The other `/api` addresses 
 - **What it has.** For everyone: `GET` (who answers, without a sign-in), `me`, `home` (the icons in the order of the person's home screen, `Support/AppHome.cs`), `apps/{id}`,
   `apps/{id}/icon`, `notifications`, `POST notifications/read|clear|restore`. For an administrator: `system`, `jobs`, `jobs/{id}?offset=`, `POST apps/{id}/start|stop|restart|update|backup`
   (answers with the job; an update makes its backup first).
-- **The parts of MatOS** (`level` 2, administrators only): `home.parts` names what the home screen of a phone shows beside the apps (`AppHome.PartsAsync`: `store`, `backups`, `files`, `builder`,
+- **The parts of MatOS** (`level` 2, administrators only): `home.parts` names what the home screen of a phone shows beside the apps (`AppApi.Parts`: `store`, `backups`, `files`, `builder`,
   `tasks`, `people`, `activity`, `settings`), in the words and the order of the web; a part with a `page` is one of the browser (only the settings). Each has its file, `AppApi.Backups.cs`
   (`backups…`: tasks, runs, a backup, restore, the plan of every night), `AppApi.Files.cs` (`files…`: volumes, folders, text, pictures, upload in parts, the bin), `AppApi.Tasks.cs` (`tasks…`:
   the board of the Task Manager with its last minutes, start/stop/restart of an app or a container, a container's log), `AppApi.Builder.cs` (`builder…`: the conversation as `turns`, `live`
