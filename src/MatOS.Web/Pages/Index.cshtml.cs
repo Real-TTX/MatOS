@@ -59,7 +59,8 @@ public class IndexModel : PageModel
     /// <param name="Window">What the window of the home screen shows: the app in its frame (<c>/Apps/Open</c>), or its details when it has no web page or is not installed.</param>
     /// <param name="Tab">The address of the app itself, for a new tab (the default of an app), or <c>null</c> when it has none.</param>
     /// <param name="Details">Its page in MatOS.</param>
-    public sealed record Tile(InstalledApp App, AppStatusView Status, string Window, string? Tab, string Details);
+    /// <param name="Manage">Its page Manage, for an administrator and only for an app of the platform contract (any other has nothing to manage there), or <c>null</c>.</param>
+    public sealed record Tile(InstalledApp App, AppStatusView Status, string Window, string? Tab, string Details, string? Manage);
 
     public string? IconOf(InstalledApp app) => _catalog.IconOf(app.CatalogId);
 
@@ -299,7 +300,8 @@ public class IndexModel : PageModel
             var details = $"/Apps/Details?id={a.Id}";
             var opens = a.Lifecycle == AppLifecycle.Installed && a.UiService is not null;
             var tab = opens ? await _urls.OpenUrlAsync(a, Request, ct) : null;
-            Tiles.Add(new Tile(a, AppStatus.Of(a, runtime), opens ? $"/Apps/Open?id={a.Id}" : details, tab, details));
+            Tiles.Add(new Tile(a, AppStatus.Of(a, runtime), opens ? $"/Apps/Open?id={a.Id}" : details, tab, details,
+                isAdmin && _catalog.Get(a.CatalogId)?.Platform == true ? $"/Apps/Manage?id={a.Id}" : null));
         }
 
         Running = Tiles.Count(t => t.Status.Css == "online");

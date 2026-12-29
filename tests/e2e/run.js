@@ -537,6 +537,17 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
     await page.click('.os-window.is-active .os-lights [data-win-close]');
     await noWindows();
   });
+  await check('a page that is gone says so in its window (a reload too), and its way home closes the window for good', async () => {
+    await page.goto(BASE + '/#/Apps/Details?id=999999');
+    await titled('Not found');
+    await page.reload();
+    await titled('Not found');
+    expectEqual(new URL(page.url()).pathname, '/', 'the home screen stays');
+    await win().locator('a[href="/"].mat-btn').click();
+    await noWindows();
+    await page.reload();
+    expectEqual(await windows(), 0, 'the window does not come back');
+  });
   await check('an engine opens itself in a window, its info button the page of MatOS about it', async () => {
     await page.goto(BASE + '/');
     await page.click('[data-os-folder="os-folder-system"]');

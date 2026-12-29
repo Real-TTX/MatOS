@@ -5,11 +5,14 @@
     var config = await ConfigSvc.GetAsync(Context.RequestAborted);
     var name = config.InstanceName;
     var title = ViewData["Title"] as string;
+    // An error of a signed-in person stays in its window (data-window-error): if it took the whole tab, the home screen would bring the window back, and the
+    // window the error again, without an end.
+    var frame = ViewData["WindowError"] is true && User.Identity?.IsAuthenticated == true ? "data-window-error" : "data-top-level";
     var theme = User.Identity?.IsAuthenticated == true ? User.GetTheme() : "system";
 }
 <!DOCTYPE html>
 @* data-top-level: such a page takes the whole tab; inside the window of the home screen it leaves the window (js/window-mode.js). *@
-<html lang="en" data-app="@Ui.App.Id" data-look="airy" data-top-level @(theme is "light" or "dark" ? Html.Raw($"data-theme=\"{theme}\"") : null) @Ui.LookAttribute(User)>
+<html lang="en" data-app="@Ui.App.Id" data-look="airy" @frame @(theme is "light" or "dark" ? Html.Raw($"data-theme=\"{theme}\"") : null) @Ui.LookAttribute(User)>
 <partial name="_Head" model="@(string.IsNullOrEmpty(title) || title == name ? name : $"{title} · {name}")" />
 <body>
     <a class="mat-skip" href="#main">Skip to the content</a>

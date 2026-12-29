@@ -1,7 +1,8 @@
 /* MatOS: a page inside a window of the home screen. Loaded in the <head> of every page, before it is drawn.
    The home screen (Pages/Shared/_Launcher.cshtml, js/os.js) opens a page in a window of its own: an iframe of the same MatOS.
    In there a page drops the menu and the header of the shell (the window has a title, Back and Close); see .mv-in-window in matos.css.
-   - A page that belongs to the whole tab (sign-in, a shared link, an error: <html data-top-level>) leaves the window and takes the tab.
+   - A page that belongs to the whole tab (sign-in, a shared link: <html data-top-level>) leaves the window and takes the tab.
+   - An error (<html data-window-error>) stays in the window: with the tab taken, the home screen would bring the window, and the error, back. Its way home closes it.
    - The home screen itself never draws inside the window: when a page lands on it (a redirect to /), the window closes instead.
    - A link to the home screen inside the window puts the window away (the page stays as it is).
    - A link with data-window asks the home screen for a window of its own (the message mv-open), beside this one.
@@ -79,7 +80,7 @@
     var url = new URL(a.getAttribute('href'), window.location.href);
     if (url.origin === window.location.origin && url.pathname === '/' && !url.search) {
       e.preventDefault();
-      home();
+      home(html.hasAttribute('data-window-error'));
     }
   }, true);
 

@@ -1417,7 +1417,7 @@ where the tabs are a segmented control.
   are nodes; the app source), and the everyday buttons: *Open*, *Stop*/*Start*, *Restart*, *Update* only while one waits (a dot). Everything else is in the menu
   behind the button with the three dots (`#app-more`, the toolkit's `data-menu-toggle`): *Back up now*, *Update*, *Share a link*, *Data folders*, *Move to another
   node*, and *Uninstall* last, apart, in red; while a job runs only *Share a link* is there. A failed install offers *Try again* and *Remove* in the head itself.
-- **The tabs**: *Overview* and *Logs* for everyone; for an administrator also *Manage* (an app of the platform contract, `Apps/Manage`), *Updates* (its version,
+- **The tabs**: *Overview* and *Logs* for everyone; for an administrator also *Manage* (an app of the platform contract, `Apps/Manage`; the menu of its icon has *Manage* only then too, and for any other app the address leads to the details), *Updates* (its version,
   the image, the source, what the last look found, *Update*, *Check now*, the choice for the night; Settings, Updates links its apps there), *Backups*, *Storage*
   (owner, 2026-12-04: where it keeps its data, each data folder and further folder with its volume, where that is, its size and the free space of its disk from MatDock
   (apiVersion 13, `GET /volumes/{name}/space`), *Change where* on *Data folders*; `VolumeService.StorageOfAsync`; on another node all of it is asked there and each
@@ -1554,7 +1554,8 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
     `storage` event of `mat-theme` and applies it with `MatUi.theme`) changes `data-theme`; the colours of the shell, the dark wallpaper of Orbit and the widgets
     follow through CSS, the windows of MatOS through `syncTheme()`, the bar of the browser through `paintChrome()`; with the theme System, a device turning dark
     changes all of it through `prefers-color-scheme`. The windows of installed apps (another address) keep their own theme: the platform has no message for it yet.
-- **Pages that belong to the whole tab** (sign-in, a shared link, an error: `_Bare`, `<html data-top-level>`) leave the window; a link to `/` inside it puts the window away, and a page that
+- **Pages that belong to the whole tab** (sign-in, a shared link: `_Bare`, `<html data-top-level>`) leave the window; an error of a signed-in person
+  (404, 403, 500: `data-window-error`) stays in it and its *Back to Home* closes the window (with the tab taken, the home screen restored the window and with it the error, without an end); a link to `/` inside it puts the window away, and a page that
   lands on the home screen closes it. Opened directly (a new tab), every page still has the shell of the toolkit with its menu.
 - **Everything is an app.** The parts of MatOS (`Support/Launcher.cs`): Activity and Users on the screen, Store, Apps, Backups and Settings in the dock as it comes (a user gets
   Apps and the account); each of them, and each engine, is in *All apps* and can be put on the screen or into the dock. An installed app opens in a new tab by default (its own address); its menu (a right click, a long press) opens it in the window instead

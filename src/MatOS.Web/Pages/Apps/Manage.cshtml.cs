@@ -85,7 +85,16 @@ public class ManageModel : PageModel
             : []).ToList() ?? [],
     };
 
-    public async Task<IActionResult> OnGetAsync() => await LoadAsync() ? Page() : NotFound();
+    public async Task<IActionResult> OnGetAsync()
+    {
+        if (await LoadAsync())
+        {
+            return Page();
+        }
+
+        // An app that does not describe itself (one of the App Builder without that switch, many of the store) has no such page: its details instead of a 404.
+        return await _apps.GetAsync(Id, HttpContext.RequestAborted) is null ? NotFound() : RedirectToPage("/Apps/Details", new { id = Id });
+    }
 
     public async Task<IActionResult> OnPostConfigureAsync()
     {
