@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Integrations;
 using MatOS.Core.Users;
 using MatOS.Web.Infrastructure;
+using MatOS.Web.Support;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -15,12 +16,12 @@ namespace MatOS.Web.Pages.People;
 public class GroupEditModel : PageModel
 {
     private readonly MatIdentityPeople _people;
-    private readonly UserService _users;
+    private readonly PeopleCommands _commands;
 
-    public GroupEditModel(MatIdentityPeople people, UserService users)
+    public GroupEditModel(MatIdentityPeople people, PeopleCommands commands)
     {
         _people = people;
-        _users = users;
+        _commands = commands;
     }
 
     [BindProperty(SupportsGet = true, Name = "id")]
@@ -72,33 +73,16 @@ public class GroupEditModel : PageModel
             return Page();
         }
 
-        var ct = HttpContext.RequestAborted;
-        try
+        var result = await _commands.SaveGroupAsync(HttpContext, IsEdit ? Id : null, Name.Trim(), PeopleView.SplitIds(Members));
+        if (!result.Ok)
         {
-            var actor = await PeopleView.ActorAsync(this, _users);
-            if (IsEdit)
-            {
-                var renamed = await _people.RenameGroupAsync(Id!, Name.Trim(), actor, ct);
-                this.Audit("group.change", renamed.Name, Group!.Name == renamed.Name ? "Saved" : "Renamed from " + Group.Name);
-                StatusMessage = "Saved.";
-                IsError = false;
-                return Redirect(PeopleView.GroupHref(renamed.Id));
-            }
-
-            var known = People.Select(p => p.Subject).ToHashSet(StringComparer.Ordinal);
-            var members = PeopleView.SplitIds(Members).Where(known.Contains).ToList();
-            var saved = await _people.SaveGroupAsync(null, Name.Trim(), members, actor, ct);
-            this.Audit("group.create", saved.Name, PeopleView.Count(members.Count, "member"));
-            PersonAccess.ForgetEveryone();
-            StatusMessage = $"The group {saved.Name} is created. Now give it its apps.";
-            IsError = false;
-            return Redirect(PeopleView.GroupHref(saved.Id, "apps"));
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            ModelState.AddModelError(string.Empty, ex.Message);
+            ModelState.AddModelError(string.Empty, result.Message);
             return Page();
         }
+
+        StatusMessage = result.Message;
+        IsError = false;
+        return Redirect(PeopleView.GroupHref(result.Id!, IsEdit ? null : "apps"));
     }
 
     public async Task<IActionResult> OnPostDeleteAsync()
@@ -108,23 +92,10 @@ public class GroupEditModel : PageModel
             return NotFound();
         }
 
-        var ct = HttpContext.RequestAborted;
-        try
-        {
-            var name = (await _people.GroupAsync(Id!, ct))?.Name ?? Id;
-            await _people.DeleteGroupAsync(Id!, await PeopleView.ActorAsync(this, _users), ct);
-            this.Audit("group.delete", name);
-            PersonAccess.ForgetEveryone();
-            StatusMessage = "The group is deleted; its members keep what they were given themselves.";
-            IsError = false;
-            return RedirectToPage("/People/Groups");
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            StatusMessage = ex.Message;
-            IsError = true;
-            return Redirect(PeopleView.GroupHref(Id!));
-        }
+        var result = await _commands.DeleteGroupAsync(HttpContext, Id!);
+        StatusMessage = result.Message;
+        IsError = !result.Ok;
+        return result.Ok ? RedirectToPage("/People/Groups") : Redirect(PeopleView.GroupHref(Id!));
     }
 
     private async Task<bool> LoadAsync()

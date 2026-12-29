@@ -24,8 +24,12 @@ public sealed class AppIcons(CatalogService catalog, AppManifests manifests, Pla
     private static readonly FileExtensionContentTypeProvider Types = new();
 
     /// <summary>The address of the icon of an app; null when it has none that MatOS serves itself (the device draws the initials).</summary>
-    public string? UrlOf(InstalledApp app)
-        => NotificationRules.IconUrl(catalog.IconOf(app.CatalogId)) is { } url && ShellRules.IsPath(url) ? $"{AppApi.Root}/apps/{app.Id}/icon?v={Version(AppVersion.Current + url + StampOf(url))}" : null;
+    public string? UrlOf(InstalledApp app) => VersionOf(catalog.IconOf(app.CatalogId)) is { } version ? $"{AppApi.Root}/apps/{app.Id}/icon?v={version}" : null;
+
+    /// <summary>The address of the icon of an app of the store.</summary>
+    public string? UrlOf(CatalogApp app) => VersionOf(app.Icon) is { } version ? $"{AppApi.Root}/store/icon?id={Uri.EscapeDataString(app.Id)}&v={version}" : null;
+
+    private string? VersionOf(string? icon) => NotificationRules.IconUrl(icon) is { } url && ShellRules.IsPath(url) ? Version(AppVersion.Current + url + StampOf(url)) : null;
 
     /// <summary>The address of the icon of a launcher; it changes with <paramref name="webUrl"/>, the address the pages have (it names the version of the app).</summary>
     public static string UrlOf(InstalledApp app, string launcher, string webUrl)
@@ -38,7 +42,12 @@ public sealed class AppIcons(CatalogService catalog, AppManifests manifests, Pla
             return await LauncherIconEndpoints.PictureAsync(app, launcher, manifests, platform, cache, ct);
         }
 
-        var url = NotificationRules.IconUrl(catalog.IconOf(app.CatalogId));
+        return await PictureAsync(NotificationRules.IconUrl(catalog.IconOf(app.CatalogId)), ct);
+    }
+
+    /// <summary>A picture MatOS serves to its pages, by the address it has there: an icon or a screenshot of the store.</summary>
+    public async Task<LauncherPicture?> PictureAsync(string? url, CancellationToken ct)
+    {
         if (!ShellRules.IsPath(url))
         {
             return null;

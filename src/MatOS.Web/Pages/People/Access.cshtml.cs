@@ -6,6 +6,7 @@ using MatOS.Core.Configuration;
 using MatOS.Core.Integrations;
 using MatOS.Core.Users;
 using MatOS.Web.Infrastructure;
+using MatOS.Web.Support;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -24,16 +25,16 @@ public class AccessModel : PageModel
     private readonly MatIdentityPeople _people;
     private readonly AppService _apps;
     private readonly PlatformClient _platform;
-    private readonly UserService _users;
+    private readonly PeopleCommands _commands;
     private readonly CatalogService _catalog;
     private readonly SystemConfigService _config;
 
-    public AccessModel(MatIdentityPeople people, AppService apps, PlatformClient platform, UserService users, CatalogService catalog, SystemConfigService config)
+    public AccessModel(MatIdentityPeople people, AppService apps, PlatformClient platform, PeopleCommands commands, CatalogService catalog, SystemConfigService config)
     {
         _people = people;
         _apps = apps;
         _platform = platform;
-        _users = users;
+        _commands = commands;
         _catalog = catalog;
         _config = config;
     }
@@ -136,13 +137,12 @@ public class AccessModel : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
-        var ct = HttpContext.RequestAborted;
         if (!await LoadAsync())
         {
             return NotFound();
         }
 
-        var others = Grants().Where(g => g.App != AppId).ToList();
+        IdentityGrant? grant = null;
         if (Given)
         {
             var quotas = new Dictionary<string, long?>(StringComparer.Ordinal);
@@ -170,57 +170,27 @@ public class AccessModel : PageModel
                 return Page();
             }
 
-            var role = App.Roles.Any(r => r.Key == Role) ? Role : null;
-            // What the role brings is not kept on the grant: it comes with the role anyway.
-            var fromRole = App.Permissions.Where(p => p.Roles.Contains(role ?? App.Roles.LastOrDefault()?.Key ?? string.Empty)).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-            var permissions = Permissions.Where(p => App.Permissions.Any(x => x.Key == p) && !fromRole.Contains(p)).Distinct(StringComparer.Ordinal).ToList();
-            others.Add(new IdentityGrant(AppId, App.RolesByIdentity ? role : null, App.RolesByIdentity ? permissions : [], App.RolesByIdentity ? quotas : new Dictionary<string, long?>()));
+            grant = PeopleCommands.GrantOf(App, Role, Permissions, quotas);
         }
 
-        try
+        var result = await _commands.GrantAsync(HttpContext, Person?.Subject, Group?.Id, App, grant);
+        if (!result.Ok)
         {
-            var actor = User.GetUserId() is { } id ? (await _users.GetAsync(id, ct))?.ExternalSubject : null;
-            if (Person is not null)
-            {
-                await _people.SetPersonGrantsAsync(Person.Subject, others, actor, ct);
-                HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(Person.Subject);
-            }
-            else
-            {
-                await _people.SetGroupGrantsAsync(Group!.Id, others, actor, ct);
-                PersonAccess.ForgetEveryone();
-            }
-
-            this.Audit("person.access", Who, Given ? $"Given {App.Name}" + (Role is { Length: > 0 } ? $" as {Role}" : string.Empty) : $"{App.Name} no longer given directly");
-            StatusMessage = Given ? $"Saved: {Who} in {App.Name}. The app takes it at once." : $"{App.Name} is no longer given to {Who} directly.";
-            IsError = false;
-            return Redirect(Back);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            ModelState.AddModelError(string.Empty, ex.Message);
+            ModelState.AddModelError(string.Empty, result.Message);
             return Page();
         }
+
+        StatusMessage = result.Message;
+        IsError = false;
+        return Redirect(Back);
     }
 
     /// <summary>The value of a quota in its field (GB for bytes).</summary>
     public static string Field(IdentityQuota quota, long value)
         => quota.Unit == "bytes" ? (value / Gigabyte).ToString("0.###", CultureInfo.InvariantCulture) : value.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>"3.2 GB of 50 GB used", or "120,400 tokens used" without a limit.</summary>
-    public string? UsageText(IdentityQuota quota)
-    {
-        if (Usage?.GetValueOrDefault(quota.Key) is not { } usage)
-        {
-            return null;
-        }
-
-        var unit = MatIdentityPeople.UnitOf(quota);
-        var used = MatIdentityPeople.Show(quota, usage.Used);
-        return usage.Limit is { } limit
-            ? $"{used} of {MatIdentityPeople.Show(quota, limit)} {unit} used" + (usage.Fixed ? string.Empty : " (the app's own setting)")
-            : $"{used} {unit} used, no limit";
-    }
+    /// <summary>What the person uses of a quota, in words (<see cref="PeopleView.UsageText"/>).</summary>
+    public string? UsageText(IdentityQuota quota) => PeopleView.UsageText(quota, Usage?.GetValueOrDefault(quota.Key));
 
     private IReadOnlyList<IdentityGrant> Grants() => Person?.Grants ?? Group?.Grants ?? [];
 

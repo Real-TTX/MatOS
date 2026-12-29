@@ -100,6 +100,8 @@ public static partial class AppApi
         FileEndpoints.MapFiles(admin.MapGroup("/files"));
         MapBuilder(admin);
         MapTasks(admin);
+        MapStore(admin);
+        MapPeople(admin);
 
         admin.MapGet("/system", SystemAsync);
 

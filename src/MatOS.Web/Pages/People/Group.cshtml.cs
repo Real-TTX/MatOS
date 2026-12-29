@@ -6,6 +6,7 @@ using MatOS.Core.Logging;
 using MatOS.Core.Users;
 using MatOS.Web.Controls;
 using MatOS.Web.Infrastructure;
+using MatOS.Web.Support;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -21,15 +22,15 @@ public class GroupModel : PageModel
     public const int SearchFrom = 10;
 
     private readonly MatIdentityPeople _people;
-    private readonly UserService _users;
+    private readonly PeopleCommands _commands;
     private readonly AppService _apps;
     private readonly CatalogService _catalog;
     private readonly SystemConfigService _config;
 
-    public GroupModel(MatIdentityPeople people, UserService users, AppService apps, CatalogService catalog, SystemConfigService config)
+    public GroupModel(MatIdentityPeople people, PeopleCommands commands, AppService apps, CatalogService catalog, SystemConfigService config)
     {
         _people = people;
-        _users = users;
+        _commands = commands;
         _apps = apps;
         _catalog = catalog;
         _config = config;
@@ -151,38 +152,11 @@ public class GroupModel : PageModel
             return NotFound();
         }
 
-        var ct = HttpContext.RequestAborted;
-        try
-        {
-            var group = await _people.GroupAsync(Id, ct);
-            if (group is null)
-            {
-                return NotFound();
-            }
-
-            var everyone = await _people.PeopleAsync(ct);
-            var chosen = PeopleView.SplitIds(people).Select(s => everyone.FirstOrDefault(p => p.Subject == s)).OfType<IdentityPerson>()
-                .Where(p => !group.Members.Contains(p.Subject)).ToList();
-            if (chosen.Count == 0)
-            {
-                StatusMessage = "Choose the people to add.";
-                IsError = true;
-                return Redirect(PeopleView.GroupHref(Id) + "#group-add");
-            }
-
-            await _people.AddMembersAsync(Id, [.. chosen.Select(p => p.Subject)], await PeopleView.ActorAsync(this, _users), ct);
-            PersonAccess.ForgetEveryone();
-            this.Audit("group.change", group.Name, "Added " + string.Join(", ", chosen.Select(p => p.UserName)));
-            StatusMessage = $"{PeopleView.NameList(chosen.Select(p => p.DisplayName))} {(chosen.Count == 1 ? "is" : "are")} in {group.Name} now.";
-            IsError = false;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            StatusMessage = ex.Message;
-            IsError = true;
-        }
-
-        return Redirect(PeopleView.GroupHref(Id));
+        var chosen = PeopleView.SplitIds(people);
+        var result = await _commands.AddAsync(HttpContext, Id, chosen);
+        StatusMessage = result.Message;
+        IsError = !result.Ok;
+        return Redirect(PeopleView.GroupHref(Id) + (chosen.Count == 0 ? "#group-add" : string.Empty));
     }
 
     public async Task<IActionResult> OnPostRemoveAsync(string? person)
@@ -192,22 +166,9 @@ public class GroupModel : PageModel
             return NotFound();
         }
 
-        var ct = HttpContext.RequestAborted;
-        try
-        {
-            var who = await _people.PersonAsync(person, ct);
-            var group = await _people.RemoveMemberAsync(Id, person, await PeopleView.ActorAsync(this, _users), ct);
-            HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(person);
-            this.Audit("group.change", group.Name, "Took out " + (who?.UserName ?? person));
-            StatusMessage = $"{who?.DisplayName ?? "The person"} is taken out of {group.Name}.";
-            IsError = false;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            StatusMessage = ex.Message;
-            IsError = true;
-        }
-
+        var result = await _commands.RemoveAsync(HttpContext, Id, person);
+        StatusMessage = result.Message;
+        IsError = !result.Ok;
         return Redirect(PeopleView.GroupHref(Id));
     }
 }
