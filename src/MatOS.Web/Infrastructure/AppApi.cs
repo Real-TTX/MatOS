@@ -116,7 +116,8 @@ public static partial class AppApi
     public static IReadOnlyList<AppPart> Parts(int activeJobs)
         => Launcher.Dock(isAdmin: true).Concat(Launcher.OnScreen(isAdmin: true, activeJobs))
             .Where(a => a.Key is not (Launcher.MatOSKey or "s:apps"))
-            .Select(a => new AppPart(a.Key[2..], a.Name, a.Count, a.Key == "s:settings" ? "/Settings" : null))
+            // by its name, not by its address
+            .Select(a => new AppPart(a.Key == "s:jobs" ? "activity" : a.Key[2..], a.Name, a.Count, a.Key == "s:settings" ? "/Settings" : null))
             .ToList();
 
     /// <param name="Id">What it is, for the app: <c>store</c>, <c>backups</c>, <c>files</c> …</param>

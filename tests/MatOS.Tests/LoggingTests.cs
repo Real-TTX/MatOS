@@ -535,11 +535,14 @@ public class LoggingTests : IDisposable
         Assert.Equal(recorded, AuditRules.ShouldRecord(method, path, signedIn));
     }
 
-    [Fact]
-    public void An_upload_in_parts_is_recorded_by_its_first_part()
+    [Theory]
+    [InlineData("/api/files/upload")]
+    [InlineData("/api/apps/v1/files/upload")]
+    public void An_upload_in_parts_is_recorded_by_its_first_part(string path)
     {
-        Assert.True(AuditRules.ShouldRecord("PUT", "/api/files/upload", true, new Dictionary<string, string?> { ["offset"] = "0" }));
-        Assert.False(AuditRules.ShouldRecord("PUT", "/api/files/upload", true, new Dictionary<string, string?> { ["offset"] = "1048576" }));
+        Assert.True(AuditRules.ShouldRecord("PUT", path, true, new Dictionary<string, string?> { ["offset"] = "0" }));
+        Assert.True(AuditRules.ShouldRecord("PUT", path, true, new Dictionary<string, string?>()));
+        Assert.False(AuditRules.ShouldRecord("PUT", path, true, new Dictionary<string, string?> { ["offset"] = "1048576" }));
     }
 
     [Fact]

@@ -171,11 +171,14 @@ public static partial class AppApi
                 files = v.FileCount,
                 changed = v.ChangedCount,
                 current = v.Number == app.CurrentVersion,
+                applied = v.Number == app.AppliedVersion && v.State == BuildState.Built,
+                job = v.JobId,
                 checks = BuildCheck.FromJson(v.ChecksJson).Select(c => new { name = c.Name, state = c.State, detail = c.Detail }),
             };
         }
 
         var m = item.Message!;
+        var questions = BuilderQuestion.FromJson(m.QuestionsJson);
         return new
         {
             id = $"m{m.Id}",
@@ -185,9 +188,11 @@ public static partial class AppApi
             state = m.State.ToString().ToLowerInvariant(),
             text = m.Text,
             error = m.Error,
-            questions = BuilderQuestion.FromJson(m.QuestionsJson).Select(q => new { text = q.Text, options = q.Options }),
+            questions = questions.Select(q => new { text = q.Text, options = q.Options }),
             suggestions = BuilderQuestion.ListFromJson(m.SuggestionsJson),
             answers = m.Answers,
+            // a plan waits to be built, questions wait for their answers
+            open = m.State == BuilderMessageState.Done && m.Answers is null && (m.Kind == BuilderMessageKind.Plan ? m.BuiltAs is null : questions.Count > 0),
             builtAs = m.BuiltAs,
         };
     }

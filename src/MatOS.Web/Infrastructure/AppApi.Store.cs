@@ -72,7 +72,7 @@ public static partial class AppApi
                 questions = app.Variables.Where(v => !v.Hidden).OrderBy(v => InstallModel.MustAsk(v) ? 0 : v.Advanced ? 2 : 1)
                     .Select(v => new { key = v.Key, label = v.Label, type = v.Type.ToLowerInvariant(), help = v.Help, @default = v.IsSecret ? null : v.Default, generated = v.Generate, needed = InstallModel.MustAsk(v) }),
                 computers = onlyHere is null && computers.Any(n => !n.IsLocal)
-                    ? computers.Select(n => new { node = n.IsLocal ? (long?)null : n.Id, name = n.DisplayName, online = n.IsLocal || n.IsOnline }).ToList()
+                    ? computers.Select(n => new { node = n.IsLocal ? (long?)null : n.Id, name = n.DisplayName, online = n.IsLocal || n.IsOnline, current = n.IsLocal }).ToList()
                     : [],
                 warnings,
                 canInstall = AppStates.CanInstall(app.State) && (!app.Core || !copies.ContainsKey(app.Id)),
