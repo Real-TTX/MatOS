@@ -7104,6 +7104,8 @@ async function people(page, signedIn, modes) {
       expectTrue(!(await page.isVisible('#Input_Password')), 'the password waits behind its choice');
       await page.fill('#Input_DisplayName', display);
       await page.fill('#Input_UserName', userName);
+      // MatIdentity wants an address for everyone
+      await page.fill('#Input_Email', userName + '@example.com');
       await page.check('#password-start');
       await page.fill('#Input_Password', 'Quiet-Harbor-4711');
       await page.fill('#Input_ConfirmPassword', 'Quiet-Harbor-4711');
