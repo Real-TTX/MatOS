@@ -1,6 +1,3 @@
-using MatOS.Core.Apps;
-using MatOS.Core.Entities;
-using MatOS.Core.Jobs;
 using MatOS.Core.Nodes;
 using MatOS.Core.Tasks;
 using MatOS.Web.Controls;
@@ -18,18 +15,14 @@ namespace MatOS.Web.Pages.Tasks;
 /// </summary>
 public class IndexModel : PageModel
 {
-    private static readonly string[] Verbs = ["start", "stop", "restart"];
-
     private readonly TaskManagerService _tasks;
-    private readonly AppService _apps;
-    private readonly JobService _jobs;
+    private readonly TaskCommands _commands;
     private readonly NodeService _nodes;
 
-    public IndexModel(TaskManagerService tasks, AppService apps, JobService jobs, NodeService nodes)
+    public IndexModel(TaskManagerService tasks, TaskCommands commands, NodeService nodes)
     {
         _tasks = tasks;
-        _apps = apps;
-        _jobs = jobs;
+        _commands = commands;
         _nodes = nodes;
     }
 
@@ -88,57 +81,22 @@ public class IndexModel : PageModel
 
     /// <summary>Restarts, stops or starts an app (its whole stack): the job of the app, as on its own page.</summary>
     public async Task<IActionResult> OnPostGroupAsync(string key, string verb, string? back)
-    {
-        var ct = HttpContext.RequestAborted;
-        var snapshot = await _tasks.ReadAsync(ct, await NodeAsync(ct));
-        var group = snapshot.Groups.FirstOrDefault(g => g.Key == key);
-        if (group?.App is not { } target || !Allowed(group.Actions, verb, group.Running > 0) || await _apps.GetAsync(target.Id, ct) is not { } app)
-        {
-            return Refused(snapshot, back);
-        }
-
-        var kind = Kind(verb);
-        await _jobs.EnqueueAsync(kind, $"{kind} {app.Name}", app, AppJobs.Lifecycle(app.Id, verb), ct);
-        TempData["StatusMessage"] = $"{Doing(verb)} {app.Name}. Activity shows how it goes.";
-        return Redirect(BackTo(back));
-    }
+        => Answered(await _commands.GroupAsync(key, verb, await NodeAsync(HttpContext.RequestAborted), HttpContext.RequestAborted), verb, back);
 
     /// <summary>Restarts, stops or starts one container of an app: MatDock does it, in a job.</summary>
     public async Task<IActionResult> OnPostContainerAsync(string key, string verb, string? back)
+        => Answered(await _commands.ContainerAsync(key, verb, await NodeAsync(HttpContext.RequestAborted), HttpContext.RequestAborted), verb, back);
+
+    private IActionResult Answered(TaskCommandResult result, string verb, string? back)
     {
-        var ct = HttpContext.RequestAborted;
-        var snapshot = await _tasks.ReadAsync(ct, await NodeAsync(ct));
-        var (group, row) = snapshot.Groups.SelectMany(g => g.Rows.Select(r => (g, r))).FirstOrDefault(p => p.r.Key == key);
-        if (row is null || !Allowed(row.Actions, verb, row.IsRunning))
+        TempData["StatusMessage"] = result.Problem ?? $"{Doing(verb)} {result.Name}. Activity shows how it goes.";
+        if (result.Problem is not null)
         {
-            return Refused(snapshot, back);
+            TempData["IsError"] = true;
         }
 
-        var app = group.App is { } owner ? await _apps.GetAsync(owner.Id, ct) : null;
-        var kind = Kind(verb);
-        var name = row.Container.Name;
-        await _jobs.EnqueueAsync(kind, $"{kind} {name}", app, AppJobs.ContainerAction(name, verb, snapshot.Node), ct);
-        TempData["StatusMessage"] = $"{Doing(verb)} {name}. Activity shows how it goes.";
         return Redirect(BackTo(back));
     }
-
-    /// <summary>Restart and stop for what runs, start for what does not; and only what the Task Manager offers for it.</summary>
-    private static bool Allowed(TaskActions actions, string verb, bool running)
-        => Verbs.Contains(verb) && verb switch
-        {
-            "restart" => actions.HasFlag(TaskActions.Restart) && running,
-            "stop" => actions.HasFlag(TaskActions.StopStart) && running,
-            _ => actions.HasFlag(TaskActions.StopStart),
-        };
-
-    private IActionResult Refused(TaskSnapshot snapshot, string? back)
-    {
-        TempData["StatusMessage"] = snapshot.Measured ? "This cannot be changed here." : "MatDock does not answer, so nothing can be changed right now.";
-        TempData["IsError"] = true;
-        return Redirect(BackTo(back));
-    }
-
-    private static JobKind Kind(string verb) => verb switch { "start" => JobKind.Start, "stop" => JobKind.Stop, _ => JobKind.Restart };
 
     private static string Doing(string verb) => verb switch { "start" => "Starting", "stop" => "Stopping", _ => "Restarting" };
 

@@ -98,6 +98,8 @@ public static partial class AppApi
         MapNotifications(person);
         MapBackups(admin);
         FileEndpoints.MapFiles(admin.MapGroup("/files"));
+        MapBuilder(admin);
+        MapTasks(admin);
 
         admin.MapGet("/system", SystemAsync);
 

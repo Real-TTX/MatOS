@@ -24,6 +24,31 @@ public static class BuilderEndpoints
     /// <summary>The policy of an icon: no script, no frame, no request of its own.</summary>
     public const string IconPolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
 
+    /// <summary>What the AI does for an app now, for the page and the app on a phone (<see cref="AppApi"/>); null when it does nothing.</summary>
+    public static object? LiveOf(LiveWork? work)
+    {
+        if (work is null)
+        {
+            return null;
+        }
+
+        var view = BuilderStream.View(work.Text);
+        return new
+        {
+            active = true,
+            waiting = false,
+            phase = work.Phase,
+            version = work.Version,
+            messageId = work.MessageId,
+            attempt = work.Attempt,
+            seconds = (int)(DateTime.UtcNow - work.Started).TotalSeconds,
+            chars = work.Length,
+            reply = view.Reply,
+            summary = view.Summary,
+            files = view.Files.Select(f => new { path = f.Path, lines = f.Lines, done = f.Done }),
+        };
+    }
+
     public static void MapBuilderApi(this WebApplication app)
     {
         app.MapGet(IconPath, async (string slug, HttpContext http, MatOSDbContext db, CancellationToken ct) =>
@@ -43,23 +68,9 @@ public static class BuilderEndpoints
         app.MapGet("/api/builder/{id:long}/live", async (long id, BuilderService builder, BuilderLive live, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            if (live.Get(id) is { } work)
+            if (LiveOf(live.Get(id)) is { } now)
             {
-                var view = BuilderStream.View(work.Text);
-                return Results.Json(new
-                {
-                    active = true,
-                    waiting = false,
-                    phase = work.Phase,
-                    version = work.Version,
-                    messageId = work.MessageId,
-                    attempt = work.Attempt,
-                    seconds = (int)(DateTime.UtcNow - work.Started).TotalSeconds,
-                    chars = work.Length,
-                    reply = view.Reply,
-                    summary = view.Summary,
-                    files = view.Files.Select(f => new { path = f.Path, lines = f.Lines, done = f.Done }),
-                });
+                return Results.Json(now);
             }
 
             var app = await builder.GetAsync(id, ct);
