@@ -1,12 +1,8 @@
 using MatOS.Core.Backups;
-using MatOS.Core.Data;
 using MatOS.Core.Entities;
-using MatOS.Core.Jobs;
-using MatOS.Core.Volumes;
 using MatOS.Web.Support;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using Microsoft.EntityFrameworkCore;
 
 namespace MatOS.Web.Pages.Backups;
 
@@ -17,15 +13,11 @@ namespace MatOS.Web.Pages.Backups;
 /// </summary>
 public class RestoreModel : PageModel
 {
-    private readonly MatOSDbContext _db;
-    private readonly JobService _jobs;
-    private readonly VolumeService _volumes;
+    private readonly BackupRestores _restores;
 
-    public RestoreModel(MatOSDbContext db, JobService jobs, VolumeService volumes)
+    public RestoreModel(BackupRestores restores)
     {
-        _db = db;
-        _jobs = jobs;
-        _volumes = volumes;
+        _restores = restores;
     }
 
     public const int Steps = 4;
@@ -114,32 +106,18 @@ public class RestoreModel : PageModel
 
         if (Mode == "copy")
         {
-            if (!Backup.CanCopy)
-            {
-                ModelState.AddModelError(string.Empty, "This backup can only be put back where it was.");
-                return Page();
-            }
-
-            var copies = Parts.Where(p => Copy.Contains(p.Id)).Select(p => new VolumeCopy(p.Id, p.Name, (Names.GetValueOrDefault(p.Id) ?? string.Empty).Trim())).ToList();
-            var existing = (await _volumes.ListAsync(sizes: false, HttpContext.RequestAborted, all: true)).Select(v => v.Name).ToHashSet(StringComparer.Ordinal);
-            if (BackupCopies.CopyProblem(copies, existing) is { } problem)
+            var names = Copy.Distinct(StringComparer.Ordinal).ToDictionary(archive => archive, archive => (string?)Names.GetValueOrDefault(archive), StringComparer.Ordinal);
+            var (copyJob, problem) = await _restores.AsCopiesAsync(Backup, names, HttpContext.RequestAborted);
+            if (problem is not null)
             {
                 ModelState.AddModelError(string.Empty, problem);
                 return Page();
             }
 
-            var copyJob = await _jobs.EnqueueAsync(JobKind.Restore, $"Restore {Backup.Subject} from {Stamp(Backup)} as a copy", null,
-                AppJobs.RestoreCopies(Backup.Id, copies), HttpContext.RequestAborted);
             return RedirectToPage("/Jobs/Details", new { id = copyJob });
         }
 
-        var jobId = await _jobs.EnqueueAsync(
-            JobKind.Restore,
-            $"Restore {Backup.Subject} from {Stamp(Backup)}",
-            App,
-            AppJobs.Restore(Backup.Id, App is not null && BackupFirst),
-            HttpContext.RequestAborted);
-        return RedirectToPage("/Jobs/Details", new { id = jobId });
+        return RedirectToPage("/Jobs/Details", new { id = await _restores.ToItsPlaceAsync(Backup, BackupFirst, HttpContext.RequestAborted) });
     }
 
     /// <summary>Reads the backups and works out the step: a backup (4), a task and a run (3), a task (2), nothing (1). False when something named is not there.</summary>
@@ -163,10 +141,8 @@ public class RestoreModel : PageModel
             Backup = backup;
             Current ??= Board.Tasks.FirstOrDefault(t => t.Items.Any(i => i.Id == id));
             Run = Current?.Runs.FirstOrDefault(r => r.Key == run && r.Items.Any(i => i.Id == id)) ?? Current?.Runs.FirstOrDefault(r => r.Items.Any(i => i.Id == id));
-            App = backup.IsVolume ? null : await _db.InstalledApps.AsNoTracking().FirstOrDefaultAsync(a => a.Slug == backup.AppSlug, HttpContext.RequestAborted);
-            Parts = backup.IsVolume
-                ? [new BackupVolume(MatDockBackupProvider.VolumeId(BackupHub.SplitId(backup.Id).Raw) ?? "", backup.Volume!, backup.SizeBytes)]
-                : backup.Volumes?.ToList() ?? [];
+            App = await _restores.AppOfAsync(backup, HttpContext.RequestAborted);
+            Parts = BackupRestores.PartsOf(backup);
             Step = 4;
             return true;
         }
@@ -186,6 +162,4 @@ public class RestoreModel : PageModel
         Step = Current is null ? 1 : 2;
         return true;
     }
-
-    private static string Stamp(BackupItem backup) => backup.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 }

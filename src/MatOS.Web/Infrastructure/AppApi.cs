@@ -25,12 +25,12 @@ namespace MatOS.Web.Infrastructure;
 /// with their rules: an administrator manages, a user sees the apps they may use and their own notifications. Every refusal is JSON with a sentence
 /// (<c>{"message": "…"}</c>).
 /// </summary>
-public static class AppApi
+public static partial class AppApi
 {
     public const string Root = "/api/apps/v1";
 
     /// <summary>What this interface can do, for an app that is newer or older than MatOS. Raised when something is added.</summary>
-    public const int Level = 1;
+    public const int Level = 2;
 
     /// <summary>The lines of a log in one answer.</summary>
     private const int LogChunk = 20_000;
@@ -78,22 +78,53 @@ public static class AppApi
             level = Level,
         }));
 
-        person.MapGet("/home", async (HttpContext http, AppHome home, NotificationHub hub, CancellationToken ct) =>
+        person.MapGet("/home", async (HttpContext http, AppHome home, NotificationHub hub, JobService jobs, CancellationToken ct) =>
         {
             var userId = http.User.GetUserId()!.Value;
             var (items, docker) = await home.ItemsAsync(userId, http.User.IsAdmin(), http.Request, ct);
-            return Answer(new { name = http.User.GetDisplayName(), admin = http.User.IsAdmin(), docker, unread = await hub.UnreadCountAsync(userId, ct), items });
+            return Answer(new
+            {
+                name = http.User.GetDisplayName(),
+                admin = http.User.IsAdmin(),
+                docker,
+                unread = await hub.UnreadCountAsync(userId, ct),
+                items,
+                parts = http.User.IsAdmin() ? Parts(await jobs.CountActiveAsync(ct)) : [],
+            });
         });
 
         MapApps(person, admin);
         MapJobs(admin);
         MapNotifications(person);
+        MapBackups(admin);
+        FileEndpoints.MapFiles(admin.MapGroup("/files"));
+        MapBuilder(admin);
+        MapTasks(admin);
+        MapStore(admin);
+        MapPeople(admin);
 
         admin.MapGet("/system", SystemAsync);
 
         // Anything else below the interface: a sentence, not the page of the status code.
         app.Map(Root + "/{**rest}", () => Problem(StatusCodes.Status404NotFound, "MatOS does not know this. It may be older than the app.")).AllowAnonymous().DisableAntiforgery();
     }
+
+    /// <summary>
+    /// The parts of MatOS this interface has, as the icons of the home screen have them (<see cref="Launcher"/>): the app shows the ones it knows and draws their icons
+    /// itself. The settings of MatOS are only a page of the browser.
+    /// </summary>
+    public static IReadOnlyList<AppPart> Parts(int activeJobs)
+        => Launcher.Dock(isAdmin: true).Concat(Launcher.OnScreen(isAdmin: true, activeJobs))
+            .Where(a => a.Key is not (Launcher.MatOSKey or "s:apps"))
+            // by its name, not by its address
+            .Select(a => new AppPart(a.Key == "s:jobs" ? "activity" : a.Key[2..], a.Name, a.Count, a.Key == "s:settings" ? "/Settings" : null))
+            .ToList();
+
+    /// <param name="Id">What it is, for the app: <c>store</c>, <c>backups</c>, <c>files</c> …</param>
+    /// <param name="Name">Its name, for a part the app has no word for.</param>
+    /// <param name="Count">The number on its corner.</param>
+    /// <param name="Page">The page of MatOS it is, when there is nothing of it here.</param>
+    public sealed record AppPart(string Id, string Name, int? Count, string? Page);
 
     public static IResult Problem(int status, string message) => Results.Json(new { message }, Json, statusCode: status);
 

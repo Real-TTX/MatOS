@@ -1272,7 +1272,18 @@ beside the pages (cookie) and `/mcp` (access token). The other `/api` addresses 
   says they signed out everywhere (back-channel logout without a session). What was allowed a moment before and not fetched yet ends too.
 - **What it has.** For everyone: `GET` (who answers, without a sign-in), `me`, `home` (the icons in the order of the person's home screen, `Support/AppHome.cs`), `apps/{id}`,
   `apps/{id}/icon`, `notifications`, `POST notifications/read|clear|restore`. For an administrator: `system`, `jobs`, `jobs/{id}?offset=`, `POST apps/{id}/start|stop|restart|update|backup`
-  (answers with the job; an update makes its backup first). Installing, removing, restoring and the settings stay in the browser.
+  (answers with the job; an update makes its backup first).
+- **The parts of MatOS** (`level` 2, administrators only): `home.parts` names what the home screen of a phone shows beside the apps (`AppApi.Parts`: `store`, `backups`, `files`, `builder`,
+  `tasks`, `people`, `activity`, `settings`), in the words and the order of the web; a part with a `page` is one of the browser (only the settings). Each has its file, `AppApi.Backups.cs`
+  (`backups…`: tasks, runs, a backup, restore, the plan of every night), `AppApi.Files.cs` (`files…`: volumes, folders, text, pictures, upload in parts, the bin), `AppApi.Tasks.cs` (`tasks…`:
+  the board of the Task Manager with its last minutes, start/stop/restart of an app or a container, a container's log), `AppApi.Builder.cs` (`builder…`: the conversation as `turns`, `live`
+  while the AI works, send, answer, use, apply, install, remove), `AppApi.Store.cs` (`store…`: the shelves, an app, its pictures, the install) and `AppApi.People.cs` (`people…`: persons,
+  groups, access; what MatIdentity says when it refuses comes back as 502 with its sentence).
+- **The pages and the interface share what they change**, so a rule stands in one place: `BackupRestores`, `TaskCommands`, `PeopleCommands`, `StoreApps` (`src/MatOS.Web/Support`). What takes
+  longer than a request is a job (`AppJobs`), and the answer names it. A password is never set over the interface: a new person gets the invitation by mail.
+- What stays in the browser: the settings, the address and the networks, the place of an app's data (`page` in `store/app`), the files and settings of a built app.
+- **A handler that takes `PlatformClient` marks it `[FromServices]`**: it has a method `BindAsync`, which a minimal API takes for its own way to read a parameter, and MatOS does not start
+  (`AppApiPartsTests` watches over it).
 - **The same rules as the pages**: a user sees the apps MatIdentity lets them use and their own notifications. An engine is not stopped from the phone (`AppApi.Refusal`):
   without MatDock or the proxy the phone may not reach MatOS again to start it. One command at a time per app.
 - Every refusal is JSON with a sentence (`{"message": "…"}`), also before the first start (`503`) and for an unknown address (`404`), never a page or a redirect. Times are UTC.

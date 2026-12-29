@@ -95,6 +95,10 @@ builder.Services.AddSingleton(new MatOS.Core.Integrations.SelfBrandAssets(
 builder.Services.AddScoped<MatOS.Web.Support.AppUrls>();
 builder.Services.AddScoped<MatOS.Web.Support.HomeContributions>();
 builder.Services.AddScoped<MatOS.Web.Support.EngineOverview>();
+builder.Services.AddScoped<MatOS.Web.Support.BackupRestores>();
+builder.Services.AddScoped<MatOS.Web.Support.TaskCommands>();
+builder.Services.AddScoped<MatOS.Web.Support.PeopleCommands>();
+builder.Services.AddScoped<MatOS.Web.Support.StoreApps>();
 // The probe of a frame (Support/FrameProbe.cs) reads the answer of the app through Core/Integrations/RouteFrameHeaders.cs.
 builder.Services.AddScoped<MatOS.Web.Support.FrameProbe>();
 builder.Services.AddHostedService<DockerStartupService>();

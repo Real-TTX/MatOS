@@ -189,7 +189,7 @@
 
   // The computers of the sidebar that are online (one that is not carries its pill): the places Copy to and Move to offer.
   function computers() {
-    return $('[data-fm-computer]', fm)
+    return $$('[data-fm-computer]', fm)
       .filter(function (a) { return !a.querySelector('.mat-pill'); })
       .map(function (a) { return { id: a.getAttribute('data-fm-computer') || '', name: a.getAttribute('title') || a.textContent.trim() }; });
   }

@@ -133,6 +133,21 @@ public static class PeopleView
         return parts.Count == 0 ? "Given" : string.Join(" · ", parts);
     }
 
+    /// <summary>"3.2 GB of 50 GB used", or "120,400 tokens used" without a limit; null when the app does not report it.</summary>
+    public static string? UsageText(IdentityQuota quota, PlatformQuotaUsage? usage)
+    {
+        if (usage is null)
+        {
+            return null;
+        }
+
+        var unit = MatIdentityPeople.UnitOf(quota);
+        var used = MatIdentityPeople.Show(quota, usage.Used);
+        return usage.Limit is { } limit
+            ? $"{used} of {MatIdentityPeople.Show(quota, limit)} {unit} used" + (usage.Fixed ? string.Empty : " (the app's own setting)")
+            : $"{used} {unit} used, no limit";
+    }
+
     /// <summary>"Storage 50 GB", or "Storage without limit".</summary>
     public static string Quota(IdentityQuota quota, long? value)
         => value is { } number ? $"{quota.Label} {MatIdentityPeople.Show(quota, number)} {MatIdentityPeople.UnitOf(quota)}" : $"{quota.Label} without limit";
@@ -163,8 +178,4 @@ public static class PeopleView
         icons[(await config.GetAsync(ct)).SelfClientId] = "/img/logo-tile.svg";
         return icons;
     }
-
-    /// <summary>The subject of the person who acts (their account in MatOS signed in through MatIdentity), for MatIdentity's activity list.</summary>
-    public static async Task<string?> ActorAsync(PageModel page, UserService users)
-        => page.User.GetUserId() is { } id ? (await users.GetAsync(id, page.HttpContext.RequestAborted))?.ExternalSubject : null;
 }

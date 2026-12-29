@@ -25,7 +25,7 @@ public class InstallModel : PageModel
     private readonly JobService _jobs;
     private readonly PortPlanner _ports;
     private readonly MatOSDbContext _db;
-    private readonly SystemConfigService _config;
+    private readonly MatOS.Web.Support.StoreApps _store;
     private readonly MatOS.Core.Nodes.NodeService _nodes;
 
     private readonly MatOS.Core.Volumes.VolumeService _volumes;
@@ -33,7 +33,7 @@ public class InstallModel : PageModel
     private readonly MatOS.Core.Engines.RuntimeReader _runtime;
     private readonly MatOS.Core.Networks.NetworkService _networks;
 
-    public InstallModel(CatalogService catalog, AppService apps, JobService jobs, PortPlanner ports, MatOSDbContext db, SystemConfigService config,
+    public InstallModel(CatalogService catalog, AppService apps, JobService jobs, PortPlanner ports, MatOSDbContext db, MatOS.Web.Support.StoreApps store,
         MatOS.Core.Nodes.NodeService nodes, MatOS.Core.Volumes.VolumeService volumes, AppAddresses addresses, MatOS.Core.Engines.RuntimeReader runtime,
         MatOS.Core.Networks.NetworkService networks)
     {
@@ -47,7 +47,7 @@ public class InstallModel : PageModel
         _jobs = jobs;
         _ports = ports;
         _db = db;
-        _config = config;
+        _store = store;
     }
 
     [BindProperty(SupportsGet = true)]
@@ -282,62 +282,9 @@ public class InstallModel : PageModel
             .Take(MoreCount)
             .ToList();
 
-        var config = await _config.GetAsync(ct);
-        Connections = await ConnectionsAsync(app, config, ct);
+        Connections = await _store.ConnectionsAsync(app, ct);
     }
 
-    private async Task<List<StoreConnection>> ConnectionsAsync(CatalogApp app, SystemConfig config, CancellationToken ct)
-    {
-        var result = new List<StoreConnection>();
-        if (app.Core || app.Role != AppRoles.App)
-        {
-            result.Add(new("layers", "A part of MatOS", "It does its work for all your apps. MatOS sets it up and keeps it connected."));
-        }
-
-        if (app.Uses(Capabilities.IdentityOidc))
-        {
-            result.Add(new("key", "One sign-in", app.SignInNote is { Length: > 0 } note ? note : "You sign in with your MatOS account. No new password to remember."));
-        }
-        else if (app.Role == AppRoles.App && app.Ui is not null)
-        {
-            result.Add(new("user", "Its own sign-in", "It keeps its own accounts, apart from your MatOS account."));
-        }
-
-        if (app.Uses(Capabilities.MailSmtp))
-        {
-            result.Add(new("mail", "Mail", "It sends its mail through MatOS. Nothing to set up."));
-        }
-
-        if (app.Ui is not null)
-        {
-            result.Add(new("home", "On your home screen", "Its icon goes on your home screen, and it opens in a window there."));
-            if (!string.IsNullOrWhiteSpace(config.BaseDomain) && app.Role != AppRoles.Proxy)
-            {
-                var slug = await FreeSlugAsync(app.Id, ct);
-                result.Add(new("globe", "Its own address", $"People reach it at {ProxyPublisher.HostFor(slug, config.BaseDomain)}."));
-            }
-        }
-
-        if (!app.Core)
-        {
-            result.Add(new("archive", "Backups", "MatOS can back it up and bring it back, like your other apps."));
-        }
-
-        return result;
-    }
-
-    /// <summary>The name the install will give the app (as AppService does: its id, or the id with -2, -3 ... when that is taken).</summary>
-    private async Task<string> FreeSlugAsync(string id, CancellationToken ct)
-    {
-        var taken = (await _db.InstalledApps.Select(a => a.Slug).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
-        var slug = id;
-        for (var n = 2; taken.Contains(slug); n++)
-        {
-            slug = $"{id}-{n}";
-        }
-
-        return slug;
-    }
 }
 
 /// <summary>

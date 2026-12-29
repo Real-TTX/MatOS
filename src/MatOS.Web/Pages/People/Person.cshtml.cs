@@ -6,6 +6,7 @@ using MatOS.Core.Logging;
 using MatOS.Core.Users;
 using MatOS.Web.Controls;
 using MatOS.Web.Infrastructure;
+using MatOS.Web.Support;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using UserEntity = MatOS.Core.Entities.User;
@@ -35,14 +36,16 @@ public class PersonModel : PageModel
 
     private readonly MatIdentityPeople _people;
     private readonly UserService _users;
+    private readonly PeopleCommands _commands;
     private readonly AppService _apps;
     private readonly CatalogService _catalog;
     private readonly SystemConfigService _config;
 
-    public PersonModel(MatIdentityPeople people, UserService users, AppService apps, CatalogService catalog, SystemConfigService config)
+    public PersonModel(MatIdentityPeople people, UserService users, PeopleCommands commands, AppService apps, CatalogService catalog, SystemConfigService config)
     {
         _people = people;
         _users = users;
+        _commands = commands;
         _apps = apps;
         _catalog = catalog;
         _config = config;
@@ -156,133 +159,21 @@ public class PersonModel : PageModel
     }
 
     public async Task<IActionResult> OnPostActionAsync(string action)
-    {
-        if (string.IsNullOrEmpty(Id) || Actions.All(a => a.Action != action))
-        {
-            return NotFound();
-        }
-
-        try
-        {
-            var (ok, message) = await _people.RunActionAsync(Id, action, await PeopleView.ActorAsync(this, _users), HttpContext.RequestAborted);
-            HttpContext.Audit("person.change", await NameAsync(), action + ": " + message, ok ? AuditOutcome.Succeeded : AuditOutcome.Failed);
-            StatusMessage = message;
-            IsError = !ok;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            StatusMessage = ex.Message;
-            IsError = true;
-        }
-
-        return Redirect(PeopleView.PersonHref(Id));
-    }
+        => string.IsNullOrEmpty(Id) || Actions.All(a => a.Action != action) ? NotFound() : Said(await _commands.ActionAsync(HttpContext, Id, action));
 
     public async Task<IActionResult> OnPostActiveAsync(bool active)
-    {
-        if (string.IsNullOrEmpty(Id))
-        {
-            return NotFound();
-        }
-
-        try
-        {
-            var person = await _people.SetActiveAsync(Id, active, await PeopleView.ActorAsync(this, _users), HttpContext.RequestAborted);
-            HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(Id);
-            if (!active)
-            {
-                // MatIdentity says it, too, but only once: a notice that is lost would leave the keys of their devices.
-                await HttpContext.RequestServices.GetRequiredService<DeviceRevocation>().EndAllAsync(Id, CancellationToken.None);
-            }
-
-            this.Audit("person.change", person.UserName, active ? "Activated" : "Deactivated");
-            StatusMessage = active ? $"{person.DisplayName} may sign in again." : $"{person.DisplayName} is deactivated and can no longer sign in.";
-            IsError = false;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            StatusMessage = ex.Message;
-            IsError = true;
-        }
-
-        return Redirect(PeopleView.PersonHref(Id));
-    }
+        => string.IsNullOrEmpty(Id) ? NotFound() : Said(await _commands.ActiveAsync(HttpContext, Id, active));
 
     public async Task<IActionResult> OnPostJoinAsync(string? groups)
-    {
-        if (string.IsNullOrEmpty(Id))
-        {
-            return NotFound();
-        }
-
-        var ct = HttpContext.RequestAborted;
-        try
-        {
-            var all = await _people.GroupsAsync(ct);
-            var chosen = PeopleView.SplitIds(groups).Select(id => all.FirstOrDefault(g => g.Id == id)).OfType<IdentityGroup>()
-                .Where(g => !g.Members.Contains(Id)).ToList();
-            if (chosen.Count == 0)
-            {
-                StatusMessage = "Choose the groups to add them to.";
-                IsError = true;
-                return Redirect(PeopleView.PersonHref(Id, "groups"));
-            }
-
-            var actor = await PeopleView.ActorAsync(this, _users);
-            foreach (var group in chosen)
-            {
-                await _people.AddMembersAsync(group.Id, [Id], actor, ct);
-            }
-
-            HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(Id);
-            var names = PeopleView.NameList(chosen.Select(g => g.Name));
-            this.Audit("person.change", await NameAsync(), "Added to " + string.Join(", ", chosen.Select(g => g.Name)));
-            StatusMessage = $"Added to {names}.";
-            IsError = false;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            StatusMessage = ex.Message;
-            IsError = true;
-        }
-
-        return Redirect(PeopleView.PersonHref(Id, "groups"));
-    }
+        => string.IsNullOrEmpty(Id) ? NotFound() : Said(await _commands.JoinAsync(HttpContext, Id, PeopleView.SplitIds(groups)), "groups");
 
     public async Task<IActionResult> OnPostLeaveAsync(string? group)
+        => string.IsNullOrEmpty(Id) || string.IsNullOrEmpty(group) ? NotFound() : Said(await _commands.LeaveAsync(HttpContext, Id, group), "groups");
+
+    private IActionResult Said(PeopleResult result, string? tab = null)
     {
-        if (string.IsNullOrEmpty(Id) || string.IsNullOrEmpty(group))
-        {
-            return NotFound();
-        }
-
-        try
-        {
-            var left = await _people.RemoveMemberAsync(group, Id, await PeopleView.ActorAsync(this, _users), HttpContext.RequestAborted);
-            HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(Id);
-            this.Audit("person.change", await NameAsync(), "Taken out of " + left.Name);
-            StatusMessage = $"Taken out of {left.Name}.";
-            IsError = false;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            StatusMessage = ex.Message;
-            IsError = true;
-        }
-
-        return Redirect(PeopleView.PersonHref(Id, "groups"));
-    }
-
-    /// <summary>The user name of the person for the audit log (the subject when MatIdentity does not answer).</summary>
-    private async Task<string> NameAsync()
-    {
-        try
-        {
-            return (await _people.PersonAsync(Id, HttpContext.RequestAborted))?.UserName ?? Id;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            return Id;
-        }
+        StatusMessage = result.Message;
+        IsError = !result.Ok;
+        return Redirect(PeopleView.PersonHref(Id, tab));
     }
 }

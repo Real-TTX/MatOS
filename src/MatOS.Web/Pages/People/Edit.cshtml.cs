@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using MatOS.Core.Integrations;
 using MatOS.Core.Users;
 using MatOS.Web.Infrastructure;
+using MatOS.Web.Support;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -22,12 +23,12 @@ public class EditModel : PageModel
     public const string StartPassword = "start";
 
     private readonly MatIdentityPeople _people;
-    private readonly UserService _users;
+    private readonly PeopleCommands _commands;
 
-    public EditModel(MatIdentityPeople people, UserService users)
+    public EditModel(MatIdentityPeople people, PeopleCommands commands)
     {
         _people = people;
-        _users = users;
+        _commands = commands;
     }
 
     [BindProperty(SupportsGet = true, Name = "id")]
@@ -107,7 +108,6 @@ public class EditModel : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
-        var ct = HttpContext.RequestAborted;
         if (!await LoadAsync())
         {
             return NotFound();
@@ -138,50 +138,16 @@ public class EditModel : PageModel
 
         var input = new IdentityPersonInput(Input.UserName.Trim(), Input.DisplayName.Trim(), Input.Email?.Trim(), Input.IsActive, Input.Administrator,
             wantsPassword ? Input.Password : null);
-        try
+        var result = await _commands.SavePersonAsync(HttpContext, IsEdit ? Id : null, input, PeopleView.SplitIds(Input.Groups));
+        if (!result.Ok)
         {
-            var actor = await PeopleView.ActorAsync(this, _users);
-            var saved = IsEdit ? await _people.UpdatePersonAsync(Id!, input, actor, ct) : await _people.CreatePersonAsync(input, actor, ct);
-            var joined = new List<string>();
-            if (!IsEdit)
-            {
-                foreach (var group in PeopleView.SplitIds(Input.Groups).Select(id => Groups.FirstOrDefault(g => g.Id == id)).OfType<IdentityGroup>())
-                {
-                    await _people.AddMembersAsync(group.Id, [saved.Subject], actor, ct);
-                    joined.Add(group.Name);
-                }
-
-                // The row "Invite a person" of the list "Getting started" ticks off on its next look.
-                HttpContext.RequestServices.GetRequiredService<MatOS.Core.Setup.GettingStartedService>().Forget();
-            }
-
-            HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(saved.Subject);
-            if (IsEdit && (!Input.IsActive || input.Password is not null || (Person!.Administrator && !Input.Administrator)))
-            {
-                // MatIdentity says it, too, but only once: a notice that is lost would leave the keys of their devices.
-                await HttpContext.RequestServices.GetRequiredService<DeviceRevocation>().EndAllAsync(saved.Subject, CancellationToken.None);
-            }
-
-            this.Audit(IsEdit ? "person.change" : "person.create", saved.UserName, IsEdit
-                ? (Input.Administrator ? "Administrator" : "Person") + (Input.IsActive ? string.Empty : ", deactivated") + (input.Password is null ? string.Empty : ", a new password")
-                : (input.Password is null ? "Invited by mail" : "With a starting password") + (joined.Count == 0 ? string.Empty : ", in " + string.Join(", ", joined)));
-            IsError = false;
-            if (IsEdit)
-            {
-                StatusMessage = "Saved.";
-                return Redirect(PeopleView.PersonHref(saved.Subject));
-            }
-
-            StatusMessage = (input.Password is null ? $"{saved.DisplayName} is created; MatIdentity sends the invitation to {saved.Email}." : $"{saved.DisplayName} is created.")
-                + " Now give them their apps.";
-            return Redirect(PeopleView.PersonHref(saved.Subject, "apps"));
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            this.AuditFailed(IsEdit ? "person.change" : "person.create", Input.UserName, ex.Message);
-            ModelState.AddModelError(string.Empty, ex.Message);
+            ModelState.AddModelError(string.Empty, result.Message);
             return Page();
         }
+
+        StatusMessage = result.Message;
+        IsError = false;
+        return Redirect(PeopleView.PersonHref(result.Id!, IsEdit ? null : "apps"));
     }
 
     public async Task<IActionResult> OnPostDeleteAsync()
@@ -191,24 +157,10 @@ public class EditModel : PageModel
             return NotFound();
         }
 
-        var ct = HttpContext.RequestAborted;
-        try
-        {
-            var name = (await _people.PersonAsync(Id!, ct))?.UserName ?? Id;
-            await _people.DeletePersonAsync(Id!, await PeopleView.ActorAsync(this, _users), ct);
-            HttpContext.RequestServices.GetRequiredService<PersonAccess>().Forget(Id!);
-            await HttpContext.RequestServices.GetRequiredService<DeviceRevocation>().EndAllAsync(Id!, CancellationToken.None);
-            this.Audit("person.delete", name);
-            StatusMessage = "The person is deleted, and signed out of every app.";
-            IsError = false;
-            return RedirectToPage("/People/Index");
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
-        {
-            StatusMessage = ex.Message;
-            IsError = true;
-            return Redirect(PeopleView.PersonHref(Id!));
-        }
+        var result = await _commands.DeletePersonAsync(HttpContext, Id!);
+        StatusMessage = result.Message;
+        IsError = !result.Ok;
+        return result.Ok ? RedirectToPage("/People/Index") : Redirect(PeopleView.PersonHref(Id!));
     }
 
     private async Task<bool> LoadAsync()
