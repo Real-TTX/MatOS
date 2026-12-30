@@ -28,6 +28,19 @@ public static class PortalPages
 public sealed class AccountAdmin(
     ServicesDbContext db, CloudAccounts accounts, InstanceDirectory directory, TunnelRegistry registry, TimeProvider time, ILogger<AccountAdmin> logger)
 {
+    /// <summary>Makes the link for a new account (or one that still waits); the link, or why there is none.</summary>
+    public async Task<(string? Link, string? Problem)> InviteAsync(string email, string by, CancellationToken ct)
+    {
+        if (await accounts.InviteAsync(email, ct) is not { } invited)
+        {
+            return (null, "This is no usable address, or it has a confirmed account already.");
+        }
+
+        await AuditAsync(by, AdminActions.InviteAccount, invited.Account, null, ct);
+        logger.LogInformation("Account {Id} got a link to set its password from {By}", invited.Account.Id, by);
+        return (invited.Link, null);
+    }
+
     public async Task BlockAsync(Account account, string reason, string by, CancellationToken ct)
     {
         reason = reason.Trim();

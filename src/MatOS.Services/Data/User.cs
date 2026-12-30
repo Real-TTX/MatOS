@@ -90,6 +90,7 @@ public static class AdminActions
     public const string AccountLimit = "account-limit";
     public const string ConfirmAccount = "confirm-account";
     public const string DeleteAccount = "delete-account";
+    public const string InviteAccount = "invite-account";
 
     public static string Words(string action) => action switch
     {
@@ -98,6 +99,7 @@ public static class AdminActions
         AccountLimit => "Changed the limit of addresses",
         ConfirmAccount => "Confirmed the e-mail address",
         DeleteAccount => "Deleted the account",
+        InviteAccount => "Made a link to set the password",
         Disconnect => "Disconnected the tunnel",
         TunnelMode => "Switched back to tunnel mode",
         Block => "Blocked the name",

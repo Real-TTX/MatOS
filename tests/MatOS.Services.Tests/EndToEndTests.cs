@@ -236,12 +236,13 @@ public class EndToEndTests
     }
 
     [Fact]
-    public async Task Without_an_account_there_is_no_admin_area()
+    public async Task Without_an_account_the_admin_area_is_only_the_setup()
     {
         await using var without = await RunningService.StartAsync("--Services:PublicUrl=http://127.0.0.1");
         using var client = without.Client();
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/admin")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/admin/SignIn")).StatusCode);
+        // Only the page of the first administrator, whatever is asked for (AdminAreaTests).
+        Assert.Equal("/admin/setup", (await client.GetAsync("/admin")).RequestMessage!.RequestUri!.AbsolutePath);
+        Assert.Equal("/admin/setup", (await client.GetAsync("/admin/SignIn")).RequestMessage!.RequestUri!.AbsolutePath);
         Assert.Contains("MatOS Services", await client.GetStringAsync("/"));
         Assert.Equal("ok", await client.GetStringAsync("/healthz"));
     }

@@ -197,7 +197,7 @@ src/MatOS.Services         MatOS Services, the Mattiverse Cloud: the accounts, t
                              credential and the TXT values in memory, the last two per name; the zone answers them, docs/SERVICES.md "One certificate for a free address"), the tunnel (Tunnel/), the edge that passes TLS by SNI and HTTP by Host without decrypting (Edge/),
                              the DNS of the zone (Dns/), DynDNS2 for Matddns; every page is Razor Pages in MatUi (docs/SERVICES.md "The pages"): the public pages (Pages/Index, Pages/DynDns,
                              the layout _Public, PublicPageModel: the strict headers, no cookie, the forms guarded by FormGuard; PublicSite: /ip, /healthz, the zone's / is /dyndns; js/dyndns.js);
-                             the admin area /admin (Admin/: AdminArea the gate (API host only, 404 without an account, the headers), AdminAccounts + AdminAuth (User, UserSession, the cookie), AdminGuard (the lockout),
+                             the admin area /admin (Admin/: AdminArea the gate (API host only, the headers; without an account only /admin/setup), FirstAdmin (the setup code in the log for the first administrator, never an environment variable), AdminAccounts + AdminAuth (User, UserSession, the cookie), AdminGuard (the lockout),
                              InstanceAdmin (block, give back, AdminAction); Pages/Admin: Razor Pages with MatOS.Web's toolkit, controls and partials linked in the csproj, never copied;
                              the few msv-* classes in wwwroot/css/services.css, tokens only);
                              the statistics (Usage/: UsageRecorder counts in memory with Interlocked and writes UsageHour, TunnelSession, DnsHour and ApiDay every minute and on stop,

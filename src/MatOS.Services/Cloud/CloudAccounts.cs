@@ -40,6 +40,9 @@ public sealed class CloudAccounts(
 
     public static readonly TimeSpan ResetFor = TimeSpan.FromHours(1);
 
+    /// <summary>How long the link of an administrator works; shorter than an unconfirmed account is kept.</summary>
+    public static readonly TimeSpan InviteFor = TimeSpan.FromDays(3);
+
     /// <summary>How long the page of the second step waits for the code after the password was right.</summary>
     public static readonly TimeSpan SecondStepFor = TimeSpan.FromMinutes(5);
 
@@ -146,6 +149,10 @@ public sealed class CloudAccounts(
         return await db.AccountTokens.AnyAsync(t => t.TokenHash == hash && t.Purpose == purpose && t.UsedAt == null && t.ExpiresAt > now, ct);
     }
 
+    /// <summary>Whether a link sets a password: that of "Forgot your password?" or an administrator's.</summary>
+    public async Task<bool> IsPasswordLinkAsync(string? token, CancellationToken ct) =>
+        await IsValidTokenAsync(token, AccountTokenPurpose.Reset, ct) || await IsValidTokenAsync(token, AccountTokenPurpose.Invite, ct);
+
     /// <summary>Sends the confirmation again (the sign-in of an account that waits offers it); quiet for an unknown address.</summary>
     public async Task ResendConfirmationAsync(string? email, CancellationToken ct)
     {
@@ -157,6 +164,35 @@ public sealed class CloudAccounts(
 
         var token = await IssueAsync(account.Id, AccountTokenPurpose.Confirm, ConfirmFor, null, ct);
         mail.Enqueue(CloudMails.Confirm(address, $"{Base}/account/confirm?token={token}"));
+    }
+
+    /// <summary>
+    /// An account without a password for an administrator to pass on, or a new link for one that still waits; null when the address is none or has a
+    /// confirmed account (its password is the person's own). The link sets the password and confirms the account (<see cref="ResetAsync"/>).
+    /// </summary>
+    public async Task<(Account Account, string Link)?> InviteAsync(string? email, CancellationToken ct)
+    {
+        if (AccountRules.NormalizeEmail(email) is not { } address)
+        {
+            return null;
+        }
+
+        var account = await db.Accounts.FirstOrDefaultAsync(a => a.Email == address, ct);
+        if (account is { ConfirmedAt: not null })
+        {
+            return null;
+        }
+
+        if (account is null)
+        {
+            account = new Account { Email = address };
+            db.Accounts.Add(account);
+        }
+
+        // A password chosen at a sign-up nobody confirmed is not kept: only the link decides.
+        account.PasswordHash = "";
+        await db.SaveChangesAsync(ct);
+        return (account, $"{Base}/account/reset?token={await IssueAsync(account.Id, AccountTokenPurpose.Invite, InviteFor, null, ct)}");
     }
 
     // ------------------------------------------------------------------ sign-in
@@ -368,7 +404,7 @@ public sealed class CloudAccounts(
     /// <summary>The new password of the link; every session ends. The words of a problem, or null when it worked.</summary>
     public async Task<string?> ResetAsync(string? token, string? password, CancellationToken ct)
     {
-        if (!await IsValidTokenAsync(token, AccountTokenPurpose.Reset, ct))
+        if (!await IsPasswordLinkAsync(token, ct))
         {
             return "This link cannot be used any more. Ask for a new one.";
         }
@@ -388,6 +424,11 @@ public sealed class CloudAccounts(
 
         row.UsedAt = time.GetUtcNow().UtcDateTime;
         account.PasswordHash = hasher.Hash(password!);
+        if (row.Purpose == AccountTokenPurpose.Invite)
+        {
+            account.ConfirmedAt ??= row.UsedAt;
+        }
+
         await db.SaveChangesAsync(ct);
         await EndOtherSessionsAsync(account.Id, null, ct);
         return null;

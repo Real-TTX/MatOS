@@ -28,30 +28,38 @@ public partial class AdminAreaTests
     ];
 
     [Fact]
-    public void The_first_administrator_needs_an_address_and_a_password()
+    public void The_public_address_is_never_a_name_of_the_zone()
     {
-        static IReadOnlyList<string> Problems(string? email, string? password)
-        {
-            var options = new ServicesOptions { AdminEmail = email, AdminPassword = password };
-            options.Normalize();
-            return options.Problems();
-        }
-
-        Assert.Empty(Problems(null, null));
-        Assert.Empty(Problems(Email, Password));
-        Assert.Contains(Problems(null, Password), p => p.Contains("AdminEmail"));
-        Assert.Contains(Problems(Email, null), p => p.Contains("AdminEmail"));
-
-        // The form of the values stops only the creation of the first account, never the start (an older .env may have a short password).
-        Assert.Empty(Problems("not-an-address", Password));
-        Assert.Empty(Problems(Email, "short"));
-        Assert.Contains("e-mail address", new ServicesOptions { AdminEmail = "not-an-address", AdminPassword = Password }.FirstAdminProblem());
-        Assert.Contains("8 characters", new ServicesOptions { AdminEmail = Email, AdminPassword = "short" }.FirstAdminProblem());
-        Assert.Null(new ServicesOptions { AdminEmail = Email, AdminPassword = Password }.FirstAdminProblem());
-
         var below = new ServicesOptions { PublicUrl = "https://admin.my.mattiverse.de" };
         below.Normalize();
         Assert.Contains(below.Problems(), p => p.Contains("PublicUrl"));
+    }
+
+    [Fact]
+    public async Task The_setup_code_works_once_and_only_as_it_was_issued()
+    {
+        var first = new FirstAdmin();
+        Assert.False(first.Matches(""));
+        Assert.False(first.Matches(null));
+
+        var code = first.Issue();
+        Assert.Matches("^([2-9A-HJKMNP-Z]{4}-){4}[2-9A-HJKMNP-Z]{4}$", code);
+        Assert.False(first.Matches(""));
+        Assert.False(first.Matches(code[..^1]));
+        Assert.True(first.Matches(" " + code.Replace("-", " ").ToLowerInvariant()));
+
+        // A failed creation keeps the code; two forms at once make one administrator.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => first.UseAsync(code, () => throw new InvalidOperationException(), CancellationToken.None));
+        var created = 0;
+        var used = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => first.UseAsync(code, async () =>
+        {
+            await Task.Yield();
+            Interlocked.Increment(ref created);
+        }, CancellationToken.None)));
+        Assert.Equal(1, created);
+        Assert.Single(used, u => u);
+        Assert.Null(first.Code);
+        Assert.False(first.Matches(code));
     }
 
     private static readonly IPAddress Attacker = IPAddress.Parse("203.0.113.66");
@@ -316,17 +324,54 @@ public partial class AdminAreaTests
     }
 
     [Fact]
-    public async Task A_short_password_of_an_older_version_stops_only_the_first_account()
+    public async Task Without_an_account_there_is_only_the_setup_and_its_code_makes_the_first_administrator()
     {
+        // The two settings of an older version are not looked at any more.
         await using var service = await RunningService.StartAsync(
-            "--Services:PublicUrl=http://127.0.0.1", $"--Services:AdminEmail={Email}", "--Services:AdminPassword=short");
+            "--Services:PublicUrl=http://127.0.0.1", $"--Services:AdminEmail={Email}", $"--Services:AdminPassword={Password}");
+        var code = service.App.Services.GetRequiredService<FirstAdmin>().Code!;
+        var owner = new Browser(service);
+        foreach (var path in new[] { "/admin", "/admin/SignIn", "/admin/Users/Edit" })
+        {
+            var answer = await owner.GetAsync(path);
+            Assert.Equal((HttpStatusCode.Redirect, "/admin/setup"), (answer.StatusCode, answer.Headers.Location!.OriginalString));
+        }
 
-        // The service runs (the API answers), without an account and so without an admin area.
-        using var client = service.Client();
-        Assert.True((await client.GetFromJsonAsync<NameAvailability>("/api/v1/names/freename"))!.Available);
+        // Not on the zone, and the page does not give the code away.
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "/admin/setup"))
+        {
+            request.Headers.Host = "my.mattiverse.de";
+            Assert.Equal(HttpStatusCode.NotFound, (await owner.Client.SendAsync(request)).StatusCode);
+        }
+
+        var page = await owner.GetAsync("/admin/setup");
+        Assert.Equal(AdminArea.ContentSecurityPolicy, page.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.DoesNotContain(code, await page.Content.ReadAsStringAsync());
+
+        async Task<(HttpStatusCode Status, string Page)> SetUpAsync(string with, string password, string again)
+        {
+            var answer = await owner.PostFormAsync("/admin/setup", "/admin/setup", new()
+            {
+                ["Input.Code"] = with, ["Input.Email"] = " Ops@Example.org", ["Input.Password"] = password, ["Input.ConfirmPassword"] = again,
+            });
+            return (answer.StatusCode, WebUtility.HtmlDecode(await answer.Content.ReadAsStringAsync()));
+        }
+
+        Assert.Contains("This is not the setup code.", (await SetUpAsync("AAAA-AAAA-AAAA-AAAA-AAAA", Password, Password)).Page);
+        Assert.Contains("at least 8 characters", (await SetUpAsync(code, "short", "short")).Page);
+        Assert.Contains("do not match", (await SetUpAsync(code, Password, Password + "x")).Page);
         using var scope = service.App.Services.CreateScope();
-        Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<ServicesDbContext>().Users.CountAsync());
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/admin")).StatusCode);
+        var db = scope.ServiceProvider.GetRequiredService<ServicesDbContext>();
+        Assert.Equal(0, await db.Users.CountAsync());
+
+        // The right code: the account exists, the browser is signed in, and the page is gone.
+        Assert.Equal(HttpStatusCode.Redirect, (await SetUpAsync(code.ToLowerInvariant(), Password, Password)).Status);
+        var user = await db.Users.SingleAsync();
+        Assert.Equal((Email, UserRole.Admin), (user.Email, user.Role));
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/admin")).StatusCode);
+        var late = await new Browser(service).GetAsync("/admin/setup");
+        Assert.Equal((HttpStatusCode.Redirect, "/admin"), (late.StatusCode, late.Headers.Location!.OriginalString));
+        Assert.True(await new Browser(service).SignInAsync(Email, Password));
     }
 
     [Fact]
@@ -458,7 +503,7 @@ public partial class AdminAreaTests
     }
 
     [Fact]
-    public async Task The_first_administrator_is_created_once()
+    public async Task A_start_with_an_account_issues_no_setup_code()
     {
         await using var service = await StartAsync();
         using var scope = service.App.Services.CreateScope();
@@ -467,13 +512,15 @@ public partial class AdminAreaTests
         Assert.Equal((Email, UserRole.Admin, UpdateState.Created), (user.Email, user.Role, user.UpdateState));
         Assert.StartsWith("pbkdf2$sha256$", user.PasswordHash);
 
-        // Another start with other values finds the account and leaves it alone.
+        // Another start finds the account and leaves it alone: no code, no second account.
+        var before = service.App.Services.GetRequiredService<FirstAdmin>().Code;
         await AdminAccounts.EnsureFirstAsync(service.App.Services, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        Assert.Equal(before, service.App.Services.GetRequiredService<FirstAdmin>().Code);
         Assert.Equal(1, await db.Users.CountAsync());
     }
 
-    private static Task<RunningService> StartAsync() => RunningService.StartAsync(
-        "--Services:PublicUrl=http://127.0.0.1", $"--Services:AdminEmail={Email}", $"--Services:AdminPassword={Password}");
+    private static async Task<RunningService> StartAsync() =>
+        await (await RunningService.StartAsync("--Services:PublicUrl=http://127.0.0.1")).WithAdminAsync(Email, Password);
 
     [GeneratedRegex("name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"")]
     private static partial Regex TokenRegex();

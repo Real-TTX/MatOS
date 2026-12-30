@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace MatOS.Services.Pages.Account;
 
-/// <summary>The link of "Forgot your password?": a new password, and every session of the account ends.</summary>
+/// <summary>The link of "Forgot your password?" or of an administrator: a new password, and every session of the account ends.</summary>
 public sealed class ResetModel(CloudAccounts accounts) : PortalPageModel
 {
     [BindProperty(SupportsGet = true)]
@@ -29,11 +29,11 @@ public sealed class ResetModel(CloudAccounts accounts) : PortalPageModel
         public string ConfirmPassword { get; set; } = "";
     }
 
-    public async Task OnGetAsync() => Valid = await accounts.IsValidTokenAsync(Token, Data.AccountTokenPurpose.Reset, HttpContext.RequestAborted);
+    public async Task OnGetAsync() => Valid = await accounts.IsPasswordLinkAsync(Token, HttpContext.RequestAborted);
 
     public async Task<IActionResult> OnPostAsync()
     {
-        Valid = await accounts.IsValidTokenAsync(Token, Data.AccountTokenPurpose.Reset, HttpContext.RequestAborted);
+        Valid = await accounts.IsPasswordLinkAsync(Token, HttpContext.RequestAborted);
         if (!Valid || !ModelState.IsValid)
         {
             return Page();

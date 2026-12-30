@@ -64,8 +64,6 @@ curl -fsSLO https://raw.githubusercontent.com/Real-TTX/MatOS/main/deploy/service
 cat > .env <<'EOF'
 SERVER1_IPV4=203.0.113.10
 # SERVER1_IPV6=2001:db8::10
-MATOS_SERVICES_ADMIN_EMAIL=you@example.com
-MATOS_SERVICES_ADMIN_PASSWORD=a-long-random-password
 EOF
 docker compose up -d
 curl -s http://127.0.0.1:8080/healthz    # ok
@@ -82,12 +80,15 @@ of the sender domain are set at the mail server (docs/SERVICES.md "The System ma
 names need an account from this version on (`MATOS_SERVICES_ACCOUNTS_REQUIRED=true`, the default): names registered before keep working, and a MatOS that signs
 in claims its own. Set it to `false` only to take new names without an account again for a while.
 
-The admin area is `https://services.mattiverse.de/admin`. `MATOS_SERVICES_ADMIN_EMAIL` and `MATOS_SERVICES_ADMIN_PASSWORD` go together (set both
-or neither; the service does not start with only one): they create the first administrator once, on the first start without any account. The
-e-mail must be an address and the password at least 8 characters long; otherwise no administrator is created (the log says why, the rest of the
-service runs) until the values are fixed and the service is restarted. After
-that, change the password and add or remove administrators in the admin area itself (Account, Users); changing the two variables changes
-nothing. The old Basic auth of `/admin` is gone.
+The admin area is `https://services.mattiverse.de/admin`. On the first start it has no account: read the setup code in the log and create the first
+administrator with it at `https://services.mattiverse.de/admin/setup` (e-mail address, a password of at least 8 characters):
+
+```sh
+docker logs matos-services 2>&1 | grep "setup code"
+```
+
+Every start makes a new code until the account exists; after that there is none. More administrators and passwords are managed in the admin area itself
+(Users, Account), never in the compose file or `.env`.
 
 The compose file publishes 8080, 8443 and 8081 on `127.0.0.1` for a proxy on the host. If the proxy runs in Docker itself, put both on one network
 instead (`docker network connect <proxy-network> matos-services`) and use `matos-services:8080` (and `:8443`, `:8081`) in the examples below.
@@ -342,7 +343,7 @@ dig +short @203.0.113.10 my.mattiverse.de SOA                                   
 ```
 
 The client address must arrive (rule 3): register a test name from two different networks and look at the column *From* of
-`https://services.mattiverse.de/admin/Installations` (sign in with `MATOS_SERVICES_ADMIN_EMAIL` and `MATOS_SERVICES_ADMIN_PASSWORD`; the Basic auth of before is gone). It must show the two public
+`https://services.mattiverse.de/admin/Installations` (sign in as an administrator). It must show the two public
 addresses, not `127.0.0.1` or a `172.x` address. Give the test names back afterwards (or let them expire after 7 days unused).
 
 ## Update and backup
@@ -350,11 +351,5 @@ addresses, not `127.0.0.1` or a `172.x` address. Give the test names back afterw
 `docker compose pull && docker compose up -d`. The database migrates itself on start. Everything is in the volume `matos-services-data`
 (`/data/services.db`, SQLite); the keys in it are hashes, so a copy of it opens no tunnel.
 
-**Updating from the version with the Basic auth of `/admin`** (before the admin area had accounts): that version needed only
-`MATOS_SERVICES_ADMIN_PASSWORD`. The new one refuses to start when only one of `MATOS_SERVICES_ADMIN_EMAIL` and
-`MATOS_SERVICES_ADMIN_PASSWORD` is set, and with it the tunnel, the edge, the DNS and the API stay down. So **before** `docker compose pull`,
-add `MATOS_SERVICES_ADMIN_EMAIL=<your e-mail address>` to the `.env` (it and the password become the first administrator on the first start),
-or remove `MATOS_SERVICES_ADMIN_PASSWORD` (then no administrator is created, and `/admin` cannot be used until one is). The password must have
-at least 8 characters for the account: a shorter one of the Basic auth does not stop the start, but no administrator is created (`docker compose logs`
-says "The first administrator of the admin area was not created"); set a longer one in the `.env` and run `docker compose up -d` again. Check with
-`docker compose logs matos-services` after `up -d` that it started.
+**Updating from a version with `MATOS_SERVICES_ADMIN_EMAIL` and `MATOS_SERVICES_ADMIN_PASSWORD`**: the accounts stay as they are. The two values are not
+read any more: remove them from the `.env` and the compose file, so no password stays in the environment of the container.
