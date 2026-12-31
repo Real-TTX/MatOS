@@ -123,7 +123,8 @@ public sealed partial class SystemMailTests
     public async Task Without_a_system_mail_the_sign_up_and_the_admin_area_say_so_and_with_one_the_confirmation_goes_out()
     {
         await using var smtp = new FakeSmtpServer(FakeSmtpTls.StartTls, User, Secret);
-        await using var service = await StartAsync("--Services:AdminEmail=root@example.com", "--Services:AdminPassword=Start12345");
+        await using var service = await StartAsync();
+        await service.WithAdminAsync("root@example.com", "Start12345");
         var visitor = new CloudTests.Browser(service);
         Assert.Contains("the mail of the Mattiverse Cloud is not set up", await visitor.GetStringAsync("/account/signup"), StringComparison.Ordinal);
         Assert.Contains("mail of the Mattiverse Cloud is not set up yet", await visitor.GetStringAsync("/account/forgot"), StringComparison.Ordinal);

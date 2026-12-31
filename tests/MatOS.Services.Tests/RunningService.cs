@@ -49,6 +49,14 @@ internal sealed class RunningService : IAsyncDisposable
 
     public static Task<RunningService> StartAsync(params string[] extra) => StartWithAsync(null, extra);
 
+    /// <summary>Creates an administrator of the admin area, as the page Setup does.</summary>
+    public async Task<RunningService> WithAdminAsync(string email, string password)
+    {
+        await using var scope = App.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<MatOS.Services.Admin.AdminAccounts>().CreateAsync(email, "Administrator", password, CancellationToken.None);
+        return this;
+    }
+
     /// <summary>Starts with changes to the services (a resolver or a port check of the test's own).</summary>
     public static async Task<RunningService> StartWithAsync(Action<IServiceCollection>? configure, params string[] extra)
     {
@@ -56,7 +64,7 @@ internal sealed class RunningService : IAsyncDisposable
         string[] args =
         [
             "--urls=http://127.0.0.1:0",
-            // Not Development: its settings (an administrator password) must not leak into the tests.
+            // Not Development: its settings (the test account) must not leak into the tests.
             "--environment=Production",
             $"--Services:DataPath={data}",
             "--Services:ListenAddress=127.0.0.1",

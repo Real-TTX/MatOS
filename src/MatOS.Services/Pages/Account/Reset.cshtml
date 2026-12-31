@@ -9,19 +9,19 @@
 <div class="mat-auth__card">
     <div class="mat-auth__brand">
         @Ui.Logo("lg")
-        <h1>@(Model.Done ? "Your new password is set" : "Choose a new password")</h1>
+        <h1>@(Model.Done ? "Your password is set" : "Choose a new password")</h1>
     </div>
 
     @if (Model.Done)
     {
-        <div class="mat-alert mat-alert--success" role="status"><icon name="check-circle" /><div class="mat-alert__body">Every session of your account was signed out. Sign in with the new password.</div></div>
+        <div class="mat-alert mat-alert--success" role="status"><icon name="check-circle" /><div class="mat-alert__body">Sign in with it now. Every other session of your account was signed out.</div></div>
         <div class="mat-btn-row mat-btn-row--plain">
             <a class="mat-btn mat-btn--primary mat-btn--block" href="/account/signin"><icon name="login" /><span>Sign in</span></a>
         </div>
     }
     else if (!Model.Valid)
     {
-        <div class="mat-alert mat-alert--danger" role="alert"><icon name="x-circle" /><div class="mat-alert__body">This link cannot be used any more: it was used already, or it is older than an hour.</div></div>
+        <div class="mat-alert mat-alert--danger" role="alert"><icon name="x-circle" /><div class="mat-alert__body">This link cannot be used any more: it was used already, or it is too old.</div></div>
         <div class="mat-btn-row mat-btn-row--plain">
             <a class="mat-btn mat-btn--secondary mat-btn--block" href="/account/forgot"><icon name="mail" /><span>Ask for a new link</span></a>
         </div>

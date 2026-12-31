@@ -509,7 +509,8 @@ public sealed partial class CloudTests
     [Fact]
     public async Task The_admin_area_lists_the_accounts_and_sets_a_limit()
     {
-        await using var cloud = await Cloud.StartAsync("--Services:AdminEmail=root@example.com", "--Services:AdminPassword=Start12345");
+        await using var cloud = await Cloud.StartAsync();
+        await cloud.Service.WithAdminAsync("root@example.com", "Start12345");
         await cloud.AccountAsync("anna@example.com");
         var admin = new Browser(cloud.Service);
         var signIn = await admin.PostFormAsync("/admin/signin", "/admin/signin", new() { ["Input.Email"] = "root@example.com", ["Input.Password"] = "Start12345" });
@@ -520,6 +521,42 @@ public sealed partial class CloudTests
         var limit = await admin.PostFormAsync($"/admin/accounts/details?id={id}", $"/admin/accounts/details?id={id}&handler=Limit", new() { ["Limit"] = "5" });
         Assert.Equal(HttpStatusCode.Redirect, limit.StatusCode);
         Assert.Contains("0 of 5", await admin.GetStringAsync($"/admin/accounts/details?id={id}"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_administrator_makes_an_account_without_a_mail_and_the_person_sets_the_password()
+    {
+        await using var service = await RunningService.StartAsync("--Services:Accounts:Required=true", "--Services:PublicUrl=http://127.0.0.1");
+        await service.WithAdminAsync("root@example.com", "Start12345");
+        var admin = new Browser(service);
+        await admin.PostFormAsync("/admin/signin", "/admin/signin", new() { ["Input.Email"] = "root@example.com", ["Input.Password"] = "Start12345" });
+        async Task<string> InviteAsync(string email) => WebUtility.HtmlDecode(
+            await (await admin.PostFormAsync("/admin/accounts/new", "/admin/accounts/new", new() { ["Email"] = email })).Content.ReadAsStringAsync());
+
+        Assert.Contains("/admin/accounts/new", await admin.GetStringAsync("/admin/accounts"), StringComparison.OrdinalIgnoreCase);
+        var first = new Uri(LinkRegex().Match(await InviteAsync("carl@example.com")).Value).PathAndQuery;
+        var second = new Uri(LinkRegex().Match(await InviteAsync(" Carl@Example.com")).Value).PathAndQuery;
+        Assert.NotEqual(first, second);
+
+        // Before the link nobody gets in, and only the newest link works.
+        var person = new Browser(service);
+        Assert.False(await person.SignInAsync("carl@example.com", ""));
+        Assert.Contains("cannot be used any more", await person.GetStringAsync(first), StringComparison.Ordinal);
+        var done = await person.PostFormAsync(second, "/account/reset", new() { ["Token"] = TokenOf(second), ["Input.Password"] = Password, ["Input.ConfirmPassword"] = Password });
+        Assert.Contains("Your password is set", await done.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.True(await person.SignInAsync("carl@example.com", Password));
+        Assert.Contains("cannot be used any more", await new Browser(service).GetStringAsync(second), StringComparison.Ordinal);
+
+        // A confirmed account is the person's own: no link for it.
+        var refused = await InviteAsync("carl@example.com");
+        Assert.DoesNotMatch(LinkRegex(), refused);
+        Assert.Contains("confirmed account already", refused, StringComparison.Ordinal);
+        using var scope = service.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ServicesDbContext>();
+        Assert.Equal(2, await db.AdminActions.CountAsync(a => a.Action == AdminActions.InviteAccount && a.UserEmail == "root@example.com"));
+
+        // Not without the sign-in of the admin area.
+        Assert.Equal(HttpStatusCode.Redirect, (await new Browser(service).Client.GetAsync("/admin/accounts/new")).StatusCode);
     }
 
     // ------------------------------------------------------------------ helpers

@@ -79,6 +79,9 @@ public enum AccountTokenPurpose
 
     /// <summary>The link that confirms a new e-mail address (<see cref="AccountToken.Value"/>).</summary>
     Email = 3,
+
+    /// <summary>The link an administrator passes on: it sets the password and confirms the account.</summary>
+    Invite = 4,
 }
 
 /// <summary>A link of a mail: used once, for a short while; only its SHA-256 is kept.</summary>

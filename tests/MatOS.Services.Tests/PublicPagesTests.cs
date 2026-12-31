@@ -138,8 +138,8 @@ public partial class PublicPagesTests
     [Fact]
     public async Task The_admin_area_is_not_on_the_zone_even_with_its_static_files_there()
     {
-        await using var service = await RunningService.StartAsync(
-            "--Services:PublicUrl=http://127.0.0.1", "--Services:AdminEmail=ops@example.org", "--Services:AdminPassword=a-long-test-password");
+        await using var service = await RunningService.StartAsync("--Services:PublicUrl=http://127.0.0.1");
+        await service.WithAdminAsync("ops@example.org", "a-long-test-password");
         using var client = service.Client();
         foreach (var path in new[] { "/admin", "/admin/SignIn", "/admin/api/tunnels" })
         {

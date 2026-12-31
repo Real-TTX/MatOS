@@ -1,0 +1,38 @@
+@page
+@model MatOS.Services.Pages.Admin.SetupModel
+@{
+    Layout = "_Bare";
+    ViewData["Title"] = "Set up";
+}
+
+<div class="mat-auth__card">
+    <div class="mat-auth__brand">
+        @Ui.Logo("lg")
+        <h1>MatOS Services</h1>
+        <p class="mat-muted">Create the first administrator</p>
+    </div>
+
+    <form method="post" class="mat-form" novalidate>
+        <partial name="_ValidationSummary" />
+
+        <mat-field label="Setup code" asp-for="Input.Code" hint="It is in the log of the container.">
+            <input asp-for="Input.Code" class="mat-input" autocomplete="off" autocapitalize="characters" spellcheck="false" autofocus required data-msg-required="Please enter the setup code." />
+        </mat-field>
+
+        <mat-field label="E-mail" asp-for="Input.Email">
+            <input asp-for="Input.Email" type="email" class="mat-input" autocomplete="username" required data-msg-required="Please enter your e-mail address." />
+        </mat-field>
+
+        <mat-field label="Password" asp-for="Input.Password" hint="At least 8 characters.">
+            <input asp-for="Input.Password" type="password" class="mat-input" autocomplete="new-password" required data-msg-required="Please choose a password." />
+        </mat-field>
+
+        <mat-field label="Confirm password" asp-for="Input.ConfirmPassword">
+            <input asp-for="Input.ConfirmPassword" type="password" class="mat-input" autocomplete="new-password" required data-msg-required="Please enter the password again." />
+        </mat-field>
+
+        <div class="mat-btn-row mat-btn-row--plain">
+            <button type="submit" class="mat-btn mat-btn--primary mat-btn--block"><icon name="check" /><span>Create administrator</span></button>
+        </div>
+    </form>
+</div>

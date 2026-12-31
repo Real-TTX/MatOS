@@ -193,7 +193,6 @@ Configuration (environment, section `Services`):
 | `Services__Edge__PublicIpv4` / `PublicIpv6` | – | server1's address: the answer for installations in tunnel mode and for the zone itself |
 | `Services__Edge__FallbackHttps` / `FallbackHttp` | – | where other host names go (so the edge can sit in front of an existing proxy) |
 | `Services__Dns__NameServers` | `services.mattiverse.de` | the NS names the zone answers with |
-| `Services__AdminEmail` / `AdminPassword` | – | the first administrator of the admin area (`/admin`), both or neither (else no start): created once, on a start without any account, when the address is an e-mail address and the password has at least 8 characters (else an error in the log and no account) (in `Development` the test account `admin@example.com` / `Start12345` instead); after that the accounts live on the page Users. Without an account there is no admin area (`404`) |
 | `Services__RegistrationsPerIpPerDay` | `5` | successful registrations in the last 24 h per IPv4 address, or per /48 of an IPv6 address (a home or a server usually holds a whole /56 or /48) |
 | `Services__RegistrationsPerHour` | `60` | successful registrations of everybody in the last hour: the ceiling for somebody with very many addresses |
 | `Services__ExpireUnusedAfterDays` | `7` | a name that was never used (no tunnel ever connected, no address ever came through `/nic/update`) is given back this many days after its registration; `0` keeps every name. Names in use never expire |
@@ -302,17 +301,19 @@ account; then it stops the service again (`node services.js <url>` checks one th
 ## The admin area
 
 `/admin`, only on the host of `Services__PublicUrl` (`services.mattiverse.de`; in `Development` also on the machine itself), never on the zone or
-below it, and `404` while no account exists, as if it did not exist. Its menu: Overview, Accounts, Installations, Tunnels, Domains, Statistics, Users, System mail ("The System mail"),
+below it (`404` there, as if it did not exist). While no account exists every address of it leads to `/admin/setup` ("The first administrator" below). Its menu: Overview, Accounts, Installations, Tunnels, Domains, Statistics, Users, System mail ("The System mail"),
 Settings (read-only: the zone, the public address, the edge, the limits, the trusted proxies, the PROXY protocol, the retention; nothing secret),
 the account and the sign-out at its foot.
 
 - **Accounts** like every Mat app: the tables `User` (the e-mail address is the user name, a PBKDF2 hash like MatOS's, the role, the theme) and
-  `UserSession` (a `Token` per browser, checked on every request, so a sign-out ends it on the server). The first administrator comes once from
-  `Services__AdminEmail` + `Services__AdminPassword` (both or neither, no default address, else the service does not start), on a start without any
-  account; the address must be an e-mail address and the password at least 8 characters long, or no account is created (an error in the log; the
-  rest of the service runs on). Once an account exists the two values are not looked at again. In `Development` the
-  test account `admin@example.com` / `Start12345`. After that the accounts live on the page Users (a list and a page to edit, the last one cannot
+  `UserSession` (a `Token` per browser, checked on every request, so a sign-out ends it on the server). In `Development` the first
+  is the test account `admin@example.com` / `Start12345`. After that the accounts live on the page Users (a list and a page to edit, the last one cannot
   be deleted); Account changes the own password and signs out the other sessions. The Basic auth of before is gone.
+- **The first administrator** is created on the page `/admin/setup`, never by a setting or an environment variable. While no account exists, each start
+  writes a new **setup code** to the log (a warning: `docker logs matos-services`), and the page asks for it with the e-mail address and the password: the
+  page is on the internet, so only somebody who can read the log of the container may become the administrator. The code (99 bits, `FirstAdmin`) is kept in
+  memory only, works once, and is limited like the sign-in; with an account there is no code and `/admin/setup` leads to `/admin`.
+  `Services__AdminEmail` and `Services__AdminPassword` of older versions are not read any more and can be removed.
 - **Protection**: the sign-in is limited to 20 requests per minute per address (an IPv6 address counts as its /48), an e-mail address is
   locked for 15 minutes from a network (an IPv4 address, an IPv6 /48) after 5 wrong passwords from it in 15 minutes (whether an account has it or not;
   a wrong current password on Change password counts the same), so somebody who knows an administrator's address locks it only for themselves; and
@@ -325,7 +326,9 @@ the account and the sign-out at its foot.
 - **Accounts** (the Mattiverse accounts): a list (search by address, the filter confirmed, not confirmed, blocked; sort, pages) with what each holds, and a
   page per account with its facts, its linked MatOS (online, route, version), its names, the history, and the actions: the **limit of addresses** (empty is
   the default), *Confirm the address* (a person whose mail does not arrive), **block** (with a reason: its sessions end, its sign-in and the keys of its MatOS
-  are refused, and every name it holds is blocked) and unblock (only the blocks of the account's block go), and *Delete the account*. Each is an `AdminAction`
+  are refused, and every name it holds is blocked) and unblock (only the blocks of the account's block go), and *Delete the account*. *New account* makes one
+  without a mail (`/admin/accounts/new`): the page shows a link once (3 days, one use, `AccountTokenPurpose.Invite`), the administrator passes it on, and the
+  person sets the password with it, which confirms the account; a confirmed account gets no such link. Each is an `AdminAction`
   with the account (`AdminAction.AccountId`).
 - **Installations**: a list (search, filters for the kind, the mode, the tunnel, blocked and *Held by an account*, sort, pages) and a page per name with its facts,
   live tunnel, own domains, last port check, statistics and history, and the actions disconnect, back to tunnel mode, block/unblock and give back,

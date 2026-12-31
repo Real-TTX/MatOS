@@ -15,10 +15,7 @@ services:
       # server1's address: the DNS answer for installations in tunnel mode and for the zone itself.
       Services__Edge__PublicIpv4: "${SERVER1_IPV4:?set SERVER1_IPV4 to server1's public IPv4 address}"
       Services__Edge__PublicIpv6: "${SERVER1_IPV6:-}"
-      # The first administrator of the admin area at https://services.mattiverse.de/admin: both or neither (no default address).
-      # Used once, on a start without any account; after that the accounts are managed on the page Users. Neither = no admin area.
-      Services__AdminEmail: "${MATOS_SERVICES_ADMIN_EMAIL:-}"
-      Services__AdminPassword: "${MATOS_SERVICES_ADMIN_PASSWORD:-}"
+      # The first administrator is created at https://services.mattiverse.de/admin/setup with the code in the log (README), never here.
       # The mails (the confirmation of an account, a new password) go through the System mail, set in the admin area (/admin/mail), never here.
       # New names need a Mattiverse account (docs/SERVICES.md "Mattiverse accounts"); names from before keep working.
       Services__Accounts__Required: "${MATOS_SERVICES_ACCOUNTS_REQUIRED:-true}"

@@ -143,6 +143,7 @@ public static class ServicesHost
         services.AddHttpContextAccessor();
         services.AddSingleton<AdminGuard>();
         services.AddSingleton<AdminArea>();
+        services.AddSingleton<FirstAdmin>();
         services.AddSingleton<Toolkit>();
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddScoped<AdminAccounts>();
@@ -158,6 +159,7 @@ public static class ServicesHost
         {
             o.Conventions.AuthorizeFolder("/Admin", AdminAuth.Policy);
             o.Conventions.AllowAnonymousToPage("/Admin/SignIn");
+            o.Conventions.AllowAnonymousToPage("/Admin/Setup");
             // The portal (Pages/Account): signed in with the account's own cookie; the pages before the sign-in are open.
             o.Conventions.AuthorizeFolder("/Account", PortalAuth.Policy);
             foreach (var open in PortalPages.Anonymous)
@@ -165,13 +167,13 @@ public static class ServicesHost
                 o.Conventions.AllowAnonymousToPage("/Account/" + open);
             }
 
-            // The sign-in has its own, tighter limit (its page model); the public pages (/, the DynDNS pages) theirs.
+            // The sign-in and the setup have their own, tighter limit; the public pages (/, the DynDNS pages) theirs.
             o.Conventions.AddFolderApplicationModelConvention("/", model =>
                 model.EndpointMetadata.Add(new EnableRateLimitingAttribute(
                     model.ViewEnginePath.StartsWith("/Account/", StringComparison.Ordinal)
                         ? PortalPages.Guarded.Contains(model.ViewEnginePath["/Account/".Length..]) ? PortalArea.SignInPolicy : PortalArea.PagePolicy
                     : !model.ViewEnginePath.StartsWith("/Admin/", StringComparison.Ordinal) ? PublicSite.PagePolicy
-                    : model.ViewEnginePath == "/Admin/SignIn" ? AdminArea.SignInPolicy
+                    : model.ViewEnginePath is "/Admin/SignIn" or "/Admin/Setup" ? AdminArea.SignInPolicy
                     : AdminArea.PagePolicy)));
         });
     }

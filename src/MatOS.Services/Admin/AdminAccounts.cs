@@ -32,8 +32,8 @@ public sealed class AdminAccounts(ServicesDbContext db, IPasswordHasher hasher, 
     public static string NormalizeEmail(string? email) => (email ?? "").Trim().ToLowerInvariant();
 
     /// <summary>
-    /// Creates the first administrator when there is no account at all: in Development the test account, otherwise the one of
-    /// <see cref="ServicesOptions.AdminEmail"/> and <see cref="ServicesOptions.AdminPassword"/> when both are set. Once, at the start.
+    /// While there is no account at all: in Development the test account, otherwise a setup code in the log, which the page <c>/admin/setup</c>
+    /// asks for before it creates the first administrator (<see cref="FirstAdmin"/>). Once, at the start.
     /// </summary>
     public static async Task EnsureFirstAsync(IServiceProvider services, ILogger logger)
     {
@@ -45,30 +45,18 @@ public sealed class AdminAccounts(ServicesDbContext db, IPasswordHasher hasher, 
             return;
         }
 
-        var options = provider.GetRequiredService<ServicesOptions>();
-        string email, password;
         if (provider.GetRequiredService<IHostEnvironment>().IsDevelopment())
         {
-            (email, password) = (DevelopmentEmail, DevelopmentPassword);
-        }
-        else if (!string.IsNullOrWhiteSpace(options.AdminEmail) && !string.IsNullOrEmpty(options.AdminPassword))
-        {
-            if (options.FirstAdminProblem() is { } problem)
-            {
-                // The rest of the service runs on: the admin area waits for values that can become an account (and a restart).
-                logger.LogError("The first administrator of the admin area was not created: {Problem}", problem);
-                return;
-            }
-
-            (email, password) = (options.AdminEmail, options.AdminPassword);
-        }
-        else
-        {
+            await provider.GetRequiredService<AdminAccounts>().CreateAsync(DevelopmentEmail, "Administrator", DevelopmentPassword, CancellationToken.None);
+            logger.LogInformation("The test account of the admin area was created: {Email}", DevelopmentEmail);
             return;
         }
 
-        await provider.GetRequiredService<AdminAccounts>().CreateAsync(email, "Administrator", password, CancellationToken.None);
-        logger.LogInformation("The first administrator of the admin area was created: {Email}", NormalizeEmail(email));
+        // A warning: it must be seen at the usual log levels. The code is of no use once the account exists.
+        logger.LogWarning(
+            "The admin area has no administrator yet. Open {Address} and enter the setup code {Code}",
+            provider.GetRequiredService<ServicesOptions>().PublicUrl.TrimEnd('/') + AdminArea.SetupPath,
+            provider.GetRequiredService<FirstAdmin>().Issue());
     }
 
     public Task<List<User>> AllAsync(CancellationToken ct) => db.Users.AsNoTracking().ToListAsync(ct);

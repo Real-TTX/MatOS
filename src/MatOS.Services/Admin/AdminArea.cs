@@ -7,12 +7,16 @@ namespace MatOS.Services.Admin;
 
 /// <summary>
 /// Where the admin area answers and how (docs/SERVICES.md "The admin area"): only below <c>/admin</c>, only on the host of
-/// <see cref="ServicesOptions.PublicUrl"/> (never on the zone or a name below it, which belong to the installations and the DynDNS page), only
-/// once an account exists, and with the headers of a page on the internet. Everywhere else <c>/admin</c> is 404, as if it did not exist.
+/// <see cref="ServicesOptions.PublicUrl"/> (never on the zone or a name below it, which belong to the installations and the DynDNS page), and
+/// with the headers of a page on the internet. Everywhere else <c>/admin</c> is 404, as if it did not exist. While no account exists it is only
+/// the page that creates the first administrator (<see cref="FirstAdmin"/>).
 /// </summary>
 public sealed class AdminArea(ServicesOptions options, IHostEnvironment environment, IServiceScopeFactory scopes)
 {
     public const string Path = "/admin";
+
+    /// <summary>The page of the first administrator, only while no account exists.</summary>
+    public const string SetupPath = Path + "/setup";
 
     /// <summary>The rate limit of the sign-in, per address (an IPv6 address counts as its /48).</summary>
     public const string SignInPolicy = "admin-sign-in";
@@ -51,7 +55,7 @@ public sealed class AdminArea(ServicesOptions options, IHostEnvironment environm
                && (host == "localhost" || (IPAddress.TryParse(host.Trim('[', ']'), out var ip) && IPAddress.IsLoopback(ip)));
     }
 
-    /// <summary>Whether an account exists (the first comes from the environment, or in Development the test account).</summary>
+    /// <summary>Whether an account exists (the first comes from the page Setup; in Development it is the test account).</summary>
     public async Task<bool> IsOpenAsync(CancellationToken cancellationToken)
     {
         if (_open)
@@ -77,7 +81,7 @@ public sealed class AdminArea(ServicesOptions options, IHostEnvironment environm
             return;
         }
 
-        if (!IsAdminHost(context.Request.Host.Host) || !await IsOpenAsync(context.RequestAborted))
+        if (!IsAdminHost(context.Request.Host.Host))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
@@ -91,6 +95,15 @@ public sealed class AdminArea(ServicesOptions options, IHostEnvironment environm
         headers["Referrer-Policy"] = "no-referrer";
         headers["X-Robots-Tag"] = "noindex, nofollow";
         headers["Cross-Origin-Opener-Policy"] = "same-origin";
+
+        // Without an account there is only Setup, and with one there is no Setup.
+        var open = await IsOpenAsync(context.RequestAborted);
+        if (open == context.Request.Path.StartsWithSegments(SetupPath, StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.Redirect(open ? Path : SetupPath);
+            return;
+        }
+
         await next(context);
     }
 }

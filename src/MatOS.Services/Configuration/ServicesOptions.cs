@@ -19,34 +19,6 @@ public sealed class ServicesOptions
     /// <summary>How installations reach the API; shown on the status page.</summary>
     public string PublicUrl { get; set; } = "https://services.mattiverse.de";
 
-    /// <summary>
-    /// The e-mail address of the first administrator of the admin area (<c>/admin</c>), with <see cref="AdminPassword"/>: the account is created
-    /// once, on a start without any account; after that the accounts are managed on the page Users. Without both (and without an account)
-    /// there is no admin area.
-    /// </summary>
-    public string? AdminEmail { get; set; }
-
-    /// <summary>The password of that first administrator (see <see cref="AdminEmail"/>); changing it later changes nothing.</summary>
-    public string? AdminPassword { get; set; }
-
-    /// <summary>
-    /// What keeps <see cref="AdminEmail"/> and <see cref="AdminPassword"/> from becoming the first administrator; null when they can. Asked only
-    /// when that account is about to be created (no account yet): the values are not used after that, so they must not stop a start then, and a
-    /// short password of an older version stops nothing but the creation (the tunnel, the edge, the DNS and the API run on).
-    /// </summary>
-    public string? FirstAdminProblem()
-    {
-        var email = AdminEmail?.Trim() ?? "";
-        if (!email.Contains('@') || email.Length > 256 || email.Any(char.IsWhiteSpace))
-        {
-            return "Services:AdminEmail must be an e-mail address.";
-        }
-
-        return (AdminPassword ?? "").Length < Admin.AdminAccounts.MinPasswordLength
-            ? $"Services:AdminPassword must have at least {Admin.AdminAccounts.MinPasswordLength} characters."
-            : null;
-    }
-
     /// <summary>The host of <see cref="PublicUrl"/> (<c>services.mattiverse.de</c>): the only host the admin area answers on.</summary>
     public string? PublicHost() => Uri.TryCreate(PublicUrl, UriKind.Absolute, out var uri) ? uri.Host.TrimEnd('.').ToLowerInvariant() : null;
 
@@ -150,14 +122,6 @@ public sealed class ServicesOptions
         if (!string.IsNullOrWhiteSpace(Edge.FallbackHttp) && EdgeOptions.ParseHostPort(Edge.FallbackHttp) is null)
         {
             problems.Add("Services:Edge:FallbackHttp must be host:port.");
-        }
-
-        var email = string.IsNullOrWhiteSpace(AdminEmail) ? null : AdminEmail.Trim();
-        var password = string.IsNullOrEmpty(AdminPassword) ? null : AdminPassword;
-        if ((email is null) != (password is null))
-        {
-            // No default address: the first administrator is a real person's account, so a password alone is a mistake, not a choice.
-            problems.Add("Services:AdminEmail and Services:AdminPassword go together: set both (the first administrator of /admin) or neither.");
         }
 
         if (PublicHost() is not { } publicHost)

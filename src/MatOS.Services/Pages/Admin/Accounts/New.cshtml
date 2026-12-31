@@ -1,0 +1,41 @@
+@page
+@model MatOS.Services.Pages.Admin.Accounts.NewModel
+@{
+    ViewData["Title"] = "New account";
+    ViewData["PageSub"] = "A Mattiverse account for a person, without a mail.";
+    ViewData["ActiveHref"] = "/admin/Accounts";
+    ViewData["Crumbs"] = Crumbs.Of(("Accounts", "/admin/Accounts"), ("New account", null));
+    ViewData["Width"] = "narrow";
+}
+
+@if (Model.Link is { } link)
+{
+    <section class="mat-card" aria-labelledby="link-title">
+        <div class="mat-card__head"><icon name="key" /><h2 class="mat-card__title" id="link-title">The link for @Model.Email</h2></div>
+        <div class="mat-card__body mat-stack">
+            <p><strong>It is shown only this once.</strong> Whoever opens it chooses the password, so send it to this person only. It works once, for 3 days.</p>
+            <pre id="link" class="mat-code msv-wrap">@link</pre>
+            <div class="mat-btn-row mat-btn-row--plain">
+                <button type="button" class="mat-btn mat-btn--primary" data-copy="#link"><icon name="copy" /><span>Copy the link</span></button>
+                <a class="mat-btn mat-btn--secondary" href="/admin/Accounts"><icon name="back" /><span>Back to the accounts</span></a>
+            </div>
+        </div>
+    </section>
+}
+else
+{
+    <form method="post" class="mat-form" novalidate>
+        <partial name="_ValidationSummary" />
+        <div class="mat-card">
+            <div class="mat-card__body">
+                <mat-field label="E-mail" asp-for="Email" required="true" hint="For an account that is not confirmed yet, this makes a new link.">
+                    <input asp-for="Email" type="email" class="mat-input" autocomplete="off" autofocus required data-msg-required="Please enter an e-mail address." />
+                </mat-field>
+            </div>
+        </div>
+        <div class="mat-btn-row">
+            <button type="submit" class="mat-btn mat-btn--primary"><icon name="plus" /><span>Create the link</span></button>
+            <a href="/admin/Accounts" class="mat-btn mat-btn--secondary"><icon name="back" /><span>Back</span></a>
+        </div>
+    </form>
+}
