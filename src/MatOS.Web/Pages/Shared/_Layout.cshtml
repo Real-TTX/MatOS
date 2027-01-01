@@ -4,6 +4,7 @@
 @{
     // A page fills these in: Title, PageSub (one line under the title), Crumbs (the breadcrumb below the name), Width ("narrow" or "wide"), ActiveHref (the menu item
     // it belongs to when its address is not one of the menu). A page that draws its own head sets OwnHead; one that fills the whole area (an app in a frame) sets Flush.
+    // AppAddress: the page only frames that app, so outside a window of the home screen the app takes its place (js/window-mode.js).
     var isAdmin = User.IsAdmin();
     var config = await ConfigSvc.GetAsync(Context.RequestAborted);
     var activeJobs = isAdmin ? await JobSvc.CountActiveAsync(Context.RequestAborted) : 0;
@@ -35,7 +36,7 @@
     var flashIsError = TempData["IsError"] is true;
 }
 <!DOCTYPE html>
-<html lang="en" data-app="@Ui.App.Id" data-look="airy" @(theme is "light" or "dark" ? Html.Raw($"data-theme=\"{theme}\"") : null) @Ui.LookAttribute(User)>
+<html lang="en" data-app="@Ui.App.Id" data-look="airy" @(theme is "light" or "dark" ? Html.Raw($"data-theme=\"{theme}\"") : null) @Ui.LookAttribute(User) data-app-address="@(ViewData["AppAddress"] as string)">
 <partial name="_Head" model="@(string.IsNullOrEmpty(title) || title == name ? name : $"{title} · {name}")" />
 <body>
     <a class="mat-skip" href="#main">Skip to the content</a>

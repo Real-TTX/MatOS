@@ -1722,6 +1722,8 @@ The home screen is a **small operating system** (the owner's choice of 2026-11-0
   nothing to arrange. The classic view goes back by *Home screen* in its header bar (`data-view-home`, a
   `mat-topbar__actions` icon of SHELL-17) or in its menu (`Support/Navigation.cs`, below *Home*); both are `/`, where this tab's windows come back as
   they were (`sessionStorage`). In a window the header bar and the menu are hidden (`mv-in-window`), so neither opens the home screen inside a window.
+  **An app is never framed in the classic view** (the owner's wish of 2027-01-01: two menus side by side): every link to `/Apps/Open` opens a new tab there, and
+  `/Apps/Open` in a tab gives its place to the app's own address (`data-app-address` on `<html>`, `classicApps()` in `js/window-mode.js`). The page is for the windows of the home screen.
 - **The menus of the window in front** (the owner's wish of 2026-11-30: "apps send a JSON in their HTML so that their commands go into the header bar, like on macOS";
   MatDesign docs/PLATFORM.md "The menus of the window in front", a proposal there): a page declares its menus in `<template data-app-menu>` with JSON (the tag helper
   `<app-menu model="...">`, `Controls/AppMenuTagHelper.cs`; a template is never run, so it is no inline script). An item is a link (a path of the app, opened in its window), a

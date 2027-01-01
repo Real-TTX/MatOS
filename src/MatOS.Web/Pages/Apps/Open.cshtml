@@ -5,6 +5,8 @@
     ViewData["Title"] = app.Name;
     ViewData["OwnHead"] = true;
     ViewData["Flush"] = true;
+    // In a tab of its own the app takes the place of this page (js/window-mode.js): what follows is for the windows of the home screen.
+    ViewData["AppAddress"] = Model.OpenUrl;
     ViewData["Crumbs"] = Crumbs.Of(("Apps", "/Apps"), (app.Name, null));
     // The menus of the app in the status bar of the home screen: js/window-mode.js passes them on from the app (its origin) and turns its links into this window.
     var appOrigin = Uri.TryCreate(Model.OpenUrl, UriKind.Absolute, out var openUri) && openUri.Scheme is "http" or "https" ? openUri.GetLeftPart(UriPartial.Authority) : null;

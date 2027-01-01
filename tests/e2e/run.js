@@ -2924,9 +2924,10 @@ async function firstStart(browser, errors) {
       await Promise.all([app.waitForURL(u => new URL(u).pathname === '/'), app.locator('button[type=submit]').first().click()]);
       expectEqual(new URL(app.url()).origin, origin, 'MatOS is at the name of the sign-in');
       const tile = app.locator('#os-folder-system .os-app[data-about="/Engines?id=matdock"]').first();
-      await app.goto(new URL(await tile.getAttribute('data-window'), origin).href);
-      expectEqual(await app.locator('#app-frame').count(), 1, 'in the window');
-      const frame = app.frameLocator('#app-frame');
+      await app.goto(origin + '/#' + await tile.getAttribute('data-window'));
+      const inWindow = app.frameLocator('.os-window.is-active iframe');
+      await inWindow.locator('#app-frame').waitFor();
+      const frame = inWindow.frameLocator('#app-frame');
       await frame.locator('.mat-main, main').first().waitFor();
       expectEqual(await frame.locator('input[type=password]').count(), 0, 'no second sign-in in the window');
     });
@@ -4478,6 +4479,14 @@ async function homeMenuDockFolders(page, signedIn) {
     expectTrue(await page.locator('.mat-nav').isVisible(), 'the menu of the toolkit on the left');
     expectEqual(await page.locator('.mv-glance').first().locator('.mv-glance__card').count(), 4, 'the figures');
     expectEqual(await page.locator('.mv-homeapp[data-window]').count(), 0, 'no windows here');
+    // an app opens itself in a new tab, never in a frame beside this menu
+    const app = page.locator('.mv-homeapp[href^="/Apps/Open"]').first();
+    if (await app.count()) {
+      const [tab] = await Promise.all([page.waitForEvent('popup'), app.click()]);
+      await tab.waitForURL(u => new URL(u).origin !== new URL(BASE).origin, { waitUntil: 'commit' });
+      await tab.close();
+      expectEqual(new URL(page.url()).pathname, '/Home', 'the classic view stays');
+    }
     await Promise.all([page.waitForURL(u => new URL(u).pathname === '/Backups'), page.locator('.mv-homeapp[href="/Backups"]').click()]);
   });
   await check('the classic view: Classic view in the menu of MatOS opens the page of the window in front with the menu on the left, the house goes back to the home screen and its windows', async () => {

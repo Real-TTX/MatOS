@@ -171,6 +171,18 @@ public class AppMenuTests
     }
 
     [Fact]
+    public void In_the_classic_view_an_app_opens_in_a_tab_of_its_own_never_in_a_frame_beside_the_menu()
+    {
+        Assert.Contains("ViewData[\"AppAddress\"] = Model.OpenUrl;", Read("Pages", "Apps", "Open.cshtml"), StringComparison.Ordinal);
+        Assert.Contains("data-app-address=\"@(ViewData[\"AppAddress\"] as string)\"", Read("Pages", "Shared", "_Layout.cshtml"), StringComparison.Ordinal);
+
+        var mode = Read("wwwroot", "js", "window-mode.js");
+        Assert.Contains("if (!inWindow) { classicApps(); return; }", mode, StringComparison.Ordinal);
+        Assert.Contains("window.location.replace(address);", mode, StringComparison.Ordinal);
+        Assert.Contains("a.target = '_blank';", mode, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_window_of_an_installed_app_passes_its_menus_on_from_the_app_and_only_from_it()
     {
         // Pages/Apps/Open frames the app itself: that page relays, the home screen sees only its own origin

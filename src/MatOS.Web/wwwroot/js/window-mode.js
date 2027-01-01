@@ -7,15 +7,35 @@
    - A link to the home screen inside the window puts the window away (the page stays as it is).
    - A link with data-window asks the home screen for a window of its own (the message mv-open), beside this one.
    - A page that loads asks the home screen to look at the update screen now (the message mv-update-check, js/update-screen.js).
-   - Tabs that do not fit show the current one and fade out where more of them wait. */
+   - Tabs that do not fit show the current one and fade out where more of them wait.
+   Outside a window (the classic view) an app is never framed beside the menu of MatOS: see classicApps. */
 (function () {
   'use strict';
 
   var inWindow = false;
   try { inWindow = window.top !== window.self && window.top.location.origin === window.location.origin; } catch (e) { inWindow = false; }
-  if (!inWindow) { return; }
-
   var html = document.documentElement;
+  if (!inWindow) { classicApps(); return; }
+
+  // The classic view, a page in a tab of its own. An app has its own menu, so a link to it opens the app in a new tab, and Pages/Apps/Open itself (that tab, or its
+  // address typed or kept) gives its place to the app (<html data-app-address>): it is a page only for the windows of the home screen.
+  function classicApps() {
+    var address = html.getAttribute('data-app-address');
+    if (address && /^https?:\/\//i.test(address)) {
+      html.hidden = true;
+      window.location.replace(address);
+      return;
+    }
+    if (html.hasAttribute('data-os')) { return; } // the home screen opens its apps itself (js/os.js)
+    // (the target is set before the browser follows the link, so its own ways stay: the keyboard, the middle button, Ctrl)
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a || a.target || a.origin !== window.location.origin || a.pathname.toLowerCase() !== '/apps/open') { return; }
+      a.target = '_blank';
+      a.rel = 'noopener';
+    }, true);
+  }
+
   // A path of this MatOS only, never another address (//host, /\host, and /<tab>/host: the address parser drops tabs and line breaks, so a control
   // character or a backslash is refused outright): resolved against this page and kept only on this origin, the resolved path. Null for anything else.
   function ownPath(path) {
