@@ -28,8 +28,10 @@
 
     @if (Model.Frame.Embeddable)
     {
+        @* The passkeys carry "*": an app sends the person on to MatIdentity (another origin) in this same frame, and without it a permission is only for
+           the origin of src. A passkey stays bound to the address it was made for. *@
         <iframe id="app-frame" class="mv-appview__frame" src="@Model.OpenUrl" title="@app.Name" data-app-menu-relay data-app-origin="@appOrigin" data-app-window="/Apps/Open?id=@app.Id"
-                allow="clipboard-read; clipboard-write; fullscreen; camera; microphone; geolocation"
+                allow="clipboard-read; clipboard-write; fullscreen; camera; microphone; geolocation; publickey-credentials-get *; publickey-credentials-create *"
                 referrerpolicy="same-origin"></iframe>
         @* An address this device cannot reach leaves a white frame: js/window-mode.js asks for it and shows this instead. *@
         <div class="mv-appview__fallback" data-app-unreachable hidden>

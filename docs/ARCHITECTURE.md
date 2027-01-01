@@ -1997,9 +1997,10 @@ MatIdentity; MatOS administers them in its area **People** (below) and MatIdenti
   (`User.ExternalSubject`, MatOS connected: `SystemConfig.Identity`) gets what a second step is and *Set up or change the second step*, MatIdentity's own
   `/Account/Security` below its public address. A local account beside the single sign-on is told that the second step comes only with an account there; without
   MatIdentity the tab says MatOS has no single sign-on yet (an administrator gets a way to the engine). No button leads nowhere. Whether the step is on is not shown:
-  MatIdentity does not say (neither SCIM nor `/api/v1`), and its page does. **Always a new tab, never the window of the home screen:** the window is an iframe without
-  `allow="publickey-credentials-create/get"`, so a passkey cannot be made or used in it (and a cross-origin frame needs a recent browser even with it), and the
-  person sees the address of the page they confirm with their password. **The tab Password** says which password it is: for a person of MatIdentity, *Change your
+  MatIdentity does not say (neither SCIM nor `/api/v1`), and its page does. **Always a new tab, never the window of the home screen:** the
+  person sees the address of the page they confirm with their password, and making a passkey in a cross-origin frame needs a recent browser. **Signing in with a
+  passkey works in the window of an app:** its frame (`Pages/Apps/Open`) has `allow="publickey-credentials-get *; publickey-credentials-create *"`. The `*` is
+  needed: the app sends the person on to MatIdentity in the same frame, and without it the permission is only for the origin of `src`. **The tab Password** says which password it is: for a person of MatIdentity, *Change your
   sign-in password* links MatIdentity's `/Account/Profile?tab=password` (the password they sign in with), and the form below is MatOS's own password, which only works
   while MatIdentity does not answer (the local form) and leaves the sign-in password alone; a person who came through MatIdentity has no password of MatOS
   (`FindOrCreateExternalAsync`) and gets no form (a post of it goes back to the tab). A local account keeps the form as before (the person who set MatOS up and waits

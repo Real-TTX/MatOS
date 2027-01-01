@@ -163,6 +163,14 @@ public class AppMenuTests
     }
 
     [Fact]
+    public void The_window_of_an_installed_app_allows_passkeys_also_after_the_way_to_MatIdentity()
+    {
+        // "*": the app redirects to MatIdentity in the same frame; without it the permission is only for the origin of src
+        var open = Read("Pages", "Apps", "Open.cshtml");
+        Assert.Contains("publickey-credentials-get *; publickey-credentials-create *\"", open, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_window_of_an_installed_app_passes_its_menus_on_from_the_app_and_only_from_it()
     {
         // Pages/Apps/Open frames the app itself: that page relays, the home screen sees only its own origin

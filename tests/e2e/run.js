@@ -1160,7 +1160,7 @@ ${results.length - failedOnly} of ${results.length} checks passed`);
             const link = card.locator('a.mat-btn');
             expectEqual(await link.count(), 1, mode + ': one button');
             expectTrue(/^https?:\/\/[^/]+(\/.*)?\/Account\/Security\?brand=[^&]+$/.test(await link.getAttribute('href')), mode + ': MatIdentity\'s page of the second step in MatOS\'s look: ' + await link.getAttribute('href'));
-            expectEqual(await link.getAttribute('target'), '_blank', mode + ': in a new tab (a passkey cannot be made in the window)');
+            expectEqual(await link.getAttribute('target'), '_blank', mode + ': in a new tab (the person sees the address)');
             expectEqual(await link.getAttribute('rel'), 'noopener', mode + ': without a way back into MatOS');
             expectTrue(!/MatIdentity/.test(await card.innerText()), mode + ': the tab does not name the engine');
             expectEqual(await page.locator('h1').count(), 1, mode + ': h1');
